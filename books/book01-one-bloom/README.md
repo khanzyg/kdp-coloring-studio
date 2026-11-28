@@ -11,7 +11,7 @@
 | 스타일 시안 3장 (튤립·주전자·붕어빵) | ✅ 생성 — `../../samples/2026-11-28-style-test/` |
 | 시안 비교 판정 (선 굵기·칸·재작업 시간) | ⏳ **진행 중** |
 | **회장 결정 4항목** (08) | 회장이 네 가지 모두 승인 |
-| 40장 목차 확정 | 뭉치 검토와 연결해 관리 |
+| 40장 목차 확정 | [40장 목차 초안](../../docs/03-plans/2026-11-28-codex-40page-outline.md) · [뭉치 회신 자리](https://github.com/khanzyg/kdp-coloring-studio/issues/2) |
 | 도안 40장 제작 | ⏳ 미시작 |
 | 표지 PDF | ⏳ 쪽수 확정 후 Cover Calculator |
 | KDP 등록 | ⏳ 미시작 |
