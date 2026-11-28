@@ -12,7 +12,7 @@
 | 첫 색 가이드와 튤립 | 회장 확정 · [색 가이드 3쪽](front-matter/) · [도안 01 튤립](pages/01-tulip.png) · [병합 PR 4](https://github.com/khanzyg/kdp-coloring-studio/pull/4) |
 | **회장 결정 4항목** (08) | 회장이 네 가지 모두 승인 |
 | 40장 목차 확정 | 확정 · [목차 40장](../../docs/03-plans/2026-11-28-codex-40page-outline.md) · [뭉치 회신 원문](https://github.com/khanzyg/kdp-coloring-studio/issues/2#issuecomment-7234195600) |
-| 도안 40장 제작 | 01 튤립 확정, 02~10은 후속 교정 대상 |
+| 도안 40장 제작 | 01 튤립 확정, [02~10 교정본과 첫 열 장 비교표](../../samples/2026-11-28-first-ten/) 회장 검토 중 |
 | 표지 PDF | ⏳ 쪽수 확정 후 Cover Calculator |
 | KDP 등록 | ⏳ 미시작 |
 
