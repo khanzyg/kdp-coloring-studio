@@ -26,7 +26,7 @@ sources:
 
 | 도안 | 구분 | 꽃 | 한글 장면 | 영어 제작 문장 | 예정 파일 | 상태 |
 |---:|---|---|---|---|---|---|
-| 01 | 쉬운 꽃 | 튤립 · Tulip | 첫 시안처럼 컵 모양 꽃잎과 넓은 잎 두 장. | One upright tulip and two broad leaves. | `01-tulip.png` | 비교 시안 있음 |
+| 01 | 쉬운 꽃 | 튤립 · Tulip | 첫 시안처럼 컵 모양 꽃잎과 넓은 잎 두 장. | One upright tulip and two broad leaves. | `01-tulip.png` | 회장 확정 · PR 4 |
 | 02 | 8월 탄생화 | 양귀비 · Poppy | 접시처럼 열린 꽃잎 네 장과 큼직한 씨방. | Four open petals around one broad poppy center. | `02-poppy.png` | 제작 예정 |
 | 03 | 2월 탄생화 | 제비꽃 · Violet | 유난히 넓은 아랫꽃잎 하나가 보이는 정면. | A front-facing violet with a generous lower petal. | `03-violet.png` | 제작 예정 |
 | 04 | 4월 탄생화 | 데이지 · Daisy | 둥근 가운데를 둘러싼 넓은 흰 꽃잎. | A round daisy center ringed by broad petals. | `04-daisy.png` | 제작 예정 |
