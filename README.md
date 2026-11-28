@@ -155,7 +155,8 @@ python scripts/build_kdp_pdf.py books/book01-one-bloom/pages \
 | 스타일 시안 3장 | ✅ `samples/2026-11-28-style-test/` (튤립·주전자·붕어빵) |
 | 시안 비교 판정 | ⏳ 진행 중 — 선 굵기·칸 크기·재작업 시간 비교 |
 | 회장 결정 4항목 | ✅ 네 가지 승인 (노션 09) |
-| book01 40장 제작 | 목차 검토 후 시작 |
+| book01 40장 목차 | [확정 목차](docs/03-plans/2026-11-28-codex-40page-outline.md) · [뭉치 검토 원문](https://github.com/khanzyg/kdp-coloring-studio/issues/2#issuecomment-7234195600) |
+| book01 40장 제작 | 제작 전 |
 | 표지 PDF | ⏳ 쪽수 확정 후 Cover Calculator로 |
 
 ---
