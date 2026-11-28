@@ -10,7 +10,7 @@
 | 02 | [양귀비 · Poppy](02-poppy.png) | 9 | 7 |
 | 03 | [제비꽃 · Violet](03-violet.png) | 11 | 7 |
 | 04 | [데이지 · Daisy](04-daisy.png) | 13 | 11 |
-| 05 | [크로커스 · Crocus](05-crocus.png) | 15 | 5 |
+| 05 | [크로커스 · Crocus](05-crocus.png) | 15 | 4 |
 | 06 | [플루메리아 · Plumeria](06-plumeria.png) | 17 | 6 |
 | 07 | [도라지꽃 · Balloon flower](07-balloon-flower.png) | 19 | 9 |
 | 08 | [미나리아재비 · Buttercup](08-buttercup.png) | 21 | 7 |
