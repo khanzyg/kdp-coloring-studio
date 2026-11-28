@@ -41,16 +41,16 @@ sources:
 
 | 도안 | 구분 | 꽃 | 한글 장면 | 영어 제작 문장 | 예정 파일 | 상태 |
 |---:|---|---|---|---|---|---|
-| 11 | 1월 탄생화 | 스노드롭 · Snowdrop | 고개를 숙인 한 송이와 나란히 뻗은 잎. | One nodding snowdrop with long outer petals and two leaves. | `11-snowdrop.png` | 제작 예정 |
-| 12 | 3월 탄생화 | 나팔수선화 · Trumpet daffodil | 긴 나팔이 한눈에 보이도록 옆을 향한 꽃. | One side-facing daffodil with a long trumpet and strap leaf. | `12-trumpet-daffodil.png` | 제작 예정 |
-| 13 | 5월 탄생화 | 은방울꽃 · Lily of the valley | 한 줄기에 큰 방울 세 개와 넓은 잎 한 장. | One spray with three large hanging bells beside a broad leaf. | `13-lily-of-the-valley.png` | 제작 예정 |
-| 14 | 쉬운 꽃 | 칼라 · Calla lily | 종이 한 장을 말아 올린 듯한 꽃과 화살촉 잎. | One rolled calla spathe beside an arrow-shaped leaf. | `14-calla-lily.png` | 제작 예정 |
-| 15 | 쉬운 꽃 | 붓꽃 · Iris | 곧게 선 꽃잎과 아래로 처진 꽃잎을 크게 나누고 잔주름은 뺀다. | Enlarge the upright and drooping iris petals; omit folds and veins. | `15-iris.png` | 제작 예정 |
-| 16 | 쉬운 꽃 | 히비스커스 · Hibiscus | 넓은 꽃잎 밖으로 길게 나온 꽃술 하나. | One hibiscus with a single projecting staminal column. | `16-hibiscus.png` | 제작 예정 |
-| 17 | 쉬운 꽃 | 해바라기 · Sunflower | 큰 씨앗 원과 넓은 잎, 씨앗 무늬는 생략. | One sunflower with an undivided disk and a heart-shaped leaf. | `17-sunflower.png` | 제작 예정 |
-| 18 | 쉬운 꽃 | 큰연영초 · White trillium | 넓은 꽃잎 세 장 아래 잎 세 장이 별처럼 펼쳐짐. | Three white trillium petals above a whorl of three leaves. | `18-white-trillium.png` | 제작 예정 |
-| 19 | 쉬운 꽃 | 산딸나무꽃 · Kousa dogwood | 뾰족한 포엽 네 장과 마주 난 잎 한 쌍. | Four pointed dogwood bracts above a pair of oval leaves. | `19-kousa-dogwood.png` | 제작 예정 |
-| 20 | 쉬운 꽃 | 극락조화 · Bird of paradise | 부리 같은 받침 하나와 굵고 넓은 꽃 갈래 세 개만 옆에서 본다. | Show one beak-shaped spathe and three broad, separated upright shapes in profile. | `20-bird-of-paradise.png` | 제작 예정 |
+| 11 | 1월 탄생화 | 스노드롭 · Snowdrop | 고개를 숙인 한 송이와 나란히 뻗은 잎. | One nodding snowdrop with long outer petals and two leaves. | `11-snowdrop.png` | 회장 검토용 시안 |
+| 12 | 3월 탄생화 | 나팔수선화 · Trumpet daffodil | 긴 나팔이 한눈에 보이도록 옆을 향한 꽃. | One side-facing daffodil with a long trumpet and strap leaf. | `12-trumpet-daffodil.png` | 회장 검토용 시안 |
+| 13 | 5월 탄생화 | 은방울꽃 · Lily of the valley | 한 줄기에 큰 방울 세 개와 넓은 잎 한 장. | One spray with three large hanging bells beside a broad leaf. | `13-lily-of-the-valley.png` | 회장 검토용 시안 |
+| 14 | 쉬운 꽃 | 칼라 · Calla lily | 종이 한 장을 말아 올린 듯한 꽃과 화살촉 잎. | One rolled calla spathe beside an arrow-shaped leaf. | `14-calla-lily.png` | 회장 검토용 시안 |
+| 15 | 쉬운 꽃 | 붓꽃 · Iris | 곧게 선 꽃잎과 아래로 처진 꽃잎을 크게 나누고 잔주름은 뺀다. | Enlarge the upright and drooping iris petals; omit folds and veins. | `15-iris.png` | 회장 검토용 시안 |
+| 16 | 쉬운 꽃 | 히비스커스 · Hibiscus | 넓은 꽃잎 밖으로 길게 나온 꽃술 하나. | One hibiscus with a single projecting staminal column. | `16-hibiscus.png` | 회장 검토용 시안 |
+| 17 | 쉬운 꽃 | 해바라기 · Sunflower | 큰 씨앗 원과 넓은 잎, 씨앗 무늬는 생략. | One sunflower with an undivided disk and a heart-shaped leaf. | `17-sunflower.png` | 회장 검토용 시안 |
+| 18 | 쉬운 꽃 | 큰연영초 · White trillium | 넓은 꽃잎 세 장 아래 잎 세 장이 별처럼 펼쳐짐. | Three white trillium petals above a whorl of three leaves. | `18-white-trillium.png` | 회장 검토용 시안 |
+| 19 | 쉬운 꽃 | 산딸나무꽃 · Kousa dogwood | 뾰족한 포엽 네 장과 마주 난 잎 한 쌍. | Four pointed dogwood bracts above a pair of oval leaves. | `19-kousa-dogwood.png` | 회장 검토용 시안 |
+| 20 | 쉬운 꽃 | 극락조화 · Bird of paradise | 부리 같은 받침 하나와 굵고 넓은 꽃 갈래 세 개만 옆에서 본다. | Show one beak-shaped spathe and three broad, separated upright shapes in profile. | `20-bird-of-paradise.png` | 회장 검토용 시안 |
 
 ## 3. 화분 속 꽃
 
