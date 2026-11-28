@@ -10,6 +10,8 @@ sources:
 
 # 《하루 한 송이》 40장 확정 목차
 
+11월 28일 추가 결정에 따라 01~20번의 스타일을 재검토한다. 아래 표의 01~10번 확정은 종전 회의 기록이며, 11~20번은 PR 6 병합 뒤 출간용 채택을 보류했다. 21~30번은 새 스타일을 먼저 볼 때까지 보류한다. [회장 결정](../04-decisions/2026-11-28-president-style-pilot-first.md)
+
 독자는 첫 장의 큼직한 튤립부터 칠해도 되고, 선물 받은 사람은 색인에서 자기 생일 달을 찾아도 된다. 네 가지 구도를 10장씩 나눴다. 각 묶음에는 탄생화 3장과 쉬운 꽃 7장이 들어간다. 아래 번호는 **도안 번호**다. 아래 파일명은 제작할 원화 이름이다. [회장 결정](../04-decisions/2026-11-28-president-book01-four-decisions.md) · [뭉치 검토 의견](https://github.com/khanzyg/kdp-coloring-studio/issues/2#issuecomment-7234195600) · [노션 확정 목차](https://app.notion.com/p/426c6bd5994e81ba9804fc7cd426891b)
 
 ## 생일 달로 찾기

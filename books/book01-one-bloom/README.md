@@ -13,7 +13,8 @@
 | **회장 결정 4항목** (08) | 회장이 네 가지 모두 승인 |
 | 40장 목차 확정 | 확정 · [목차 40장](../../docs/03-plans/2026-11-28-codex-40page-outline.md) · [뭉치 회신 원문](https://github.com/khanzyg/kdp-coloring-studio/issues/2#issuecomment-7234195600) |
 | 도안 40장 제작 | [01~10 인쇄 원화](pages/) 회장 확정 · [병합 PR 5](https://github.com/khanzyg/kdp-coloring-studio/pull/5) |
-| 11~20 교정 | [꽃과 큰 잎 · 열 장 원화와 비교표](../../samples/2026-11-28-flowers-11-20/) 회장 검토 중 |
+| 11~20 교정 | [PR 6 병합](https://github.com/khanzyg/kdp-coloring-studio/pull/6) · [교정본](../../samples/2026-11-28-flowers-11-20/) 출간용 채택 보류 |
+| 01~20 스타일 재검토 | [꽃엽서 시안 세 장](../../samples/2026-11-28-botanical-postcard/) 비교 후 회장 결정 · [21~30 제작 보류](../../docs/04-decisions/2026-11-28-president-style-pilot-first.md) |
 | 표지 PDF | ⏳ 쪽수 확정 후 Cover Calculator |
 | KDP 등록 | ⏳ 미시작 |
 
