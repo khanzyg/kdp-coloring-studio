@@ -1,0 +1,24 @@
+# 생성물·임시 파일 — 커밋 금지
+output/
+*.pdf
+!samples/**/*.pdf
+
+# 파이썬
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS / 에디터
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# 비밀 — 절대 올리지 않음 (있으면 즉시 삭제)
+.env
+.env.*
+secrets*
+*.key
+*.pem
