@@ -27,15 +27,15 @@ sources:
 | 도안 | 구분 | 꽃 | 한글 장면 | 영어 제작 문장 | 예정 파일 | 상태 |
 |---:|---|---|---|---|---|---|
 | 01 | 쉬운 꽃 | 튤립 · Tulip | 첫 시안처럼 컵 모양 꽃잎과 넓은 잎 두 장. | One upright tulip and two broad leaves. | `01-tulip.png` | 회장 확정 · PR 4 |
-| 02 | 8월 탄생화 | 양귀비 · Poppy | 접시처럼 열린 꽃잎 네 장과 큼직한 씨방. | Four open petals around one broad poppy center. | `02-poppy.png` | 회장 검토용 시안 |
-| 03 | 2월 탄생화 | 제비꽃 · Violet | 유난히 넓은 아랫꽃잎 하나가 보이는 정면. | A front-facing violet with a generous lower petal. | `03-violet.png` | 회장 검토용 시안 |
-| 04 | 4월 탄생화 | 데이지 · Daisy | 둥근 가운데를 둘러싼 넓은 흰 꽃잎. | A round daisy center ringed by broad petals. | `04-daisy.png` | 회장 검토용 시안 |
-| 05 | 쉬운 꽃 | 크로커스 · Crocus | 낮게 핀 잔 모양 꽃을 옆에서 본 모습. | One low, cup-shaped crocus seen from the side. | `05-crocus.png` | 회장 검토용 시안 |
-| 06 | 쉬운 꽃 | 플루메리아 · Plumeria | 바람개비처럼 한 방향으로 포개진 꽃잎 다섯 장. | Five plumeria petals turning in one direction. | `06-plumeria.png` | 회장 검토용 시안 |
-| 07 | 쉬운 꽃 | 도라지꽃 · Balloon flower | 끝이 뾰족한 별 모양 꽃, 가운데는 한 칸. | One open balloon flower with five pointed lobes. | `07-balloon-flower.png` | 회장 검토용 시안 |
-| 08 | 쉬운 꽃 | 미나리아재비 · Buttercup | 둥글고 오목한 꽃잎 다섯 장, 꽃술은 한 덩어리. | One shallow buttercup with five rounded petals. | `08-buttercup.png` | 회장 검토용 시안 |
-| 09 | 쉬운 꽃 | 스위트피 · Sweet pea | 나비처럼 펼쳐진 윗꽃잎과 접힌 아래 꽃잎. | One sweet pea in profile with a broad upright banner. | `09-sweet-pea.png` | 회장 검토용 시안 |
-| 10 | 쉬운 꽃 | 목련 · Magnolia | 나뭇가지 하나 위에 두툼한 꽃잎이 벌어진 모습. | One open magnolia on a short bare twig. | `10-magnolia.png` | 회장 검토용 시안 |
+| 02 | 8월 탄생화 | 양귀비 · Poppy | 접시처럼 열린 꽃잎 네 장과 큼직한 씨방. | Four open petals around one broad poppy center. | `02-poppy.png` | 회장 확정 · PR 5 |
+| 03 | 2월 탄생화 | 제비꽃 · Violet | 유난히 넓은 아랫꽃잎 하나가 보이는 정면. | A front-facing violet with a generous lower petal. | `03-violet.png` | 회장 확정 · PR 5 |
+| 04 | 4월 탄생화 | 데이지 · Daisy | 둥근 가운데를 둘러싼 넓은 흰 꽃잎. | A round daisy center ringed by broad petals. | `04-daisy.png` | 회장 확정 · PR 5 |
+| 05 | 쉬운 꽃 | 크로커스 · Crocus | 낮게 핀 잔 모양 꽃을 옆에서 본 모습. | One low, cup-shaped crocus seen from the side. | `05-crocus.png` | 회장 확정 · PR 5 |
+| 06 | 쉬운 꽃 | 플루메리아 · Plumeria | 바람개비처럼 한 방향으로 포개진 꽃잎 다섯 장. | Five plumeria petals turning in one direction. | `06-plumeria.png` | 회장 확정 · PR 5 |
+| 07 | 쉬운 꽃 | 도라지꽃 · Balloon flower | 끝이 뾰족한 별 모양 꽃, 가운데는 한 칸. | One open balloon flower with five pointed lobes. | `07-balloon-flower.png` | 회장 확정 · PR 5 |
+| 08 | 쉬운 꽃 | 미나리아재비 · Buttercup | 둥글고 오목한 꽃잎 다섯 장, 꽃술은 한 덩어리. | One shallow buttercup with five rounded petals. | `08-buttercup.png` | 회장 확정 · PR 5 |
+| 09 | 쉬운 꽃 | 스위트피 · Sweet pea | 나비처럼 펼쳐진 윗꽃잎과 접힌 아래 꽃잎. | One sweet pea in profile with a broad upright banner. | `09-sweet-pea.png` | 회장 확정 · PR 5 |
+| 10 | 쉬운 꽃 | 목련 · Magnolia | 나뭇가지 하나 위에 두툼한 꽃잎이 벌어진 모습. | One open magnolia on a short bare twig. | `10-magnolia.png` | 회장 확정 · PR 5 |
 
 ## 2. 꽃과 큰 잎
 
