@@ -8,3 +8,4 @@ B 리스 표지와 성탄 20장·겨울 20장의 실제 인쇄면에서 뽑은 �
 - [전권 내지·펼침표지 PDF를 여는 노션](https://app.notion.com/p/427c6bd5994e81aa9ff5f038c8b3d97e) · [파일 검증 수치](print-checks.json) · [검수 기록](../../docs/05-reviews/2026-11-29-codex-one-wish-print-proof.md)
 
 실제 인쇄물의 선, 종이와 재단은 교정쇄에서 확인할 항목이다.
+회장이 발견한 하단 색상칸의 가로 간격을 바로잡았다. [수정 전후](color-row-before-after.png) · [40장 재측정](color-row-checks.json).
