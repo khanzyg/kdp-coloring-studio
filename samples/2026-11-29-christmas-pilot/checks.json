@@ -23,13 +23,13 @@
   },
   "mailbox": {
     "median_stroke_pt": 3.53,
-    "largest_fill_diameter_mm": 24.7,
-    "spaces_at_least_8mm": 10,
+    "largest_fill_diameter_mm": 28.2,
+    "spaces_at_least_8mm": 12,
     "bounds_pt": [
-      118.4,
-      250.4,
-      493.6,
-      681.6
+      118.3,
+      250.8,
+      493.7,
+      681.2
     ]
   },
   "cover_difference_bbox_at_72dpi": [
