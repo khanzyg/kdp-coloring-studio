@@ -7,3 +7,5 @@
 [공통 안건](../../../docs/01-meeting-notes/2026-11-29-codex-beginner-guide-and-cover.md) · [노션 16](https://app.notion.com/p/427c6bd5994e81aa9ff5f038c8b3d97e) · [슬랙 회신 장소](https://the-yg-space.slack.com/archives/C0CMQNUPLBW/p1795917104835529)
 
 실물 출력, 독자 색칠 행동, 9.99달러 구매와 판매는 검증 전이다.
+
+[네 회사와 뭉치 검토 결과](../../../docs/05-reviews/2026-11-29-codex-color-guide-council.md) · [뭉치 원문](https://the-yg-space.slack.com/archives/C0CMQNUPLBW/p1795917463388849) · [덱스 반영 답글](https://the-yg-space.slack.com/archives/C0CMQNUPLBW/p1795917766376279).
