@@ -1,0 +1,47 @@
+{
+  "ornament": {
+    "median_stroke_pt": 3.96,
+    "largest_fill_diameter_mm": 28.5,
+    "spaces_at_least_8mm": 12,
+    "bounds_pt": [
+      126.3,
+      250.4,
+      485.7,
+      681.6
+    ]
+  },
+  "cocoa": {
+    "median_stroke_pt": 3.62,
+    "largest_fill_diameter_mm": 32.5,
+    "spaces_at_least_8mm": 9,
+    "bounds_pt": [
+      112.7,
+      250.4,
+      499.3,
+      681.6
+    ]
+  },
+  "mailbox": {
+    "median_stroke_pt": 3.53,
+    "largest_fill_diameter_mm": 24.7,
+    "spaces_at_least_8mm": 10,
+    "bounds_pt": [
+      118.4,
+      250.4,
+      493.6,
+      681.6
+    ]
+  },
+  "cover_difference_bbox_at_72dpi": [
+    161,
+    299,
+    450,
+    608
+  ],
+  "pdf_trim_points": [
+    612,
+    792
+  ],
+  "card_pages": 3,
+  "cover_fronts": 2
+}

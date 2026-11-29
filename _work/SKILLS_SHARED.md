@@ -9,3 +9,5 @@
 | 그록 | 두 주제의 수요 가정과 반대 증거 | avengers, claudex-route |
 
 공용 원본은 C:/Users/YongMin/.agents/skills/ 아래 각 스킬의 SKILL.md다. 외부 회사에는 같은 소재표, 원문 의견, 일정 자료와 스킬 사본을 제공한다. [안건](../docs/01-meeting-notes/2026-11-29-codex-christmas-card-council.md)
+
+2026-11-29 2권 20번 재검토 · 덱스는 대상과 구성, 클로드는 카드 구매자, 제미나이는 굵은 선과 사용성, 그록은 판매 가정과 반례를 맡는다. 같은 공용 스킬을 적용한다. 표지·샘플 삽화는 덱스가 imagegen으로 제작한다.
