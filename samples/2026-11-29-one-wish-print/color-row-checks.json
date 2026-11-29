@@ -1,0 +1,19 @@
+{
+  "cards": 40,
+  "center_y_pt": 70.5,
+  "circle_centers_x_pt": [
+    243.0,
+    369.0,
+    495.0
+  ],
+  "pitch_before_pt": [
+    143,
+    110
+  ],
+  "pitch_after_pt": [
+    126,
+    126
+  ],
+  "label_position": "centered below each circle",
+  "interior_pages_visually_changed_outside_corrected_row": 0
+}

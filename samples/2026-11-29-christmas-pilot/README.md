@@ -15,3 +15,4 @@
 삽화는 내장 ImageGen으로 만들고 색 가이드·오리기 안내·글꼴은 인쇄 시 읽기 쉽도록 따로 조판했다. [삽화별 생성 지시](prompts.md) · [측정값](checks.json)
 
 뭉치 검토 후 눈 덮인 우편함의 풀잎을 두 개의 넓은 칸으로 바꾸고, 뚜껑 테두리는 한 줄로 단순화했다. [시안 검토 원문](https://the-yg-space.slack.com/archives/C0CMQNUPLBW/p1795930939872919)
+세 카드의 하단 색상 원을 같은 간격으로 정렬하고 색 이름을 원 아래 가운데에 놓았다. [원래 배치와 교정 후 비교](../2026-11-29-one-wish-print/color-row-before-after.png).

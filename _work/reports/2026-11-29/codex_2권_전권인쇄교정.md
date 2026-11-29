@@ -7,3 +7,4 @@
 [펼침표지 화면](../../../samples/2026-11-29-one-wish-print/cover-wrap.jpg) · [40장 화면](../../../samples/2026-11-29-one-wish-print/all-forty.png) · [안내면 화면](../../../samples/2026-11-29-one-wish-print/guides-and-thanks.png)
 
 디지털 교정 단계. KDP 미리보기, 실물 인쇄와 판매 등록은 남아 있다.
+회장이 발견한 하단 색상칸의 143/110pt 간격을 126/126pt로 교정했다. [수정 전후 화면](../../../samples/2026-11-29-one-wish-print/color-row-before-after.png)과 40장 검사 수치에 기록했다.
