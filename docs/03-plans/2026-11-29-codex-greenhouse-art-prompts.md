@@ -197,3 +197,14 @@ Create ONE new botanical ink coloring illustration of Anemone, with its own true
 ## 식물 형태 보완 · 40
 
 Create ONE new botanical ink coloring illustration of Dahlia, with its own true botanical anatomy, in the same adult-friendly line-art collection as the attached sample. Use the image solely as an example of confident outer contour, few tapered expressive inner lines and large white colorable areas. The new subject must be Dahlia, not a hibiscus. Exact scene: One single-flowered dahlia with broad radiating petals in a footed vase. A SINGLE-FLOWERED dahlia with eight wide pointed and gently folded ray petals, subtly overlapping like a star on a curved stem above a footed vase. Avoid tiny repeated center patterns. An elegant final bloom. Design a graceful, compositionally full silhouette, authentic asymmetric turns and a little petal curvature in the style of an accomplished botanical engraver drawing with a bold felt-tip. A few selective short inner lines, no shading, hatching, overly thin slivers, gray, patterns, letters, frame, decoration, labels or black background. Use few large closed shapes and leave most of every petal empty to color. Show the complete arrangement fully inside off-edge WHITE margins. Pure black lines on plain pure white, high resolution portrait. Do not copy the shape, long hibiscus stamen, or hibiscus leaves unless anatomically appropriate for the requested species.
+
+## 색칠 작은 칸 보완
+
+공통 지시로 전체 꽃·화기·흰 배경과 외곽을 보존하고 작은 꽃술을 넓은 칸으로 다시 그렸다.
+
+- 35 · Replace its dense rows of tiny rings, petals within the center and dots with a SINGLE medium-sized slanted oval disk. KEEP the naturally layered broad ray petals outside this disk. ONE wide EMPTY gently scalloped disk surrounded by the broad ray petals. No separate seeds.
+- 8 · Replace the many little ring-shaped anthers at the center with ONE wide blank circular cup. Follow the existing natural five petals and keep the outline of the whole plant.
+- 10 · Replace the scale-like individual stamens within the middle cone with ONE blank softly tapered cone, with just one open curved crease, like a bud. Keep the large outer magnolia petals and branch.
+- 19 · Change the cluster of separate tiny berries/anthers at the center of the four pointed white bracts to a SINGLE broad scalloped round disk, white inside. Do not draw tiny knobs, holes, or enclosed cells. Keep all four pointed bracts.
+- 25 · Keep the hanging vessel and distinct articulated cactus. At the tip of the flower, simplify the dangling tiny beads into two broad brush-like stamens without any circles, holes or fine interior compartments.
+- 39 · In the middle of the wide camellia flower, combine the little separate stamens into a SINGLE rounded broad central disk with one open gently curved line. No tiny rings, dots or enclosed cells. Keep the thick waxy petals and the teacup.
