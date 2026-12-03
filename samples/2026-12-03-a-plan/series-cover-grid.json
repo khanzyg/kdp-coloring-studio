@@ -1,0 +1,24 @@
+{
+  "sign": [
+    30,
+    492,
+    552,
+    284
+  ],
+  "art": [
+    30,
+    24,
+    552,
+    454
+  ],
+  "title_y": 721,
+  "title_pt": 56,
+  "badge_y": 667,
+  "badge_pt": 52,
+  "subject_y": 614,
+  "type_y": 568,
+  "type_pt": 52,
+  "tagline_y": 517,
+  "tagline_pt": 50,
+  "inner_inset": 5
+}
