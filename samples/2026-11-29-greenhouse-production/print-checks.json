@@ -1,0 +1,28 @@
+{
+  "pages": 88,
+  "unique_flowers": 40,
+  "blank_pages": 42,
+  "birth_months": 12,
+  "unchanged_guide_pages": [
+    1,
+    2,
+    3
+  ],
+  "minimum_card_margins_in": [
+    0.74,
+    0.587,
+    0.74,
+    0.517
+  ],
+  "minimum_flower_image_ppi": 300.0,
+  "embedded_fonts": 8,
+  "template_pages": 88,
+  "shop": [
+    354.9,
+    411.2
+  ],
+  "sha256": {
+    "One-Bloom-at-a-Time-Interior-88p.pdf": "2b69df1426c52907672b80dbfc32436647abbaaac18e9e0fa4aefd5464767286",
+    "One-Bloom-at-a-Time-Cover-88p.pdf": "f2640097f033b6b5fa897143c9dfb14c7e4f3167f3c035cb311f30b211285b28"
+  }
+}
