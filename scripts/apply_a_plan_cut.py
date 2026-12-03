@@ -8,14 +8,34 @@
   4) 카드/봉투 어휘를 미니 아트프린트(액자·냉장고·가족 선물) 어휘로 교체
   5) 미사용 Helvetica(Type1, 미임베드) 리소스 정리
 
-사용: python3 apply_a_plan_cut.py <in.pdf> <out.pdf> [--book 1|2]
+안전장치 (2026-12-03 덱스 리뷰 반영)
+  - 40쪽 중 한 쪽이라도 절취선·아치 프레임 교체가 실패하면 ConversionError를 던지고
+    출력 PDF를 저장하지 않는다. 부분 변환본이 '인쇄 준비 완료'처럼 보이는 일을 막는다.
+  - /F1 폰트 리소스는 /Font 딕셔너리에서 키 자체를 지운다. 키를 null로 덮으면
+    Poppler가 `font resource is not a dictionary` 경고를 내므로 금지.
+  - 저장 뒤 다시 열어 폰트 리소스·쪽수·절취선 개수를 재검사하고, 실패하면 출력 파일을 지운다.
+
+사용: python scripts/apply_a_plan_cut.py <in.pdf> <out.pdf> [--book 1|2]
+
+의존성: PyMuPDF(pymupdf). AGENTS.md의 '표준 라이브러리 + Pillow' 경계 밖이므로
+        실행 전 `pip install pymupdf`가 필요하다. (docs/05-reviews/2026-12-03-a-plan-print-audit.md 참고)
 """
-import sys, re
-import pymupdf
+import os
+import re
+import sys
+
+try:
+    import pymupdf
+except ImportError:  # pragma: no cover - 환경 안내용
+    sys.exit("PyMuPDF가 없습니다. `pip install pymupdf` 후 다시 실행하세요. "
+             "(이 도구는 PDF 내용 스트림을 직접 고치므로 PyMuPDF가 필요합니다.)")
 
 # --- 기하 ---------------------------------------------------------------
 CUT = dict(x=54, y=119, w=504, h=630)   # 7.0 x 8.75 in, 기존 아치 외곽 상자
 INSET = 20                              # 절취선과 액자 프레임 사이 여백(pt)
+
+CUT_PAGES = list(range(7, 86, 2))       # 도안 40쪽
+EXPECTED_CUTS = len(CUT_PAGES)          # 40
 
 OLD_ARCH = ("1.15 w\n1 J\n"
             "n 54 119 m 54 665 l 54 711 167 749 306 749 c 445 749 558 711 558 665 c 558 119 l\nS")
@@ -72,6 +92,14 @@ BOOK_COPY = {
 }
 
 
+class ConversionError(RuntimeError):
+    """변환을 끝까지 적용할 수 없을 때. 출력 파일은 저장하지 않는다."""
+
+
+def stream_text(page):
+    return page.read_contents().decode("latin-1")
+
+
 def spans(page):
     out = []
     for b in page.get_text("dict")["blocks"]:
@@ -90,7 +118,7 @@ def replace_text(doc, pno, old, new, size=None, verbose=True):
         print(f"  ! p{pno}: not found -> {old!r}")
         return False
     old_rect = rects[0]
-    c = page.read_contents().decode("latin-1")
+    c = stream_text(page)
     esc = re.escape(old)
     m = re.search(r"BT 1 0 0 1 ([\d.]+) ([\d.]+) Tm /(\S+) ([\d.]+) Tf [\d.]+ TL \(" + esc + r"\) Tj T\*", c)
     if not m:
@@ -110,7 +138,7 @@ def replace_text(doc, pno, old, new, size=None, verbose=True):
         else:
             delta = old_rect.x0 - r2[0].x0
         if abs(delta) > 0.3:
-            c3 = page.read_contents().decode("latin-1")
+            c3 = stream_text(page)
             tm2 = f"BT 1 0 0 1 {x+delta:.4f} {y:.4f} Tm /{font} {sz} Tf {sz*1.2:.1f} TL ({new}) Tj T*"
             c3 = c3.replace(tm, tm2, 1)
             doc.update_stream(page.get_contents()[0], c3.encode("latin-1"))
@@ -119,25 +147,127 @@ def replace_text(doc, pno, old, new, size=None, verbose=True):
     return True
 
 
-def strip_helvetica(doc):
-    removed = 0
+# --- 폰트 리소스 정리 ----------------------------------------------------
+FONT_NAME = "F1"          # 미사용 Helvetica 자원의 리소스 이름
+
+
+def font_dict_xref(doc, page):
+    """페이지 Resources/Font 딕셔너리의 xref. 직접 딕셔너리면 None."""
+    kind, val = doc.xref_get_key(page.xref, "Resources/Font")
+    if kind != "xref":
+        return None
+    return int(val.split()[0])
+
+
+def font_dict_xrefs(doc):
+    out = []
     for page in doc:
-        c = page.read_contents().decode("latin-1")
-        if "/F1 " in c:
-            c2 = re.sub(r"BT /F1 [\d.]+ Tf [\d.]+ TL ET\n?", "", c)
+        x = font_dict_xref(doc, page)
+        if x is not None and x not in out:
+            out.append(x)
+    return out
+
+
+def is_font_object(doc, xref):
+    obj = doc.xref_object(xref, compressed=True)
+    return "/Type/Font" in obj.replace(" ", "") or "/Type /Font" in obj
+
+
+def invalid_font_entries(doc):
+    """폰트 리소스 딕셔너리에서 '딕셔너리가 아닌' 값을 찾는다.
+
+    Poppler는 폰트 리소스 값이 딕셔너리가 아니면
+    `font resource is not a dictionary` 경고를 낸다. 남은 문자열(null 포함)도 여기 해당한다.
+    """
+    bad = []
+    for x in font_dict_xrefs(doc):
+        for key in doc.xref_get_keys(x):
+            kind, val = doc.xref_get_key(x, key)
+            if kind == "xref":
+                num = int(val.split()[0])
+                if not is_font_object(doc, num):
+                    bad.append((x, key, kind, val))
+            else:
+                bad.append((x, key, kind, val))
+    return bad
+
+
+def streams_referencing(doc, name):
+    """페이지 내용 스트림과 폼 XObject에서 /name 사용을 찾는다."""
+    hits = []
+    pat = re.compile(r"/" + re.escape(name) + r"\b")
+    for page in doc:
+        if pat.search(page.read_contents().decode("latin-1")):
+            hits.append(("page", page.number + 1))
+        for xobj in page.get_xobjects():
+            xref = xobj[0]
+            if doc.xref_is_stream(xref):
+                if pat.search(doc.xref_stream(xref).decode("latin-1")):
+                    hits.append(("xobject", xref))
+    return hits
+
+
+def serialize_entries(doc, xref, drop):
+    parts = []
+    for key in doc.xref_get_keys(xref):
+        if key in drop:
+            continue
+        kind, val = doc.xref_get_key(xref, key)
+        if kind == "name":
+            val = "/" + val
+        elif kind == "string":
+            val = "(" + val.replace("\\", r"\\").replace("(", r"\(").replace(")", r"\)") + ")"
+        elif kind == "null":
+            continue
+        parts.append(f"/{key} {val}")
+    return "<< " + " ".join(parts) + " >>"
+
+
+def strip_helvetica(doc):
+    """미사용 Helvetica 리소스를 '키 삭제'로 완전히 제거한다.
+
+    이전 구현은 doc.xref_set_key(page.xref, "Resources/Font/F1", "null")을 썼는데,
+    페이지에서 간접 객체인 /Font 딕셔너리를 건드리면 PyMuPDF가
+    `/F1 (fitz: replace me!)` 문자열을 남긴다. 문자열도 null도 딕셔너리가 아니어서
+    Poppler 경고가 그대로 남았다(실제 A안 PDF에서 확인). 그래서
+    /Font 객체의 xref를 직접 잡아 키를 빼고 객체를 다시 쓴다.
+    """
+    removed_streams = 0
+    for page in doc:
+        c = stream_text(page)
+        if f"/{FONT_NAME} " in c:
+            c2 = re.sub(r"BT /" + FONT_NAME + r" [\d.]+ Tf [\d.]+ TL ET\n?", "", c)
             if c2 != c:
                 doc.update_stream(page.get_contents()[0], c2.encode("latin-1"))
-        # 페이지 리소스에서 미사용 F1 제거
-        for f in page.get_fonts(full=True):
-            if f[3] == "Helvetica" and f[4] == "F1":
-                try:
-                    doc.xref_set_key(page.xref, "Resources/Font/F1", "null")
-                    removed += 1
-                except Exception:
-                    pass
-    return removed
+                removed_streams += 1
+
+    # 내용에서 빈 텍스트 오브젝트를 지운 뒤에도 참조가 남아 있으면 리소스를 지우면 안 된다.
+    leftover = streams_referencing(doc, FONT_NAME)
+    if leftover:
+        raise ConversionError(
+            f"/{FONT_NAME} 참조가 내용 스트림에 남아 있어 폰트 리소스를 지울 수 없습니다: {leftover[:5]}")
+
+    removed_keys = 0
+    for x in font_dict_xrefs(doc):
+        drop = set()
+        for key in doc.xref_get_keys(x):
+            kind, val = doc.xref_get_key(x, key)
+            if key == FONT_NAME:
+                drop.add(key)
+            elif kind != "xref" or not is_font_object(doc, int(val.split()[0])):
+                # 이전 실행이 남긴 문자열·null 자리표시자까지 함께 청소(재실행 안전)
+                drop.add(key)
+        if drop:
+            doc.update_object(x, serialize_entries(doc, x, drop))
+            removed_keys += len(drop)
+
+    bad = invalid_font_entries(doc)
+    if bad:
+        raise ConversionError(f"폰트 리소스에 딕셔너리가 아닌 값이 남아 있습니다: {bad[:5]}")
+    return removed_streams, removed_keys
 
 
+# --- 본 변환 -------------------------------------------------------------
 PREVIEW_OLD = ("1.15 w\n1 J\n"
                "n 62 345 m 62 544.3333 l 62 561.127 102.1329 575 151.5 575 c 200.8671 575 241 561.127 241 544.3333 c 241 345 l\nS\n"
                ".95 w\n[1.3 3.5] 0 d\nn 62 345 m 241 345 l S")
@@ -145,50 +275,110 @@ PREVIEW_NEW = ("0.9 w\n0 J\n[4 3] 0 d\nn 54 337 195 246 re S\n[] 0 d\n1.0 w\n"
                "n 62 345 m 62 544.3333 l 62 561.127 102.1329 575 151.5 575 c 200.8671 575 241 561.127 241 544.3333 c 241 345 l S")
 
 
-def main():
-    src, dst = sys.argv[1], sys.argv[2]
-    book = int(sys.argv[sys.argv.index("--book") + 1]) if "--book" in sys.argv else 1
-    doc = pymupdf.open(src)
+def convert(doc, book):
     if len(doc) != 88:
         print(f"! 예상 88쪽, 실제 {len(doc)}쪽")
 
+    # 1) 절취선 — 한 쪽이라도 실패하면 전체를 중단한다.
     n_arch = 0
-    for pno in range(7, 86, 2):
-        page = doc[pno - 1]
-        c = page.read_contents().decode("latin-1")
+    failed = []
+    for pno in CUT_PAGES:
+        c = stream_text(doc[pno - 1])
         if OLD_ARCH not in c:
-            print(f"  ! p{pno}: 절취선 패턴 불일치")
+            failed.append(f"p{pno}: 곡선 아치 패턴 없음")
+            continue
+        if OLD_BASE not in c:
+            failed.append(f"p{pno}: 점선 밑변 패턴 없음")
             continue
         c = c.replace(OLD_ARCH, NEW_BLOCK)
         c = c.replace(OLD_BASE, "")
-        doc.update_stream(page.get_contents()[0], c.encode("latin-1"))
+        doc.update_stream(doc[pno - 1].get_contents()[0], c.encode("latin-1"))
         n_arch += 1
+    if failed:
+        raise ConversionError(
+            f"절취선 교체 실패 {len(failed)}쪽 / 40쪽 — 출력 PDF를 저장하지 않았습니다.\n  "
+            + "\n  ".join(failed))
+    if n_arch != EXPECTED_CUTS:
+        raise ConversionError(f"절취선 교체 {n_arch}쪽, 기대 {EXPECTED_CUTS}쪽 — 저장하지 않았습니다.")
     print(f"절취선 교체 {n_arch}쪽")
 
     if book == 2:
         page = doc[0]
-        c = page.read_contents().decode("latin-1")
-        if PREVIEW_OLD in c:
-            doc.update_stream(page.get_contents()[0], c.replace(PREVIEW_OLD, PREVIEW_NEW).encode("latin-1"))
-            print("p1 미리보기 카드도 직선 사각형으로 교체")
-        else:
-            print("! p1 미리보기 패턴 불일치")
+        c = stream_text(page)
+        if PREVIEW_OLD not in c:
+            raise ConversionError("2권 p1 미리보기 패턴 불일치 — 저장하지 않았습니다.")
+        doc.update_stream(page.get_contents()[0], c.replace(PREVIEW_OLD, PREVIEW_NEW).encode("latin-1"))
+        print("p1 미리보기 카드도 직선 사각형으로 교체")
 
+    # 2) 문구
+    missing_copy = []
     for pno, edits in BOOK_COPY.get(book, {}).items():
         for old, new, size in edits:
-            replace_text(doc, pno, old, new, size)
+            if not replace_text(doc, pno, old, new, size):
+                missing_copy.append(f"p{pno}: {old[:40]!r}")
+    if missing_copy:
+        raise ConversionError("문구 교체 실패 — 저장하지 않았습니다.\n  " + "\n  ".join(missing_copy))
 
     n_cut = 0
-    for pno in range(7, 86, 2):
+    for pno in CUT_PAGES:
         if replace_text(doc, pno, "Cut along the arch, sides and dotted base.",
                         CUT_COPY, 18, verbose=False):
             n_cut += 1
     print(f"절취 안내문 교체 {n_cut}쪽")
+    if n_cut != n_arch:
+        raise ConversionError(
+            f"안내문 교체 {n_cut}쪽이 절취선 교체 {n_arch}쪽과 다릅니다 — 저장하지 않았습니다.")
 
-    removed = strip_helvetica(doc)
-    print(f"Helvetica 리소스 정리 {removed}건")
+    # 3) 폰트 리소스
+    removed_streams, removed_keys = strip_helvetica(doc)
+    print(f"Helvetica 리소스 정리: 내용 스트림 {removed_streams}쪽, /Font 키 {removed_keys}개")
 
-    doc.save(dst, garbage=3, deflate=True)
+
+def verify_saved(path, book):
+    """저장된 파일을 다시 열어 이번에 고친 항목이 살아 있는지 확인한다."""
+    doc = pymupdf.open(path)
+    problems = []
+    if len(doc) != 88:
+        problems.append(f"쪽수 {len(doc)}")
+    bad = invalid_font_entries(doc)
+    if bad:
+        problems.append(f"딕셔너리 아닌 폰트 리소스 {len(bad)}건")
+    if streams_referencing(doc, FONT_NAME):
+        problems.append("내용에 /F1 참조 잔존")
+    rects = sum(stream_text(doc[pno - 1]).count("54 119 504 630 re") for pno in CUT_PAGES)
+    if rects != EXPECTED_CUTS:
+        problems.append(f"직선 절취선 {rects}/{EXPECTED_CUTS}")
+    old = sum(stream_text(doc[pno - 1]).count("n 54 119 m 54 665 l") for pno in CUT_PAGES)
+    if old:
+        problems.append(f"옛 곡선 아치 {old}")
+    txt = "".join(p.get_text() for p in doc)
+    if txt.count(CUT_COPY) != EXPECTED_CUTS:
+        problems.append(f"안내문 {txt.count(CUT_COPY)}/{EXPECTED_CUTS}")
+    doc.close()
+    return problems
+
+
+def main():
+    if len(sys.argv) < 3:
+        sys.exit("사용: python scripts/apply_a_plan_cut.py <in.pdf> <out.pdf> [--book 1|2]")
+    src, dst = sys.argv[1], sys.argv[2]
+    book = int(sys.argv[sys.argv.index("--book") + 1]) if "--book" in sys.argv else 1
+
+    doc = pymupdf.open(src)
+    try:
+        convert(doc, book)
+        doc.save(dst, garbage=3, deflate=True)
+    except ConversionError as e:
+        doc.close()
+        print(f"\n중단: {e}", file=sys.stderr)
+        sys.exit(2)
+    doc.close()
+
+    problems = verify_saved(dst, book)
+    if problems:
+        os.remove(dst)
+        print(f"\n검증 실패로 출력 파일을 지웠습니다: {problems}", file=sys.stderr)
+        sys.exit(3)
     print("saved", dst)
 
 
