@@ -7,13 +7,25 @@
   3) 40쪽 공통 절취 안내문을 Large Print(18pt) 문구로 교체
   4) 카드/봉투 어휘를 미니 아트프린트(액자·냉장고·가족 선물) 어휘로 교체
   5) 미사용 Helvetica(Type1, 미임베드) 리소스 정리
+  6) 2권 40쪽 색상칸: 하단 세 원 중심을 269.4 / 382.2 / 495pt로 옮기고
+     색 이름도 각 원 중심에 중앙 정렬 (문구 끝·원 사이 여백 약 82pt)
 
-안전장치 (2026-12-03 덱스 리뷰 반영)
+안전장치
+  - 입력 쪽수를 먼저 확인한다. 88쪽이 아니면 아무것도 쓰지 않고 종료(exit 2).
+  - 출력은 같은 디렉터리의 임시 파일에 저장하고, 전체 검증(쪽수·폰트 리소스·절취선
+    40쪽·안내문·색상칸)을 통과한 경우에만 os.replace()로 출력 경로를 원자적 교체한다.
+    실패하면 임시 파일만 지우고 기존 출력 파일은 절대 건드리지 않는다.
   - 40쪽 중 한 쪽이라도 절취선·아치 프레임 교체가 실패하면 ConversionError를 던지고
     출력 PDF를 저장하지 않는다. 부분 변환본이 '인쇄 준비 완료'처럼 보이는 일을 막는다.
   - /F1 폰트 리소스는 /Font 딕셔너리에서 키 자체를 지운다. 키를 null로 덮으면
     Poppler가 `font resource is not a dictionary` 경고를 내므로 금지.
-  - 저장 뒤 다시 열어 폰트 리소스·쪽수·절취선 개수를 재검사하고, 실패하면 출력 파일을 지운다.
+
+지원 입력
+  - 2026-12-03 제작된 88쪽 원본 내지(7~85 홀수쪽에 도안 40장, 하단 색상 원 3개).
+  - 이미 이 도구로 변환된 PDF도 받는다. 절취선·문구·색상칸은 해당 페이지가 이미
+    적용된 상태면 건너뛰므로 같은 입력을 다시 넣어도 결과가 달라지지 않는다(멱등).
+  - 일부만 교정된(절취선은 그대로인데 여백만 만진) 파일처럼 예상 패턴이 없는 입력은
+    조용히 넘기지 않고 실패로 끝낸다.
 
 사용: python scripts/apply_a_plan_cut.py <in.pdf> <out.pdf> [--book 1|2]
 
@@ -23,6 +35,7 @@
 import os
 import re
 import sys
+import tempfile
 
 try:
     import pymupdf
@@ -36,10 +49,12 @@ INSET = 20                              # 절취선과 액자 프레임 사이 �
 
 CUT_PAGES = list(range(7, 86, 2))       # 도안 40쪽
 EXPECTED_CUTS = len(CUT_PAGES)          # 40
+EXPECTED_PAGES = 88
 
 OLD_ARCH = ("1.15 w\n1 J\n"
             "n 54 119 m 54 665 l 54 711 167 749 306 749 c 445 749 558 711 558 665 c 558 119 l\nS")
 OLD_BASE = ".95 w\n[1.3 3.5] 0 d\nn 54 119 m 558 119 l S"
+
 
 def inset_path(x0=54, y0=119, x1=558, y1=749, d=INSET):
     """원 아치 경로를 사방 d pt 안쪽으로 축척해 같은 모양의 닫힌 경로를 만든다."""
@@ -54,12 +69,14 @@ def inset_path(x0=54, y0=119, x1=558, y1=749, d=INSET):
             f"{p[5][0]} {p[5][1]} {p[6][0]} {p[6][1]} {p[7][0]} {p[7][1]} c "
             f"{p[8][0]} {p[8][1]} l h")
 
+
 NEW_BLOCK = ("1.5 w\n0 J\n[7 5] 0 d\n"
              f"n {CUT['x']} {CUT['y']} {CUT['w']} {CUT['h']} re S\n"
              "[] 0 d\n0.9 w\n"
              f"n {inset_path()} S")
 
 CUT_COPY = "Cut along the dashed line."   # 40쪽 공통, 18pt
+NEW_RECT_MARK = f"{CUT['x']} {CUT['y']} {CUT['w']} {CUT['h']} re"
 
 BOOK_COPY = {
   1: {
@@ -91,9 +108,30 @@ BOOK_COPY = {
   },
 }
 
+# --- 2권 색상칸 ---------------------------------------------------------
+COLOR_TARGETS = (269.4, 382.2, 495.0)   # 원 중심 x (pt)
+COLOR_CY = 70.5                          # 원 중심 y
+COLOR_R = 15                             # 반지름
+COLOR_GAP = 82.0                         # 문구 끝~첫 원, 원 사이 목표 여백
+COLOR_GAP_TOL = 1.5                      # 검증 허용 오차
+COLOR_LABEL_Y = 740.62                   # 색 이름 span의 bbox y0
+COLOR_LABEL_SIZE = 14
+COLOR_CENTER_TOL = 0.3                   # 이름 중심 허용 오차
+
+# 반지름 15pt, 중심 y=70.5인 원 하나를 그리는 경로 블록 (베지어 4개)
+CIRCLE_PATH_RE = re.compile(
+    r"n\s*[\d.]+\s+70\.5\s+m\s*(?:[\d.]+\s+){6}c\s*"
+    r"(?:[\d.]+\s+){6}c\s*(?:[\d.]+\s+){6}c\s*(?:[\d.]+\s+){6}c\s*S")
+NUM_RE = re.compile(r"-?\d+(?:\.\d+)?")
+LABEL_TM_RE = re.compile(r"(1 0 0 1 )(-?\d+(?:\.\d+)?)( 40\.5 Tm)")
+
 
 class ConversionError(RuntimeError):
     """변환을 끝까지 적용할 수 없을 때. 출력 파일은 저장하지 않는다."""
+
+
+class SaveVerifyError(ConversionError):
+    """임시 파일 저장 뒤 검증에서 실패했을 때(exit 3). 출력 파일은 교체하지 않는다."""
 
 
 def stream_text(page):
@@ -111,7 +149,10 @@ def spans(page):
 
 
 def replace_text(doc, pno, old, new, size=None, verbose=True):
-    """한 줄 텍스트를 바꾸고, 가운데 정렬이 유지되도록 x를 보정한다."""
+    """한 줄 텍스트를 바꾸고, 가운데 정렬이 유지되도록 x를 보정한다.
+
+    이미 바뀐 문서(같은 문구가 이미 있음)는 호출부에서 걸러 낸다.
+    """
     page = doc[pno - 1]
     rects = page.search_for(old)
     if not rects:
@@ -274,23 +315,154 @@ def strip_helvetica(doc):
     return removed_streams, removed_keys
 
 
+# --- 2권 색상칸 ---------------------------------------------------------
+def _fmt(v):
+    s = f"{v:.5f}".rstrip("0").rstrip(".")
+    return "0" if s in ("", "-0") else s
+
+
+def shift_path_x(path, dx):
+    """원 경로 문자열에서 x좌표(짝수 번째 수)만 dx만큼 옮긴다."""
+    out, last, i = [], 0, 0
+    for m in NUM_RE.finditer(path):
+        out.append(path[last:m.start()])
+        tok = m.group(0)
+        if i % 2 == 0:
+            out.append(_fmt(float(tok) + dx))
+        else:
+            out.append(tok)
+        last, i = m.end(), i + 1
+    out.append(path[last:])
+    return "".join(out)
+
+
+def color_labels(page):
+    """하단 색 이름 span을 x 순서로 돌려준다."""
+    out = [s for s in spans(page)
+           if s["size"] == COLOR_LABEL_SIZE and abs(s["bbox"][1] - COLOR_LABEL_Y) < 4]
+    return sorted(out, key=lambda s: s["bbox"][0])
+
+
+def fix_color_row(doc, verbose=True):
+    """2권 40쪽 색상 원과 이름을 목표 좌표로 맞춘다. 이미 맞으면 아무것도 바꾸지 않는다."""
+    moved_pages, already_pages = 0, 0
+    for pno in CUT_PAGES:
+        page = doc[pno - 1]
+        c = stream_text(page)
+        ms = list(CIRCLE_PATH_RE.finditer(c))
+        if len(ms) != 3:
+            raise ConversionError(
+                f"p{pno}: 2권 색상 원이 {len(ms)}개입니다(기대 3개) — 저장하지 않았습니다.")
+        labels = color_labels(page)
+        if len(labels) != 3:
+            raise ConversionError(
+                f"p{pno}: 색 이름이 {len(labels)}개입니다(기대 3개) — 저장하지 않았습니다.")
+
+        edits = []
+        for i, m in enumerate(ms):
+            nums = NUM_RE.findall(m.group(0))
+            if len(nums) != 26:
+                raise ConversionError(
+                    f"p{pno}: 색상 원 {i+1} 경로 좌표가 {len(nums)}개입니다(기대 26개)")
+            cx = float(nums[6])          # 첫 베지어 종점 x = 원 중심
+            target = COLOR_TARGETS[i]
+            dx = target - cx
+
+            # 이름: 원래 중심에 맞춰져 있었으므로 같은 dx만큼 옮기면 중심이 유지된다.
+            seg_end = ms[i + 1].start() if i + 1 < len(ms) else len(c)
+            seg = c[m.end():seg_end]
+            lm = LABEL_TM_RE.search(seg)
+            if not lm:
+                raise ConversionError(f"p{pno}: 색 이름 텍스트 위치를 찾지 못했습니다(원 {i+1})")
+            cur_x = float(lm.group(2))
+
+            if abs(dx) < 0.05:
+                continue
+            edits.append((m.start(), m.end(), shift_path_x(m.group(0), dx)))
+            edits.append((m.end() + lm.start(2), m.end() + lm.end(2), _fmt(cur_x + dx)))
+
+        if not edits:
+            already_pages += 1
+            continue
+        for s, e, t in sorted(edits, reverse=True):
+            c = c[:s] + t + c[e:]
+        doc.update_stream(page.get_contents()[0], c.encode("latin-1"))
+        moved_pages += 1
+
+    if verbose:
+        print(f"2권 색상칸: {moved_pages}쪽 교정, {already_pages}쪽 이미 목표 좌표")
+
+
+def color_row_metrics(doc):
+    """색상칸 실측값(원 중심, 이름 중심, 여백)을 쪽별로 돌려준다."""
+    rows = []
+    for pno in CUT_PAGES:
+        page = doc[pno - 1]
+        c = stream_text(page)
+        ms = list(CIRCLE_PATH_RE.finditer(c))
+        centers = [float(NUM_RE.findall(m.group(0))[6]) for m in ms]
+        labels = color_labels(page)
+        name_centers = [(s["bbox"][0] + s["bbox"][2]) / 2 for s in labels]
+        try_txt = [s for s in spans(page) if s["text"].strip() == "Try your colors"]
+        text_end = try_txt[0]["bbox"][2] if try_txt else None
+        gaps = []
+        if len(centers) == 3 and text_end is not None:
+            gaps = [centers[0] - COLOR_R - text_end,
+                    centers[1] - COLOR_R - (centers[0] + COLOR_R),
+                    centers[2] - COLOR_R - (centers[1] + COLOR_R)]
+        rows.append(dict(page=pno, centers=centers, name_centers=name_centers,
+                         text_end=text_end, gaps=gaps,
+                         names=[s["text"] for s in labels]))
+    return rows
+
+
+def color_problems(doc):
+    problems = []
+    for row in color_row_metrics(doc):
+        pno = row["page"]
+        if len(row["centers"]) != 3:
+            problems.append(f"p{pno}: 색상 원 {len(row['centers'])}개")
+            continue
+        for i, (got, want) in enumerate(zip(row["centers"], COLOR_TARGETS)):
+            if abs(got - want) > 0.05:
+                problems.append(f"p{pno}: 원{i+1} 중심 {got:.2f} != {want}")
+        if len(row["name_centers"]) != 3:
+            problems.append(f"p{pno}: 색 이름 {len(row['name_centers'])}개")
+        else:
+            for i, (got, want) in enumerate(zip(row["name_centers"], COLOR_TARGETS)):
+                if abs(got - want) > COLOR_CENTER_TOL:
+                    problems.append(f"p{pno}: 이름{i+1} 중심 {got:.2f} != {want}")
+        if len(row["gaps"]) != 3:
+            problems.append(f"p{pno}: 여백 계산 불가")
+        else:
+            for i, g in enumerate(row["gaps"]):
+                if abs(g - COLOR_GAP) > COLOR_GAP_TOL:
+                    problems.append(f"p{pno}: 여백{i+1} {g:.2f}pt (목표 {COLOR_GAP:g}±{COLOR_GAP_TOL:g})")
+    return problems
+
+
 # --- 본 변환 -------------------------------------------------------------
 PREVIEW_OLD = ("1.15 w\n1 J\n"
                "n 62 345 m 62 544.3333 l 62 561.127 102.1329 575 151.5 575 c 200.8671 575 241 561.127 241 544.3333 c 241 345 l\nS\n"
                ".95 w\n[1.3 3.5] 0 d\nn 62 345 m 241 345 l S")
 PREVIEW_NEW = ("0.9 w\n0 J\n[4 3] 0 d\nn 54 337 195 246 re S\n[] 0 d\n1.0 w\n"
                "n 62 345 m 62 544.3333 l 62 561.127 102.1329 575 151.5 575 c 200.8671 575 241 561.127 241 544.3333 c 241 345 l S")
+PREVIEW_MARK = "n 54 337 195 246 re S"
 
 
 def convert(doc, book):
-    if len(doc) != 88:
-        print(f"! 예상 88쪽, 실제 {len(doc)}쪽")
+    if len(doc) != EXPECTED_PAGES:
+        raise ConversionError(
+            f"입력이 {len(doc)}쪽입니다. 이 도구는 {EXPECTED_PAGES}쪽 내지만 지원합니다 — "
+            "기존 출력 파일은 건드리지 않았습니다.")
 
-    # 1) 절취선 — 한 쪽이라도 실패하면 전체를 중단한다.
-    n_arch = 0
-    failed = []
+    # 1) 절취선 — 한 쪽이라도 실패하면 전체를 중단한다. 이미 적용된 쪽은 건너뛴다.
+    n_arch, n_done, failed = 0, 0, []
     for pno in CUT_PAGES:
         c = stream_text(doc[pno - 1])
+        if NEW_RECT_MARK in c:
+            n_done += 1
+            continue
         if OLD_ARCH not in c:
             failed.append(f"p{pno}: 곡선 아치 패턴 없음")
             continue
@@ -305,38 +477,56 @@ def convert(doc, book):
         raise ConversionError(
             f"절취선 교체 실패 {len(failed)}쪽 / 40쪽 — 출력 PDF를 저장하지 않았습니다.\n  "
             + "\n  ".join(failed))
-    if n_arch != EXPECTED_CUTS:
-        raise ConversionError(f"절취선 교체 {n_arch}쪽, 기대 {EXPECTED_CUTS}쪽 — 저장하지 않았습니다.")
-    print(f"절취선 교체 {n_arch}쪽")
+    if n_arch + n_done != EXPECTED_CUTS:
+        raise ConversionError(
+            f"절취선 교체 {n_arch}쪽 + 적용 완료 {n_done}쪽, 기대 {EXPECTED_CUTS}쪽 — 저장하지 않았습니다.")
+    print(f"절취선 교체 {n_arch}쪽" + (f" (이미 적용된 {n_done}쪽 유지)" if n_done else ""))
 
     if book == 2:
         page = doc[0]
         c = stream_text(page)
-        if PREVIEW_OLD not in c:
+        if PREVIEW_MARK in c:
+            print("p1 미리보기는 이미 직선 사각형")
+        elif PREVIEW_OLD in c:
+            doc.update_stream(page.get_contents()[0],
+                              c.replace(PREVIEW_OLD, PREVIEW_NEW).encode("latin-1"))
+            print("p1 미리보기 카드도 직선 사각형으로 교체")
+        else:
             raise ConversionError("2권 p1 미리보기 패턴 불일치 — 저장하지 않았습니다.")
-        doc.update_stream(page.get_contents()[0], c.replace(PREVIEW_OLD, PREVIEW_NEW).encode("latin-1"))
-        print("p1 미리보기 카드도 직선 사각형으로 교체")
 
-    # 2) 문구
+    # 2) 문구 — 이미 바뀐 문서는 건너뛴다(멱등).
     missing_copy = []
     for pno, edits in BOOK_COPY.get(book, {}).items():
         for old, new, size in edits:
-            if not replace_text(doc, pno, old, new, size):
+            if old in doc[pno - 1].get_text():
+                if not replace_text(doc, pno, old, new, size):
+                    missing_copy.append(f"p{pno}: {old[:40]!r}")
+            elif new in doc[pno - 1].get_text():
+                continue            # 이미 적용된 문서
+            else:
                 missing_copy.append(f"p{pno}: {old[:40]!r}")
     if missing_copy:
         raise ConversionError("문구 교체 실패 — 저장하지 않았습니다.\n  " + "\n  ".join(missing_copy))
 
+    old_cut = "Cut along the arch, sides and dotted base."
     n_cut = 0
     for pno in CUT_PAGES:
-        if replace_text(doc, pno, "Cut along the arch, sides and dotted base.",
-                        CUT_COPY, 18, verbose=False):
-            n_cut += 1
+        page = doc[pno - 1]
+        if old_cut in page.get_text():
+            if replace_text(doc, pno, old_cut, CUT_COPY, 18, verbose=False):
+                n_cut += 1
+        elif CUT_COPY in page.get_text():
+            n_cut += 1            # 이미 적용된 문서
     print(f"절취 안내문 교체 {n_cut}쪽")
-    if n_cut != n_arch:
+    if n_cut != n_arch + n_done:
         raise ConversionError(
-            f"안내문 교체 {n_cut}쪽이 절취선 교체 {n_arch}쪽과 다릅니다 — 저장하지 않았습니다.")
+            f"안내문 {n_cut}쪽이 절취선 {n_arch + n_done}쪽과 다릅니다 — 저장하지 않았습니다.")
 
-    # 3) 폰트 리소스
+    # 3) 2권 색상칸
+    if book == 2:
+        fix_color_row(doc)
+
+    # 4) 폰트 리소스
     removed_streams, removed_keys = strip_helvetica(doc)
     print(f"Helvetica 리소스 정리: 내용 스트림 {removed_streams}쪽, /Font 키 {removed_keys}개")
 
@@ -345,14 +535,14 @@ def verify_saved(path, book):
     """저장된 파일을 다시 열어 이번에 고친 항목이 살아 있는지 확인한다."""
     doc = pymupdf.open(path)
     problems = []
-    if len(doc) != 88:
+    if len(doc) != EXPECTED_PAGES:
         problems.append(f"쪽수 {len(doc)}")
     bad = invalid_font_entries(doc)
     if bad:
         problems.append(f"딕셔너리 아닌 폰트 리소스 {len(bad)}건")
     if streams_referencing(doc, FONT_NAME):
         problems.append("내용에 /F1 참조 잔존")
-    rects = sum(stream_text(doc[pno - 1]).count("54 119 504 630 re") for pno in CUT_PAGES)
+    rects = sum(stream_text(doc[pno - 1]).count(NEW_RECT_MARK) for pno in CUT_PAGES)
     if rects != EXPECTED_CUTS:
         problems.append(f"직선 절취선 {rects}/{EXPECTED_CUTS}")
     old = sum(stream_text(doc[pno - 1]).count("n 54 119 m 54 665 l") for pno in CUT_PAGES)
@@ -361,8 +551,24 @@ def verify_saved(path, book):
     txt = "".join(p.get_text() for p in doc)
     if txt.count(CUT_COPY) != EXPECTED_CUTS:
         problems.append(f"안내문 {txt.count(CUT_COPY)}/{EXPECTED_CUTS}")
+    if book == 2:
+        problems.extend(color_problems(doc))
     doc.close()
     return problems
+
+
+def print_color_report(doc):
+    rows = color_row_metrics(doc)
+    gaps = [g for r in rows for g in r["gaps"]]
+    if not gaps:
+        print("색상칸 실측: 없음")
+        return
+    print(f"색상칸 여백 실측(40쪽): 문구끝→원1 {min(r['gaps'][0] for r in rows):.2f}"
+          f"~{max(r['gaps'][0] for r in rows):.2f}pt, "
+          f"원1→원2 {min(r['gaps'][1] for r in rows):.2f}~{max(r['gaps'][1] for r in rows):.2f}pt, "
+          f"원2→원3 {min(r['gaps'][2] for r in rows):.2f}~{max(r['gaps'][2] for r in rows):.2f}pt")
+    centers = [c for r in rows for c in r["centers"]]
+    print(f"색상 원 중심 x: {min(centers):.2f}~{max(centers):.2f} (목표 269.4/382.2/495)")
 
 
 def main():
@@ -371,22 +577,48 @@ def main():
     src, dst = sys.argv[1], sys.argv[2]
     book = int(sys.argv[sys.argv.index("--book") + 1]) if "--book" in sys.argv else 1
 
-    doc = pymupdf.open(src)
+    if not os.path.isfile(src):
+        sys.exit(f"입력 파일이 없습니다: {src}")
+    outdir = os.path.dirname(os.path.abspath(dst))
+    if not os.path.isdir(outdir):
+        sys.exit(f"출력 디렉터리가 없습니다: {outdir}")
+
+    tmp = None
+    doc = None
     try:
+        doc = pymupdf.open(src)
         convert(doc, book)
-        doc.save(dst, garbage=3, deflate=True)
-    except ConversionError as e:
+        fd, tmp = tempfile.mkstemp(prefix=".a-plan-", suffix=".tmp", dir=outdir)
+        os.close(fd)
+        doc.save(tmp, garbage=3, deflate=True)
         doc.close()
+        doc = None
+
+        problems = verify_saved(tmp, book)
+        if problems:
+            raise SaveVerifyError("저장 뒤 검증 실패: " + ", ".join(problems))
+
+        os.replace(tmp, dst)     # 같은 디렉터리 안에서 원자적 교체
+        tmp = None
+    except SaveVerifyError as e:
+        print(f"\n중단: {e}", file=sys.stderr)
+        sys.exit(3)
+    except ConversionError as e:
         print(f"\n중단: {e}", file=sys.stderr)
         sys.exit(2)
-    doc.close()
+    except Exception as e:  # 저장·교체 단계의 예기치 못한 오류도 기존 파일을 지키고 임시만 지운다
+        print(f"\n중단(예외): {type(e).__name__}: {e}", file=sys.stderr)
+        sys.exit(2)
+    finally:
+        if doc is not None:
+            doc.close()
+        if tmp is not None and os.path.exists(tmp):
+            os.remove(tmp)
 
-    problems = verify_saved(dst, book)
-    if problems:
-        os.remove(dst)
-        print(f"\n검증 실패로 출력 파일을 지웠습니다: {problems}", file=sys.stderr)
-        sys.exit(3)
     print("saved", dst)
+    check = pymupdf.open(dst)
+    print_color_report(check)
+    check.close()
 
 
 if __name__ == "__main__":
