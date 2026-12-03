@@ -19,6 +19,10 @@
 
 ---
 
+## 협업 기록
+
+회의 안건과 기획서는 위의 `docs/` 분류에 둡니다. 여러 AI가 참여하는 작업은 다음 담당자가 배정과 검증 근거를 찾을 수 있도록, 회장이 모든 프로젝트에 지정한 Git 경로 `_work/`에 [공용 스킬표](../_work/SKILLS_SHARED.md), [협업 장부](../_work/COLLAB_LOG.md), 날짜별 담당 보고서도 남깁니다. [기존 회장 지시와 적용 범위](04-decisions/2026-12-03-codex-collaboration-record-paths.md)
+
 ## 파일명 규칙
 
 ```
