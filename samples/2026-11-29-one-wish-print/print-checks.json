@@ -1,0 +1,57 @@
+{
+  "interior": {
+    "pages": 88,
+    "unique_card_drawings": 40,
+    "blank_pages": 42,
+    "minimum_margin_inches": [
+      0.74,
+      0.587,
+      0.74,
+      0.52
+    ],
+    "unchanged_sample_folios": [
+      7,
+      47,
+      57
+    ],
+    "vector_card_pages": 40,
+    "sha256": "7bf537980daa64db92e9332f28066b75cab9a4d9b5eded8341c1db03092cf7bd",
+    "embedded_fonts_used": [
+      "DMSerifDisplay-Regular",
+      "Georgia",
+      "Georgia-Italic",
+      "Montserrat-Thin"
+    ],
+    "bytes": 1344779
+  },
+  "cover": {
+    "trim": "8.5 × 11 in",
+    "wrap_inches": [
+      17.448,
+      11.25
+    ],
+    "spine_inches": 0.198,
+    "bleed": 0.125,
+    "barcode_space_inches": [
+      2,
+      1.2
+    ],
+    "shop_placed_ppi": [
+      368.7,
+      381.1
+    ],
+    "front_motif": "white vector ribbon wreath",
+    "back_contains_cards": [
+      1,
+      20,
+      26
+    ],
+    "sha256": "2dacb663c9d59660dcff7efcb0efefe3b4ef46c3ebeb5ca7c684380a3c13f8ab",
+    "embedded_fonts_used": [
+      "DMSerifDisplay-Regular",
+      "Montserrat-Thin"
+    ],
+    "bytes": 19095080
+  },
+  "line_art_pngs": 40
+}
