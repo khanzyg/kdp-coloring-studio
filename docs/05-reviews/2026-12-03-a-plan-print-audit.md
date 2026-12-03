@@ -261,7 +261,7 @@ PR #12에 덱스가 [PR 코멘트](https://github.com/khanzyg/kdp-coloring-studi
 
 ## 시험 결과 [확인]
 
-검증 환경: pymupdf 1.28.2 · 두 권 원본(`pdfs/book1-interior.pdf`, `pdfs/book2-interior.pdf`) 재변환 · Poppler `pdftotext` 26.06.0.
+검증 환경: PyMuPDF 1.28.6(MuPDF 1.28.6) · 두 권 원본(`pdfs/book1-interior.pdf`, `pdfs/book2-interior.pdf`) 재변환 · Poppler `pdftotext` 26.06.0.
 
 | 시험 | 결과 |
 |---|---|
