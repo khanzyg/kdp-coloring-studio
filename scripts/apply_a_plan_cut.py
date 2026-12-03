@@ -178,16 +178,21 @@ def invalid_font_entries(doc):
 
     Poppler는 폰트 리소스 값이 딕셔너리가 아니면
     `font resource is not a dictionary` 경고를 낸다. 남은 문자열(null 포함)도 여기 해당한다.
+    직접 쓴 딕셔너리(kind == 'dict')는 정상 폰트로 본다.
     """
     bad = []
     for x in font_dict_xrefs(doc):
         for key in doc.xref_get_keys(x):
             kind, val = doc.xref_get_key(x, key)
-            if kind == "xref":
-                num = int(val.split()[0])
-                if not is_font_object(doc, num):
+            if kind == "dict":
+                continue
+            if kind != "xref":
+                bad.append((x, key, kind, val))
+                continue
+            try:
+                if not is_font_object(doc, int(val.split()[0])):
                     bad.append((x, key, kind, val))
-            else:
+            except (ValueError, IndexError):
                 bad.append((x, key, kind, val))
     return bad
 
@@ -254,8 +259,10 @@ def strip_helvetica(doc):
             kind, val = doc.xref_get_key(x, key)
             if key == FONT_NAME:
                 drop.add(key)
-            elif kind != "xref" or not is_font_object(doc, int(val.split()[0])):
-                # 이전 실행이 남긴 문자열·null 자리표시자까지 함께 청소(재실행 안전)
+            elif kind in ("string", "null"):
+                # 이전 실행이 남긴 'fitz: replace me!' 자리표시자
+                drop.add(key)
+            elif kind == "xref" and not is_font_object(doc, int(val.split()[0])):
                 drop.add(key)
         if drop:
             doc.update_object(x, serialize_entries(doc, x, drop))
