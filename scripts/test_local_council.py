@@ -18,6 +18,8 @@
 
   2) 그록은 `-p "{prompt}"` 대신 `--prompt-file` 로 프롬프트를 넘긴다(윈도우 argv 잘림 방지).
      더미 grok 으로 argv·환경변수·파일 내용을 확인하고, 미인증/타임아웃 안내도 고정한다.
+     회의 실행에서는 Claude/Cursor 호환 스킬·훅 스캐너 4종이 0으로 꺼져야 하고(400여 개 스킬·
+     plugin/ecc 훅 로딩으로 헤드리스가 멈추던 문제), 모델·추론 강도는 낮추지 않아야 한다.
 
 실행
   python scripts/test_local_council.py -v
@@ -101,6 +103,11 @@ if log:
         fh.write(json.dumps(args, ensure_ascii=False))
     with open(log + ".env", "w", encoding="utf-8") as fh:
         fh.write(os.environ.get("GROK_DISABLE_AUTOUPDATER", "unset"))
+    with open(log + ".envs", "w", encoding="utf-8") as fh:
+        json.dump({key: os.environ.get(key, "unset") for key in (
+            "GROK_CLAUDE_SKILLS_ENABLED", "GROK_CLAUDE_HOOKS_ENABLED",
+            "GROK_CURSOR_SKILLS_ENABLED", "GROK_CURSOR_HOOKS_ENABLED")},
+            fh, ensure_ascii=False)
 prompt = ""
 if "--prompt-file" in args:
     with open(args[args.index("--prompt-file") + 1], encoding="utf-8") as fh:
@@ -122,7 +129,9 @@ sys.exit(2)
 class FakeCliCase(unittest.TestCase):
     """PATH 앞머리에 더미 실행 파일을 두는 공통 준비."""
 
-    ENV_KEYS = ("GEMINI_CLI_TRUST_WORKSPACE", "GROK_DISABLE_AUTOUPDATER", "FAKE_LOG")
+    ENV_KEYS = ("GEMINI_CLI_TRUST_WORKSPACE", "GROK_DISABLE_AUTOUPDATER",
+                "GROK_CLAUDE_SKILLS_ENABLED", "GROK_CLAUDE_HOOKS_ENABLED",
+                "GROK_CURSOR_SKILLS_ENABLED", "GROK_CURSOR_HOOKS_ENABLED", "FAKE_LOG")
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="council-fake-"))
@@ -361,6 +370,42 @@ class GrokPromptFileTest(FakeCliCase):
         self.assertIn("--no-auto-update", args)
         self.assertIn("--always-approve", args)
         self.assertEqual(self.read_log(".env"), "1", "GROK_DISABLE_AUTOUPDATER=1 이 필요합니다")
+
+    SCANNER_VARS = ("GROK_CLAUDE_SKILLS_ENABLED", "GROK_CLAUDE_HOOKS_ENABLED",
+                    "GROK_CURSOR_SKILLS_ENABLED", "GROK_CURSOR_HOOKS_ENABLED")
+
+    def test_preset_disables_skill_and_hook_scanners(self) -> None:
+        env = local_council.CLI_PRESETS["grok"]["env"]
+        for key in self.SCANNER_VARS:
+            self.assertEqual(env.get(key), "0", f"{key}=0 이 프리셋에 있어야 합니다")
+        self.assertEqual(env.get("GROK_DISABLE_AUTOUPDATER"), "1")
+
+    def test_run_passes_scanner_vars_as_zero(self) -> None:
+        prompt_file = self.tmp / "prompt.md"
+        prompt_file.write_text(self.PROMPT, encoding="utf-8")
+        res = local_council.run_one("grok", local_council.CLI_PRESETS["grok"],
+                                    self.PROMPT, str(prompt_file), 30, cwd=self.tmp)
+        self.assertEqual(res["status"], "ok", res["error"])
+        envs = local_council.json.loads(self.read_log(".envs"))
+        for key in self.SCANNER_VARS:
+            self.assertEqual(envs.get(key), "0", f"{key}=0 이 grok 실행 환경에 전달돼야 합니다")
+
+    def test_user_env_value_wins_for_scanners(self) -> None:
+        os.environ["GROK_CLAUDE_SKILLS_ENABLED"] = "1"
+        prompt_file = self.tmp / "prompt.md"
+        prompt_file.write_text(self.PROMPT, encoding="utf-8")
+        local_council.run_one("grok", local_council.CLI_PRESETS["grok"],
+                              self.PROMPT, str(prompt_file), 30, cwd=self.tmp)
+        envs = local_council.json.loads(self.read_log(".envs"))
+        self.assertEqual(envs.get("GROK_CLAUDE_SKILLS_ENABLED"), "1",
+                         "사용자가 직접 정한 값은 덮어쓰지 않는다(setdefault)")
+
+    def test_model_and_effort_untouched(self) -> None:
+        cmd = local_council.CLI_PRESETS["grok"]["cmd"]
+        for flag in ("-m", "--model", "--effort", "--reasoning-effort"):
+            self.assertNotIn(flag, cmd, "Grok 4.7 (high) 를 낮추는 플래그는 넣지 않는다")
+        self.assertNotIn("GROK_DEFAULT_MODEL", local_council.CLI_PRESETS["grok"]["env"],
+                         "모델은 사용자 설정(4.7 high)을 그대로 둔다")
 
     def test_auth_failure_shows_grok_login_hint(self) -> None:
         self.install("grok", FAKE_GROK_NO_AUTH)
