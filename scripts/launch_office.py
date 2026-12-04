@@ -59,6 +59,11 @@ import webbrowser
 from pathlib import Path
 from typing import Callable, Optional, Tuple
 
+if __package__:
+    from .office_permissions import restrict_to_owner
+else:
+    from office_permissions import restrict_to_owner
+
 LAUNCHER_VERSION = "1.4.0"
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -319,7 +324,7 @@ def load_ngrok_config(root: Optional[Path] = None) -> dict:
 
     if source == "file":
         try:  # authtoken 이 든 파일이다 — 손으로 만들었어도 0600 으로 조인다
-            os.chmod(path, 0o600)
+            restrict_to_owner(path)
         except OSError:
             pass
 

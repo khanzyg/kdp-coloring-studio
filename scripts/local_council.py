@@ -94,7 +94,8 @@ CLI를 비대화형(headless) 모드로 **동시에** 호출하고, 네 답변�
   MCP 가 0개인 임시 프로필에 기존 구독 로그인(`auth.json`)만 재사용했을 때는 2.76초 만에 답이 왔다.
   그래서 grok 을 띄울 때 사용자가 `GROK_HOME` 을 직접 정하지 않았다면:
     · 원본(`GROK_HOME` 또는 `~/.grok`)에서 `auth.json` 하나만 임시 디렉터리로 복사하고
-    · 그 임시 디렉터리를 `GROK_HOME` 으로 준다 (mcp·plugins·hooks·config.toml·skills 는 절대 복사 안 함)
+    · 자식의 HOME·USERPROFILE은 빈 임시 프로필, GROK_HOME은 그 안의 .grok을 쓴다.
+      원래 작업 폴더는 유지한다. 사용자 훅·플러그인·MCP 설정은 복사하지 않는다.
     · 회의가 끝나면(finally) 임시 디렉터리를 지운다. 사용자의 `~/.grok` 은 읽기만 한다.
   `auth.json` 이 없으면(Windows 자격 증명 관리자 등 다른 저장소를 쓰는 경우) 실패시키지 않고
   예전처럼 기본 `GROK_HOME` 으로 진행한다.
@@ -130,6 +131,8 @@ KST = timezone(timedelta(hours=9))
 # ---------------------------------------------------------------- CLI 프리셋
 # cmd: 실행할 명령. 첫 항목이 바이너리 이름(shutil.which 로 찾는다).
 # version: 버전 확인용 인자. timeout: 초 단위.
+GROK_MODEL = "grok-4.7"
+GROK_EFFORT = "high"
 CLI_PRESETS: dict[str, dict] = {
     "codex": {
         "label": "코덱스",
@@ -187,7 +190,7 @@ CLI_PRESETS: dict[str, dict] = {
         #  · 모델·추론 강도는 사용자 설정 그대로(Grok 4.7 high)를 명시해 고정한다 —
         #    PC 실측에서 cached_token 0원 구독으로 2.7초 만에 붙은 명령어 그대로.
         "cmd": ["grok", "--no-auto-update", "agent", "--always-approve",
-                "--model", "grok-4.7", "--reasoning-effort", "high", "stdio"],
+                "--model", GROK_MODEL, "--reasoning-effort", GROK_EFFORT, "stdio"],
         "protocol": "acp_stdio",
         # 격리 GROK_HOME: auth.json 만 복사한 임시 홈에서 돈다 — ~/.grok 의 MCP·플러그인·훅
         # 때문에 session/prompt 가 멈추던 문제(AuthRequired → Transport channel closed) 차단.
@@ -241,8 +244,7 @@ AGY_AUTH_HINT = ("제미나이(Antigravity) 인증이 없습니다 — PC 터미
                  "구글 로그인을 마친 뒤 다시 시도하세요(헤드리스는 캐시된 자격증명을 씁니다).")
 GEMINI_AUTH_HINT = ("제미나이 인증이 없습니다 — PC 터미널에서 `gemini`를 한 번 실행해 "
                     "구글 로그인을 마친 뒤 다시 시도하세요.")
-GROK_AUTH_HINT = ("그록 인증이 필요합니다 — PC 터미널에서 `grok login` 을 실행하거나 "
-                  "`XAI_API_KEY` 를 설정한 뒤 다시 시도하세요.")
+GROK_AUTH_HINT = "그록 구독 로그인이 필요합니다 — PC 터미널에서 `grok login` 후 다시 시도하세요."
 
 
 def effective_spec(spec: dict) -> tuple[dict, str]:
@@ -408,6 +410,7 @@ class AcpError(RuntimeError):
 
     def __init__(self, step: str, message: str, *, timeout: bool = False):
         self.step = step
+        self.detail = message
         self.timeout = timeout
         super().__init__(f"step={step} · {message}")
 
@@ -678,6 +681,12 @@ def acp_stdio_converse(argv: list[str], prompt: str, work_dir: Path | str, timeo
         session_id = session.get("sessionId") or session.get("session_id")
         if not session_id:
             raise AcpError("session/new", "sessionId 를 받지 못했습니다" + client.tail_note())
+        options = {item.get("id"): item.get("currentValue")
+                   for item in (session.get("configOptions") or []) if isinstance(item, dict)}
+        reported_model = (session.get("models") or {}).get("currentModelId")
+        if (options.get("model") != GROK_MODEL or options.get("reasoning_effort") != GROK_EFFORT
+                or (reported_model and reported_model != GROK_MODEL)):
+            raise AcpError("session/new", f"세션에서 {GROK_MODEL} / {GROK_EFFORT} 설정을 확인하지 못했습니다.")
 
         def on_update(msg: dict) -> None:
             params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
@@ -691,13 +700,20 @@ def acp_stdio_converse(argv: list[str], prompt: str, work_dir: Path | str, timeo
             if text:
                 chunks.append(text)
 
-        result = client.request(
-            "session/prompt",
-            {"sessionId": session_id,
-             "prompt": [{"type": "text", "text": prompt}]},
-            "session/prompt",
-            hard_deadline,
-            on_notification=on_update)
+        try:
+            result = client.request(
+                "session/prompt",
+                {"sessionId": session_id,
+                 "prompt": [{"type": "text", "text": prompt}]},
+                "session/prompt",
+                hard_deadline,
+                on_notification=on_update)
+        except AcpError as exc:
+            if not exc.timeout:
+                raise
+            received = sum(map(len, chunks))
+            raise AcpError(exc.step, f"{exc.detail} · 본문 {received}자 수신, 최종 응답 미수신",
+                           timeout=True) from exc
         stop = str(result.get("stopReason") or "").lower()
         if stop in ("refusal", "cancelled"):
             raise AcpError("session/prompt",
@@ -714,7 +730,9 @@ SLACK_DEFAULT_CHANNEL = "C0CMQNUPLBW"  # #kdp-coloring-council
 DEFAULT_ROLE = "당신은 이 프로젝트를 함께 만드는 팀의 시니어 검토자입니다."
 DEFAULT_RULES = """\
 아래 [안건]과 [참고 자료]만 근거로 판단하고, 없는 사실은 '확인 필요'라고 적으세요.
-답변 규칙:
+안건에서 답변 문구·길이·항목 수를 지정하면 그대로 답하고 끝내세요. 예를 들어 한 줄만
+요청한 안건에는 근거·위험·다음 행동을 덧붙이지 않습니다.
+별도 형식 지정이 없는 검토 안건의 기본 답변 규칙:
 - 한국어로, 900단어 이내.
 - 첫 3줄에 '결론'을 쓴다. 통과/보류/반려처럼 판단이 있으면 명확히 쓴다.
 - 그다음 '근거'는 자료의 어느 부분에서 나왔는지 표시한다.
@@ -852,6 +870,11 @@ def copy_grok_auth_only(source: Path, target: Path) -> list[str]:
     return copied
 
 
+def grok_subscription_env(base_env: dict | None) -> dict:
+    source = os.environ if base_env is None else base_env
+    return {name: value for name, value in source.items() if name.upper() != "XAI_API_KEY"}
+
+
 @contextlib.contextmanager
 def grok_isolated_home(base_env: dict | None = None):
     """그록 실행용 격리 `GROK_HOME` 을 (env, info) 로 내준다.
@@ -861,7 +884,7 @@ def grok_isolated_home(base_env: dict | None = None):
     · 있으면 `auth.json` 만 복사한 임시 디렉터리를 `GROK_HOME` 으로 넣고, 끝나면(finally)
       그 디렉터리를 지운다. 사용자의 `~/.grok` 은 읽기만 한다.
     """
-    env = dict(base_env) if base_env is not None else os.environ.copy()
+    env = grok_subscription_env(base_env)
     if (env.get(GROK_HOME_ENV) or "").strip():
         yield env, {"isolated": False, "reason": "user_env", "path": env[GROK_HOME_ENV]}
         return
@@ -873,9 +896,14 @@ def grok_isolated_home(base_env: dict | None = None):
 
     tmp = tempfile.TemporaryDirectory(prefix=ACP_GROK_HOME_PREFIX)
     try:
-        copied = copy_grok_auth_only(source, Path(tmp.name))
-        env[GROK_HOME_ENV] = tmp.name
-        yield env, {"isolated": True, "reason": "auth_only", "path": tmp.name,
+        # Grok 1.0.100 also discovers compatible plugins/hooks via the OS user
+        # profile. GROK_HOME alone still loads them at session/prompt time.
+        profile = Path(tmp.name)
+        grok_home = profile / ".grok"
+        grok_home.mkdir()
+        copied = copy_grok_auth_only(source, grok_home)
+        env.update(HOME=str(profile), USERPROFILE=str(profile), GROK_HOME=str(grok_home))
+        yield env, {"isolated": True, "reason": "auth_only", "path": str(grok_home),
                    "copied": copied}
     finally:
         try:
@@ -950,7 +978,8 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
                     res["grok_home"] = {k: home[k] for k in ("isolated", "reason")}
                     text, tail = acp_stdio_converse(argv, prompt, work_dir, timeout, env)
             else:
-                text, tail = acp_stdio_converse(argv, prompt, work_dir, timeout, preset_env(eff))
+                text, tail = acp_stdio_converse(argv, prompt, work_dir, timeout,
+                                                grok_subscription_env(preset_env(eff)))
             res["output"] = text
             if not text:
                 res["status"] = "empty"

@@ -45,20 +45,22 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import local_council  # noqa: E402
+from office_test_support import use_fixture_commands
 
 PYTHON = "@PYTHON@"
 
-FAKE_GEMINI = """#!/bin/sh
-echo "ARGV:$*"
-echo "TRUST:${GEMINI_CLI_TRUST_WORKSPACE:-unset}"
-printf 'STDIN:'
-cat
+FAKE_GEMINI = """#!@PYTHON@
+import os, sys
+print("ARGV:" + " ".join(sys.argv[1:]))
+print("TRUST:" + os.environ.get("GEMINI_CLI_TRUST_WORKSPACE", "unset"))
+print("STDIN:" + sys.stdin.read(), end="")
 """
 
 # stdin 의 user 이벤트를 읽어 프롬프트를 그대로 result.response 로 돌려준다.
@@ -186,9 +188,16 @@ while True:
         send({"jsonrpc": "2.0", "id": rid, "result": None})
     elif method == "session/new":
         note(".session", json.dumps(params, ensure_ascii=False))
-        send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": session}})
+        options = [{"id": "model", "currentValue": "grok-4.7"},
+                   {"id": "reasoning_effort", "currentValue": "low" if mode == "wrong_effort" else "high"}]
+        send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": session, "configOptions": options}})
     elif method == "session/prompt":
         note(".prompt", json.dumps(params, ensure_ascii=False))
+        if mode == "hang_after_text":
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session,
+                  "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ABC"}}}})
+            sys.stdin.read()
+            break
         if mode == "hang_prompt":
             sys.stderr.write("waiting on model stream\n")
             sys.stderr.flush()
@@ -253,6 +262,11 @@ class FakeCliCase(unittest.TestCase):
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="council-fake-"))
+        use_fixture_commands(self, self.tmp, ("agy", "gemini", "grok", "claude", "codex"))
+        # A fake Grok must never read or log the developer's subscription credentials.
+        profile = mock.patch.dict(os.environ, {"HOME": str(self.tmp), "USERPROFILE": str(self.tmp)})
+        profile.start()
+        self.addCleanup(profile.stop)
         self.old_path = os.environ.get("PATH", "")
         self.old_env = {key: os.environ.get(key) for key in self.ENV_KEYS}
         for key in self.ENV_KEYS:
@@ -278,7 +292,6 @@ class FakeCliCase(unittest.TestCase):
         return path.read_text(encoding="utf-8") if path.is_file() else ""
 
 
-@unittest.skipIf(os.name == "nt", "더미 실행 파일은 POSIX 스크립트입니다(윈도우 실기는 --check 로)")
 class AgyRoundTripTest(FakeCliCase):
     PROMPT = ("[프로젝트]\nPC 사무실\n\n[안건]\n표지 카피 3안 & 100% 비교\n" + ("가나다라마바사\n" * 900))
 
@@ -328,7 +341,6 @@ class AgyRoundTripTest(FakeCliCase):
         self.assertTrue(path.endswith("agy"))
 
 
-@unittest.skipIf(os.name == "nt", "더미 실행 파일은 POSIX 스크립트입니다(윈도우 실기는 --check 로)")
 class AgyAuthHintTest(FakeCliCase):
     def test_authentication_required_gets_login_hint(self) -> None:
         self.install("agy", FAKE_AGY_NO_AUTH)
@@ -387,7 +399,6 @@ class StreamJsonParseTest(unittest.TestCase):
         self.assertEqual(local_council.stream_result_error(raw), "boom")
 
 
-@unittest.skipIf(os.name == "nt", "더미 셔틀은 POSIX 셸 스크립트입니다(윈도우 실기는 --check 로)")
 class GeminiFallbackTest(FakeCliCase):
     def setUp(self) -> None:
         super().setUp()
@@ -453,7 +464,6 @@ class MissingCliTest(FakeCliCase):
         self.assertIn("gemini", res["error"])
 
 
-@unittest.skipIf(os.name == "nt", "더미 실행 파일은 POSIX 스크립트입니다(윈도우 실기는 --check 로)")
 class GrokAcpStdioTest(FakeCliCase):
     """그록 ACP(agent stdio) 왕복 — initialize → authenticate → session/new → session/prompt."""
 
@@ -552,6 +562,20 @@ class GrokAcpStdioTest(FakeCliCase):
         self.assertEqual(prompt.get("sessionId"), "fake-session-1")
         self.assertEqual(prompt.get("prompt"), [{"type": "text", "text": self.PROMPT}],
                          "프롬프트는 원문 그대로 한 덩이 텍스트로 가야 합니다")
+
+    def test_session_must_confirm_requested_effort_before_prompt(self) -> None:
+        os.environ["FAKE_ACP_MODE"] = "wrong_effort"
+        res = self.run_grok()
+        self.assertEqual(res["status"], "error")
+        self.assertEqual(res["acp_step"], "session/new")
+        self.assertNotIn("session/prompt", [m.get("method") for m in self.rpc_messages()])
+
+    def test_partial_text_on_timeout_is_diagnostic_only(self) -> None:
+        os.environ["FAKE_ACP_MODE"] = "hang_after_text"
+        res = self.run_grok(timeout=2)
+        self.assertEqual(res["status"], "timeout")
+        self.assertEqual(res["output"], "")
+        self.assertIn("3자 수신", res["error"])
 
     def test_env_vars_reach_the_process(self) -> None:
         res = self.run_grok()
@@ -694,12 +718,27 @@ class GrokIsolatedHomeTest(FakeCliCase):
         self.assertEqual(res["status"], "ok", res["error"])
         home = self.child_home()
         self.assertNotEqual(home["path"], str(self.grok_dir), "원본 ~/.grok 을 그대로 쓰면 안 됩니다")
-        self.assertTrue(Path(home["path"]).name.startswith(local_council.ACP_GROK_HOME_PREFIX))
+        self.assertTrue(Path(home["path"]).parent.name.startswith(local_council.ACP_GROK_HOME_PREFIX))
         self.assertEqual(home["entries"], ["auth.json"],
                          "격리 홈에는 auth.json 만 있어야 합니다")
         self.assertEqual(home["auth"], '{"token": "cached-token-0won"}',
                          "구독 로그인(auth.json) 내용이 그대로 복사돼야 합니다")
         self.assertEqual(res["grok_home"], {"isolated": True, "reason": "auth_only"})
+
+    def test_compatibility_profile_is_disposable_and_subscription_only(self) -> None:
+        self.write_source_home()
+        base = {**os.environ, "XAI_API_KEY": "fixture-only", "xai_api_key": "fixture-lowercase"}
+        with local_council.grok_isolated_home(base) as (env, info):
+            self.assertTrue(info["isolated"])
+            profile = Path(env["USERPROFILE"])
+            self.assertNotEqual(profile, self.home)
+            self.assertEqual(Path(env["HOME"]), profile)
+            self.assertTrue(profile.is_dir())
+            self.assertNotIn("XAI_API_KEY", env)
+            self.assertNotIn("xai_api_key", env)
+            self.assertTrue((Path(env["GROK_HOME"]) / "auth.json").is_file())
+        self.assertFalse(profile.exists())
+        self.assertEqual(base["USERPROFILE"], str(self.home))
 
     def test_mcp_plugins_hooks_config_skills_are_not_copied(self) -> None:
         self.write_source_home()

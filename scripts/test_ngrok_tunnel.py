@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """test_ngrok_tunnel.py — ngrok 무료 고정 도메인 우선 + cloudflared 실패 시 `ssh -R` 폴백 테스트.
 
-인터넷 없이 돈다. ngrok/cloudflared/ssh 대신 임시 폴더의 더미 셸 스크립트를 쓴다(POSIX).
+인터넷 없이 돈다. ngrok/cloudflared/ssh는 임시 폴더의 파이썬 프로그램으로 대체한다.
 
 검사하는 것
   · `.office_ngrok.json` 을 읽고, 환경변수(NGROK_DOMAIN·NGROK_AUTHTOKEN)가 파일보다 우선한다
@@ -22,9 +22,7 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import shutil
-import stat
 import sys
 import tempfile
 import threading
@@ -41,6 +39,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import launch_office  # noqa: E402
 import pc_office_server  # noqa: E402
+from office_test_support import assert_private_file, use_fixture_commands
 
 
 class TempDirTest(unittest.TestCase):
@@ -64,11 +63,11 @@ class TempDirTest(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def fake_exe(self, name: str, lines: list, sleep_seconds: float = 30.0) -> str:
-        """주어진 줄을 찍고 잠드는 더미 실행 파일(POSIX 셸 스크립트)."""
+        """주어진 줄을 출력하고 지정한 시간 동안 대기하는 실행 파일."""
         path = self.tmp / name
-        body = "#!/bin/sh\n" + "".join(f"echo {shlex.quote(line)}\n" for line in lines)
-        if sleep_seconds:
-            body += f"sleep {sleep_seconds}\n"
+        body = (f"#!{sys.executable}\nimport time\n"
+                f"for line in {lines!r}: print(line, flush=True)\n"
+                f"time.sleep({sleep_seconds!r})\n")
         path.write_text(body, encoding="utf-8")
         path.chmod(0o755)
         return str(path)
@@ -119,7 +118,7 @@ class NgrokConfigReadTests(TempDirTest):
         path = self.write_config({"domain": "a.ngrok-free.app", "authtoken": "tok"})
         path.chmod(0o644)
         launch_office.load_ngrok_config(self.tmp)
-        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        assert_private_file(self, path)
 
     def test_garbage_domain_is_rejected(self) -> None:
         for raw in ("", "   ", "not a domain", "https://", "localhost", "a/b", "한글.도메인"):
@@ -159,8 +158,11 @@ class TunnelCommandTests(unittest.TestCase):
 # --------------------------------------------------------------------- 실제 프로세스(더미)
 
 
-@unittest.skipIf(os.name == "nt", "더미 실행 파일은 POSIX 셸 스크립트입니다")
 class TunnelProcessTests(TempDirTest):
+    def setUp(self) -> None:
+        super().setUp()
+        use_fixture_commands(self, self.tmp, ("cloudflared", "ngrok", "ssh"))
+
     def test_ngrok_tunnel_url_is_detected(self) -> None:
         exe = self.fake_exe("ngrok", [
             't=2026-12-04T15:00:00+0900 lvl=info msg="starting tunnel"',
@@ -228,7 +230,9 @@ class TunnelProcessTests(TempDirTest):
         self.assertEqual(url, "https://abc123def456.lhr.life")
 
     def test_ssh_missing_binary(self) -> None:
-        self.assertEqual(launch_office.start_ssh_tunnel(8765, ssh_path="")[2], "no_ssh")
+        with mock.patch.object(shutil, "which", return_value=None):
+            self.assertEqual(launch_office.start_ssh_tunnel(8765, log_path=self.tmp / "log")[2],
+                             "no_ssh")
 
 
 # --------------------------------------------------------------------- 터널 선택 순서
@@ -330,8 +334,7 @@ class NgrokConfigSaveTests(TempDirTest):
         self.assertEqual(result["domain"], "mungchi.ngrok-free.app")
         path = self.tmp / pc_office_server.NGROK_FILE_NAME
         self.assertTrue(path.is_file())
-        mode = stat.S_IMODE(os.stat(path).st_mode)
-        self.assertEqual(mode, 0o600, oct(mode))
+        assert_private_file(self, path)
         data = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(data, {"domain": "mungchi.ngrok-free.app", "authtoken": "tok_1"})
         # 응답에는 토큰 값이 그대로 담기지 않는다

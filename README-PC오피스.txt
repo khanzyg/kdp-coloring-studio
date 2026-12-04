@@ -108,9 +108,10 @@ Q. 제미나이가 'not running in a trusted directory' 로 실패했다 → 새
    실행합니다. 그래도 실패하면 PC에서:  gemini --skip-trust -p "ping"
 Q. 제미나이가 'authentication required' 로 실패했다 → PC 터미널에서 `agy`를 한 번 실행해
    구글 로그인을 마칩니다(헤드리스는 캐시된 자격증명을 씁니다).
-Q. 그록이 응답이 없다 → 그 PC 터미널에서 `grok login` 을 한 번 실행합니다(회의는 이 로그인을
-   cached_token 으로 써서 요금이 안 나갑니다). 회의는 `grok agent --always-approve
-   --no-auto-update stdio`(ACP)로 돌고, 오류에는 멈춘 단계(step=…)가 찍힙니다.
+Q. 그록이 응답이 없다 → 인증 단계에서 멈추면 PC 터미널에서 `grok login`으로 구독 로그인을 확인하세요.
+   회의는 cached_token으로 접속해 Grok 4.7과 high를 확인한 뒤 안건을 보냅니다. 기본 설정에서는
+   임시 사용자 프로필로 실행합니다. session/prompt 시간 초과에는 완료 전 받은 본문 글자 수도 표시됩니다.
+   이미 열려 있는 사무실에는 서버를 다시 시작할 때 새 코드가 적용됩니다.
 
 
 [ 폴더 구성 ]
