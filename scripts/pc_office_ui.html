@@ -1040,7 +1040,11 @@
 
   function applyLive(d){
     state.live = d;
-    if(Array.isArray(d.projects) && d.projects.length){ state.projects = d.projects; }
+    if(Array.isArray(d.projects) && d.projects.length){
+      // 라이브 목록(id·label)에는 경로·브랜치 요약이 없다 — 이미 받아 둔 값은 지우지 않고 합친다.
+      const known = new Map(state.projects.map(p=>[p.id,p]));
+      state.projects = d.projects.map(p=>Object.assign({}, known.get(p.id)||{}, p));
+    }
     if(d.default_project_id && !state.projectId) state.projectId = d.default_project_id;
     if(typeof d.done_hold_seconds==='number') state.doneHoldMs = d.done_hold_seconds*1000;
     renderProjects();
