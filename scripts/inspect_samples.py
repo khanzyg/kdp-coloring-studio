@@ -6,11 +6,12 @@ inspect_samples.py — 생성 도안(PNG/JPG)이 컬러링북 인쇄 기준을 �
   P05 실효 ppi        도안 상자 폭 ÷ 실제 픽셀 폭
   P09 회색·유색       회색 음영 비율, 유색 픽셀 비율
   P11 최소 구역 면적  닫힌 흰 구역 중 가장 작은 것(mm²)
-  P12 최소 흰 폭      흰 구역 중심선에서 잰 통로 폭의 5퍼센타일(mm)
+  P12 최소 흰 폭      흰 구역 중심선에서 잰 통로 폭의 5퍼센타일(mm) · 0mm 는 FAIL
   P13 구역 수         닫힌 흰 구역 개수 (레벨별 목표 범위)
   P14 선밀도          선 길이(mm) ÷ 도안 상자 면적(cm²)
   P22 임계값 안정성   Otsu T-8/T/T+8 에서 구역 수 변화율(2% 이상이면 실패)
-  + 선 굵기 추정, 테두리 잉크(프레임) 여부, 가로세로 비율
+  + P07 선 굵기       0.8pt 하한만 FAIL, 목표 범위 ±30% 이탈은 WARN
+  + 테두리 잉크(프레임) 여부, 가로세로 비율(2% 엄격)
 
 측정 계약
   - 원본은 건드리지 않는다. 8비트 회색으로 변환한 사본만 분석한다.
@@ -53,8 +54,10 @@ PT_PER_MM = 72.0 / 25.4
 # ---------------------------------------------------------------- 레벨 기준
 # art_w/art_h: 도안 상자(인치), region_count: 목표 (최소, 최대), stroke: (외곽, 내부) pt
 LEVELS: dict[str, dict] = {
+    # Lv.1 구역 범위는 40–50 이다. 8.5×8.5 정사각 88쪽 · 도안 40장 결정서 §2와
+    # 장면표(001·003 = 40, 최대 50)에 맞춘 값 — 41–49 로 두면 001·003 이 P13 에서 바로 FAIL 이 된다.
     "Lv.1": dict(book="Cozy Little Corners", art_w=7.5, art_h=7.75, ppi=300,
-                 region_min=36.0, region_count=(41, 49), white_min=5.0,
+                 region_min=36.0, region_count=(40, 50), white_min=5.0,
                  density_max=16.0, stroke=(3.5, 2.5)),
     "Lv.2": dict(book="Secret Terrariums", art_w=7.5, art_h=10.25, ppi=300,
                  region_min=24.0, region_count=(99, 121), white_min=4.0,
@@ -64,6 +67,12 @@ LEVELS: dict[str, dict] = {
                  density_max=40.0, stroke=(1.2, 0.9)),
 }
 FOLDER_LEVEL = {"lv1": "Lv.1", "lv2": "Lv.2", "lv3": "Lv.3", "1": "Lv.1", "2": "Lv.2", "3": "Lv.3"}
+
+# P07 선 굵기 판정 — 0.8pt 하한만 FAIL, 목표 범위 이탈은 WARN
+#   stroke_pt 는 2 × 잉크면적 ÷ 둘레 근사라 ±0.1pt 단위 하드 게이트는 오탐이 난다.
+#   그래서 목표(외곽/내부 pt)에서 30% 넘게 벗어나면 WARN 으로만 알리고, 사람이 눈으로 본다.
+STROKE_FLOOR_PT = 0.8
+STROKE_WARN_RATIO = 0.3
 
 
 # ---------------------------------------------------------------- 기본 계측
@@ -372,21 +381,44 @@ def inspect(path: Path, level: str) -> dict:
         border_ink=round(border_ink, 4),
         ink_ratio=round(ink_px / (w * h), 4),
     )
-    row["verdict"], row["fails"] = judge(row)
+    row["verdict"], row["fails"], row["warns"] = judge(row)
     return row
 
 
-def judge(r: dict) -> tuple[str, list[str]]:
-    f = []
+def judge_stroke(r: dict) -> tuple[bool, bool]:
+    """P07 선 굵기 — (FAIL 여부, WARN 여부).
+
+    - 측정 굵기가 0.8pt 하한보다 가늘면 FAIL (인쇄에서 선이 끊긴다).
+    - 목표(외곽/내부 pt) 범위 ±30% 를 벗어나면 WARN 만 — 근사 측정이라 판정은 육안.
+    """
+    got = r["stroke_pt"]
+    if got < STROKE_FLOOR_PT:
+        return True, False
+    outer, inner = r["stroke_target_pt"]
+    lo = max(STROKE_FLOOR_PT, min(outer, inner) * (1.0 - STROKE_WARN_RATIO))
+    hi = max(outer, inner) * (1.0 + STROKE_WARN_RATIO)
+    return False, not (lo <= got <= hi)
+
+
+def judge(r: dict) -> tuple[str, list[str], list[str]]:
+    f: list[str] = []
+    w: list[str] = []
     if r["eff_ppi"] < r["ppi_required"] - 0.5:
         f.append("P05:ppi")
     if r["color_ratio"] > 0.0005:
         f.append("P09:color")
     if r["midtone_ratio"] > 0.002:
         f.append("P09:gray")
+    stroke_fail, stroke_warn = judge_stroke(r)
+    if stroke_fail:
+        f.append("P07:stroke")
+    elif stroke_warn:
+        w.append("P07:stroke")
     if r["min_region_mm2"] < r["region_min_required"]:
         f.append("P11:region_min")
-    if r["white_p5_mm"] < r["white_min_required"] and r["white_p5_mm"] > 0:
+    # white_p5_mm == 0 은 '흰 통로가 없다(도안이 막혔다)' 또는 '측정 불가'다.
+    # 예전에는 `and white_p5_mm > 0` 이 0mm 를 PASS 로 통과시켰다(우회) — 이제 FAIL 이다.
+    if r["white_p5_mm"] < r["white_min_required"]:
         f.append("P12:white_gap")
     if not (r["regions_target"][0] <= r["regions"] <= r["regions_target"][1]):
         f.append("P13:regions")
@@ -396,9 +428,11 @@ def judge(r: dict) -> tuple[str, list[str]]:
         f.append("P22:stability")
     if r["border_ink"] > 0.2:
         f.append("frame")
+    # aspect 허용은 2% 그대로 — 1:1(3.3%)·3:4(2.5%) 출력을 통과시키려면 완화가 아니라
+    # 생성 단계에서 정확 비율을 강제하고, 어긋난 출력은 흰 여백만 덧대 맞춘 뒤 다시 잰다.
     if abs(r["aspect"] - r["aspect_target"]) / r["aspect_target"] > 0.02:
         f.append("aspect")
-    return ("PASS" if not f else "FAIL"), f
+    return ("PASS" if not f else "FAIL"), f, w
 
 
 # ---------------------------------------------------------------- 출력
@@ -416,11 +450,14 @@ def print_table(rows: list[dict]) -> None:
               f"{r['size_px'][0]:>5}x{r['size_px'][1]:<5}{r['eff_ppi']:>6.0f}"
               f"{r['regions']:>6}{r['min_region_mm2']:>9.1f}{r['white_p5_mm']:>8.2f}"
               f"{r['density_mm_cm2']:>7.2f}{r['stability_pct']:>7.2f}  {r['verdict']}"
-              + (f"  ({', '.join(r['fails'])})" if r["fails"] else ""))
+              + (f"  ({', '.join(r['fails'])})" if r["fails"] else "")
+              + (f"  [WARN {', '.join(r['warns'])}]" if r.get("warns") else ""))
     print()
     for r in rows:
         if r["fails"]:
             print(f"  ! {r['file']}: {', '.join(r['fails'])}")
+        elif r.get("warns"):
+            print(f"  ~ {r['file']}: 육안 확인 {', '.join(r['warns'])}")
 
 
 def write_markdown(rows: list[dict], path: Path) -> None:
@@ -441,12 +478,14 @@ def write_markdown(rows: list[dict], path: Path) -> None:
             f"{r['white_p5_mm']:.2f} (≥{r['white_min_required']}) | "
             f"{r['density_mm_cm2']:.2f} (≤{r['density_max']:.0f}) | "
             f"{r['stability_pct']:.2f} (<2) | {r['stroke_pt']:.2f} | "
-            f"**{r['verdict']}**{' — ' + ', '.join(r['fails']) if r['fails'] else ''} |"
+            f"**{r['verdict']}**{' — ' + ', '.join(r['fails']) if r['fails'] else ''}"
+            f"{' (WARN: ' + ', '.join(r['warns']) + ')' if r.get('warns') else ''} |"
         )
     lines += ["", "## 메모", "",
               "- `최소구역 mm²`·`흰 폭`·`선밀도`는 재현 가능한 근사치다(파일 머리말의 측정 계약 참고).",
               "- P11·P12·P13 은 REGEN(재생성), P05·P09 는 BLOCK, P22 는 REGEN 판정이다.",
-              "- 통과해도 최종 판정은 눈으로 한 번 더 본다(장면 의도·구도는 자동으로 못 잰다).", ""]
+              "- P07 은 0.8pt 하한만 FAIL 이고, 목표 굵기에서 30% 넘게 벗어나면 WARN(육안 판정)이다.",
+              "- PASS/FAIL/WARN 판정을 내려도 최종 판정은 눈으로 한 번 더 본다(장면 의도·구도는 자동으로 못 잰다).", ""]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines), encoding="utf-8")
 
@@ -542,8 +581,9 @@ def main(argv: list[str] | None = None) -> int:
     json_path.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
     write_markdown(ok_rows, md_path)
     passed = sum(1 for r in ok_rows if r["verdict"] == "PASS")
+    warned = sum(1 for r in ok_rows if r.get("warns"))
     print(f"\n[리포트] {json_path}  ·  {md_path}")
-    print(f"[요약] PASS {passed} / {len(rows)}")
+    print(f"[요약] PASS {passed} / {len(rows)}" + (f"  (WARN {warned}장 — 육안 확인)" if warned else ""))
 
     if args.fail_on_fail and any(r["verdict"] != "PASS" for r in rows):
         return 1
