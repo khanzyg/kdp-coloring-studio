@@ -61,8 +61,11 @@ git switch main && git pull
 
 1. `python`(또는 `py -3`) 확인 — 없으면 설치 안내
 2. `scripts/pc_office_server.py` 기동 (기본 포트 **8765**)
-3. `cloudflared` 확인 — 없으면 **winget / brew 자동 설치 시도**, 그래도 안 되면 수동 명령 한 줄 안내
-4. `cloudflared tunnel --url http://localhost:8765` 로 **HTTPS 주소** 확보
+3. 터널을 **ngrok 고정 도메인 → cloudflared → `ssh -R`(localhost.run)** 순서로 시도
+   - `.office_ngrok.json`(또는 `NGROK_DOMAIN`)이 있으면 **ngrok 을 최우선**으로 쓴다 → 주소 고정
+   - cloudflared 가 `invalid UUID length: 0` 로 죽거나 15초 안에 주소를 못 주면 기본 ssh 로 자동 폴백
+     (`-R 80:127.0.0.1:<포트>` — `localhost` 가 IPv6 ::1 로 풀려 502 나던 문제 회피)
+4. 공개 주소를 `.office_bridge.tunnel` 에 기록
 5. 1~2초 뒤 **기본 브라우저로 `http://localhost:8765` 자동 오픈**
 6. 화면에 아래 두 줄을 크게 출력
 
@@ -70,6 +73,24 @@ git switch main && git pull
    주소 : https://sunny-cat-1234.trycloudflare.com
    토큰 : Xk3pQ7rT9vWz...
 ```
+
+### ②-b ngrok 무료 고정 도메인 (선택 · 1회 설정)
+
+quick tunnel 주소가 매번 바뀌는 것이 불편해 2026-12-04 추가했다.
+
+1. ngrok 가입 후 무료 도메인 1개(`xxx.ngrok-free.app`)와 authtoken 확보
+2. 저장소 루트 `.office_ngrok.json` (0600, **gitignore**) 또는 환경변수
+
+```json
+{"domain": "xxx.ngrok-free.app", "authtoken": "NGROK_AUTHTOKEN"}
+```
+
+3. 실행 명령: `ngrok http 127.0.0.1:8765 --url=https://xxx.ngrok-free.app --log=stdout`
+   (v3.5+ 는 `--url`, 그 이전은 `--domain`. authtoken 은 `ngrok config add-authtoken` + `NGROK_AUTHTOKEN` env 로 넘긴다)
+4. 대시보드에서도 저장: `POST /api/ngrok-config` `{"domain", "authtoken"}` — **PC 로컬 전용**(터널 요청 403),
+   응답에는 토큰을 되돌려주지 않는다. `GET /api/ngrok-config` 는 도메인·토큰 유무만 보여 준다.
+
+ngrok 이 없으면 `winget install -e --id ngrok.ngrok` / `brew install ngrok/ngrok/ngrok` 안내만 하고 cloudflared 로 넘어간다.
 
 ### ③ 뭉치 채팅창에 두 줄 붙여넣기 (한 번만)
 
@@ -214,6 +235,8 @@ curl -s $BASE/jobs/$JOB -H "Authorization: Bearer $TOKEN" | jq '{status, agents,
 | 더블클릭했더니 창이 바로 닫힘 | (2026-12-04 수정) `실행하기_start_office.bat` 을 새 버전으로 교체. 그래도 닫히면 `cmd` 창에서 `scripts\start_office_bridge.bat` 을 직접 실행해 오류 문구 확인 |
 | `cloudflared` 설치 실패 | `winget install -e --id Cloudflare.cloudflared` / `brew install cloudflared` 수동 실행 |
 | 터널 주소가 안 뜸 | `.office_bridge_tunnel.log` 확인. 사내망이 443 아웃바운드를 막으면 터널 불가 |
+| `invalid UUID length: 0` | cloudflared 쪽 설정 오류 — 새 버전은 ssh 폴백을 자동 시도. ngrok 고정 도메인을 설정하면 발생하지 않음 |
+| 주소가 매번 바뀜 | `.office_ngrok.json`(또는 `NGROK_DOMAIN`) 1회 설정 → ngrok 고정 도메인 |
 | CLI 가 `없음` | 터미널에서 `codex --version` 등으로 설치·로그인 확인. npm 전역 경로가 PATH 에 있는지 |
 | 답변이 `TIMEOUT` | `timeout` 을 늘리거나 `agents` 를 줄이기. 클로드·코덱스는 첫 호출이 느릴 수 있음 |
 | 회의록이 안 쌓임 | `docs/01-meeting-notes/` 쓰기 권한 확인. `--no-minutes` 로 꺼져 있지 않은지 |
