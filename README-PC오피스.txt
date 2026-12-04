@@ -1,0 +1,66 @@
+========================================================
+  뭉치 PC 협업 사무실 브리지 - 풀세팅 패키지
+========================================================
+
+이 폴더는 'PC의 4대장 AI(코덱스·클로드·제미나이·그록)'를
+뭉치가 외부에서 무과금으로 부려 먹는 미니 서버입니다.
+파이썬만 있으면 바로 돌아갑니다. (외부 패키지 설치 없음)
+
+
+[ 3단계 실행법 ]
+--------------------------------------------------------
+1) 이 폴더에서 실행하기_start_office.bat 를 더블클릭
+   (Mac/Linux 는 터미널에서:  bash scripts/start_office_bridge.sh )
+
+2) 화면에 뜬 두 줄을 복사
+      주소 : https://xxxx-xxxx.trycloudflare.com
+      토큰 : AbCdEf...
+
+3) 뭉치 채팅창에 그대로 붙여넣기
+   → 끝! 이제 "4대장 회의 돌려" 한마디면 뭉치가 이 PC로 일을 보냅니다.
+
+
+[ 준비물 ]
+--------------------------------------------------------
+- Python 3.9 이상  (python.org / 설치 시 "Add Python to PATH" 체크)
+- 4대장 CLI 중 쓰고 싶은 것 (이미 로그인돼 있으면 무과금)
+    codex   : npm i -g @openai/codex
+    claude  : npm i -g @anthropic-ai/claude-code
+    gemini  : npm i -g @google/gemini-cli
+    grok    : npm i -g @xai-official/grok
+- cloudflared : 없으면 실행 스크립트가 자동 설치를 시도합니다
+    Windows : winget install -e --id Cloudflare.cloudflared
+    macOS   : brew install cloudflared
+
+
+[ 화면 설명 ]
+--------------------------------------------------------
+- 브라우저가 http://localhost:8765 로 자동으로 열립니다.
+- 5명의 캐릭터(뭉치·코덱스·클로드·제미나이·그록)가 회의 중에
+  중앙 테이블로 총총 뛰어가 일하고, 끝나면 만세합니다.
+- 오른쪽 패널에서
+    - 🚀 4대장에게 바로 지시 : PC에서 바로 회의를 돌립니다
+    - 💬 뭉치에게 메모      : 뭉치가 읽어갈 메모를 남깁니다
+    - 📋 회의록 복사        : 회의록 전문을 마크다운으로 복사
+- 회의록은 자동으로 docs/01-meeting-notes/ 에 저장됩니다.
+
+
+[ 자주 묻는 것 ]
+--------------------------------------------------------
+Q. 창을 닫으면?  → 서버와 터널이 같이 꺼집니다.
+Q. 포트를 바꾸고 싶다 → start_office_bridge.bat 8766
+Q. 토큰이 계속 바뀌나 → 실행할 때마다 새로 만들어집니다(안전).
+Q. 인터넷 없이 쓸 수 있나 → PC 안에서는 http://localhost:8765 로 됩니다.
+Q. 401 unauthorized 가 뜬다 → 토큰을 다시 복사해 붙여넣으세요.
+
+
+[ 폴더 구성 ]
+--------------------------------------------------------
+실행하기_start_office.bat     <- 더블클릭용
+scripts/start_office_bridge.bat   Windows 런처
+scripts/start_office_bridge.sh    Mac/Linux 런처
+scripts/pc_office_server.py       브리지 HTTP 서버 (표준 라이브러리만)
+scripts/pc_office_ui.html         PC 대시보드 (캐릭터 애니메이션)
+scripts/local_council.py          CLI 프리셋 (4대장 호출 규칙)
+docs/03-plans/2026-12-04-mungchi-pc-office-bridge.md   사용 설명서
+docs/01-meeting-notes/            회의록이 쌓이는 곳
