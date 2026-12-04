@@ -10,6 +10,7 @@
 [ 3단계 실행법 ]
 --------------------------------------------------------
 1) 이 폴더에서 실행하기_start_office.bat 를 더블클릭
+   (이름이 깨지거나 안 되면 같은 폴더의 start_office.bat 도 똑같습니다)
    (Mac/Linux 는 터미널에서:  bash scripts/start_office_bridge.sh )
 
 2) 화면에 뜬 두 줄을 복사
@@ -48,6 +49,10 @@
 [ 자주 묻는 것 ]
 --------------------------------------------------------
 Q. 창을 닫으면?  → 서버와 터널이 같이 꺼집니다.
+Q. 더블클릭했는데 검은 창이 바로 닫힘
+   → 2026-12-04 새 버전에서 고쳤습니다. 이 zip 의 bat 은 순수 ASCII+CRLF 이고
+     실제 동작은 scripts/launch_office.py 가 합니다. 그래도 닫히면 cmd 창에서
+     scripts\start_office_bridge.bat 을 직접 실행하면 오류 문구가 남습니다.
 Q. 포트를 바꾸고 싶다 → start_office_bridge.bat 8766
 Q. 토큰이 계속 바뀌나 → 실행할 때마다 새로 만들어집니다(안전).
 Q. 인터넷 없이 쓸 수 있나 → PC 안에서는 http://localhost:8765 로 됩니다.
@@ -56,8 +61,10 @@ Q. 401 unauthorized 가 뜬다 → 토큰을 다시 복사해 붙여넣으세요
 
 [ 폴더 구성 ]
 --------------------------------------------------------
-실행하기_start_office.bat     <- 더블클릭용
-scripts/start_office_bridge.bat   Windows 런처
+실행하기_start_office.bat     <- 더블클릭용 (한글 이름)
+start_office.bat                  <- 더블클릭용 (영문 이름, 같은 동작)
+scripts/start_office_bridge.bat   Windows 런처 (순수 ASCII + CRLF 래퍼)
+scripts/launch_office.py          실제 런처 (서버·터널·토큰·종료 정리)
 scripts/start_office_bridge.sh    Mac/Linux 런처
 scripts/pc_office_server.py       브리지 HTTP 서버 (표준 라이브러리만)
 scripts/pc_office_ui.html         PC 대시보드 (캐릭터 애니메이션)
