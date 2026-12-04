@@ -6,6 +6,7 @@ status: proposed
 sources:
   - scripts/pc_office_server.py
   - scripts/pc_office_ui.html
+  - scripts/launch_office.py
   - scripts/start_office_bridge.bat
   - scripts/start_office_bridge.sh
   - scripts/local_council.py
@@ -48,8 +49,13 @@ git switch main && git pull
 
 | OS | 실행 |
 | --- | --- |
-| Windows | `실행하기_start_office.bat` 더블클릭 (또는 `scripts\start_office_bridge.bat`) |
-| macOS / Linux | `bash scripts/start_office_bridge.sh` |
+| Windows | `실행하기_start_office.bat` 더블클릭 (또는 `start_office.bat` / `scripts\start_office_bridge.bat`) |
+| macOS / Linux | `bash scripts/start_office_bridge.sh` (또는 `python3 scripts/launch_office.py`) |
+
+> **2026-12-04 수정 — 더블클릭하면 검은 창이 바로 닫히던 문제**
+> 원인은 `.bat` 이 UTF-8 한글 + LF 줄바꿈으로 저장돼 `cmd.exe` 가 `if (...)` 블록 안의 한글·괄호를 잘못 파싱한 것이었다.
+> 이제 `.bat` 은 **순수 ASCII + CRLF** 래퍼일 뿐이고, 실제 동작은 전부 `scripts/launch_office.py`(파이썬 3.9+ 표준 라이브러리)가 맡는다.
+> 그래서 어떤 경우에도 창이 저절로 닫히지 않고, 오류는 화면에 그대로 남는다.
 
 스크립트가 알아서 하는 일:
 
@@ -197,6 +203,7 @@ curl -s $BASE/jobs/$JOB -H "Authorization: Bearer $TOKEN" | jq '{status, agents,
 | --- | --- |
 | `401 unauthorized` | 토큰 오타. 대시보드 상단 `Token → 복사` 로 다시 복사 |
 | 브라우저에 대시보드가 안 뜸 | 서버 로그 `.office_bridge_server.log` 확인. 포트 충돌이면 `--port 8766` |
+| 더블클릭했더니 창이 바로 닫힘 | (2026-12-04 수정) `실행하기_start_office.bat` 을 새 버전으로 교체. 그래도 닫히면 `cmd` 창에서 `scripts\start_office_bridge.bat` 을 직접 실행해 오류 문구 확인 |
 | `cloudflared` 설치 실패 | `winget install -e --id Cloudflare.cloudflared` / `brew install cloudflared` 수동 실행 |
 | 터널 주소가 안 뜸 | `.office_bridge_tunnel.log` 확인. 사내망이 443 아웃바운드를 막으면 터널 불가 |
 | CLI 가 `없음` | 터미널에서 `codex --version` 등으로 설치·로그인 확인. npm 전역 경로가 PATH 에 있는지 |
@@ -211,12 +218,14 @@ curl -s $BASE/jobs/$JOB -H "Authorization: Bearer $TOKEN" | jq '{status, agents,
 - `[확인]` `python3 -m py_compile scripts/pc_office_server.py` 통과 (Python 3.12, 표준 라이브러리만).
 - `[확인]` 더미 CLI 4종으로 실제 HTTP E2E **50/50 통과** — `/health`, 토큰 401(외부 Host), `POST /run` 202 → `/jobs` 폴링, `ok`/`timeout`/`error` 상태 구분, `POST /exec`, 화이트리스트 거부(400), 로컬/외부 판정, `/api/local-run`, `/api/inbox`·`ack`·`mungchi-reply`, `/api/live` 토큰 미노출, 회의록 자동 저장, 종료 시 토큰 파일 삭제.
 - `[확인]` 헤드리스 Chromium **1440×900** 으로 대시보드 idle·working·done·타임라인·메모 상태를 촬영해 겹침/잘림 없음 확인(JS 콘솔 에러 0).
-- `확인 필요` 실제 Windows 10/11 에서 `winget` 자동 설치와 `chcp 65001` 한글 콘솔 표시 — 런처는 실기 검증 전이다.
+- `[확인]` 2026-12-04 `scripts/launch_office.py` E2E — 실제 `pc_office_server.py` 기동 + 더미 cloudflared 로 토큰 파일·터널 주소 추출·배너·종료 정리(포트 회수)까지 통과. 포트 충돌 시 서버 로그를 보여 주고 exit 1(창 유지), cloudflared 없음 시 수동 설치 안내로 계속 진행.
+- `[확인]` `.bat` 3종(`scripts/start_office_bridge.bat`, `실행하기_start_office.bat`, `start_office.bat`)이 바이트 단위 순수 ASCII + CRLF(`0d 0a`)임을 검사.
+- `확인 필요` 실제 Windows 10/11 실기에서 `winget` 자동 설치와 `chcp 65001` 한글 콘솔 표시 — 리눅스 E2E 만 돌린 상태다.
 - `확인 필요` 각 CLI 의 실제 출력 형식·소요 시간(그록 `--output-format plain` 등) — 다르면 `council.config.json` 으로 보정.
 - `확인 필요` Cloudflare 퀵 터널의 실제 지연·100초 타임아웃 동작 — 비동기 큐라 영향은 없지만 실측은 아직.
 
 ## 8. 다음 사람이 할 일
 
-1. Windows 실기에서 `실행하기_start_office.bat` → winget 설치 → 브라우저 자동 오픈까지 한 번에 되는지 확인.
+1. Windows 실기에서 `실행하기_start_office.bat` → winget 설치 → 브라우저 자동 오픈까지 한 번에 되는지 확인(2026-12-04 런처 교체 후 실기 미검증).
 2. 뭉치 쪽에 "이 주소·토큰으로 `/run` 호출" 규칙을 기억시키고, 실제 4대장 회의 1회 왕복 테스트.
 3. 필요하면 Named Tunnel + Cloudflare Access 로 고정 주소·허용 이메일 제한으로 업그레이드.
