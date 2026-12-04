@@ -1207,8 +1207,16 @@ class OfficeBridgeServer(ThreadingHTTPServer):
 
         def probe(key: str) -> Tuple[str, Dict[str, Any]]:
             spec = self.presets[key]
-            exe, version = local_council.version_of(spec)
-            return key, {"installed": bool(exe), "path": exe or "", "version": version or ""}
+            # 제미나이 슬롯은 agy 가 있으면 agy, 없으면 gemini 로 돈다.
+            # /health 의 clis.gemini 에 실제 바이너리(binary)·버전을 그대로 보여 준다.
+            info = local_council.probe_cli(spec)
+            return key, {
+                "installed": bool(info.get("installed")),
+                "path": info.get("path") or "",
+                "binary": info.get("binary") or spec["cmd"][0],
+                "version": info.get("version") or "",
+                "using_fallback": bool(info.get("using_fallback")),
+            }
 
         keys = [k for k in AGENT_ORDER if k in self.presets]
         result: Dict[str, Dict[str, Any]] = {}
@@ -2089,7 +2097,10 @@ def print_banner(server: OfficeBridgeServer, host: str, port: int,
         info = clis.get(key, {})
         state = "OK " if info.get("installed") else "없음"
         detail = info.get("version") or info.get("path") or "-"
-        emit(f"   {key:<8} {state:<6} {detail[:44]}")
+        binary = info.get("binary") or ""
+        if binary and binary != key:
+            detail = f"[{binary}] {detail}"  # 제미나이: agy / gemini 중 실제로 쓰는 바이너리
+        emit(f"   {key:<8} {state:<6} {detail[:48]}")
     missing = [k for k in AGENT_ORDER if not clis.get(k, {}).get("installed")]
     if missing:
         emit("")
