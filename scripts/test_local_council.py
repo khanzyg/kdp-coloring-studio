@@ -147,6 +147,11 @@ while True:
     rid = msg.get("id")
     params = msg.get("params") or {}
     if method == "initialize":
+        if mode == "banner_hang":
+            sys.stdout.write("grok agent 1.0.100 ready\n")
+            sys.stdout.flush()
+            time.sleep(8)
+            continue
         if mode == "slow_initialize":
             sys.stderr.write("loading extensions...\n")
             sys.stderr.flush()
@@ -569,6 +574,14 @@ class GrokAcpStdioTest(FakeCliCase):
         self.assertEqual(res["status"], "timeout")
         self.assertIn("step=initialize", res["error"])
         self.assertIn("loading extensions", res["error"], "stderr 마지막 줄이 오류에 있어야 합니다")
+
+    def test_non_json_stdout_is_shown_in_error(self) -> None:
+        """initialize 응답이 JSON 이 아니면 그 줄을 오류에 보여 줘야 진단이 된다."""
+        os.environ["FAKE_ACP_MODE"] = "banner_hang"
+        res = self.run_grok(timeout=1)
+        self.assertEqual(res["status"], "timeout")
+        self.assertIn("step=initialize", res["error"])
+        self.assertIn("grok agent 1.0.100 ready", res["error"])
 
     def test_prompt_timeout_reports_step_and_stderr(self) -> None:
         os.environ["FAKE_ACP_MODE"] = "hang_prompt"

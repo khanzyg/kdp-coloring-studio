@@ -455,9 +455,16 @@ class _AcpProcess:
         lines = list(self.stderr_tail)[-limit:]
         return " / ".join(lines)
 
-    def _tail_note(self) -> str:
+    def tail_note(self) -> str:
+        """오류에 붙일 진단 정보 — stderr 마지막 줄들 + JSON 이 아닌 stdout 줄."""
+        parts = []
         tail = self.stderr_text()
-        return f" · stderr: {tail[:500]}" if tail else ""
+        if tail:
+            parts.append(f"stderr: {tail[:400]}")
+        if self.stdout_noise:
+            noise = " / ".join(list(self.stdout_noise)[-2:])
+            parts.append(f"stdout(비JSON): {noise[:300]}")
+        return (" · " + " · ".join(parts)) if parts else ""
 
     # ------------------------------------------------------------ 보내기/받기
     def send(self, payload: dict) -> None:
@@ -467,7 +474,7 @@ class _AcpProcess:
             self.proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
             self.proc.stdin.flush()
         except (BrokenPipeError, ValueError, OSError) as exc:
-            raise AcpError("stdio", f"요청을 보내지 못했습니다({exc}){self._tail_note()}") from exc
+            raise AcpError("stdio", f"요청을 보내지 못했습니다({exc}){self.tail_note()}") from exc
 
     def request(self, method: str, params: dict, step: str, deadline: float,
                 on_notification=None) -> dict:
@@ -479,14 +486,14 @@ class _AcpProcess:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise AcpError(step, f"{method} 응답을 기다리다 시간이 끝났습니다"
-                                     f"{self._tail_note()}", timeout=True)
+                                     f"{self.tail_note()}", timeout=True)
             try:
                 msg = self._messages.get(timeout=remaining)
             except queue.Empty:
                 continue
             if msg is None:
                 raise AcpError(step, f"{method} 응답 전에 프로세스가 끝났습니다"
-                                     f"(exit={self.proc.poll()}){self._tail_note()}")
+                                     f"(exit={self.proc.poll()}){self.tail_note()}")
             if not isinstance(msg, dict):
                 continue
             if "method" in msg:
@@ -501,7 +508,7 @@ class _AcpProcess:
                 error = msg.get("error")
                 if isinstance(error, dict):
                     error = error.get("message") or error.get("code") or error
-                raise AcpError(step, f"{method} 오류: {error}{self._tail_note()}")
+                raise AcpError(step, f"{method} 오류: {error}{self.tail_note()}")
             result = msg.get("result")
             return result if isinstance(result, dict) else {}
 
@@ -636,7 +643,7 @@ def acp_stdio_converse(argv: list[str], prompt: str, work_dir: Path | str, timeo
             min(time.monotonic() + ACP_SESSION_TIMEOUT, hard_deadline))
         session_id = session.get("sessionId") or session.get("session_id")
         if not session_id:
-            raise AcpError("session/new", "sessionId 를 받지 못했습니다" + client._tail_note())
+            raise AcpError("session/new", "sessionId 를 받지 못했습니다" + client.tail_note())
 
         def on_update(msg: dict) -> None:
             params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
