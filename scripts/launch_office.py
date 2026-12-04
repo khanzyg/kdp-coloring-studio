@@ -1,0 +1,571 @@
+#!/usr/bin/env python3
+"""launch_office.py — 뭉치 PC 협업 사무실 브리지 원클릭 런처 (Windows / macOS / Linux 공용).
+
+`.bat` 이 하던 일을 파이썬으로 옮겨, 윈도우 `cmd.exe` 의 UTF-8·LF 줄바꿈·괄호 파싱 문제로
+검은 창이 바로 닫히던 문제를 원천 차단한다. `.bat` 은 이 파일을 부르기만 하는 순수 ASCII
+래퍼(CRLF)다.
+
+하는 일
+  1) 윈도우 콘솔을 UTF-8(chcp 65001)로 바꾸고 표준출력을 utf-8 로 재설정
+  2) 이전 실행에서 남은 .office_bridge.token / .office_bridge.tunnel / 터널 로그 정리
+  3) scripts/pc_office_server.py --port <포트> 를 띄우고 토큰 파일을 최대 30초 기다림
+     (실패하면 .office_bridge_server.log 를 보여 주고 Enter 대기 — 창이 바로 안 닫힘)
+  4) cloudflared 찾기(shutil.which + WinGet Links 경로) → 없으면 윈도우에서 winget 자동 설치 시도
+  5) cloudflared tunnel --url http://localhost:<포트> 를 띄우고 trycloudflare 주소 추출(최대 30초)
+  6) 기본 브라우저로 대시보드 자동 오픈
+  7) TUNNEL 주소·TOKEN·대시보드 주소를 큰 배너로 출력하고 대기
+     (Ctrl+C 또는 창 닫기 → 서버·터널·토큰 파일 정리)
+
+실행
+  python scripts/launch_office.py            # 기본 포트 8765
+  python scripts/launch_office.py 8766       # 포트 지정
+  python scripts/launch_office.py --no-tunnel --no-open   # PC 안에서만 쓸 때
+  python scripts/launch_office.py --smoke-test            # 개발용 자동 검사(배너 후 바로 종료)
+
+의존성: 파이썬 3.9+ 표준 라이브러리만.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import webbrowser
+from pathlib import Path
+from typing import Callable, Optional, Tuple
+
+LAUNCHER_VERSION = "1.1.0"
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPTS_DIR.parent
+SERVER_SCRIPT = SCRIPTS_DIR / "pc_office_server.py"
+
+TOKEN_FILE = REPO_ROOT / ".office_bridge.token"
+TUNNEL_FILE = REPO_ROOT / ".office_bridge.tunnel"
+SERVER_LOG = REPO_ROOT / ".office_bridge_server.log"
+TUNNEL_LOG = REPO_ROOT / ".office_bridge_tunnel.log"
+
+DEFAULT_PORT = 8765
+SERVER_WAIT_SECONDS = 30.0
+TUNNEL_WAIT_SECONDS = 30.0
+POLL_SECONDS = 0.25
+TUNNEL_URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+LINE = "=" * 60
+THIN = "-" * 60
+
+IS_WINDOWS = os.name == "nt"
+
+
+# --------------------------------------------------------------------- 콘솔
+
+
+def setup_console() -> None:
+    """윈도우 콘솔 인코딩을 UTF-8 로 맞추고 표준출력을 utf-8 로 재설정한다."""
+    if IS_WINDOWS:
+        try:
+            os.system("chcp 65001 >nul 2>&1")
+        except OSError:
+            pass
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)  # type: ignore[attr-defined]
+        except (AttributeError, ValueError, OSError):
+            pass
+    if IS_WINDOWS:
+        try:  # 창 제목만 한글로 (bat 은 ASCII 로 유지)
+            import ctypes
+
+            ctypes.windll.kernel32.SetConsoleTitleW("뭉치 PC 협업 사무실 - 실행")
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def emit(text: str = "") -> None:
+    """콘솔 출력 — 어떤 인코딩에서도 죽지 않게 방어적으로."""
+    try:
+        print(text, flush=True)
+        return
+    except UnicodeEncodeError:
+        pass
+    except OSError:
+        return
+    try:
+        enc = getattr(sys.stdout, "encoding", None) or "ascii"
+        safe = text.encode(enc, "replace").decode(enc, "replace")
+        print(safe, flush=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def pause(message: str = "엔터를 누르면 창이 닫힙니다...") -> None:
+    """사람이 볼 수 있게 잠깐 멈춘다. 파이프/리다이렉트(stdin 없음)면 그냥 넘어간다."""
+    try:
+        if sys.stdin is None or not sys.stdin.isatty():
+            return
+        input(message)
+    except (EOFError, KeyboardInterrupt, OSError):
+        pass
+
+
+def show_file(path: Path, tail_lines: int = 40) -> None:
+    """로그 파일 꼬리를 보여 준다."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        emit(f"    (로그를 읽지 못했습니다: {exc})")
+        return
+    lines = text.splitlines()
+    if len(lines) > tail_lines:
+        lines = ["..."] + lines[-tail_lines:]
+    for line in lines:
+        emit("    " + line)
+
+
+# --------------------------------------------------------------------- 준비
+
+
+def cleanup_previous() -> None:
+    """이전 실행에서 남은 토큰·터널 파일과 터널 로그를 지운다."""
+    for path in (TOKEN_FILE, TUNNEL_FILE, TUNNEL_LOG):
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            emit(f"[!] {path.name} 를 지우지 못했습니다: {exc}")
+
+
+def wait_until(
+    predicate: Callable[[], bool],
+    seconds: float,
+    processes: Tuple[Optional[subprocess.Popen], ...] = (),
+) -> bool:
+    """predicate 가 참이 될 때까지 기다린다. 감시 중인 프로세스가 죽으면 바로 포기."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        for proc in processes:
+            if proc is not None and proc.poll() is not None:
+                return predicate()
+        time.sleep(POLL_SECONDS)
+    return predicate()
+
+
+def cloudflared_hint() -> str:
+    """cloudflared 수동 설치 한 줄 안내."""
+    if IS_WINDOWS:
+        return "winget install -e --id Cloudflare.cloudflared"
+    return "brew install cloudflared"
+
+
+def find_cloudflared() -> Optional[str]:
+    """PATH 와 윈도우 WinGet/기본 설치 경로에서 cloudflared 실행 파일을 찾는다."""
+    found = shutil.which("cloudflared")
+    if found:
+        return found
+    candidates = []
+    if IS_WINDOWS:
+        local = os.environ.get("LOCALAPPDATA", "")
+        program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+        program_files_x86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+        if local:
+            candidates.append(Path(local) / "Microsoft" / "WinGet" / "Links" / "cloudflared.exe")
+        candidates.append(Path(program_files) / "cloudflared" / "cloudflared.exe")
+        candidates.append(Path(program_files_x86) / "cloudflared" / "cloudflared.exe")
+        candidates.append(Path(r"C:\cloudflared\cloudflared.exe"))
+    else:
+        candidates.append(Path("/opt/homebrew/bin/cloudflared"))
+        candidates.append(Path("/usr/local/bin/cloudflared"))
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                return str(candidate)
+        except OSError:
+            continue
+    return None
+
+
+def install_cloudflared() -> Optional[str]:
+    """윈도우에서 winget 으로 cloudflared 설치를 시도한다(실패해도 런처는 계속)."""
+    if not IS_WINDOWS:
+        return None
+    winget = shutil.which("winget") or shutil.which("winget.exe")
+    if not winget:
+        emit("    winget 이 없어 자동 설치를 건너뜁니다.")
+        return None
+    cmd = [
+        winget,
+        "install",
+        "-e",
+        "--id",
+        "Cloudflare.cloudflared",
+        "--accept-package-agreements",
+        "--accept-source-agreements",
+        "--disable-interactivity",
+    ]
+    emit("    " + " ".join(cmd[1:]))
+    try:
+        subprocess.run(cmd, check=False, timeout=300)
+    except (OSError, subprocess.SubprocessError) as exc:
+        emit(f"    자동 설치 실패: {exc}")
+    found = find_cloudflared()
+    if found:
+        return found
+    # WinGet Links 가 새 PATH 에만 있을 수 있으니 한 번 더 명시 경로 확인
+    local = os.environ.get("LOCALAPPDATA", "")
+    if local:
+        candidate = Path(local) / "Microsoft" / "WinGet" / "Links" / "cloudflared.exe"
+        try:
+            if candidate.is_file():
+                return str(candidate)
+        except OSError:
+            pass
+    return None
+
+
+def child_popen_kwargs() -> dict:
+    """자식 프로세스를 우리 콘솔 신호로부터 떼어 놓는다."""
+    if IS_WINDOWS:
+        flags = 0
+        flags |= getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        return {"creationflags": flags}
+    return {"start_new_session": True}
+
+
+def read_token() -> str:
+    try:
+        return TOKEN_FILE.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+
+
+# --------------------------------------------------------------------- 실행
+
+
+def start_server(port: int) -> subprocess.Popen:
+    """pc_office_server.py 를 백그라운드로 띄우고 출력은 로그 파일로 보낸다."""
+    log_handle = SERVER_LOG.open("wb")
+    env = dict(os.environ)
+    env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    cmd = [sys.executable, str(SERVER_SCRIPT), "--port", str(port)]
+    try:
+        return subprocess.Popen(  # noqa: S603
+            cmd,
+            cwd=str(REPO_ROOT),
+            stdin=subprocess.DEVNULL,
+            stdout=log_handle,
+            stderr=subprocess.STDOUT,
+            env=env,
+            **child_popen_kwargs(),
+        )
+    finally:
+        log_handle.close()
+
+
+def stop_process(proc: Optional[subprocess.Popen]) -> None:
+    """프로세스(와 그 자식들)를 정리한다."""
+    if proc is None:
+        return
+    if proc.poll() is not None:
+        return
+    if IS_WINDOWS:
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+    try:
+        proc.terminate()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=5)
+        return
+    except (subprocess.TimeoutExpired, OSError):
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def start_tunnel(cloudflared: str, port: int) -> Tuple[subprocess.Popen, Optional[str]]:
+    """cloudflared 로 임시 터널을 열고 공개 주소를 뽑아낸다."""
+    log_handle = TUNNEL_LOG.open("wb")
+    cmd = [cloudflared, "tunnel", "--url", f"http://localhost:{port}", "--no-autoupdate"]
+    try:
+        proc = subprocess.Popen(  # noqa: S603
+            cmd,
+            cwd=str(REPO_ROOT),
+            stdin=subprocess.DEVNULL,
+            stdout=log_handle,
+            stderr=subprocess.STDOUT,
+            **child_popen_kwargs(),
+        )
+    finally:
+        log_handle.close()
+
+    def find_url() -> Optional[str]:
+        try:
+            text = TUNNEL_LOG.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        match = TUNNEL_URL_RE.search(text)
+        return match.group(0) if match else None
+
+    found: dict = {"url": None}
+
+    def check() -> bool:
+        found["url"] = find_url()
+        return found["url"] is not None
+
+    wait_until(check, TUNNEL_WAIT_SECONDS, (proc,))
+    url = found["url"] or find_url()
+    if url:
+        try:
+            TUNNEL_FILE.write_text(url + "\n", encoding="utf-8")
+        except OSError as exc:
+            emit(f"[!] 터널 주소를 파일에 쓰지 못했습니다: {exc}")
+    return proc, url
+
+
+def open_dashboard(port: int) -> None:
+    def _open() -> None:
+        try:
+            webbrowser.open(f"http://localhost:{port}/")
+        except Exception:  # noqa: BLE001
+            pass
+
+    try:
+        _open()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def print_banner(port: int, token: str, tunnel_url: Optional[str], tunnel_state: str) -> None:
+    """tunnel_state: ok / failed / off"""
+    emit()
+    emit(LINE)
+    emit("   준비 완료! 뭉치에게 아래 두 줄만 붙여넣으세요")
+    emit(LINE)
+    emit()
+    if tunnel_url:
+        emit(f"   주소 : {tunnel_url}")
+    elif tunnel_state == "failed":
+        emit("   주소 : (터널 없음 - PC 안에서만 사용 가능)")
+        emit(f"          {cloudflared_hint()}")
+    else:
+        emit("   주소 : (터널 끔 - PC 안에서만 사용 가능)")
+    emit(f"   토큰 : {token}")
+    emit()
+    emit(THIN)
+    emit(f"   PC 대시보드 : http://localhost:{port}/")
+    emit("   이 창을 닫거나 Ctrl+C 를 누르면 서버와 터널이 꺼집니다.")
+    emit(THIN)
+    emit()
+    emit("   [보안] 토큰은 이 PC 안에만 저장됩니다. 화면 공유 시 주의하세요.")
+    emit(f"   서버 로그 : {SERVER_LOG}")
+    emit(f"   터널 로그 : {TUNNEL_LOG if tunnel_state != 'off' else '(사용 안 함)'}")
+    emit(LINE)
+    emit()
+
+
+def remove_own_token_file(token: str) -> None:
+    """내가 만든 토큰일 때만 토큰 파일을 지운다(다른 실행 중인 서버 보호)."""
+    try:
+        if TOKEN_FILE.is_file() and TOKEN_FILE.read_text(encoding="utf-8", errors="replace").strip() == token:
+            TOKEN_FILE.unlink()
+    except OSError:
+        pass
+
+
+def remove_own_tunnel_file(url: Optional[str]) -> None:
+    """내가 받은 터널 주소일 때만 터널 파일을 지운다(죽은 주소가 남지 않게)."""
+    if not url:
+        return
+    try:
+        if TUNNEL_FILE.is_file() and TUNNEL_FILE.read_text(encoding="utf-8", errors="replace").strip() == url:
+            TUNNEL_FILE.unlink()
+    except OSError:
+        pass
+
+
+def run(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool) -> int:
+    version_text = f"Python {sys.version.split()[0]}"
+    emit()
+    emit(LINE)
+    emit("   뭉치 PC 협업 사무실 브리지 - 원클릭 세팅")
+    emit(f"   런처 v{LAUNCHER_VERSION} · {version_text}")
+    emit(LINE)
+    emit()
+
+    if sys.version_info < (3, 9):
+        emit("[X] Python 3.9 이상이 필요합니다. 지금 버전: " + sys.version.split()[0])
+        emit("    https://www.python.org/downloads/ 에서 설치하고")
+        emit('    설치 화면에서 "Add Python to PATH" 를 꼭 체크하세요.')
+        pause()
+        return 1
+
+    if not SERVER_SCRIPT.is_file():
+        emit(f"[X] 서버 파일을 찾지 못했습니다: {SERVER_SCRIPT}")
+        emit("    압축을 풀 때 scripts 폴더까지 함께 풀렸는지 확인해 주세요.")
+        pause()
+        return 1
+
+    emit("[1/4] Python 확인 OK")
+    cleanup_previous()
+
+    # ---- 서버 ----
+    emit(f"[2/4] 브리지 서버를 켜는 중... (포트 {port})")
+    server_proc: Optional[subprocess.Popen] = None
+    tunnel_proc: Optional[subprocess.Popen] = None
+    token = ""
+    tunnel_url: Optional[str] = None
+    try:
+        server_proc = start_server(port)
+        if not wait_until(lambda: bool(read_token()), SERVER_WAIT_SECONDS, (server_proc,)):
+            emit("[X] 서버가 뜨지 않았습니다. 아래 로그를 확인해 주세요.")
+            emit(f"    {SERVER_LOG}")
+            emit()
+            show_file(SERVER_LOG)
+            emit()
+            emit("    포트가 이미 쓰이고 있다면:  start_office_bridge.bat 8766")
+            pause()
+            return 1
+        token = read_token()
+        emit("      서버 OK - 토큰을 받았습니다.")
+        emit(f"      대시보드: http://localhost:{port}/")
+
+        # ---- 터널 ----
+        tunnel_state = "off"
+        if use_tunnel:
+            cloudflared = find_cloudflared()
+            if cloudflared:
+                emit("[3/4] cloudflared OK - 터널을 여는 중...")
+            else:
+                emit("[3/4] cloudflared 가 없습니다. 자동 설치를 시도합니다.")
+                cloudflared = install_cloudflared()
+            if cloudflared:
+                tunnel_state = "failed"
+                tunnel_proc, tunnel_url = start_tunnel(cloudflared, port)
+                if tunnel_url:
+                    tunnel_state = "ok"
+                    emit(f"      터널 OK - {tunnel_url}")
+                else:
+                    emit("[!] 터널 주소를 못 받았습니다. 로그를 확인하세요:")
+                    show_file(TUNNEL_LOG, tail_lines=20)
+                    emit(f"    PC 안에서는 http://localhost:{port}/ 로 쓸 수 있습니다.")
+                    stop_process(tunnel_proc)
+                    tunnel_proc = None
+            else:
+                tunnel_state = "failed"
+                emit("[!] cloudflared 자동 설치가 안 됐습니다. 한 줄만 직접 실행해 주세요:")
+                emit(f"      {cloudflared_hint()}")
+                emit("    설치 후 이 창을 닫고 다시 실행하면 됩니다.")
+                emit(f"    (터널 없이도 PC 안에서는 http://localhost:{port}/ 로 대시보드가 열립니다)")
+        else:
+            emit("[3/4] 터널 끔 (--no-tunnel)")
+
+        # ---- 브라우저 ----
+        if use_browser:
+            emit("[4/4] 대시보드를 브라우저로 엽니다...")
+            open_dashboard(port)
+            time.sleep(1.0)
+        else:
+            emit("[4/4] 브라우저 자동 열기 끔 (--no-open)")
+
+        print_banner(port, token, tunnel_url, tunnel_state)
+
+        if smoke_test:
+            ok = True
+            checks = []
+            checks.append(("token file exists", TOKEN_FILE.is_file()))
+            checks.append(("server process alive", server_proc.poll() is None))
+            if tunnel_state == "ok" and tunnel_url:
+                checks.append(("tunnel file matches", TUNNEL_FILE.is_file() and TUNNEL_FILE.read_text(encoding="utf-8").strip() == tunnel_url))
+            for name, passed in checks:
+                emit(f"[smoke] {'OK ' if passed else 'FAIL'}  {name}")
+                ok = ok and passed
+            emit("[smoke] SMOKE TEST " + ("PASSED" if ok else "FAILED"))
+            return 0 if ok else 2
+
+        emit("   창을 닫지 말고 두세요. Ctrl+C 로 종료할 수 있습니다.")
+        while True:
+            time.sleep(1.0)
+            if server_proc.poll() is not None:
+                emit()
+                emit(f"[!] 브리지 서버가 종료되었습니다(코드 {server_proc.returncode}). 로그:")
+                show_file(SERVER_LOG)
+                pause()
+                return 1
+    except KeyboardInterrupt:
+        emit()
+        emit("[stop] Ctrl+C — 브리지 서버와 터널을 종료합니다.")
+        return 0
+    except Exception as exc:  # noqa: BLE001  (원인을 보여 주고 창을 붙잡아 둔다)
+        emit()
+        emit(f"[X] 예상치 못한 오류: {exc}")
+        import traceback
+
+        traceback.print_exc()
+        pause()
+        return 1
+    finally:
+        stop_process(tunnel_proc)
+        stop_process(server_proc)
+        remove_own_token_file(token)
+        remove_own_tunnel_file(tunnel_url)
+        if not smoke_test:
+            emit("종료했습니다. 창을 닫아 주세요.")
+
+
+def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="launch_office.py",
+        description="뭉치 PC 협업 사무실 브리지 원클릭 런처 (윈도우 .bat 은 이 파일만 부릅니다)",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "예)\n"
+            "  python scripts/launch_office.py\n"
+            "  python scripts/launch_office.py 8766\n"
+            "  python scripts/launch_office.py --no-tunnel --no-open\n"
+        ),
+    )
+    parser.add_argument("port", nargs="?", default=str(DEFAULT_PORT), help=f"포트 번호 (기본 {DEFAULT_PORT})")
+    parser.add_argument("--no-tunnel", action="store_true", help="cloudflared 터널을 열지 않는다(PC 안에서만 사용)")
+    parser.add_argument("--no-open", action="store_true", help="브라우저를 자동으로 열지 않는다")
+    parser.add_argument("--smoke-test", action="store_true", help="개발용: 배너까지 찍고 자동 종료/검사한다")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {LAUNCHER_VERSION}")
+    args = parser.parse_args(argv)
+
+    try:
+        port = int(str(args.port).strip())
+    except (TypeError, ValueError):
+        port = DEFAULT_PORT
+    if not (1 <= port <= 65535):
+        port = DEFAULT_PORT
+    args.port = port
+    if os.environ.get("MUNGCHI_OFFICE_SMOKE") == "1":
+        args.smoke_test = True
+    return args
+
+
+def main(argv: Optional[list] = None) -> int:
+    setup_console()
+    args = parse_args(argv)
+    return run(args.port, not args.no_tunnel, not args.no_open, args.smoke_test)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
