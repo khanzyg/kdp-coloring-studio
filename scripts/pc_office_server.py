@@ -87,7 +87,7 @@ import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
 from office_permissions import restrict_to_owner
 
 SERVICE_NAME = "mungchi-pc-office-bridge"
-SERVICE_VERSION = "2.2.0"
+SERVICE_VERSION = "2.3.0"
 
 DEFAULT_PORT = 8765
 DEFAULT_TIMEOUT = 180
@@ -113,6 +113,15 @@ MAX_INBOX = 200
 MAX_REPLIES = 60
 HEALTH_CACHE_SECONDS = 60
 DONE_HOLD_SECONDS = 120.0
+
+# V2 2단계 '야간 방송국' — 화면 상태 4종 단일 스키마.
+#   idle(대기) / running(작업) / done(완료) / blocked(막힘)
+#   한 명이라도 running 이면 공용 ON AIR 램프가 켜지고, blocked 는 사유 한 줄을 남긴다.
+STUDIO_STATES = ("idle", "running", "done", "blocked")
+STUDIO_STATE_LABELS = {"idle": "○대기", "running": "▶작업", "done": "✓완료", "blocked": "!막힘"}
+STUDIO_REASON_CHARS = 60
+# 작업이 만든 기계적 문구는 사유로 쓰지 않는다(실제 원인이 없을 때만 나온다).
+STUDIO_NOISE_REASONS = {"error", "timeout", "status=error", "status=timeout"}
 AUTH_FAIL_LIMIT = 20
 AUTH_FAIL_WINDOW = 60.0
 
@@ -1425,6 +1434,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             "done_hold_seconds": int(DONE_HOLD_SECONDS),
             "job": job,
             "agents": agents,
+            # V2 2단계 — 야간 방송국(ON AIR 램프·실루엣·상태 콘솔)이 읽는 4상태 블록.
+            "studio": build_studio(job, now_ts=now),
             "timeline": self.timeline_tail(40),
             "inbox": {"pending": stats["pending"], "total": stats["total"],
                       "items": self.list_inbox(False, 30, local=False)},
@@ -1445,6 +1456,99 @@ def _first_line(text: str, limit: int) -> str:
         if line:
             return line[:limit]
     return ""
+
+
+def _studio_reason(info: Dict[str, Any], job: Dict[str, Any]) -> str:
+    """blocked 한 줄 사유 — error 첫 줄 → 시간 초과 · Ns → 응답 없음 순서."""
+    raw = _first_line(str(info.get("error") or ""), STUDIO_REASON_CHARS)
+    if raw and raw.strip().lower() not in STUDIO_NOISE_REASONS:
+        return raw
+    if info.get("status") == "timeout":
+        seconds = info.get("seconds")
+        if isinstance(seconds, (int, float)) and seconds:
+            return f"시간 초과 · {int(seconds)}s"
+        limit = job.get("timeout")
+        if isinstance(limit, (int, float)) and limit:
+            return f"시간 초과 · {int(limit)}s"
+    return "응답 없음"
+
+
+def build_studio(job: Optional[Dict[str, Any]], *, now_ts: float,
+                 done_hold_seconds: float = DONE_HOLD_SECONDS) -> Dict[str, Any]:
+    """야간 방송국이 읽는 `studio` 블록을 작업 스냅숏에서 계산한다.
+
+    - 원본 job["agents"] 의 status 만 보고 성공(ok)과 실패(error/timeout)를 구분한다.
+      (기존 `agents[key]["state"]` 는 하위 호환으로 그대로 둔다.)
+    - 시계를 직접 읽지 않는다 — 테스트가 고정 시각을 넣는다.
+    - 입력 job 은 수정하지 않는다.
+    """
+    blank = lambda: {"state": "idle", "state_label": STUDIO_STATE_LABELS["idle"],
+                     "reason": None, "seconds": None, "chars": 0}
+    states: Dict[str, Dict[str, Any]] = {key: blank() for key in AGENT_ORDER}
+    job_id = job.get("job_id") if job else None
+
+    expired = False
+    if job and job.get("status") == "done" and job.get("finished_at"):
+        expired = (now_ts - _parse_iso(str(job["finished_at"]))) >= done_hold_seconds
+
+    if job and not expired:
+        running_job = job.get("status") == "running"
+        for key, info in (job.get("agents") or {}).items():
+            if key not in states:
+                continue
+            info = info or {}
+            status = info.get("status")
+            entry = states[key]
+            if status == "running":
+                state = "running"
+            elif status == "ok":
+                state = "done"
+            elif status in ("error", "timeout"):
+                state = "blocked"
+            elif status == "pending":
+                state = "idle"
+            elif running_job:
+                # 참여자 자리는 있는데 레코드가 비었거나 모르는 상태 — 응답 없음으로 덮는다.
+                state = "blocked"
+            else:
+                state = "idle"
+            entry["state"] = state
+            entry["state_label"] = STUDIO_STATE_LABELS[state]
+            entry["seconds"] = info.get("seconds") if isinstance(info.get("seconds"), (int, float)) else None
+            entry["chars"] = int(info.get("chars") or 0)
+            if state == "blocked":
+                entry["reason"] = _studio_reason(info, job)
+
+    counts = {state: 0 for state in STUDIO_STATES}
+    for entry in states.values():
+        counts[entry["state"]] += 1
+
+    blocked_keys = [key for key in AGENT_ORDER if states[key]["state"] == "blocked"]
+    blocked_line = None
+    if blocked_keys:
+        first = blocked_keys[0]
+        blocked_line = f"{AGENT_LABELS.get(first, first)} · {states[first]['reason']}"
+        if len(blocked_keys) > 1:
+            blocked_line += f" · 외 {len(blocked_keys) - 1}명"
+
+    if counts["running"]:
+        mc_state = "running"
+    elif counts["blocked"]:
+        mc_state = "blocked"
+    elif counts["done"]:
+        mc_state = "done"
+    else:
+        mc_state = "idle"
+
+    return {
+        "job_id": job_id,
+        "agents": states,
+        "counts": counts,
+        "on_air": counts["running"] > 0,
+        "blocked_line": blocked_line,
+        "mc_state": mc_state,
+        "total": len(AGENT_ORDER),
+    }
 
 
 # --------------------------------------------------------------------- HTTP 핸들러
