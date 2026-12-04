@@ -1,0 +1,141 @@
+level,no,scene_name,key_objects,composition
+Lv.1,001,Morning Espresso Bar Corner,"에스프레소 머신, 머그컵 2개, 원두통, 나무 카운터",정면 아이레벨 · 카운터 3/4 크롭 · 40구역
+Lv.1,002,Sunny Window Reading Nook,"아치 창문, 벤치 쿠션, 체크 담요, 열린 책",정면 아이레벨 · 창가 좌석 중앙 구도 · 41구역
+Lv.1,003,Sleeping Cat on Armchair,"둥근 암체어, 몸을 만 고양이, 니트 담요, 사이드 테이블",사선 3/4 뷰 · 의자 중심 클로즈업 · 40구역
+Lv.1,004,Warm Croissant Bakery Case,"유리 진열장, 크루아상 3개, 머핀 2개, 나무 트레이",정면 아이레벨 · 진열대 정면 크롭 · 42구역
+Lv.1,005,Cozy Tea Tray Setup,"세라믹 찻주전자, 찻잔, 꿀단지, 나무 쟁반",탑뷰 45도 · 테이블 중앙 구도 · 41구역
+Lv.1,006,Potted Monstera Floor Corner,"큰 몬스테라 화분, 라탄 바구니, 작은 스툴, 걸개 화분",정면 아이레벨 · 코너 수직 크롭 · 42구역
+Lv.1,007,Vintage Cafe Cash Register,"레트로 금전등록기, 팁 병, 메뉴 칠판, 작은 꽃병",사선 3/4 뷰 · 카운터 상단 크롭 · 43구역
+Lv.1,008,Hanging Pendant Lamp Booth,"둥근 펜던트 조명, 부스 좌석, 커피잔, 조각 케이크",정면 아이레벨 · 좌석 상단 프레이밍 · 42구역
+Lv.1,009,Wooden Bookshelf Cat Perch,"3단 원목 책장, 굵은 책 묶음, 앉은 고양이, 북엔드",정면 아이레벨 · 선반 중앙 크롭 · 44구역
+Lv.1,010,Autumn Pumpkin Spice Table,"라떼 머그, 미니 호박 2개, 계피 스틱, 체크 냅킨",사선 하이앵글 · 테이블탑 크롭 · 43구역
+Lv.1,011,Pour Over Coffee Station,"드리퍼, 유리 서버, 구즈넥 주전자, 원두 그라인더",정면 아이레벨 · 작업대 클로즈업 · 44구역
+Lv.1,012,Knitted Blanket Basket Nook,"굵은 니트 담요, 짚 바구니, 쿠션 2개, 플로어 램프",사선 3/4 뷰 · 바닥 코너 크롭 · 42구역
+Lv.1,013,Rainy Day Window Cafe,"빗방울 창문, 김 나는 머그, 열린 노트, 둥근 안경",정면 아이레벨 · 창틀 하단 크롭 · 45구역
+Lv.1,014,Cinnamon Roll Display Stand,"돔 유리 케이크 스탠드, 시나몬롤 3개, 집게, 종이 도일리",사선 3/4 뷰 · 스탠드 중앙 클로즈업 · 44구역
+Lv.1,015,Reading Lamp Desk Corner,"탁상 스탠드 조명, 쌓인 책 4권, 연필꽂이, 머그컵",정면 아이레벨 · 책상 코너 3/4 크롭 · 45구역
+Lv.1,016,Cozy Bookstore Ladder Shelf,"벽면 책장, 짧은 나무 사다리, 책 무더기, 작은 화분",정면 아이레벨 · 코너 수직 프레이밍 · 46구역
+Lv.1,017,Window Sill Herb Pots,"창틀 위 토분 3개, 물뿌리개, 커튼 자락, 작은 찻잔",정면 아이레벨 · 창턱 수평 크롭 · 44구역
+Lv.1,018,Bakery Counter Bread Basket,"바게트 2개, 둥근 사워도우, 린넨 바구니, 가격표",사선 하이앵글 · 카운터 좌측 크롭 · 45구역
+Lv.1,019,Cat Under Cafe Table,"둥근 카페 테이블, 의자 다리, 누운 고양이, 천 가방",정면 로우앵글 · 테이블 하단 프레이밍 · 45구역
+Lv.1,020,Winter Hot Cocoa Corner,"마시멜로 코코아 머그, 니트 장갑, 솔방울, 기둥 초",탑뷰 30도 · 테이블 중앙 클로즈업 · 46구역
+Lv.1,021,Velvet Reading Chair Nook,"둥근 윙체어, 발받침대, 걸친 담요, 플로어 스탠드",사선 3/4 뷰 · 의자 전체 프레이밍 · 47구역
+Lv.1,022,Matcha Whisk Tea Bar,"말차 다완, 대나무 차선, 찻통, 원목 코스터",탑뷰 45도 · 바 상판 크롭 · 45구역
+Lv.1,023,Cafe Pastry Chalkboard Corner,"입간판 칠판, 테이크아웃 컵, 종이봉투, 작은 화분",정면 아이레벨 · 코너 입구 크롭 · 46구역
+Lv.1,024,Glowing Table Lamp Shelf,"패브릭 탁상 램프, 하드커버 책 5권, 탁상시계, 다육 화분",정면 아이레벨 · 사이드보드 크롭 · 46구역
+Lv.1,025,Spring Tulip Window Seat,"튤립 꽃병, 창가 쿠션, 열린 잡지, 아이스 라떼",정면 아이레벨 · 창가 3/4 크롭 · 47구역
+Lv.1,026,Pie Slice Dessert Counter,"애플파이 조각, 접시, 포크, 진열대 모서리",사선 하이앵글 · 카운터 클로즈업 · 46구역
+Lv.1,027,Hanging Basket Plant Nook,"천장 마크라메 화분 2개, 덩굴 잎, 라탄 의자, 쿠션",정면 아이레벨 · 코너 상하 프레이밍 · 48구역
+Lv.1,028,Book Stack Floor Cushion,"큰 바닥 방석, 쌓인 책 5권, 안경, 작은 찻주전자",사선 3/4 뷰 · 바닥 코너 크롭 · 47구역
+Lv.1,029,Cat Beside Coffee Counter,"카운터 끝자락, 앉은 고양이, 원두 포대, 냅킨통",정면 아이레벨 · 카운터 코너 크롭 · 48구역
+Lv.1,030,Summer Iced Coffee Window,"얼음 유리컵, 빨대, 레몬 조각, 선글라스, 창틀",정면 아이레벨 · 창가 테이블 크롭 · 47구역
+Lv.1,031,Vintage French Press Morning,"프렌치 프레스, 크루아상 접시, 버터 나이프, 잼 병",탑뷰 35도 · 아침 테이블 크롭 · 48구역
+Lv.1,032,Cozy Attic Reading Corner,"경사진 천장 창, 낮은 빈백 의자, 담요, 줄전구",정면 아이레벨 · 다락 코너 크롭 · 49구역
+Lv.1,033,Cafe Pickup Bar Station,"픽업 트레이, 컵 홀더, 빨대통, 설탕 단지, 안내판",사선 3/4 뷰 · 바 끝단 프레이밍 · 48구역
+Lv.1,034,Donut Box Bakery Table,"열린 도넛 상자, 도넛 4개, 커피 머그 2개, 냅킨",탑뷰 45도 · 테이블 중앙 크롭 · 49구역
+Lv.1,035,Library Corner Armchair Lamp,"책장 모서리, 둥근 의자, 아치형 플로어 램프, 담요",사선 3/4 뷰 · 코너 풀 프레이밍 · 50구역
+Lv.1,036,Indoor Plant Ladder Stand,"계단식 나무 화분대, 화분 4개, 작은 분무기, 잎사귀",정면 아이레벨 · 코너 수직 크롭 · 49구역
+Lv.1,037,Fireplace Quilt Reading Nook,"퀼트 담요, 흔들의자, 털실 바구니, 벽난로 모서리",사선 3/4 뷰 · 난로 옆 코너 크롭 · 50구역
+Lv.1,038,Cat on Sunny Bookshelf,"햇살 책장 상단, 기지개 고양이, 둥근 화분, 책 묶음",정면 아이레벨 · 상단 선반 크롭 · 49구역
+Lv.1,039,Evening Candlelit Cafe Table,"기둥 초 2개, 찻잔, 작은 타르트, 접힌 신문",사선 3/4 뷰 · 저녁 테이블 클로즈업 · 48구역
+Lv.1,040,Cafe Window Glass Terrarium,"창가 나무 테이블, 단순한 둥근 유리 테라리움, 커피잔, 책",정면 아이레벨 · 창가 3/4 크롭(Lv.2 예고) · 50구역
+Lv.2,001,Classic Mason Jar Moss,"코르크 메이슨자, 자갈·숯·흙 단면, 이끼 언덕, 황동 분무기",정면 아이레벨 · 유리병 중앙 단면 크롭 · 100구역
+Lv.2,002,Bell Cloche Fern Sanctuary,"유리 클로시 돔, 원목 받침, 보스턴 고사리, 조약돌, 가위",정면 아이레벨 · 클로시 수직 프레이밍 · 102구역
+Lv.2,003,Apothecary Bottle Mini Garden,"목 긴 약병 보틀가든, 숯·모래 단면, 미니 아이비, 롱 핀셋",정면 아이레벨 · 보틀 단면 중앙 구도 · 101구역
+Lv.2,004,Fairy Light Jar Forest,"유리 실린더 병, 내부 꼬마전구, 이끼 바위, 미니 버섯, 스위치",정면 아이레벨 · 발광 테라리움 정면 크롭 · 104구역
+Lv.2,005,Mini Bench Moss Terrarium,"둥근 어항 유리볼, 이끼 오솔길, 미니 나무 벤치, 자갈층, 분무기",정면 아이레벨 · 구형 단면 클로즈업 · 103구역
+Lv.2,006,Geometric Brass Prism Terrarium,"다면체 황동 유리 케이스, 다육 3종, 흰 자갈층, 미니 붓",사선 3/4 뷰 · 기하학 용기 중앙 구도 · 105구역
+Lv.2,007,Potting Bench Terrarium Tools,"온실 작업대, 열린 유리병, 숯 자루, 롱 핀셋, 미니 삽",사선 하이앵글 · 작업대 상판 크롭 · 106구역
+Lv.2,008,Layered Sand Succulent Bowl,"넓은 유리 볼, 물결 색모래·자갈·숯 단면, 다육식물, 조약돌",정면 아이레벨 · 지층 단면 강조 구도 · 104구역
+Lv.2,009,Miniature Cottage Cloche Dome,"돔형 유리 클로시, 미니어처 오두막, 이끼 지붕, 돌계단, 노끈",정면 아이레벨 · 클로시 정면 풀샷 · 108구역
+Lv.2,010,Narrow Neck Wine Bottle,"와인병 보틀가든, 내부 피토니아 잎, 숯·마사토 층, 작은 깔때기",정면 아이레벨 · 세로 보틀 단면 구도 · 105구역
+Lv.2,011,Vertical Moss Wall Frame,"액자형 수직 이끼벽, 고사리 군락, 나무껍질 조각, 분무기",정면 아이레벨 · 벽면 프레임 크롭 · 107구역
+Lv.2,012,Stream Pebble Paludarium Tank,"사각 유리 팔루다리움, 수면 이끼 바위, 수중 자갈층, 수초",정면 아이레벨 · 수륙 단면 1/2 분할 · 110구역
+Lv.2,013,Greenhouse Wooden Terrarium Shelf,"3단 온실 원목 선반, 유리병 테라리움 4개, 황동 분무기, 가위",정면 아이레벨 · 선반 중앙 프레이밍 · 112구역
+Lv.2,014,Victorian House Wardian Case,"박공지붕 와디안 케이스, 금속 프레임, 난초·이끼, 자갈층, 노트",사선 3/4 뷰 · 케이스 중심 프레이밍 · 111구역
+Lv.2,015,Tiny Bridge Stream Terrarium,"타원형 유리 용기, 미니어처 아치 다리, 자갈 개울, 이끼 언덕",정면 아이레벨 · 가로 단면 파노라마 · 109구역
+Lv.2,016,Hanging Glass Orb Garden,"매달린 유리 구슬 테라리움 2개, 틸란드시아, 이끼, 황동 체인",정면 아이레벨 · 공중 걸이 수직 크롭 · 106구역
+Lv.2,017,Charcoal Gravel Layering Station,"유리 실린더 단면, 활성탄 병, 강자갈 그릇, 흙 스쿱, 롱 핀셋",정면 아이레벨 · 작업대 재료 배치 구도 · 108구역
+Lv.2,018,Glowing Mushroom Jar World,"쿠키자 유리병, 버섯 군락, 감긴 페어리 라이트, 이끼 바위",정면 아이레벨 · 유리병 정면 클로즈업 · 110구역
+Lv.2,019,Mini Toadstool Cloche Scene,"키 큰 유리 클로시, 점박이 버섯 피규어, 고사리 잎, 그루터기",정면 아이레벨 · 클로시 중심 수직 크롭 · 107구역
+Lv.2,020,Brass Mister Terrarium Corner,"각진 유리병, 내부 덩굴 식물, 빈티지 황동 분무기, 린넨 수건",사선 3/4 뷰 · 창턱 클로즈업 · 110구역
+Lv.2,021,Antique Lantern Moss Terrarium,"철제 유리 랜턴, 쿠션 이끼, 작은 양치류, 백자갈, 나무 창턱",정면 클로즈업 · 108구역 · 랜턴 프레임 직선과 내부 이끼 곡선 대비
+Lv.2,022,Glass Teapot Air Plant Garden,"투명 유리 찻주전자, 틸란드시아 3종, 산호 자갈, 나무 코스터, 찻잔",사선 미디엄 크롭 · 102구역 · 둥근 유리 곡면 반사와 틸란드시아 잎겹침
+Lv.2,023,Lightbulb Hanging Micro Terrarium,"전구형 유리병 3구, 마끈 행잉 줄, 미세 이끼, 흑자갈, 창틀 상단",정면 클로즈업 · 104구역 · 높낮이 다른 3구 병렬 배치와 내부 토양층 분할
+Lv.2,024,Lab Beaker & Flask Plant Shelf,"삼각플라스크, 눈금 비커, 시험관 스탠드, 수경 아이비, 원목 선반",정면 미디엄 크롭 · 114구역 · 비커 눈금·수면선과 물속 뿌리 디테일
+Lv.2,025,Driftwood Open Bowl Succulent Garden,"넓은 유리볼, 뒤틀린 유목, 에케베리아 4종, 백색 자갈, 작업대 상판",탑뷰 풀크롭 · 116구역 · 방사형 다육 잎과 유목 나뭇결 교차
+Lv.2,026,Glass Cookie Jar Fittonia Jungle,"뚜껑 달린 쿠키자, 피토니아 잎맥, 페페로미아, 숯·자갈층, 주방 창턱",정면 클로즈업 · 112구역 · 피토니아 망상 잎맥과 하단 4단 배수층 표현
+Lv.2,027,Spiral Staircase Cylinder Terrarium,"원통형 대형 유리관, 미니어처 나선계단, 이끼 언덕, 덩굴잎, 코너 스탠드",사선 클로즈업 · 118구역 · 원통 내부 수직 동선과 계단 난간 반복 리듬
+Lv.2,028,Windowsill Propagation Bulb Rack,"원목 C자 스탠드, 구근형 유리병 3개, 몬스테라·포토스 삽목, 물방울, 창턱",정면 미디엄 크롭 · 104구역 · 투명 병 속 수경 뿌리와 나뭇결 프레임 대비
+Lv.2,029,Geodesic Dome Cactus Desert,"다면체 황동 유리돔, 미니 선인장 4종, 적색 자갈, 작은 돌멩이, 책상 매트",사선 클로즈업 · 115구역 · 삼각 유리면 분할선과 선인장 능선 조화
+Lv.2,030,Teardrop Macrame Hanging Terrarium,"물방울형 유리용기, 마크라메 매듭 줄, 스페인 이끼, 에어플랜트, 창가 천장",정면 미디엄 크롭 · 110구역 · 상단 마크라메 매듭 반복과 하단 유리 투명감
+Lv.2,031,Glass Carafe Tropical Moss World,"목이 넓은 유리 카라페, 열대 이끼, 셀라기넬라, 화산석, 사이드테이블",사선 클로즈업 · 106구역 · 좁아지는 병목 곡선과 깃털형 잎사귀 밀도 조절
+Lv.2,032,Vintage Birdcage Plant Enclosure,"빈티지 철제 새장, 덩굴 아이비, 미니 테라코타 화분 3개, 이끼 바닥, 온실 스탠드",정면 미디엄 크롭 · 120구역 · 새장 창살 간격 4.0mm 이상 유지·덩굴 교차
+Lv.2,033,Top-Down Open Terrarium Dish,"얕은 원형 유리접시, 리톱스·다육 6종, 유목 조각, 굵은 모래, 작업대",탑뷰 풀크롭 · 112구역 · 원형 테두리 안 조밀한 로제트 잎 배열
+Lv.2,034,Desk Corner Terrarium & Notebook,"육각 유리 테라리움, 펼친 식물 관찰노트, 만년필, 작은 가위, 책상 코너",사선 미디엄 크롭 · 108구역 · 책상 일상 소품과 유리 용기 정물 밸런스
+Lv.2,035,Miniature Stone Archway Moss Tank,"직사각 유리수조, 미니 석조 아치, 돌계단, 이끼 숲, 원목 선반",정면 클로즈업 · 118구역 · 아치 돌벽 블록 분할과 원근감 있는 이끼 언덕
+Lv.2,036,Crystal Goblet Mini Fern Garden,"크리스탈 고블렛 잔 2개, 아디안텀 고사리, 백자갈, 이끼, 창턱 타일",정면 클로즈업 · 105구역 · 잔 기둥 곡선과 고사리 잔잎의 경쾌한 리듬
+Lv.2,037,Wall-Mounted Half-Dome Glass Planters,"벽걸이 반구형 유리 화분 3개, 줄무늬 페페로미아, 덩굴줄기, 벽돌·우드 벽면",정면 미디엄 크롭 · 106구역 · 사선 배치된 3개 반구와 흘러내리는 덩굴
+Lv.2,038,Carnivorous Bog Glass Bowl,"둥근 오픈 유리볼, 파리지옥, 끈끈이주걱, 수태 이끼, 온실 작업대",사선 클로즈업 · 116구역 · 포충잎 톱니 테두리와 습지 이끼 질감 대비
+Lv.2,039,Stepped Wooden Stand Jar Trio,"3단 계단형 나무 받침대, 코르크 마개 병 3종, 각기 다른 이끼·고사리, 창가",사선 미디엄 크롭 · 114구역 · 3단계 높이 차이와 병 형태별 배수층 변화
+Lv.2,040,Glass Hurricane Candleholder Terrarium,"원통 허리케인 유리관, 황동 받침, 사선 모래층, 줄무늬 피토니아, 책상",정면 클로즈업 · 104구역 · 하단 물결형 모래 지층과 상단 잎사귀 볼륨
+Lv.2,041,Miniature Rowing Boat Pond Terrarium,"타원형 대형 유리볼, 미니어처 나무 나룻배, 수초·부레옥잠, 강자갈, 테이블",탑뷰 사선 크롭 · 115구역 · 수면 동심원 선과 이끼 제방의 구역 분리
+Lv.2,042,Antique Pocket Watch Hanging Pod,"앤티크 회중시계형 유리 포드, 황동 체인, 미니 공중식물, 드라이 모스, 창가 행잉",정면 클로즈업 · 102구역 · 원형 금속 베젤·고리 장식과 내부 여백 밸런스
+Lv.2,043,Terrarium Seed & Moss Supply Tray,"원목 정리 트레이, 이끼 뭉치, 자갈·숯 볼, 씨앗 봉투, 핀셋·라벨",탑뷰 풀크롭 · 118구역 · 격자형 트레이 구획별 다양한 자연물 질감
+Lv.2,044,Bookshelf Glass Cube Terrarium,"정육면체 유리 테라리움, 양장본 책 4권, 작은 도기 화분, 황동 북엔드, 책장 칸",정면 미디엄 크롭 · 110구역 · 직선 책등 실루엣과 중앙 큐브 속 유기적 식물
+Lv.2,045,Glass Fishbowl Fairy Door Garden,"둥근 어항형 볼, 미니어처 나무 문, 자갈 오솔길, 소형 버섯·고사리, 창턱",사선 클로즈업 · 116구역 · 구면 굴곡을 따라 휘어지는 오솔길과 아치 문
+Lv.2,046,Bamboo Tray Mini Cloche Trio,"대나무 쟁반, 미니 유리 클로슈 3개, 이끼·다육·작은 소나무 분재, 책상",탑뷰 사선 크롭 · 112구역 · 3개 돔의 반복 리듬과 대나무 쟁반 테두리
+Lv.2,047,Suspended Driftwood Glass Globes,"천장 매달린 유목 가지, 유리구 4개, 틸란드시아·스페인 이끼, 황동 고리, 온실 행잉",정면 미디엄 크롭 · 114구역 · 가로 유목 축 아래 리듬감 있게 매달린 유리구
+Lv.2,048,Vintage Aquarium Stone Ruins Tank,"금속 프레임 수조, 미니 돌기둥 폐허, 덩굴 이끼, 작은 계단, 철제 스탠드",사선 클로즈업 · 120구역 · 부서진 돌기둥 텍스처와 덩굴의 밀도 높은 얽힘
+Lv.2,049,Sunlit Window Corner Terrarium Rack,"3단 철제 창가 선반, 형태 다른 테라리움 5종, 분무기, 햇살 커튼 자락",정면 미디엄 크롭 · 120구역 · 선반 단별 밀도 균형과 창가 수직 프레임
+Lv.2,050,Glasshouse Arch Conservatory Terrarium,"대형 아치형 유리 온실 케이스, 세밀 고사리·미니 난초, 황동 경첩, 식물 라벨, 작업대",정면 클로즈업 · 120구역 · Lv.3 《Fine Line Sanctuary》 예고 도안(정밀 아치·란 도입)
+Lv.3,001,Wrought Iron Conservatory Door Crop,"주철 아치문 상단 스크롤, 유리 패널 격자, 문틈 덩굴 잎, 황동 리벳",정면 클로즈업 · 215구역 · 대칭 철제 스크롤 곡선과 유리 격자 교차
+Lv.3,002,Monstera Leaf Vein Macro Study,"몬스테라 대형 잎, 주맥·측맥 갈라짐, 잎 표면 물방울, 뒤편 기근",정면 매크로 크롭 · 205구역 · 잎맥 구획 세분화와 중첩된 잎 가장자리
+Lv.3,003,Victorian Encaustic Floor Tile Corner,"빅토리아 기하학 바닥 타일, 떨어진 고사리 잎, 테라코타 화분 받침, 타일 틈 이끼",탑뷰 풀크롭 · 225구역 · 반복 기하학 타일 문양 위 비대칭 식물 낙엽
+Lv.3,004,Maidenhair Fern Frond Cascade,"아디안텀 고사리 잎줄기, 부채형 잔잎 군집, 포자 점, 가느다란 흑갈색 줄기",사선 클로즈업 · 230구역 · 겹겹이 드리운 수십 개 잔잎의 음영 분리
+Lv.3,005,Brass Watering Can & Pruners Still Life,"긴 주둥이 황동 물뿌리개, 단조 전지가위, 마끈 뭉치, 구리 식물 명찰, 목재 테이블",사선 클로즈업 · 210구역 · 금속 곡면 장식과 도구 표면 세밀 조각
+Lv.3,006,Arched Transom Window & Ivy Tendrils,"아치형 채광창 부채꼴 창살, 유광 유리창틀, 타고 오른 담쟁이 덩굴, 덩굴손",정면 클로즈업 · 218구역 · 방사형 창살 기하학 위 불규칙 덩굴 중첩
+Lv.3,007,Phalaenopsis Orchid Blossom Cluster,"호접란 꽃송이 5개, 꽃잎 미세 엽맥, 꽃봉오리, 공중뿌리, 대나무 지지대",사선 클로즈업 · 212구역 · 꽃잎 설판 주름과 겹치는 꽃송이 원근 처리
+Lv.3,008,Botanical Copper Plant Labels & Pots,"동판 각인 식물 명찰 5종, 테라코타 화분 테두리, 토양 자갈, 어린 양치 새순",사선 클로즈업 · 208구역 · 명찰 테두리 장식·필기체 라벨과 토분 질감
+Lv.3,009,Calathea Patterned Foliage Crop,"칼라데아 마코야나·오르비폴리아 잎, 깃털형 잎무늬, 말린 새잎, 물방울",탑뷰 매크로 크롭 · 222구역 · 잎 내부 이중 문양 분할과 겹침 레이어
+Lv.3,010,Cast Iron Spiral Balustrade & Vines,"주철 나선 난간 손잡이, 꽃문양 주철 동자, 얽힌 클레마티스 줄기, 작은 봉오리",사선 클로즈업 · 228구역 · 주철 장식 곡선과 덩굴줄기 입체 교차
+Lv.3,011,Glass Roof Lattice & Palm Fronds,"유리 천장 철제 격자, 리벳 연결부, 아래서 올려다본 야자수 잎, 빛줄기 프레임",앙각 크롭 · 220구역 · 규칙적 천장 격자 뒤 야자 잎살의 촘촘한 선형 대비
+Lv.3,012,Staghorn Fern Mounted Plaque,"목재 보드에 부착된 박쥐란, 사슴뿔 포자엽, 영양엽 겹침, 수태 뭉치, 철사 매듭",정면 클로즈업 · 216구역 · 영양엽 잎맥 그물망과 거친 목재 결 표현
+Lv.3,013,Pitcher Plant Hanging Trap Cluster,"네펜데스 벌레잡이통풀 포충낭 4개, 줄무늬 입술 테두리, 뚜껑 잎, 덩굴줄기",사선 클로즈업 · 224구역 · 포충낭 주름 테두리와 얼룩 문양 구획 세분화
+Lv.3,014,Conservatory Stone Fountain Spout,"석조 벽분수 잎사귀 부조, 청동 물꼭지, 흐르는 물줄기, 수반 이끼·고사리",정면 클로즈업 · 226구역 · 돌 부조 음각선과 이끼·물결의 유기적 곡선
+Lv.3,015,Velvet Moss & Lichen Bark Macro,"비단 이끼 군락, 꽃잎형 지의류, 갈라진 고목 수피, 미세 버섯 갓, 솔잎",탑뷰 매크로 크롭 · 238구역 · 초미세 자연 질감 구역 230+ 고밀도 채색
+Lv.3,016,Victorian Iron Grate & Fallen Petals,"바닥 주철 통풍구 꽃격자, 떨어진 동백 꽃잎, 양치 잎 조각, 타일 경계",탑뷰 풀크롭 · 232구역 · 대칭 주철 격자 문양과 비대칭 낙화 레이어
+Lv.3,017,Sundew & Venus Flytrap Bog Crop,"끈끈이주걱 점액 촉수, 파리지옥 포충잎 5개, 습지 수태, 이슬방울",사선 매크로 크롭 · 228구역 · 방사형 촉수 끝 물방울과 톱니 잎맥 정밀 묘사
+Lv.3,018,Stained Glass Conservatory Panel Corner,"모서리 스테인드글라스 꽃·잎 문양, 납선 격자, 창틀 몰딩, 창 너머 잎 그림자",정면 클로즈업 · 220구역 · 색유리 조각 분할선과 식물 아르누보 곡선
+Lv.3,019,Silver Fern Unfurling Fiddleheads,"나선형으로 말린 고사리 새순 6개, 펴지는 잎줄기, 줄기 잔털, 포자 군집",사선 매크로 크롭 · 215구역 · 피보나치 나선 구조와 대칭 잔잎 반복
+Lv.3,020,Vintage Brass Hygrometer & Thermometer,"벽면 황동 원형 온습도계, 세밀 눈금판, 수은 온도계 기둥, 주변 담쟁이 잎",정면 클로즈업 · 214구역 · 시계형 눈금·지침 정밀선과 황동 베젤 장식
+Lv.3,021,Lady Slipper Orchid Botanical Crop,"복주머니란 주머니 꽃잎, 줄무늬 꽃받침, 점박이 잎사귀, 이끼 받침",정면 클로즈업 · 218구역 · 꽃받침 세로 줄무늬와 주머니 입체 음영 구획
+Lv.3,022,Ceramic Tile Mosaic Wall Border,"식물 문양 세라믹 모자이크 띠장, 아치형 타일 조각, 유약 미세 균열, 덩굴 끝",정면 클로즈업 · 234구역 · 수백 개 소형 모자이크 타일 조각 색연필 블렌딩
+Lv.3,023,Bird of Paradise & Heliconia Crop,"극락조화 꽃포·수술, 헬리코니아 지그재그 포엽, 갈라진 열대 잎, 물방울",사선 클로즈업 · 212구역 · 날카로운 기하학 꽃포와 평행 잎맥 대비
+Lv.3,024,Open Herbarium Specimen Press,"목재 식물 표본 압착기, 건조 양치·은행잎, 린넨 묶음 끈, 번호표 라벨",탑뷰 풀크롭 · 216구역 · 종이 겹침·나비너트 금속 부품과 압화 잎맥
+Lv.3,025,Passionflower Vine & Iron Lattice,"시계꽃 꽃잎·방사형 부화관, 꼬인 덩굴손, 3갈래 잎, 마름모 철제 격자",정면 클로즈업 · 236구역 · 시계꽃 동심원 수술 구조와 배경 철제 격자
+Lv.3,026,Glass Apothecary Seed Vial Rack,"소형 유리 씨앗 병 8개, 코르크 마개, 끈 달린 종이 라벨, 내부 다양한 씨앗, 목재 선반",정면 클로즈업 · 222구역 · 병마다 다른 씨앗 형태·크기와 라벨 테두리
+Lv.3,027,Begonia Rex Textured Leaf Collage,"렉스 베고니아 소용돌이 잎 5장, 방사형 잎맥, 톱니 가장자리, 잔털 줄기",탑뷰 매크로 크롭 · 226구역 · 잎 표면 다색 무늬 구획과 비대칭 중첩
+Lv.3,028,Conservatory Louvered Window Crank,"환기창 주철 기어 톱니, 회전 손잡이, 창틀 경첩, 빗살 유리창, 덩굴",사선 클로즈업 · 218구역 · 기계식 톱니바퀴 정밀 구조와 식물 곡선 대조
+Lv.3,029,Bromeliad Rosette Top-Down Study,"브로멜리아드 로제트 잎, 줄무늬 잎표면, 중앙 붉은 화서, 물 고인 엽액",탑뷰 매크로 크롭 · 224구역 · 중심에서 퍼지는 나선형 잎 겹침과 횡선 무늬
+Lv.3,030,Botanical Sketchbook & Magnifying Glass,"펼친 식물 도감 페이지, 황동 돋보기, 건조 꽃잎, 만년필, 작은 핀셋",탑뷰 풀크롭 · 220구역 · 도감 속 세밀 삽화 프레임과 금속 도구 디테일
+Lv.3,031,Barrel Cactus Ribs & Spine Geometry,"금호 선인장 중심 생장점, 방사형 능선 16줄, 교차하는 가시 다발, 솜털",탑뷰 매크로 크롭 · 235구역 · 완벽한 방사형 기하학과 가시 다발 리듬
+Lv.3,032,Echeveria Succulent Rosette Cluster,"크기 다른 에케베리아 7송이, 세덤 잔잎, 마사토 자갈, 토분 가장자리",탑뷰 풀크롭 · 228구역 · 겹겹이 감싼 다육 잎 끝 그라데이션 채색 최적화
+Lv.3,033,Wrought Iron Bench Armrest Scrollwork,"온실 주철 벤치 팔걸이 스크롤, 잎사귀 주물 장식, 나무 살 끝부분, 옆 화분 잎",사선 클로즈업 · 214구역 · S자 주철 곡선 두께 변화와 목재 살 결
+Lv.3,034,Agave Leaf Margins & Serrated Spines,"용설란 두꺼운 잎 겹침, 톱니형 가장자리 가시, 잎 표면 압흔 무늬, 자갈",사선 매크로 크롭 · 208구역 · 조각 같은 잎 능선과 반복 톱니 가시
+Lv.3,035,Terracotta Pot Rim & Cracked Glaze Study,"겹쳐 쌓인 빈티지 토분·유약 화분 테두리, 양각 띠장, 삐져나온 다육 잎, 이끼",사선 클로즈업 · 212구역 · 도기 양각 문양·균열선과 다육 잎 질감 대비
+Lv.3,036,Night-Blooming Cereus Cactus Flower,"월하미인 다층 꽃잎, 수십 가닥 긴 수술, 별 모양 꽃받침, 각진 선인장 줄기",정면 클로즈업 · 232구역 · 중앙 수술 다발 밀집 구역과 방사형 꽃잎 겹침
+Lv.3,037,Conservatory Window Mullion & Raindrops,"십자형 온실 창살 교차부, 유리 위 빗방울 20여 개, 창 너머 고사리 실루엣, 퍼티선",정면 클로즈업 · 206구역 · 빗방울 굴절 윤곽과 창살 몰딩 정밀 분할
+Lv.3,038,Lithops Living Stones Pebble Bed,"리톱스 다육 12개체, 상단 창 무늬, 틈새 꽃봉오리, 크기 다른 강자갈",탑뷰 매크로 크롭 · 230구역 · 리톱스 상면 미세 문양과 자갈 군집 구역 분할
+Lv.3,039,Antique Iron Hanging Bracket & Chain,"벽면 주철 행잉 브래킷 스크롤, S고리 체인, 매달린 도기 화분 상단, 늘어선 줄기",사선 클로즈업 · 216구역 · 금속 체인 고리 연결과 주철 화초 스크롤
+Lv.3,040,Prickly Pear Pads & Desert Blooms,"부채선인장 납작 잎 5장, 격자형 가시자리, 겹꽃잎 선인장 꽃 3송이, 봉오리",정면 클로즈업 · 218구역 · 잎 표면 규칙적 가시자리와 화려한 꽃잎 대비
+Lv.3,041,Wisteria Hanging Raceme & Iron Arch,"드리운 등나무 꽃송이 6줄기, 나비형 작은 꽃, 깃털형 잎, 철제 아치 프레임 일부",정면 클로즈업 · 238구역 · 수직으로 쏟아지는 수십 개 꽃봉오리 고밀도 배치
+Lv.3,042,Vintage Seed Packet & Twine Drawer,"목재 서랍 내부, 빈티지 식물 삽화 씨앗 봉투 6종, 마끈 타래, 소형 원예 삽",탑뷰 풀크롭 · 224구역 · 봉투별 프레임·식물 아이콘과 서랍 모서리 짜임
+Lv.3,043,Fiddle Leaf Fig & Banana Leaf Veins,"떡갈고무나무 잎, 갈라진 바나나 잎, 평행·망상 잎맥 교차, 줄기 마디",사선 매크로 크롭 · 204구역 · 서로 다른 두 종류 잎맥 구조의 기하학 대조
+Lv.3,044,Conservatory Skylight Cupola Rim,"천장 돔 채광창 원형 테두리, 철제 리브 격자, 중앙 장식 로제트, 덩굴 끝",앙각 크롭 · 234구역 · 원형 돔 리브의 대칭 분할과 유리 패널 리듬
+Lv.3,045,Clematis Vine Wrapping Iron Railing,"클레마티스 대형 꽃 4송이, 수술 뭉치, 꼬인 줄기, 수직 철제 난간과 창끝 장식",정면 클로즈업 · 222구역 · 수직 철제 난간을 감싸는 대각선 덩굴과 꽃잎맥
+Lv.3,046,Antique Ceramic Watering Pitcher & Ferns,"꽃문양 앤티크 도자기 물병, 주변 고사리·이끼, 젖은 판석 틈새, 꽃봉오리",사선 클로즈업 · 218구역 · 도자기 청화풍 표면 장식과 자연 양치류 조화
+Lv.3,047,Lotus Pad & Water Lily Conservatory Pond,"온실 연못 수련 꽃 3송이, 겹겹의 꽃잎, 방사형 연잎 잎맥, 수면 물방울·잔물결",탑뷰 풀크롭 · 230구역 · 원형 연잎 잎맥 분할과 다층 수련 꽃잎 밀도
+Lv.3,048,Brass Door Handle & Etched Glass Panel,"황동 꽃조각 문손잡이, 장식 열쇠구멍 플레이트, 식물 문양 에칭 유리, 나무 문틀",정면 클로즈업 · 216구역 · 황동 부조 디테일과 에칭 유리의 섬세한 선화
+Lv.3,049,Overlapping Botanical Leaf Tapestry,"고사리·유칼립투스·올리브·은행·아이비 잎, 열매 가지, 꽃봉오리 밀집 구성",탑뷰 풀크롭 · 240구역 · 여백 없이 얽힌 5종 잎의 최고 난이도 색연필 태피스트리
+Lv.3,050,Secret Conservatory Iron Gate Latch,"잠긴 온실 철제 문걸쇠·고리, 문틈을 감싼 담쟁이·장미 덩굴, 유리 격자 너머 잎",정면 클로즈업 · 226구역 · Lv.3 차기권(심화 2권)으로 이어지는 문턱 예고 도안
