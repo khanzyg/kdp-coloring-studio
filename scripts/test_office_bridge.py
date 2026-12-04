@@ -78,8 +78,11 @@ class GrokPresetTests(unittest.TestCase):
         cmd = spec["cmd"]
         # -p/--prompt-file 헤드리스는 Windows grok 1.0.100 에서 480초를 넘기도 0자로 멈췄다
         # → 공식 ACP(agent stdio) JSON-RPC 대화로 바뀌었다(프롬프트는 JSON 으로만 간다).
-        self.assertEqual(cmd, ["grok", "agent", "--always-approve",
-                               "--no-auto-update", "stdio"])
+        #  모델·추론 강도는 4.7 high 로 명시 고정, --no-auto-update 는 agent 앞(루트 플래그).
+        self.assertEqual(cmd, ["grok", "--no-auto-update", "agent", "--always-approve",
+                               "--model", "grok-4.7", "--reasoning-effort", "high",
+                               "stdio"])
+        self.assertLess(cmd.index("--no-auto-update"), cmd.index("agent"))
         self.assertEqual(spec.get("protocol"), local_council.ACP_STDIO)
         for gone in ("--prompt-file", "{prompt_file}", "-p", "{prompt}", "--output-format"):
             self.assertNotIn(gone, cmd)
