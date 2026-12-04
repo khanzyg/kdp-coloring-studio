@@ -30,7 +30,13 @@ CLI를 비대화형(headless) 모드로 **동시에** 호출하고, 네 답변�
 플레이스홀더
   {prompt}      완성된 프롬프트 문자열 (argv 인자로 그대로 들어간다)
   {prompt_file} 프롬프트를 저장한 임시 파일 경로 (파일 인자를 받는 CLI용)
-  {repo}        저장소 루트 절대 경로
+  {repo}        작업 폴더(프로젝트 루트) 절대 경로
+
+프리셋 옵션
+  "prompt_stdin": true 이면 {prompt} 를 인자로 넣지 않고 표준입력으로 보낸다.
+  윈도우에서 npm 전역 CLI 는 codex.cmd 같은 셔틀이라 cmd /c 로 감싸는데, cmd 는 긴
+  프롬프트의 줄바꿈·&·|·% 를 다시 해석해 프롬프트를 잘라 먹는다. 표준입력으로 보내면
+  명령줄 길이 제한(8,191자)과 재해석을 둘 다 피할 수 있다(codex exec - 는 표준입력).
 
 의존성: 표준 라이브러리만. (외부 패키지 없음)
 """
@@ -61,7 +67,9 @@ KST = timezone(timedelta(hours=9))
 CLI_PRESETS: dict[str, dict] = {
     "codex": {
         "label": "코덱스",
-        "cmd": ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "{prompt}"],
+        # `codex exec -` 는 프롬프트를 표준입력에서 읽는다(윈도우 cmd /c 잘림 회피).
+        "cmd": ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "-"],
+        "prompt_stdin": True,
         "version": ["--version"],
         "timeout": 900,
     },
@@ -73,7 +81,9 @@ CLI_PRESETS: dict[str, dict] = {
     },
     "gemini": {
         "label": "제미나이",
-        "cmd": ["gemini", "-p", "{prompt}", "--output-format", "text"],
+        # --skip-trust: 폴더를 신뢰 폴더로 등록하지 않아도 실행되게 한다
+        # (2026-12-04 실제 오류: "Gemini CLI is not running in a trusted directory")
+        "cmd": ["gemini", "-p", "{prompt}", "--output-format", "text", "--skip-trust"],
         "version": ["--version"],
         "timeout": 900,
     },
@@ -89,19 +99,38 @@ ORDER = ["codex", "claude", "gemini", "grok"]
 
 SLACK_DEFAULT_CHANNEL = "C0CMQNUPLBW"  # #kdp-coloring-council
 
-PROMPT_HEADER = """\
-당신은 아마존 KDP 컬러링북을 만드는 팀의 시니어 검토자입니다.
+# 머리말은 프로젝트마다 다르다. 예전에는 "아마존 KDP 컬러링북 팀"으로 고정돼 있어
+# 사무실 회의에도 그 역할이 붙었다(2026-12-04). 이제 역할·프로젝트 이름을 받는다.
+DEFAULT_ROLE = "당신은 이 프로젝트를 함께 만드는 팀의 시니어 검토자입니다."
+DEFAULT_RULES = """\
 아래 [안건]과 [참고 자료]만 근거로 판단하고, 없는 사실은 '확인 필요'라고 적으세요.
 답변 규칙:
 - 한국어로, 900단어 이내.
 - 첫 3줄에 '결론'을 쓴다. 통과/보류/반려처럼 판단이 있으면 명확히 쓴다.
 - 그다음 '근거'는 자료의 어느 부분에서 나왔는지 표시한다.
 - '위험·빠진 것'을 최소 3개, '다음 1~3개 행동'을 마지막에 쓴다.
-- 표·목록을 섞어도 좋지만, 서론·인사말은 쓰지 않는다.
+- 표·목록을 섞어도 좋지만, 서론·인사말은 쓰지 않는다."""
+
+PROMPT_HEADER = """\
+{role}
+{rules}
+
+[프로젝트]
+{project}
 
 [안건]
 {topic}
 """
+
+
+def build_header(topic: str, role: str = "", project: str = "", rules: str = "") -> str:
+    """프로젝트 역할·이름을 넣은 범용 회의 머리말."""
+    return PROMPT_HEADER.format(
+        role=(role or DEFAULT_ROLE).strip(),
+        rules=(rules or DEFAULT_RULES).strip(),
+        project=(project or "(지정 없음)").strip(),
+        topic=(topic or "").strip(),
+    )
 
 # ---------------------------------------------------------------- 공용 유틸
 
@@ -137,16 +166,21 @@ def load_config(args) -> dict[str, dict]:
     return presets
 
 
-def resolve_argv(spec: dict, prompt: str, prompt_file: str) -> list[str]:
+def resolve_argv(spec: dict, prompt: str, prompt_file: str,
+                 repo_root: Path | None = None) -> list[str]:
     """프리셋 cmd의 플레이스홀더를 채우고 실제 실행 argv를 만든다."""
     exe = shutil.which(spec["cmd"][0])
     if exe is None:
         raise FileNotFoundError(spec["cmd"][0])
+    use_stdin = bool(spec.get("prompt_stdin"))
+    root = str(repo_root or REPO_ROOT)
     parts = []
     for item in spec["cmd"]:
+        if use_stdin and item == "{prompt}":
+            continue  # 표준입력으로 보낸다
         item = (item.replace("{prompt_file}", prompt_file)
                     .replace("{prompt}", prompt)
-                    .replace("{repo}", str(REPO_ROOT)))
+                    .replace("{repo}", root))
         parts.append(item)
     argv = [exe] + parts[1:]
     # Windows 에서 npm 전역 설치 CLI는 codex.cmd / claude.cmd 셔틀이다 → cmd /c 로 감싼다.
@@ -172,18 +206,22 @@ def version_of(spec: dict) -> tuple[str, str]:
         return exe, ""
 
 
-def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int) -> dict:
+def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
+            cwd: Path | str | None = None) -> dict:
     t0 = time.time()
+    work_dir = Path(cwd) if cwd else REPO_ROOT
     res = {"key": key, "label": spec.get("label", key), "status": "ok", "output": "",
            "error": "", "seconds": 0.0}
     try:
-        argv = resolve_argv(spec, prompt, prompt_file)
+        argv = resolve_argv(spec, prompt, prompt_file, work_dir)
     except FileNotFoundError:
         res.update(status="missing", error=f"'{spec['cmd'][0]}' 실행 파일을 찾지 못했습니다.")
         return res
+    stdin_text = prompt if spec.get("prompt_stdin") else None
     try:
-        proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=timeout, cwd=str(REPO_ROOT))
+        proc = subprocess.run(argv, input=stdin_text, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout,
+                              cwd=str(work_dir))
         res["output"] = (proc.stdout or "").strip()
         tail = (proc.stderr or "").strip()
         if proc.returncode != 0:
@@ -205,8 +243,9 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int) -
 # ---------------------------------------------------------------- 회의록
 
 
-def build_prompt(topic: str, files: list[Path], extra_context: list[str]) -> str:
-    chunks = [PROMPT_HEADER.format(topic=topic.strip())]
+def build_prompt(topic: str, files: list[Path], extra_context: list[str],
+                 role: str = "", project: str = "", rules: str = "") -> str:
+    chunks = [build_header(topic, role=role, project=project, rules=rules)]
     if extra_context:
         chunks.append("\n[참고 자료]")
         for name in extra_context:
@@ -218,9 +257,17 @@ def build_prompt(topic: str, files: list[Path], extra_context: list[str]) -> str
                 chunks.append(f"\n--- {name} ---\n(파일을 찾지 못했습니다)")
     for p in files:
         body = p.read_text(encoding="utf-8", errors="replace")
-        chunks.append(f"\n--- {p.relative_to(REPO_ROOT) if p.is_relative_to(REPO_ROOT) else p} ---\n{body}")
+        chunks.append(f"\n--- {rel_or_abs(p)} ---\n{body}")
     chunks.append("\n이제 위 [안건]에 대한 검토 의견을 써 주세요.")
     return "\n".join(chunks)
+
+
+def rel_or_abs(path: Path) -> str:
+    """저장소 밖(다른 프로젝트) 경로도 안전하게 문자열로 만든다."""
+    try:
+        return path.relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        return str(path)
 
 
 def write_minutes(topic: str, results: list[dict], out_dir: Path, slug: str,
@@ -244,7 +291,7 @@ def write_minutes(topic: str, results: list[dict], out_dir: Path, slug: str,
         "  - PC 로컬 CLI 4종 (codex exec / claude -p / gemini -p / grok -p) — 오픈라우터 과금 0원",
     ]
     for p in files:
-        lines.append(f"  - {p.relative_to(REPO_ROOT) if p.is_relative_to(REPO_ROOT) else p}")
+        lines.append(f"  - {rel_or_abs(p)}")
     lines += [
         "---",
         "",
