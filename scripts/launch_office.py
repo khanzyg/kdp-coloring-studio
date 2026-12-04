@@ -239,7 +239,13 @@ def install_cloudflared() -> Optional[str]:
 
 
 def git_run(args: list, timeout: float) -> Tuple[int, str, str]:
-    """정해진 git 인자만 짧게 실행한다(임의 셸 명령 금지)."""
+    """정해진 git 인자만 짧게 실행한다(임의 셸 명령 금지).
+
+    자격 증명 창이 떠서 멈추지 않게 대화형 프롬프트를 꺼 둔다.
+    """
+    env = dict(os.environ)
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GCM_INTERACTIVE"] = "never"
     try:
         proc = subprocess.run(
             ["git", *args],
@@ -250,6 +256,7 @@ def git_run(args: list, timeout: float) -> Tuple[int, str, str]:
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
+            env=env,
         )
         return proc.returncode, (proc.stdout or ""), (proc.stderr or "")
     except subprocess.TimeoutExpired:

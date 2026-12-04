@@ -228,11 +228,12 @@ def slug_id(text: str, limit: int = 40) -> str:
     return (s[:limit].rstrip("-") or "project")
 
 
-def run_fixed(argv: List[str], cwd: Path, timeout: float = 15.0) -> Tuple[int, str, str]:
+def run_fixed(argv: List[str], cwd: Path, timeout: float = 15.0,
+              env: Optional[Dict[str, str]] = None) -> Tuple[int, str, str]:
     """정해진 인자만으로 외부 명령을 짧게 돌린다(임의 셸 금지 원칙)."""
     try:
         proc = subprocess.run(argv, cwd=str(cwd), capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=timeout)
+                              encoding="utf-8", errors="replace", timeout=timeout, env=env)
         return proc.returncode, (proc.stdout or ""), (proc.stderr or "")
     except subprocess.TimeoutExpired:
         return -1, "", f"{int(timeout)}초 안에 끝나지 않았습니다."
@@ -248,9 +249,17 @@ SELF_UPDATE_FILE_LIMIT = 40
 _self_update_lock = threading.Lock()
 
 
+def _git_env() -> Dict[str, str]:
+    """git 이 자격 증명 창을 띄우고 멈추지 않게 한다(실패하면 그냥 넘어간다)."""
+    env = dict(os.environ)
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GCM_INTERACTIVE"] = "never"
+    return env
+
+
 def _git_head(root: Path, short: bool = False) -> str:
     argv = ["git", "rev-parse"] + (["--short"] if short else []) + ["HEAD"]
-    code, out, _ = run_fixed(argv, root, 8)
+    code, out, _ = run_fixed(argv, root, 8, env=_git_env())
     return out.strip() if code == 0 else ""
 
 
@@ -269,7 +278,8 @@ def self_update(root: Optional[Path] = None) -> Dict[str, Any]:
         return {"ok": False, "state": "busy",
                 "message": "이미 업데이트를 확인하는 중입니다. 잠시 뒤 다시 눌러 주세요."}
     try:
-        code, out, err = run_fixed(["git", "status", "--porcelain"], root, SELF_UPDATE_STATUS_TIMEOUT)
+        code, out, err = run_fixed(["git", "status", "--porcelain"], root,
+                                   SELF_UPDATE_STATUS_TIMEOUT, env=_git_env())
         if code != 0:
             return {"ok": False, "state": "error",
                     "message": "git status 를 읽지 못했습니다. git 이 설치돼 있는지 확인해 주세요.",
@@ -283,7 +293,8 @@ def self_update(root: Optional[Path] = None) -> Dict[str, Any]:
                                 "커밋하거나 `git stash` 한 뒤 다시 눌러 주세요.")}
 
         before = _git_head(root)
-        code, out, err = run_fixed(["git", "pull", "--ff-only"], root, SELF_UPDATE_TIMEOUT)
+        code, out, err = run_fixed(["git", "pull", "--ff-only"], root, SELF_UPDATE_TIMEOUT,
+                                   env=_git_env())
         if code != 0:
             tail = [ln for ln in (err or out or "").strip().splitlines() if ln.strip()][-3:]
             return {"ok": False, "state": "failed", "before": before[:12],
@@ -293,7 +304,8 @@ def self_update(root: Optional[Path] = None) -> Dict[str, Any]:
 
         after = _git_head(root)
         if before and after and before != after:
-            code, out, _ = run_fixed(["git", "diff", "--name-only", before, after], root, 10)
+            code, out, _ = run_fixed(["git", "diff", "--name-only", before, after], root, 10,
+                                     env=_git_env())
             files = [ln.strip() for ln in out.splitlines() if ln.strip()] if code == 0 else []
             py_files = [f for f in files if f.endswith(".py")]
             html_files = [f for f in files if f.endswith(".html")]
