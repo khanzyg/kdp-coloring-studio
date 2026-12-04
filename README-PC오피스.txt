@@ -33,6 +33,38 @@
 - cloudflared : 없으면 실행 스크립트가 자동 설치를 시도합니다
     Windows : winget install -e --id Cloudflare.cloudflared
     macOS   : brew install cloudflared
+- (선택) ngrok : 주소가 매번 바뀌지 않는 무료 고정 도메인을 쓰려면
+    Windows : winget install -e --id ngrok.ngrok
+    macOS   : brew install ngrok/ngrok/ngrok
+
+
+[ ngrok 무료 고정 도메인 (한 번만 설정 · 선택) ]
+--------------------------------------------------------
+cloudflared 임시 주소(trycloudflare.com)는 켤 때마다 바뀝니다.
+ngrok 무료 계정은 고정 도메인 1개를 주기 때문에 뭉치에게 한 번만 알려 주면 됩니다.
+
+1) https://dashboard.ngrok.com 가입 → Domains 에서 무료 도메인 확인
+   (예: myname.ngrok-free.app)
+2) Your Authtoken 메뉴에서 authtoken 복사
+3) 저장소 폴더에 .office_ngrok.json 파일을 만들고 아래처럼 넣습니다(그대로 복사)
+
+     {"domain": "myname.ngrok-free.app", "authtoken": "붙여넣기"}
+
+   · 이 파일은 .gitignore 에 있어 깃허브에 올라가지 않습니다(0600 권한 권장).
+   · 환경변수로 줘도 됩니다 — NGROK_DOMAIN / NGROK_AUTHTOKEN (환경변수가 파일보다 우선)
+   · PC 대시보드를 켠 뒤 아래 요청으로도 저장됩니다(PC 로컬 전용, 터널에서는 403):
+     curl -X POST http://127.0.0.1:8765/api/ngrok-config ^
+          -H "Content-Type: application/json" ^
+          -d "{""domain"": ""myname.ngrok-free.app"", ""authtoken"": ""토큰""}"
+     (macOS/Linux 는 줄 끝 ^ 대신 \ )
+
+4) 실행하기_start_office.bat 을 다시 실행
+   → 주소가 https://myname.ngrok-free.app 로 고정됩니다(배너에 "ngrok 고정 도메인" 표시).
+
+* ngrok 설정이 없거나 ngrok 이 설치돼 있지 않으면 예전처럼 cloudflared 를 씁니다.
+* cloudflared 가 `invalid UUID length: 0` 으로 죽거나 15초 안에 주소를 못 주면
+  기본 ssh 로 localhost.run 폴백을 자동 시도합니다(주소는 https://....lhr.life, 켤 때마다 바뀜).
+  ssh 는 -R 80:127.0.0.1:<포트> 로 넘겨 localhost 가 ::1 로 풀려 502 나는 문제를 피합니다.
 
 
 [ 화면 설명 ]
@@ -64,6 +96,9 @@ Q. 포트를 바꾸고 싶다 → start_office_bridge.bat 8766
 Q. 토큰이 계속 바뀌나 → 실행할 때마다 새로 만들어집니다(안전).
 Q. 인터넷 없이 쓸 수 있나 → PC 안에서는 http://localhost:8765 로 됩니다.
 Q. 401 unauthorized 가 뜬다 → 토큰을 다시 복사해 붙여넣으세요.
+Q. 주소가 켤 때마다 바뀐다 → 위 [ ngrok 무료 고정 도메인 ] 을 한 번만 설정하세요.
+Q. 터널 로그에 invalid UUID length: 0 이 보인다 → cloudflared 설정 문제입니다. 새 버전은
+   자동으로 ssh(localhost.run) 폴백을 시도하고, ngrok 고정 도메인을 설정하면 그 문제가 없습니다.
 Q. 프로젝트 추가가 안 된다 → 등록은 PC 화면(127.0.0.1/localhost)에서만 됩니다. 터널 주소로는
    보안상 막혀 있습니다. 폴더 경로는 절대 경로로 넣어 주세요.
 Q. 제미나이가 'not running in a trusted directory' 로 실패했다 → 새 버전은 --skip-trust 로
@@ -80,6 +115,7 @@ Q. 그록이 응답이 없다 → 그 PC 터미널에서 `grok login` 을 한 �
 start_office.bat                  <- 더블클릭용 (영문 이름, 같은 동작)
 scripts/start_office_bridge.bat   Windows 런처 (순수 ASCII + CRLF 래퍼)
 scripts/launch_office.py          실제 런처 (서버·터널·토큰·종료 정리)
+                                  터널 순서: ngrok 고정 도메인 → cloudflared → ssh -R 폴백
 scripts/start_office_bridge.sh    Mac/Linux 런처
 scripts/pc_office_server.py       브리지 HTTP 서버 (표준 라이브러리만)
 scripts/pc_office_ui.html         PC 대시보드 (캐릭터 애니메이션)
