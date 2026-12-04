@@ -5,7 +5,7 @@
   · 고정 토큰(.office_bridge.secret)은 1회만 생성되고, 재실행해도 같은 값을 재사용한다
   · 비밀 파일 권한은 0600 이고, 내용이 짧게 깨져 있으면 새로 만든다
   · 토큰을 직접 주면(--token) 고정 토큰 파일을 쓰지 않는다(load_or_create_secret 만 단위 검사)
-  · 그록 CLI 프리셋은 TUI hang 을 부르는 --output-format 플래그를 쓰지 않는다
+  · 그록 CLI 프리셋은 ACP(agent stdio) 로 돌고, 폐기된 --prompt-file 인자를 쓰지 않는다
 
 실행
   python scripts/test_office_bridge.py -v
@@ -73,18 +73,16 @@ class SecretTokenTests(unittest.TestCase):
 
 
 class GrokPresetTests(unittest.TestCase):
-    def test_grok_uses_prompt_file_instead_of_inline_prompt(self) -> None:
+    def test_grok_uses_acp_agent_stdio(self) -> None:
         spec = local_council.CLI_PRESETS["grok"]
         cmd = spec["cmd"]
-        # grok 1.0.100 은 --output-format plain 에서 TUI 로 빠져 멈춘 적이 있다 → 기본값(plain)에 맡긴다
-        self.assertNotIn("--output-format", cmd)
-        # 윈도우 argv 8,191자 제한·줄바꿈 잘림을 피해 프롬프트는 파일로 넘긴다
-        self.assertIn("--prompt-file", cmd)
-        self.assertEqual(cmd[cmd.index("--prompt-file") + 1], "{prompt_file}")
-        self.assertNotIn("-p", cmd)
-        self.assertNotIn("{prompt}", cmd)
-        self.assertIn("--no-auto-update", cmd)
-        self.assertIn("--always-approve", cmd)
+        # -p/--prompt-file 헤드리스는 Windows grok 1.0.100 에서 480초를 넘기도 0자로 멈췄다
+        # → 공식 ACP(agent stdio) JSON-RPC 대화로 바뀌었다(프롬프트는 JSON 으로만 간다).
+        self.assertEqual(cmd, ["grok", "agent", "--always-approve",
+                               "--no-auto-update", "stdio"])
+        self.assertEqual(spec.get("protocol"), local_council.ACP_STDIO)
+        for gone in ("--prompt-file", "{prompt_file}", "-p", "{prompt}", "--output-format"):
+            self.assertNotIn(gone, cmd)
         self.assertEqual((spec.get("env") or {}).get("GROK_DISABLE_AUTOUPDATER"), "1")
 
 

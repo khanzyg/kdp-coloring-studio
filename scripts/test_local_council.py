@@ -16,10 +16,20 @@
        · agy 가 없으면 예전 gemini 프리셋(--skip-trust·표준입력·TRUST env)으로 폴백한다
        · 둘 다 없으면 'missing' 이고 오류에 두 이름이 다 나온다
 
-  2) 그록은 `-p "{prompt}"` 대신 `--prompt-file` 로 프롬프트를 넘긴다(윈도우 argv 잘림 방지).
-     더미 grok 으로 argv·환경변수·파일 내용을 확인하고, 미인증/타임아웃 안내도 고정한다.
-     회의 실행에서는 Claude/Cursor 호환 스킬·훅 스캐너 4종이 0으로 꺼져야 하고(400여 개 스킬·
-     plugin/ecc 훅 로딩으로 헤드리스가 멈추던 문제), 모델·추론 강도는 낮추지 않아야 한다.
+  2) 그록은 `-p`/`--prompt-file` 대신 공식 ACP(agent stdio) JSON-RPC 로 돌린다
+     (`grok agent --always-approve --no-auto-update stdio`). 가짜 ACP 서버로 다음을 고정한다.
+
+       · argv 는 `agent --always-approve --no-auto-update stdio` 이고 프롬프트는 명령줄에 없다
+       · initialize(protocolVersion 1·clientCapabilities) → authenticate(cached_token, headless)
+         → session/new(yoloMode) → session/prompt(prompt [{type:text, text:원문}])
+       · session/update 의 agent_message_chunk 조각을 이어 붙여 최종 답을 만든다
+       · cached_token 이 없으면 `grok login` 로그인 안내를 낸다(과금 API 키 경로 안 씀)
+       · 단계별 타임아웃·오류에는 step=… 와 stderr 마지막 줄이 들어간다
+       · 자식이 보내는 fs/read_text_file·session/request_permission 요청에 답한다
+         (답하지 않으면 그록이 그 자리에서 멈춘다)
+       · 끝나면 stdin 을 닫아 프로세스가 스스로 끝난다(좀비 없음)
+     모델·추론 강도는 낮추지 않아야 하고, Claude/Cursor 호환 스킬·훅 스캐너 4종은 0 이어야 한다.
+     (`--prompt-file` 동작은 폐기됨)
 
 실행
   python scripts/test_local_council.py -v
@@ -92,38 +102,122 @@ print(json.dumps({"event": "result", "result": {"status": "ERROR", "response": "
 sys.exit(1)
 """
 
-# grok: --prompt-file 로 받은 파일 내용을 그대로 출력하고 argv·env 를 기록한다.
-FAKE_GROK = """#!@PYTHON@
-import json, os, sys
+# 가짜 그록 ACP 서버 (`grok agent … stdio`). stdin/stdout 으로 JSON-RPC 한 줄씩 주고받으며
+# initialize → authenticate → session/new → session/prompt 를 실제로 처리한다.
+# FAKE_ACP_MODE 로 실패 단계를 바꾼다(ok·no_cached_token·slow_initialize·hang_prompt·
+# error_prompt·no_text·tooling). argv·env·주고받은 메시지를 FAKE_LOG 파일에 남긴다.
+FAKE_GROK_ACP = r'''#!@PYTHON@
+import json, os, sys, time
 
 log = os.environ.get("FAKE_LOG", "")
-args = sys.argv[1:]
-if log:
-    with open(log + ".argv", "w", encoding="utf-8") as fh:
-        fh.write(json.dumps(args, ensure_ascii=False))
-    with open(log + ".env", "w", encoding="utf-8") as fh:
-        fh.write(os.environ.get("GROK_DISABLE_AUTOUPDATER", "unset"))
-    with open(log + ".envs", "w", encoding="utf-8") as fh:
-        json.dump({key: os.environ.get(key, "unset") for key in (
-            "GROK_CLAUDE_SKILLS_ENABLED", "GROK_CLAUDE_HOOKS_ENABLED",
-            "GROK_CURSOR_SKILLS_ENABLED", "GROK_CURSOR_HOOKS_ENABLED")},
-            fh, ensure_ascii=False)
-prompt = ""
-if "--prompt-file" in args:
-    with open(args[args.index("--prompt-file") + 1], encoding="utf-8") as fh:
-        prompt = fh.read()
-elif "-p" in args:
-    prompt = args[args.index("-p") + 1]
-print(prompt)
-sys.stderr.write("update check disabled\\n")
-"""
+mode = os.environ.get("FAKE_ACP_MODE", "ok")
+session = "fake-session-1"
 
-FAKE_GROK_NO_AUTH = """#!@PYTHON@
-import sys
+def note(name, text):
+    if log:
+        with open(log + name, "a", encoding="utf-8") as fh:
+            fh.write(text + "\n")
 
-sys.stderr.write("Error: not logged in - run `grok login` or set XAI_API_KEY.\\n")
-sys.exit(2)
-"""
+def dump(name, obj):
+    if log:
+        with open(log + name, "w", encoding="utf-8") as fh:
+            json.dump(obj, fh, ensure_ascii=False)
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+def read():
+    line = sys.stdin.readline()
+    if not line:
+        return None
+    return json.loads(line)
+
+dump(".argv", sys.argv[1:])
+dump(".envs", {key: os.environ.get(key, "unset") for key in (
+    "GROK_DISABLE_AUTOUPDATER", "GROK_CLAUDE_SKILLS_ENABLED", "GROK_CLAUDE_HOOKS_ENABLED",
+    "GROK_CURSOR_SKILLS_ENABLED", "GROK_CURSOR_HOOKS_ENABLED")})
+
+while True:
+    msg = read()
+    if msg is None:
+        break
+    note(".rpc", json.dumps(msg, ensure_ascii=False))
+    method = msg.get("method")
+    rid = msg.get("id")
+    params = msg.get("params") or {}
+    if method == "initialize":
+        if mode == "slow_initialize":
+            sys.stderr.write("loading extensions...\n")
+            sys.stderr.flush()
+            time.sleep(8)
+            continue
+        auth = [{"id": "cached_token", "name": "Cached login"}]
+        if mode == "no_cached_token":
+            auth = [{"id": "grok_login", "name": "Log in with grok"}]
+        send({"jsonrpc": "2.0", "id": rid, "result": {
+            "protocolVersion": params.get("protocolVersion", 1),
+            "agentCapabilities": {"loadSession": False}, "authMethods": auth}})
+    elif method == "authenticate":
+        note(".auth", json.dumps(params, ensure_ascii=False))
+        send({"jsonrpc": "2.0", "id": rid, "result": None})
+    elif method == "session/new":
+        note(".session", json.dumps(params, ensure_ascii=False))
+        send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": session}})
+    elif method == "session/prompt":
+        note(".prompt", json.dumps(params, ensure_ascii=False))
+        if mode == "hang_prompt":
+            sys.stderr.write("waiting on model stream\n")
+            sys.stderr.flush()
+            time.sleep(10)
+            continue
+        if mode == "error_prompt":
+            send({"jsonrpc": "2.0", "id": rid,
+                  "error": {"code": -32000, "message": "model overloaded"}})
+            continue
+        prompt = ""
+        for block in params.get("prompt") or []:
+            if isinstance(block, dict) and block.get("type") == "text":
+                prompt += block.get("text") or ""
+        extra = ""
+        if mode == "tooling":
+            send({"jsonrpc": "2.0", "id": 900, "method": "fs/read_text_file",
+                  "params": {"sessionId": session, "path": "note.txt"}})
+            reply = read()
+            note(".toolreply", json.dumps(reply, ensure_ascii=False))
+            content = ""
+            if isinstance(reply, dict) and isinstance(reply.get("result"), dict):
+                content = reply["result"].get("content") or ""
+            send({"jsonrpc": "2.0", "id": 901, "method": "session/request_permission",
+                  "params": {"sessionId": session, "toolCall": {"toolCallId": "t1"},
+                             "options": [
+                                 {"optionId": "no", "name": "No", "kind": "reject_once"},
+                                 {"optionId": "yes", "name": "Yes", "kind": "allow_once"}]}})
+            reply = read()
+            note(".permreply", json.dumps(reply, ensure_ascii=False))
+            chosen = ""
+            if isinstance(reply, dict) and isinstance(reply.get("result"), dict):
+                chosen = str((reply["result"].get("outcome") or {}).get("optionId") or "")
+            extra = "[file:%s|perm:%s]" % (content.strip(), chosen)
+        if mode != "no_text":
+            body = extra + prompt
+            size = max(1, len(body) // 3)
+            for start in range(0, len(body), size):
+                send({"jsonrpc": "2.0", "method": "session/update",
+                      "params": {"sessionId": session, "update": {
+                          "sessionUpdate": "agent_message_chunk",
+                          "content": {"type": "text", "text": body[start:start + size]}}}})
+            send({"jsonrpc": "2.0", "method": "session/update",
+                  "params": {"sessionId": session, "update": {
+                      "sessionUpdate": "tool_call", "toolCallId": "t1",
+                      "title": "무시되는 알림"}}})
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+    elif method and rid is not None:
+        send({"jsonrpc": "2.0", "id": rid,
+              "error": {"code": -32601, "message": "unknown method"}})
+
+note(".exit", "eof")
+'''
 
 
 class FakeCliCase(unittest.TestCase):
@@ -131,7 +225,8 @@ class FakeCliCase(unittest.TestCase):
 
     ENV_KEYS = ("GEMINI_CLI_TRUST_WORKSPACE", "GROK_DISABLE_AUTOUPDATER",
                 "GROK_CLAUDE_SKILLS_ENABLED", "GROK_CLAUDE_HOOKS_ENABLED",
-                "GROK_CURSOR_SKILLS_ENABLED", "GROK_CURSOR_HOOKS_ENABLED", "FAKE_LOG")
+                "GROK_CURSOR_SKILLS_ENABLED", "GROK_CURSOR_HOOKS_ENABLED", "FAKE_LOG",
+                "FAKE_ACP_MODE")
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="council-fake-"))
@@ -336,91 +431,163 @@ class MissingCliTest(FakeCliCase):
 
 
 @unittest.skipIf(os.name == "nt", "더미 실행 파일은 POSIX 스크립트입니다(윈도우 실기는 --check 로)")
-class GrokPromptFileTest(FakeCliCase):
-    PROMPT = "[안건]\n2권 표지 카피 3안 비교\n" + ("줄바꿈 & 100% 확인\n" * 400)
+class GrokAcpStdioTest(FakeCliCase):
+    """그록 ACP(agent stdio) 왕복 — initialize → authenticate → session/new → session/prompt."""
 
-    def setUp(self) -> None:
-        super().setUp()
-        self.install("grok", FAKE_GROK)
-
-    def test_uses_prompt_file_not_inline_argv(self) -> None:
-        spec = local_council.CLI_PRESETS["grok"]
-        prompt_file = self.tmp / "prompt.md"
-        prompt_file.write_text(self.PROMPT, encoding="utf-8")
-        argv = local_council.resolve_argv(spec, self.PROMPT, str(prompt_file))
-        self.assertIn("--prompt-file", argv)
-        self.assertEqual(argv[argv.index("--prompt-file") + 1], str(prompt_file))
-        self.assertNotIn("-p", argv)
-        self.assertNotIn(self.PROMPT, " ".join(argv))
-        self.assertIn("--no-auto-update", argv)
-        self.assertIn("--always-approve", argv)
-        self.assertNotIn("--output-format", argv, "1.0.100 TUI hang 이력 — 넣지 않는다")
-        self.assertEqual(spec["env"].get("GROK_DISABLE_AUTOUPDATER"), "1")
-
-    def test_run_passes_file_contents_and_env(self) -> None:
-        prompt_file = self.tmp / "prompt.md"
-        prompt_file.write_text(self.PROMPT, encoding="utf-8")
-        res = local_council.run_one("grok", local_council.CLI_PRESETS["grok"],
-                                    self.PROMPT, str(prompt_file), 30, cwd=self.tmp)
-        self.assertEqual(res["status"], "ok", res["error"])
-        self.assertEqual(res["output"], self.PROMPT.strip(),
-                         "프롬프트 파일 내용이 그대로 전달돼야 합니다")
-        args = local_council.json.loads(self.read_log(".argv"))
-        self.assertEqual(args[:2], ["--prompt-file", str(prompt_file)])
-        self.assertIn("--no-auto-update", args)
-        self.assertIn("--always-approve", args)
-        self.assertEqual(self.read_log(".env"), "1", "GROK_DISABLE_AUTOUPDATER=1 이 필요합니다")
-
+    PROMPT = "[프로젝트]\nPC 사무실\n\n[안건]\n표지 카피 3안 & 100% 확인\n" + ("가나다라 줄바꿈\n" * 800)
     SCANNER_VARS = ("GROK_CLAUDE_SKILLS_ENABLED", "GROK_CLAUDE_HOOKS_ENABLED",
                     "GROK_CURSOR_SKILLS_ENABLED", "GROK_CURSOR_HOOKS_ENABLED")
 
-    def test_preset_disables_skill_and_hook_scanners(self) -> None:
-        env = local_council.CLI_PRESETS["grok"]["env"]
-        for key in self.SCANNER_VARS:
-            self.assertEqual(env.get(key), "0", f"{key}=0 이 프리셋에 있어야 합니다")
-        self.assertEqual(env.get("GROK_DISABLE_AUTOUPDATER"), "1")
+    def setUp(self) -> None:
+        super().setUp()
+        self.install("grok", FAKE_GROK_ACP)
+        os.environ["FAKE_ACP_MODE"] = "ok"
+        self.work = self.tmp / "work"
+        self.work.mkdir()
+        (self.work / "note.txt").write_text("파일 읽기 확인\n", encoding="utf-8")
 
-    def test_run_passes_scanner_vars_as_zero(self) -> None:
-        prompt_file = self.tmp / "prompt.md"
-        prompt_file.write_text(self.PROMPT, encoding="utf-8")
-        res = local_council.run_one("grok", local_council.CLI_PRESETS["grok"],
-                                    self.PROMPT, str(prompt_file), 30, cwd=self.tmp)
+    def run_grok(self, timeout: int = 30, prompt: str | None = None) -> dict:
+        return local_council.run_one("grok", local_council.CLI_PRESETS["grok"],
+                                     prompt or self.PROMPT, "/tmp/p.md", timeout,
+                                     cwd=self.work)
+
+    def rpc_messages(self) -> list[dict]:
+        return [local_council.json.loads(line)
+                for line in self.read_log(".rpc").splitlines() if line.strip()]
+
+    # ---------------------------------------------------------------- 프리셋·argv
+    def test_preset_uses_agent_stdio(self) -> None:
+        spec = local_council.CLI_PRESETS["grok"]
+        self.assertEqual(spec["cmd"], ["grok", "agent", "--always-approve",
+                                       "--no-auto-update", "stdio"])
+        self.assertEqual(spec.get("protocol"), local_council.ACP_STDIO)
+        for gone in ("--prompt-file", "{prompt_file}", "-p", "{prompt}", "--output-format"):
+            self.assertNotIn(gone, spec["cmd"], f"폐기된 실행 방식이 남아 있습니다: {gone}")
+        self.assertEqual((spec.get("env") or {}).get("GROK_DISABLE_AUTOUPDATER"), "1")
+        for key in self.SCANNER_VARS:
+            self.assertEqual(spec["env"].get(key), "0", f"{key}=0 이 프리셋에 있어야 합니다")
+
+    def test_resolve_argv_keeps_prompt_off_command_line(self) -> None:
+        argv_close = local_council.resolve_argv(local_council.CLI_PRESETS["grok"],
+                                                self.PROMPT, "/tmp/p.md", self.work)
+        self.assertTrue(argv_close[0].endswith("grok"))
+        self.assertEqual(argv_close[1:], ["agent", "--always-approve",
+                                         "--no-auto-update", "stdio"])
+        self.assertNotIn(self.PROMPT, " ".join(argv_close))
+
+    def test_model_and_effort_untouched(self) -> None:
+        spec = local_council.CLI_PRESETS["grok"]
+        for flag in ("-m", "--model", "--effort", "--reasoning-effort"):
+            self.assertNotIn(flag, spec["cmd"], "Grok 4.7 (high) 를 낮추는 플래그는 넣지 않는다")
+        self.assertNotIn("GROK_DEFAULT_MODEL", spec["env"],
+                         "모델은 사용자 설정(4.7 high)을 그대로 둔다")
+
+    # ---------------------------------------------------------------- 정상 왕복
+    def test_round_trip_accumulates_chunks(self) -> None:
+        self.assertGreater(len(self.PROMPT), 7000, "7,000자 넘는 긴 프롬프트로 검사해야 합니다")
+        res = self.run_grok()
+        self.assertEqual(res["status"], "ok", res["error"])
+        self.assertEqual(res["output"], self.PROMPT.strip(),
+                         "agent_message_chunk 조각이 온전히 이어져야 합니다")
+
+    def test_messages_follow_acp_protocol(self) -> None:
+        res = self.run_grok()
+        self.assertEqual(res["status"], "ok", res["error"])
+        messages = self.rpc_messages()
+        self.assertEqual([m.get("method") for m in messages],
+                         ["initialize", "authenticate", "session/new", "session/prompt"])
+
+        init = messages[0]["params"]
+        self.assertEqual(init.get("protocolVersion"), 1)
+        caps = init.get("clientCapabilities") or {}
+        self.assertTrue((caps.get("fs") or {}).get("readTextFile"))
+        self.assertTrue((caps.get("fs") or {}).get("writeTextFile"))
+        self.assertTrue(caps.get("terminal"))
+
+        auth = messages[1]["params"]
+        self.assertEqual(auth.get("methodId"), "cached_token", "0원 구독(캐시 토큰)으로 인증해야 합니다")
+        self.assertEqual((auth.get("_meta") or {}).get("headless"), True)
+
+        new = messages[2]["params"]
+        self.assertEqual(new.get("cwd"), str(self.work))
+        self.assertEqual(new.get("mcpServers"), [])
+        self.assertEqual((new.get("_meta") or {}).get("yoloMode"), True)
+
+        prompt = messages[3]["params"]
+        self.assertEqual(prompt.get("sessionId"), "fake-session-1")
+        self.assertEqual(prompt.get("prompt"), [{"type": "text", "text": self.PROMPT}],
+                         "프롬프트는 원문 그대로 한 덩이 텍스트로 가야 합니다")
+
+    def test_env_vars_reach_the_process(self) -> None:
+        res = self.run_grok()
         self.assertEqual(res["status"], "ok", res["error"])
         envs = local_council.json.loads(self.read_log(".envs"))
+        self.assertEqual(envs.get("GROK_DISABLE_AUTOUPDATER"), "1")
         for key in self.SCANNER_VARS:
-            self.assertEqual(envs.get(key), "0", f"{key}=0 이 grok 실행 환경에 전달돼야 합니다")
+            self.assertEqual(envs.get(key), "0", f"{key}=0 이 실행 환경에 전달돼야 합니다")
+        self.assertEqual(local_council.json.loads(self.read_log(".argv"))[0], "agent")
 
     def test_user_env_value_wins_for_scanners(self) -> None:
         os.environ["GROK_CLAUDE_SKILLS_ENABLED"] = "1"
-        prompt_file = self.tmp / "prompt.md"
-        prompt_file.write_text(self.PROMPT, encoding="utf-8")
-        local_council.run_one("grok", local_council.CLI_PRESETS["grok"],
-                              self.PROMPT, str(prompt_file), 30, cwd=self.tmp)
+        res = self.run_grok()
+        self.assertEqual(res["status"], "ok", res["error"])
         envs = local_council.json.loads(self.read_log(".envs"))
         self.assertEqual(envs.get("GROK_CLAUDE_SKILLS_ENABLED"), "1",
                          "사용자가 직접 정한 값은 덮어쓰지 않는다(setdefault)")
 
-    def test_model_and_effort_untouched(self) -> None:
-        cmd = local_council.CLI_PRESETS["grok"]["cmd"]
-        for flag in ("-m", "--model", "--effort", "--reasoning-effort"):
-            self.assertNotIn(flag, cmd, "Grok 4.7 (high) 를 낮추는 플래그는 넣지 않는다")
-        self.assertNotIn("GROK_DEFAULT_MODEL", local_council.CLI_PRESETS["grok"]["env"],
-                         "모델은 사용자 설정(4.7 high)을 그대로 둔다")
+    def test_process_ends_after_answer(self) -> None:
+        res = self.run_grok()
+        self.assertEqual(res["status"], "ok", res["error"])
+        self.assertEqual(self.read_log(".exit").strip(), "eof",
+                         "stdin 을 닫아 프로세스가 스스로 끝나야 합니다(좀비 금지)")
 
-    def test_auth_failure_shows_grok_login_hint(self) -> None:
-        self.install("grok", FAKE_GROK_NO_AUTH)
-        res = local_council.run_one("grok", local_council.CLI_PRESETS["grok"],
-                                    "본문", "/tmp/p.md", 20, cwd=self.tmp)
+    # ---------------------------------------------------------------- 자식 요청 응답
+    def test_answers_fs_and_permission_requests(self) -> None:
+        os.environ["FAKE_ACP_MODE"] = "tooling"
+        res = self.run_grok()
+        self.assertEqual(res["status"], "ok", res["error"])
+        self.assertTrue(res["output"].startswith("[file:파일 읽기 확인|perm:yes]"), res["output"][:120])
+        perm = local_council.json.loads(self.read_log(".permreply"))
+        self.assertEqual(perm["result"]["outcome"],
+                         {"outcome": "selected", "optionId": "yes"},
+                         "권한 요청에는 허용 옵션으로 답해야 합니다")
+
+    # ---------------------------------------------------------------- 실패 단계
+    def test_missing_cached_token_shows_login_hint(self) -> None:
+        os.environ["FAKE_ACP_MODE"] = "no_cached_token"
+        res = self.run_grok()
         self.assertEqual(res["status"], "error")
+        self.assertIn("cached_token", res["error"])
         self.assertIn("grok login", res["error"])
+        self.assertIn("로그인", res["error"])
+        self.assertNotIn("authenticate", [m.get("method") for m in self.rpc_messages()],
+                         "cached_token 이 없으면 다른 인증(과금 키)으로 넘어가지 않는다")
 
-    def test_timeout_mentions_grok_login(self) -> None:
-        slow = self.install("grok-slow", "#!/bin/sh\nsleep 5\n")
-        spec = dict(local_council.CLI_PRESETS["grok"])
-        spec["cmd"] = [str(slow), "--prompt-file", "{prompt_file}"]
-        res = local_council.run_one("grok", spec, "본문", "/tmp/p.md", 1, cwd=self.tmp)
+    def test_initialize_timeout_reports_step_and_stderr(self) -> None:
+        os.environ["FAKE_ACP_MODE"] = "slow_initialize"
+        res = self.run_grok(timeout=1)
         self.assertEqual(res["status"], "timeout")
-        self.assertIn("grok login", res["error"])
+        self.assertIn("step=initialize", res["error"])
+        self.assertIn("loading extensions", res["error"], "stderr 마지막 줄이 오류에 있어야 합니다")
+
+    def test_prompt_timeout_reports_step_and_stderr(self) -> None:
+        os.environ["FAKE_ACP_MODE"] = "hang_prompt"
+        res = self.run_grok(timeout=2)
+        self.assertEqual(res["status"], "timeout")
+        self.assertIn("step=session/prompt", res["error"])
+        self.assertIn("waiting on model stream", res["error"])
+
+    def test_prompt_error_reports_step(self) -> None:
+        os.environ["FAKE_ACP_MODE"] = "error_prompt"
+        res = self.run_grok()
+        self.assertEqual(res["status"], "error")
+        self.assertIn("step=session/prompt", res["error"])
+        self.assertIn("model overloaded", res["error"])
+
+    def test_no_chunks_is_empty(self) -> None:
+        os.environ["FAKE_ACP_MODE"] = "no_text"
+        res = self.run_grok()
+        self.assertEqual(res["status"], "empty")
 
 
 class OtherCliUntouchedTest(unittest.TestCase):
