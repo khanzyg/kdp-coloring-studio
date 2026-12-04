@@ -48,7 +48,7 @@ sources:
 | 내지 | Black & white interior with white paper |
 | 표지 | Matte |
 | Low-content book | 체크 안 함 |
-| Large-print book | 체크 안 함 (본문 최소 14–18pt이지만 KDP 기준 16pt 이상 아님) |
+| Large-print book | 체크 안 함 |
 | 언어 | English |
 | ISBN | 무료 KDP ISBN (Imprint `Independently published`) |
 | 바코드 | `Yes, my cover has a barcode` 체크 안 함 → KDP가 ISBN 바코드 삽입 |
@@ -102,7 +102,7 @@ KDP 설명란에 Source(HTML) 모드로 첫 줄 `<b>` + 불릿 6개 `<ul><li>`�
 | 파일 | 내용 | 근거 |
 | --- | --- | --- |
 | `One-Bloom-at-a-Time-Manuscript-FINAL.pdf` | 내지 88p · 2,938,415 B · SHA-256 `5d8f432feb63192bef3622e39a26d7f0a8056edab44ea07d3a0dc868ec3db1bc` | PR #35 병합 커밋 `5013639` |
-| `One-Bloom-at-a-Time-Cover-88p-A-series-v2.pdf` | 표지 (88p A시리즈 v2) | 표지 시안 D안 계열, 금번 미수정 |
+| `One-Bloom-at-a-Time-Cover-88p-A-series-v2.pdf` | 표지 (88p A시리즈 v2) | 금번 미수정 |
 
 - Print Previewer 승인 후 제출(스크린샷 `kdp-v1-previewer-cover/p4-5/p6-7/p40-41/p86-87`).
 
@@ -123,7 +123,7 @@ KDP 설명란에 Source(HTML) 모드로 첫 줄 `<b>` + 불릿 6개 `<ul><li>`�
 | Amazon.com | $9.99 USD | 60% | **$3.15** | $2.84 |
 | Amazon.co.uk | £7.99 GBP (GB VAT 포함) | 60% | **£2.64** | £2.15 |
 
-- 나머지 마켓은 Amazon.com 기준 자동 환산값 유지(예: EU 9,24 € → 50%). £4.30은 영국 60% 로열티 최저가 기준.
+- 나머지 마켓은 Amazon.com 기준 자동 환산값 유지(예: EU 9,24 € → 50%). 영국 화면에 함께 표시된 최저가 안내는 £4.30.
 - 정산식: $9.99 × 60% − $2.84 = $3.154 → $3.15 / £7.99 × 60% − £2.15 = £2.644 → £2.64.
 
 ### 제출 기록
