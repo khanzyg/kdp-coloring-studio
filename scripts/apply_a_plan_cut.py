@@ -9,11 +9,16 @@
   5) 미사용 Helvetica(Type1, 미임베드) 리소스 정리
   6) 2권 40쪽 색상칸: 하단 세 원 중심을 269.4 / 382.2 / 495pt로 옮기고
      색 이름도 각 원 중심에 중앙 정렬 (문구 끝·원 사이 여백 약 82pt)
+  7) 40쪽 도안면 쪽번호: 오른쪽 절취선(x=558)에 붙어 있던 아래꼴을 액자 오른쪽 변
+     (x=538) 기준으로 2pt 안쪽(x1=536)까지 들여, 손으로 자를 때 잘리지 않게 한다
+  8) 2권 87쪽 'Every card starts with a pencil.' -> 'Every picture starts with a pencil.'
+     (카드 어휘 잔존 0 — 'Winter Cardinal' 같은 도안 이름은 낱말 경계로 제외)
 
 안전장치
   - 입력 쪽수를 먼저 확인한다. 88쪽이 아니면 아무것도 쓰지 않고 종료(exit 2).
   - 출력은 같은 디렉터리의 임시 파일에 저장하고, 전체 검증(쪽수·폰트 리소스·절취선
-    40쪽·안내문·색상칸)을 통과한 경우에만 os.replace()로 출력 경로를 원자적 교체한다.
+    40쪽·안내문·색상칸·쪽번호 위치·카드 어휘)을 통과한 경우에만 os.replace()로
+    출력 경로를 원자적 교체한다.
     실패하면 임시 파일만 지우고 기존 출력 파일은 절대 건드리지 않는다.
   - 40쪽 중 한 쪽이라도 절취선·아치 프레임 교체가 실패하면 ConversionError를 던지고
     출력 PDF를 저장하지 않는다. 부분 변환본이 '인쇄 준비 완료'처럼 보이는 일을 막는다.
@@ -48,6 +53,10 @@ CUT = dict(x=54, y=119, w=504, h=630)   # 7.0 x 8.75 in, 기존 아치 외곽 �
 INSET = 20                              # 절취선과 액자 프레임 사이 여백(pt)
 
 CUT_PAGES = list(range(7, 86, 2))       # 도안 40쪽
+CUT_X1 = CUT['x'] + CUT['w']            # 558 — 오른쪽 절취선 x
+FRAME_RIGHT = CUT_X1 - INSET            # 538 — 액자 프레임 오른쪽 변
+FOLIO_RIGHT = FRAME_RIGHT - 2           # 536 — 쪽번호 오른쪽 끝 목표
+FOLIO_CLEAR = 18.0                      # 절취선에서 최소 이격(pt)
 EXPECTED_CUTS = len(CUT_PAGES)          # 40
 EXPECTED_PAGES = 88
 
@@ -105,18 +114,27 @@ BOOK_COPY = {
          "Twenty Christmas pictures and twenty winter pictures.", 16),
         ("Color the front. Send a note on the back.",
          "Color the picture. Write a few words on the back.", 18)],
+    87: [("Every card starts with a pencil.",
+          "Every picture starts with a pencil.", 18)],
   },
 }
 
 # --- 2권 색상칸 ---------------------------------------------------------
-COLOR_TARGETS = (269.4, 382.2, 495.0)   # 원 중심 x (pt)
+# 기본값은 PR#13(2026-12-04 '색 연습 줄 가로 간격') 배치를 그대로 보존하는 것이다.
+# 그 배치는 색 이름 폭에 따라 줄 전체를 가운데로 맞추므로 쪽마다 원 중심이 1~2pt씩
+# 움직인다(고정 좌표가 아님). 그래서 고정 좌표 대신 '원 간격 균등 + 좌우 여백 균형'을
+# 불변식으로 검사한다. 아래 COLOR_TARGETS 는 옛 82pt 배치(레거시)로 되돌릴 때만 쓴다.
+COLOR_TARGETS = (269.4, 382.2, 495.0)   # 원 중심 x (pt) — 레거시 --color-row fix82
 COLOR_CY = 70.5                          # 원 중심 y
 COLOR_R = 15                             # 반지름
-COLOR_GAP = 82.0                         # 문구 끝~첫 원, 원 사이 목표 여백
-COLOR_GAP_TOL = 1.5                      # 검증 허용 오차
+COLOR_GAP = 82.0                         # 레거시 목표 여백
+COLOR_GAP_TOL = 1.5                      # 레거시 허용 오차
 COLOR_LABEL_Y = 740.62                   # 색 이름 span의 bbox y0
 COLOR_LABEL_SIZE = 14
 COLOR_CENTER_TOL = 0.3                   # 이름 중심 허용 오차
+COLOR_EVEN_TOL = 0.05                    # 원 간격 차이 허용(=81~93pt 모두 통과하는 균등성)
+COLOR_BALANCE_TOL = 7.0                  # 양끝 여백 차이 허용(PR#13 은 색 이름 폭에 따라 원 간격이
+                                         # 121.97~123.38pt 로 줄어 오른쪽 여백이 최대 17pt까지 커진다)
 
 # 반지름 15pt, 중심 y=70.5인 원 하나를 그리는 경로 블록 (베지어 4개)
 CIRCLE_PATH_RE = re.compile(
@@ -405,40 +423,132 @@ def color_row_metrics(doc):
         name_centers = [(s["bbox"][0] + s["bbox"][2]) / 2 for s in labels]
         try_txt = [s for s in spans(page) if s["text"].strip() == "Try your colors"]
         text_end = try_txt[0]["bbox"][2] if try_txt else None
+        text_x0 = try_txt[0]["bbox"][0] if try_txt else None
         gaps = []
         if len(centers) == 3 and text_end is not None:
             gaps = [centers[0] - COLOR_R - text_end,
                     centers[1] - COLOR_R - (centers[0] + COLOR_R),
                     centers[2] - COLOR_R - (centers[1] + COLOR_R)]
         rows.append(dict(page=pno, centers=centers, name_centers=name_centers,
-                         text_end=text_end, gaps=gaps,
+                         text_x0=text_x0, text_end=text_end, gaps=gaps,
                          names=[s["text"] for s in labels]))
     return rows
 
 
 def color_problems(doc):
+    """색상칸 불변식: 원 3개, 이름 3개, 이름=원 중심, 원 간격 균등, 좌우 여백 균형.
+
+    PR#13 배치는 쪽마다 줄 전체가 가운데로 미세하게 움직이므로 고정 좌표 대신
+    균등성과 양끝 균형을 본다(옛 82pt 배치도 균등하면 통과한다).
+    """
     problems = []
     for row in color_row_metrics(doc):
         pno = row["page"]
-        if len(row["centers"]) != 3:
-            problems.append(f"p{pno}: 색상 원 {len(row['centers'])}개")
+        c = row["centers"]
+        if len(c) != 3:
+            problems.append(f"p{pno}: 색상 원 {len(c)}개")
             continue
-        for i, (got, want) in enumerate(zip(row["centers"], COLOR_TARGETS)):
-            if abs(got - want) > 0.05:
-                problems.append(f"p{pno}: 원{i+1} 중심 {got:.2f} != {want}")
         if len(row["name_centers"]) != 3:
             problems.append(f"p{pno}: 색 이름 {len(row['name_centers'])}개")
         else:
-            for i, (got, want) in enumerate(zip(row["name_centers"], COLOR_TARGETS)):
+            for i, (got, want) in enumerate(zip(row["name_centers"], c)):
                 if abs(got - want) > COLOR_CENTER_TOL:
-                    problems.append(f"p{pno}: 이름{i+1} 중심 {got:.2f} != {want}")
-        if len(row["gaps"]) != 3:
-            problems.append(f"p{pno}: 여백 계산 불가")
-        else:
-            for i, g in enumerate(row["gaps"]):
-                if abs(g - COLOR_GAP) > COLOR_GAP_TOL:
-                    problems.append(f"p{pno}: 여백{i+1} {g:.2f}pt (목표 {COLOR_GAP:g}±{COLOR_GAP_TOL:g})")
+                    problems.append(f"p{pno}: 이름{i+1} 중심 {got:.2f} != 원 중심 {want:.2f}")
+        d1, d2 = c[1] - c[0], c[2] - c[1]
+        if abs(d1 - d2) > COLOR_EVEN_TOL:
+            problems.append(f"p{pno}: 원 간격 {d1:.2f} != {d2:.2f}")
+        if row["text_x0"] is None:
+            problems.append(f"p{pno}: 'Try your colors' 문구 없음")
+            continue
+        left = row["text_x0"] - CUT['x']
+        right = CUT_X1 - (c[2] + COLOR_R)
+        if abs(left - right) > COLOR_BALANCE_TOL:
+            problems.append(
+                f"p{pno}: 좌우 여백 {left:.2f} / {right:.2f}pt (차이 {abs(left - right):.2f}"
+                f" > {COLOR_BALANCE_TOL:g})")
     return problems
+
+
+# --- 쪽번호(아래꼴) -------------------------------------------------------
+CARD_RE = re.compile(r"\b(cards?)\b", re.I)   # 'Winter Cardinal' 같은 도안 이름은 제외
+FOLIO_BLOCK = (r"BT\n1 0 0 1 ([\d.]+) ([\d.]+) Tm\n/(\S+) ([\d.]+) Tf\n"
+               r"([\d.]+) TL\n\(")
+
+
+def find_folio(page):
+    """도안면 오른쪽 아래 쪽번호 span(그 쪽 번호와 같은 숫자 하나)을 찾는다."""
+    want = str(page.number + 1)
+    for s in spans(page):
+        if s["text"].strip() != want:
+            continue
+        x0, y0, x1, y1 = s["bbox"]
+        if x1 > 500 and y0 > 650 and s["size"] < 13:
+            return s
+    return None
+
+
+def fix_folios(doc, verbose=True):
+    """40쪽 쪽번호를 오른쪽 절취선에서 떼어 액자 오른쪽 변에 맞춘다(멱등)."""
+    moved, already, missing, failed = 0, 0, [], []
+    for pno in CUT_PAGES:
+        page = doc[pno - 1]
+        s = find_folio(page)
+        if s is None:
+            missing.append(pno)
+            continue
+        if abs(s["bbox"][2] - FOLIO_RIGHT) < 0.3:
+            already += 1
+            continue
+        width = s["bbox"][2] - s["bbox"][0]
+        c = stream_text(page)
+        m = re.search(FOLIO_BLOCK + re.escape(s["text"].strip()) + r"\) Tj", c)
+        if not m:
+            failed.append(pno)
+            continue
+        block = (f"BT\n1 0 0 1 {FOLIO_RIGHT - width:.4f} {m.group(2)} Tm\n"
+                 f"/{m.group(3)} {m.group(4)} Tf\n{m.group(5)} TL\n({s['text'].strip()}) Tj")
+        doc.update_stream(page.get_contents()[0],
+                          (c[:m.start()] + block + c[m.end():]).encode("latin-1"))
+        moved += 1
+    if missing or failed:
+        raise ConversionError(
+            f"쪽번호를 찾지 못했습니다 — 저장하지 않았습니다: 없음 {missing}, "
+            f"스트림 패턴 불일치 {failed}")
+    if verbose:
+        print(f"쪽번호: {moved}쪽 액자 오른쪽 변({FOLIO_RIGHT:g}pt)으로 이동"
+              + (f", {already}쪽 이미 적용" if already else ""))
+
+
+def folio_problems(doc):
+    """쪽번호가 절취선에서 떨어져 있고 다른 글자와 겹치지 않는지 확인한다."""
+    problems = []
+    for pno in CUT_PAGES:
+        page = doc[pno - 1]
+        folio = find_folio(page)
+        if folio is None:
+            problems.append(f"p{pno}: 쪽번호 없음")
+            continue
+        fb = pymupdf.Rect(folio["bbox"])
+        if abs(fb.x1 - FOLIO_RIGHT) > 0.3:
+            problems.append(f"p{pno}: 쪽번호 오른쪽 끝 {fb.x1:.2f} != {FOLIO_RIGHT}")
+        if CUT_X1 - fb.x1 < FOLIO_CLEAR:
+            problems.append(
+                f"p{pno}: 쪽번호와 절취선 사이 {CUT_X1 - fb.x1:.2f}pt < {FOLIO_CLEAR:g}pt")
+        for s in spans(page):
+            if s["text"].strip() == folio["text"].strip():
+                continue
+            if pymupdf.Rect(s["bbox"]).intersects(fb):
+                problems.append(f"p{pno}: 쪽번호가 {s['text'][:20]!r}와 겹칩니다")
+    return problems
+
+
+def card_leftovers(doc):
+    """카드 어휘(card / cards) 잔존을 쪽별로 찾는다."""
+    hits = []
+    for page in doc:
+        for m in CARD_RE.finditer(page.get_text()):
+            hits.append((page.number + 1, m.group(0)))
+    return hits
 
 
 # --- 본 변환 -------------------------------------------------------------
@@ -450,7 +560,7 @@ PREVIEW_NEW = ("0.9 w\n0 J\n[4 3] 0 d\nn 54 337 195 246 re S\n[] 0 d\n1.0 w\n"
 PREVIEW_MARK = "n 54 337 195 246 re S"
 
 
-def convert(doc, book):
+def convert(doc, book, color_row="keep"):
     if len(doc) != EXPECTED_PAGES:
         raise ConversionError(
             f"입력이 {len(doc)}쪽입니다. 이 도구는 {EXPECTED_PAGES}쪽 내지만 지원합니다 — "
@@ -522,13 +632,42 @@ def convert(doc, book):
         raise ConversionError(
             f"안내문 {n_cut}쪽이 절취선 {n_arch + n_done}쪽과 다릅니다 — 저장하지 않았습니다.")
 
-    # 3) 2권 색상칸
+    # 3) 2권 색상칸 — 기본은 PR#13 배치를 그대로 보존(그 밖의 편집으로 배치가 흔들리지 않았는지 확인)
+    color_before = None
     if book == 2:
-        fix_color_row(doc)
+        color_before = color_row_metrics(doc)
+        if color_row == "fix82":
+            fix_color_row(doc)
+        else:
+            print("2권 색상칸: PR#13 배치 그대로 보존")
 
-    # 4) 폰트 리소스
+    # 4) 쪽번호 — 오른쪽 절취선에서 떼어 낸다
+    fix_folios(doc)
+
+    # 5) 카드 어휘 잔존 확인(교체 뒤 남으면 실패)
+    left = card_leftovers(doc)
+    if left:
+        raise ConversionError(
+            "카드 어휘가 남아 있습니다 — 저장하지 않았습니다: "
+            + ", ".join(f"p{p}:{t}" for p, t in left[:8]))
+    print("카드 어휘 잔존 0")
+
+    # 6) 폰트 리소스
     removed_streams, removed_keys = strip_helvetica(doc)
     print(f"Helvetica 리소스 정리: 내용 스트림 {removed_streams}쪽, /Font 키 {removed_keys}개")
+
+    # 7) 색상칸 배치가 편집 중에 흔들리지 않았는지(보존 모드)
+    if book == 2 and color_row == "keep":
+        after = color_row_metrics(doc)
+        drift = [(a["page"], a["centers"], b["centers"])
+                 for a, b in zip(color_before, after)
+                 if [round(v, 2) for v in a["centers"]] != [round(v, 2) for v in b["centers"]]
+                 or [round(v, 2) for v in a["name_centers"]] != [round(v, 2) for v in b["name_centers"]]]
+        if drift:
+            raise ConversionError(
+                "색상칸 배치가 보존되지 않았습니다 — 저장하지 않았습니다: "
+                + ", ".join(f"p{d[0]}" for d in drift[:6]))
+        print("색상칸 좌표 보존 확인(40쪽)")
 
 
 def verify_saved(path, book):
@@ -551,6 +690,10 @@ def verify_saved(path, book):
     txt = "".join(p.get_text() for p in doc)
     if txt.count(CUT_COPY) != EXPECTED_CUTS:
         problems.append(f"안내문 {txt.count(CUT_COPY)}/{EXPECTED_CUTS}")
+    problems.extend(folio_problems(doc))
+    left = card_leftovers(doc)
+    if left:
+        problems.append("카드 어휘 잔존 " + ", ".join(f"p{p}:{t}" for p, t in left[:5]))
     if book == 2:
         problems.extend(color_problems(doc))
     doc.close()
@@ -563,19 +706,25 @@ def print_color_report(doc):
     if not gaps:
         print("색상칸 실측: 없음")
         return
+    sp1 = [r["centers"][1] - r["centers"][0] for r in rows]
+    sp2 = [r["centers"][2] - r["centers"][1] for r in rows]
     print(f"색상칸 여백 실측(40쪽): 문구끝→원1 {min(r['gaps'][0] for r in rows):.2f}"
           f"~{max(r['gaps'][0] for r in rows):.2f}pt, "
-          f"원1→원2 {min(r['gaps'][1] for r in rows):.2f}~{max(r['gaps'][1] for r in rows):.2f}pt, "
-          f"원2→원3 {min(r['gaps'][2] for r in rows):.2f}~{max(r['gaps'][2] for r in rows):.2f}pt")
+          f"원1→원2 {min(sp1):.2f}~{max(sp1):.2f}pt, 원2→원3 {min(sp2):.2f}~{max(sp2):.2f}pt")
     centers = [c for r in rows for c in r["centers"]]
-    print(f"색상 원 중심 x: {min(centers):.2f}~{max(centers):.2f} (목표 269.4/382.2/495)")
+    print(f"색상 원 중심 x: {min(centers):.2f}~{max(centers):.2f} (PR#13: 쪽별 1~2pt 이동)")
 
 
 def main():
+    usage = ("사용: python scripts/apply_a_plan_cut.py <in.pdf> <out.pdf> "
+             "[--book 1|2] [--color-row keep|fix82]")
     if len(sys.argv) < 3:
-        sys.exit("사용: python scripts/apply_a_plan_cut.py <in.pdf> <out.pdf> [--book 1|2]")
+        sys.exit(usage)
     src, dst = sys.argv[1], sys.argv[2]
     book = int(sys.argv[sys.argv.index("--book") + 1]) if "--book" in sys.argv else 1
+    color_row = sys.argv[sys.argv.index("--color-row") + 1] if "--color-row" in sys.argv else "keep"
+    if color_row not in ("keep", "fix82"):
+        sys.exit(f"--color-row 는 keep 또는 fix82: {usage}")
 
     if not os.path.isfile(src):
         sys.exit(f"입력 파일이 없습니다: {src}")
@@ -587,7 +736,7 @@ def main():
     doc = None
     try:
         doc = pymupdf.open(src)
-        convert(doc, book)
+        convert(doc, book, color_row)
         fd, tmp = tempfile.mkstemp(prefix=".a-plan-", suffix=".tmp", dir=outdir)
         os.close(fd)
         doc.save(tmp, garbage=3, deflate=True)
