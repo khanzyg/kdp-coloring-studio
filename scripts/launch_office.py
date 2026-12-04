@@ -6,6 +6,8 @@
 래퍼(CRLF)다.
 
 하는 일
+  0) (기본) 서버를 켜기 전에 이 저장소를 자동 업데이트 — 로컬 수정이 없을 때만
+     `git pull --ff-only` (15초 제한). 실패해도 서버 기동은 그대로 진행한다.
   1) 윈도우 콘솔을 UTF-8(chcp 65001)로 바꾸고 표준출력을 utf-8 로 재설정
   2) 이전 실행에서 남은 .office_bridge.token / .office_bridge.tunnel / 터널 로그 정리
   3) scripts/pc_office_server.py --port <포트> 를 띄우고 토큰 파일을 최대 30초 기다림
@@ -20,6 +22,7 @@
   python scripts/launch_office.py            # 기본 포트 8765
   python scripts/launch_office.py 8766       # 포트 지정
   python scripts/launch_office.py --no-tunnel --no-open   # PC 안에서만 쓸 때
+  python scripts/launch_office.py --no-update             # 자동 git pull 없이 실행
   python scripts/launch_office.py --smoke-test            # 개발용 자동 검사(배너 후 바로 종료)
 
 의존성: 파이썬 3.9+ 표준 라이브러리만.
@@ -39,7 +42,7 @@ import webbrowser
 from pathlib import Path
 from typing import Callable, Optional, Tuple
 
-LAUNCHER_VERSION = "1.2.0"
+LAUNCHER_VERSION = "1.3.0"
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
@@ -51,6 +54,8 @@ SERVER_LOG = REPO_ROOT / ".office_bridge_server.log"
 TUNNEL_LOG = REPO_ROOT / ".office_bridge_tunnel.log"
 
 DEFAULT_PORT = 8765
+UPDATE_TIMEOUT_SECONDS = 15.0
+STATUS_TIMEOUT_SECONDS = 8.0
 SERVER_WAIT_SECONDS = 30.0
 TUNNEL_WAIT_SECONDS = 30.0
 POLL_SECONDS = 0.25
@@ -231,6 +236,73 @@ def install_cloudflared() -> Optional[str]:
         except OSError:
             pass
     return None
+
+
+def git_run(args: list, timeout: float) -> Tuple[int, str, str]:
+    """정해진 git 인자만 짧게 실행한다(임의 셸 명령 금지)."""
+    try:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=str(REPO_ROOT),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+        return proc.returncode, (proc.stdout or ""), (proc.stderr or "")
+    except subprocess.TimeoutExpired:
+        return -1, "", f"{int(timeout)}초 안에 끝나지 않았습니다."
+    except OSError as exc:
+        return -1, "", f"{type(exc).__name__}: {exc}"
+
+
+def auto_update(enabled: bool = True) -> str:
+    """서버를 켜기 전에 `git pull --ff-only` 로 저장소를 최신으로 맞춘다.
+
+    돌려주는 값: updated / up_to_date / dirty / skipped / failed
+    · .git 이 없는 폴더(압축만 풀어 쓴 경우)에서는 조용히 넘어간다.
+    · 로컬 수정이 있으면 절대 덮어쓰지 않고 건너뛴다.
+    · 어떤 경우에도 예외를 밖으로 던지지 않는다(기동이 막히면 안 된다).
+    """
+    if not enabled:
+        emit("[0/4] 자동 업데이트 끔 (--no-update)")
+        return "skipped"
+    if not (REPO_ROOT / ".git").exists():
+        emit("[0/4] git 저장소가 아니라 자동 업데이트를 건너뜁니다.")
+        return "skipped"
+
+    emit("[0/4] 자동 업데이트 확인 중...")
+    code, out, err = git_run(["status", "--porcelain"], STATUS_TIMEOUT_SECONDS)
+    if code != 0:
+        emit(f"[update] git status 를 읽지 못했습니다 — 그대로 시작합니다. ({(err or '').strip()[:160]})")
+        return "failed"
+    if out.strip():
+        changed = len([ln for ln in out.splitlines() if ln.strip()])
+        emit(f"[update] 로컬 변경사항이 있어 자동 pull 을 건너뜁니다 (변경 {changed}개).")
+        emit("         직접 커밋하거나 `git stash` 한 뒤 다시 실행하면 최신으로 받습니다.")
+        return "dirty"
+
+    before_code, before_out, _ = git_run(["rev-parse", "--short", "HEAD"], STATUS_TIMEOUT_SECONDS)
+    before = before_out.strip() if before_code == 0 else ""
+
+    code, out, err = git_run(["pull", "--ff-only"], UPDATE_TIMEOUT_SECONDS)
+    if code != 0:
+        detail = (err or out or "").strip().splitlines()
+        emit("[update] 자동 pull 실패 — 이 버전 그대로 시작합니다.")
+        for line in detail[-3:]:
+            emit("         " + line[:200])
+        emit("         (네트워크가 없거나 원격과 이력이 갈라졌을 수 있습니다)")
+        return "failed"
+
+    after_code, after_out, _ = git_run(["rev-parse", "--short", "HEAD"], STATUS_TIMEOUT_SECONDS)
+    after = after_out.strip() if after_code == 0 else ""
+    if before and after and before != after:
+        emit(f"[update] 최신으로 업데이트됨  {before} → {after}")
+        return "updated"
+    emit("[update] 이미 최신입니다.")
+    return "up_to_date"
 
 
 def child_popen_kwargs() -> dict:
@@ -460,7 +532,8 @@ def remove_own_tunnel_file(url: Optional[str]) -> None:
         pass
 
 
-def run(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool) -> int:
+def run(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool,
+        auto_update_enabled: bool = True) -> int:
     global _CLEANED
     _CLEANED = False
     version_text = f"Python {sys.version.split()[0]}"
@@ -486,6 +559,7 @@ def run(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool) -> int
 
     emit("[1/4] Python 확인 OK")
     cleanup_previous()
+    auto_update(auto_update_enabled)
 
     # ---- 서버 ----
     emit(f"[2/4] 브리지 서버를 켜는 중... (포트 {port})")
@@ -605,6 +679,8 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
     parser.add_argument("--no-tunnel", action="store_true", help="cloudflared 터널을 열지 않는다(PC 안에서만 사용)")
     parser.add_argument("--no-open", action="store_true", help="브라우저를 자동으로 열지 않는다")
     parser.add_argument("--smoke-test", action="store_true", help="개발용: 배너까지 찍고 자동 종료/검사한다")
+    parser.add_argument("--no-update", action="store_true",
+                        help="시작할 때 git pull --ff-only 자동 업데이트를 하지 않는다")
     parser.add_argument("--version", action="version", version=f"%(prog)s {LAUNCHER_VERSION}")
     args = parser.parse_args(argv)
 
@@ -617,13 +693,16 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
     args.port = port
     if os.environ.get("MUNGCHI_OFFICE_SMOKE") == "1":
         args.smoke_test = True
+    if os.environ.get("MUNGCHI_NO_UPDATE") == "1":
+        args.no_update = True
     return args
 
 
 def main(argv: Optional[list] = None) -> int:
     setup_console()
     args = parse_args(argv)
-    return run(args.port, not args.no_tunnel, not args.no_open, args.smoke_test)
+    return run(args.port, not args.no_tunnel, not args.no_open, args.smoke_test,
+               auto_update_enabled=not args.no_update)
 
 
 if __name__ == "__main__":
