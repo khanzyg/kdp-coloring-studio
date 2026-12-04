@@ -219,6 +219,7 @@ curl -s $BASE/jobs/$JOB -H "Authorization: Bearer $TOKEN" | jq '{status, agents,
 - `[확인]` 더미 CLI 4종으로 실제 HTTP E2E **50/50 통과** — `/health`, 토큰 401(외부 Host), `POST /run` 202 → `/jobs` 폴링, `ok`/`timeout`/`error` 상태 구분, `POST /exec`, 화이트리스트 거부(400), 로컬/외부 판정, `/api/local-run`, `/api/inbox`·`ack`·`mungchi-reply`, `/api/live` 토큰 미노출, 회의록 자동 저장, 종료 시 토큰 파일 삭제.
 - `[확인]` 헤드리스 Chromium **1440×900** 으로 대시보드 idle·working·done·타임라인·메모 상태를 촬영해 겹침/잘림 없음 확인(JS 콘솔 에러 0).
 - `[확인]` 2026-12-04 `scripts/launch_office.py` E2E — 실제 `pc_office_server.py` 기동 + 더미 cloudflared 로 토큰 파일·터널 주소 추출·배너·종료 정리(포트 회수)까지 통과. 포트 충돌 시 서버 로그를 보여 주고 exit 1(창 유지), cloudflared 없음 시 수동 설치 안내로 계속 진행.
+- `[확인]` Ctrl+C(SIGINT) 종료 시 `[stop]` → 서버 포트 회수·토큰/터널 파일 삭제·exit 0. 창 X 닫기는 윈도우 콘솔 핸들러(`SetConsoleCtrlHandler`)로 같은 정리를 하도록 넣었으나 실기 검증 전.
 - `[확인]` `.bat` 3종(`scripts/start_office_bridge.bat`, `실행하기_start_office.bat`, `start_office.bat`)이 바이트 단위 순수 ASCII + CRLF(`0d 0a`)임을 검사.
 - `확인 필요` 실제 Windows 10/11 실기에서 `winget` 자동 설치와 `chcp 65001` 한글 콘솔 표시 — 리눅스 E2E 만 돌린 상태다.
 - `확인 필요` 각 CLI 의 실제 출력 형식·소요 시간(그록 `--output-format plain` 등) — 다르면 `council.config.json` 으로 보정.

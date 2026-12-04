@@ -14,7 +14,7 @@
   5) cloudflared tunnel --url http://localhost:<포트> 를 띄우고 trycloudflare 주소 추출(최대 30초)
   6) 기본 브라우저로 대시보드 자동 오픈
   7) TUNNEL 주소·TOKEN·대시보드 주소를 큰 배너로 출력하고 대기
-     (Ctrl+C 또는 창 닫기 → 서버·터널·토큰 파일 정리)
+     (Ctrl+C → 정리 후 종료, 창 X 로 닫기 → 윈도우 콘솔 핸들러가 서버·터널을 먼저 종료)
 
 실행
   python scripts/launch_office.py            # 기본 포트 8765
@@ -33,12 +33,13 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import webbrowser
 from pathlib import Path
 from typing import Callable, Optional, Tuple
 
-LAUNCHER_VERSION = "1.1.0"
+LAUNCHER_VERSION = "1.2.0"
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
@@ -58,6 +59,10 @@ LINE = "=" * 60
 THIN = "-" * 60
 
 IS_WINDOWS = os.name == "nt"
+
+_CLEANUP_LOCK = threading.Lock()
+_CLEANED = False
+_CLOSE_HANDLER_REF = None
 
 
 # --------------------------------------------------------------------- 콘솔
@@ -244,6 +249,60 @@ def read_token() -> str:
         return ""
 
 
+# --------------------------------------------------------------------- 종료
+
+
+def cleanup_everything(
+    tunnel_proc: Optional[subprocess.Popen],
+    server_proc: Optional[subprocess.Popen],
+    token: str,
+    tunnel_url: Optional[str],
+) -> None:
+    """터널·서버를 끄고 내가 만든 토큰/터널 파일만 지운다(여러 번 불러도 한 번만 실행)."""
+    global _CLEANED
+    with _CLEANUP_LOCK:
+        if _CLEANED:
+            return
+        _CLEANED = True
+    stop_process(tunnel_proc)
+    stop_process(server_proc)
+    remove_own_token_file(token)
+    remove_own_tunnel_file(tunnel_url)
+
+
+def install_close_handler(callback: Callable[[], None]) -> bool:
+    """윈도우에서 창을 X 로 닫아도 자식(서버·터널)을 정리하도록 콘솔 핸들러를 건다.
+
+    CTRL_CLOSE(2) · LOGOFF(5) · SHUTDOWN(6) 때 callback 을 부른다. 실패하면 조용히 넘어가고
+    (그 경우 다음 실행이 남은 파일을 정리한다) 런처 동작에는 영향이 없다.
+    """
+    global _CLOSE_HANDLER_REF
+    if not IS_WINDOWS:
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        prototype = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
+
+        def _on_event(event: int) -> bool:
+            if event in (2, 5, 6):
+                try:
+                    callback()
+                except Exception:  # noqa: BLE001  (콘솔이 죽는 중에는 조용히)
+                    pass
+                return True
+            return False
+
+        handler = prototype(_on_event)
+        if not ctypes.windll.kernel32.SetConsoleCtrlHandler(handler, True):
+            return False
+        _CLOSE_HANDLER_REF = handler  # 콜백이 GC 되지 않게 붙잡아 둔다
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 # --------------------------------------------------------------------- 실행
 
 
@@ -402,6 +461,8 @@ def remove_own_tunnel_file(url: Optional[str]) -> None:
 
 
 def run(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool) -> int:
+    global _CLEANED
+    _CLEANED = False
     version_text = f"Python {sys.version.split()[0]}"
     emit()
     emit(LINE)
@@ -434,6 +495,7 @@ def run(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool) -> int
     tunnel_url: Optional[str] = None
     try:
         server_proc = start_server(port)
+        install_close_handler(lambda: cleanup_everything(tunnel_proc, server_proc, token, tunnel_url))
         if not wait_until(lambda: bool(read_token()), SERVER_WAIT_SECONDS, (server_proc,)):
             emit("[X] 서버가 뜨지 않았습니다. 아래 로그를 확인해 주세요.")
             emit(f"    {SERVER_LOG}")
@@ -522,10 +584,7 @@ def run(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool) -> int
         pause()
         return 1
     finally:
-        stop_process(tunnel_proc)
-        stop_process(server_proc)
-        remove_own_token_file(token)
-        remove_own_tunnel_file(tunnel_url)
+        cleanup_everything(tunnel_proc, server_proc, token, tunnel_url)
         if not smoke_test:
             emit("종료했습니다. 창을 닫아 주세요.")
 
