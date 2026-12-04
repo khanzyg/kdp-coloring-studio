@@ -114,6 +114,14 @@ python scripts/local_council.py --topic "..." --dry-run
 
 - 결과: `docs/01-meeting-notes/YYYY-MM-DD-mungchi-<슬러그>-council.md` (네 답변 + 상태표 + 종합 칸).
 - 실패한 CLI는 회의록에 `TIMEOUT`·`ERROR`·`MISSING`으로 남고 나머지는 그대로 저장된다.
+
+### 그록이 0자로 멈출 때 (외부 스킬·훅 로딩)
+
+PC의 Claude/Cursor 호환 디렉토리에 400여 개 스킬·`plugin/ecc` 훅이 깔려 있으면 grok이 매 호출마다 그걸 스캔하느라 `-p` 헤드리스가 480초를 넘춨도 0자로 끝났다(2026-12-04 확인). `scripts/local_council.py`의 grok 프리셋은 **회의 실행에서만** 공식 스캐너 4종(`GROK_CLAUDE_SKILLS_ENABLED`·`GROK_CLAUDE_HOOKS_ENABLED`·`GROK_CURSOR_SKILLS_ENABLED`·`GROK_CURSOR_HOOKS_ENABLED`)을 `0`으로 끈다. 모델·추론 강도(`Grok 4.7 (high)`)는 낮추지 않았다.
+- `[확인]` 변수 이름·기본값은 공식 설정 문서의 "Cursor / Claude compatibility scanners" 표와 일치.
+- `[확인]` `--dry-run`의 `env:` 줄에 다섯 변수가 다 보이고, 더미 grok 테스트로 실행 환경까지 전달되는 것을 고정.
+- `확인 필요` 실제 PC에서 400여 개 스킬이 실제로 줄어드는지(응답 시간·`available_commands` 수) — 첫 회의 뒤 확인.
+
 - 슬랙에 요약을 자동 게시하려면 환경변수만 넣으면 된다:
 
 ```bash
@@ -145,6 +153,7 @@ CLI 옵션이 버전에 따라 바뀌면 저장소 루트에 `council.config.jso
 | `claude: command not found` (Windows) | npm 전역 설치 경로가 PATH에 없음 → 새 터미널을 열거나 `npm config get prefix` 경로를 PATH에 추가. 스크립트는 `.cmd`를 `cmd /c`로 감싸 실행한다. |
 | 답변이 비어 있음(`EMPTY`) | 그 CLI가 로그인 안 됐거나 모델 쿼터 소진. 터미널에서 `claude -p "테스트"`처럼 직접 한 번 확인. |
 | `Pillow 와 numpy 가 필요합니다` | `python -m pip install Pillow numpy` |
+| 그록이 480초를 넘게 0자로 멈춤 | 외부 스킬·훅 스캔 때문. 프리셋이 스캐너 4종을 0으로 끈다(사용자가 `council.config.json`에 `env`를 적으면 그 값이 이긴다). |
 | 검수 시간이 길다 | Lv.3(4500×6150)은 장당 10초 안팎 걸린다. 정상. |
 | `! 레벨을 알 수 없습니다` | 파일명에 `lv1`·`lv2`·`lv3`이 없거나 `samples/pilot/lvN/` 밖에 있음 → 폴더에 넣거나 `--level Lv.2`로 지정. |
 
