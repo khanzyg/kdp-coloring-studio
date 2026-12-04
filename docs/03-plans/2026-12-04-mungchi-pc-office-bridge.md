@@ -92,6 +92,11 @@ quick tunnel 주소가 매번 바뀌는 것이 불편해 2026-12-04 추가했다
 
 ngrok 이 없으면 `winget install -e --id ngrok.ngrok` / `brew install ngrok/ngrok/ngrok` 안내만 하고 cloudflared 로 넘어간다.
 
+> 무료 플랜 안내 페이지: ngrok free 는 **브라우저 User-Agent 가 붙은 GET** 앞에 한 번 `ERR_NGROK_6024`
+> ("You are about to visit…") 를 띄운다. Visit 을 누르면 그 브라우저에서 7일간 억제된다.
+> 뭉치의 API 호출(비브라우저 클라이언트)과 `POST` 요청은 해당되지 않아 회의 진행에는 영향이 없다.
+> (`GET` 을 브라우저 JS 로 부를 때는 `ngrok-skip-browser-warning` 헤더가 필요하다)
+
 ### ③ 뭉치 채팅창에 두 줄 붙여넣기 (한 번만)
 
 그 뒤에는 아무 말이나 하면 된다: "4대장 회의 돌려", "표지 카피 3안 비교해 줘".
