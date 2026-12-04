@@ -1071,7 +1071,7 @@
       const lines=[];
       if(d.before||d.after) lines.push(['커밋', `<code>${esc(d.before||'?')}</code> → <code>${esc(d.after||'?')}</code>`]);
       lines.push(['결과', esc(d.message||'')]);
-      if(d.changed_count) lines.push(['버린 파일', `${d.changed_count}개`]);
+      if(d.changed_count) lines.push(['바뀐 파일', `${d.changed_count}개`]);
       if(d.detail) lines.push(['상세', esc(d.detail).replace(/\n/g,'<br>')]);
       const actions=[];
       if(d.needs_reload) actions.push(['새로고침', ()=>location.reload()]);
