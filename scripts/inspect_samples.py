@@ -246,6 +246,19 @@ def background_mask(white: np.ndarray) -> np.ndarray:
     return bg
 
 
+def erode_bool(mask: np.ndarray, k: int = 2) -> np.ndarray:
+    """k 픽셀 사각형 침식(가로·세로 분리). 1~2px 짜리 선 가장자리 띠를 걸러 낸다."""
+    out = mask.copy()
+    for s in range(1, k + 1):
+        out[:, :-s] &= mask[:, s:]
+        out[:, s:] &= mask[:, :-s]
+    tmp = out.copy()
+    for s in range(1, k + 1):
+        out[:-s, :] &= tmp[s:, :]
+        out[s:, :] &= tmp[:-s, :]
+    return out
+
+
 def dilate_bool(mask: np.ndarray, k: int = 2) -> np.ndarray:
     """k 픽셀 사각형 팽창(가로·세로 분리)."""
     out = mask.copy()
@@ -274,9 +287,14 @@ def inspect(path: Path, level: str) -> dict:
     b, g, r = (rgb[..., 0].astype(np.int16), rgb[..., 1].astype(np.int16), rgb[..., 2].astype(np.int16))
     chroma = np.maximum(np.maximum(b, g), r) - np.minimum(np.minimum(b, g), r)
     color_ratio = float((chroma > 24).mean())
-    mid = (gray > 60) & (gray < 205) & (chroma <= 24)
     fringe = dilate_bool((gray <= 60) | (gray >= 245), 2)
-    mid_ratio = float((mid & ~fringe).mean())
+    mid = (gray > 60) & (gray < 205) & (chroma <= 24)
+    # 205~244 의 옅은 회색이 사각지대였다(리뷰 #4794717302).
+    # 선 가장자리 안티에일리어싱은 1~2px 띠라서 침식으로 사라지고, 넓게 칠한 면만 남는다.
+    light = (gray > 205) & (gray < 245) & (chroma <= 24)
+    broad_light = dilate_bool(erode_bool(light, 2), 2) & light
+    mid_ratio = float(((mid & ~fringe) | broad_light).mean())
+    light_gray_ratio = float(broad_light.mean())
 
     # --- 임계값·구역(P13) · 안정성(P22) ---
     t = otsu_threshold(gray)
@@ -348,6 +366,7 @@ def inspect(path: Path, level: str) -> dict:
         stroke_target_pt=list(spec["stroke"]),
         density_mm_cm2=round(density, 2), density_max=spec["density_max"],
         color_ratio=round(color_ratio, 5), midtone_ratio=round(mid_ratio, 5),
+        light_gray_ratio=round(light_gray_ratio, 5),
         border_ink=round(border_ink, 4),
         ink_ratio=round(ink_px / (w * h), 4),
     )
@@ -482,8 +501,7 @@ def main(argv: list[str] | None = None) -> int:
     defaults = [REPO_ROOT / "samples" / "pilot" / f"lv{i}" for i in (1, 2, 3)]
     pairs = collect(targets, defaults, quiet=bool(args.level))
     if args.level:
-        pairs = [(p, args.level) for p, lv in pairs if lv or p.is_file()] or \
-                [(p, args.level) for p in targets if p.is_file()]
+        pairs = [(p, args.level) for p, _ in pairs]
 
     if not pairs:
         print("검사할 이미지가 없습니다. samples/pilot/lv1~lv3 에 생성한 PNG/JPG 를 넣어 주세요.")
@@ -491,13 +509,21 @@ def main(argv: list[str] | None = None) -> int:
 
     rows = []
     for p, lv in pairs:
-        print(f"[검사] {p.name} ({lv}) ...", end="", flush=True)
+        print(f"[검사] {p.name} ({lv or '레벨 미지정'}) ...", end="", flush=True)
+        if not lv:
+            # 예전에는 inspect() 안에서 KeyError 가 나고, 그 except 안에서 또 KeyError 를 내
+            # 한 장 때문에 전체 배치(다른 정상 이미지 포함)가 중단됐다(리뷰 #4794717311).
+            print(" 건너뜀 — 레벨을 알 수 없음")
+            rows.append(dict(file=p.name, path=str(p), level="", verdict="ERROR",
+                             fails=["레벨 판별 실패: 파일명·폴더명에 lv1~lv3 이 없고 --level 도 없음"],
+                             book=""))
+            continue
         try:
             r = inspect(p, lv)
         except Exception as exc:  # noqa: BLE001
             print(f" 실패: {exc}")
             rows.append(dict(file=p.name, path=str(p), level=lv, verdict="ERROR",
-                             fails=[str(exc)], book=LEVELS[lv]["book"]))
+                             fails=[str(exc)], book=(LEVELS.get(lv) or {}).get("book", "")))
             continue
         rows.append(r)
         print(f" {r['verdict']}")
