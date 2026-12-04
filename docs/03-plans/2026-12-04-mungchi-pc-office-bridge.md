@@ -269,14 +269,21 @@ curl -s $BASE/jobs/$JOB -H "Authorization: Bearer $TOKEN" | jq '{status, agents,
 
 ### CLI 패치
 
+- **제미나이 → Antigravity CLI(`agy`) 전환** (2026-06-18 구글 개인 계정 `gemini` CLI 지원 종료).
+  - `gemini` 슬롯·라벨(`제미나이`)은 그대로 두고, 실행할 때 PATH 에서 `agy` 를 먼저 찾고 없으면 `gemini` 로 폴백.
+  - `agy -p -` 는 표준입력을 읽지 않고 `agy -p "{prompt}"` 는 윈도우에서 긴 프롬프트를 자르므로, 공식 headless 문서의 **스트림 JSON** 모드를 쓴다: `agy --input-format stream-json --output-format stream-json` + stdin 한 줄 `{"event":"user","message":{"content": …}}`, stdout NDJSON 의 `result.response` 파싱(이벤트 모양이 달라도 방어적).
+  - `/health` 의 `clis.gemini` 에 `binary`(agy|gemini)·`using_fallback`·버전이 드러난다. 미인증이면 터미널 로그인 안내를 붙인다.
+- **그록 헤드리스 보강** — `-p "{prompt}"` 대신 `--prompt-file <임시 UTF-8 파일>`(윈도우 argv 8,191자·줄바꿈 잘림 방지), `--no-auto-update` + `GROK_DISABLE_AUTOUPDATER=1`, `--always-approve`. 미인증·타임아웃 메시지에 `grok login` 안내.
 - `gemini` 프리셋에 `--skip-trust` 추가 — "Gemini CLI is not running in a trusted directory" 로 실행 전 차단되던 문제(2026-12-04 회의에서 제미나이만 실패).
+
+> `--always-approve` 는 그록이 회의 중 도구(명령·파일)를 승인 대기 없이 실행하게 한다는 뜻이다. 회의 폴더가 믿을 수 있는 곳일 때만 쓰는 전제다.
 - `PROMPT_HEADER` 의 "아마존 KDP 컬러링북 팀" 하드코딩을 **프로젝트별 역할·이름**을 받는 범용 머리말로 교체. 기본 역할은 "이 프로젝트를 함께 만드는 팀의 시니어 검토자".
 - `codex` 는 프롬프트를 **표준입력**(`codex exec -`)으로 보낸다. 윈도우 `cmd /c` 가 긴 프롬프트의 줄바꿈·`&`·`|`·`%` 를 재해석해 잘라 먹던 문제(1,800자 → 82자)를 없앴다. 5,047자 프롬프트가 그대로 전달되는 것을 더미 CLI로 확인.
 
 ### 제미나이·그록을 되살리려면 (PC에서 한 번)
 
-- 그록: 로컬 터미널에서 `grok` 을 한 번 대화형으로 실행해 로그인/온보딩을 끝낸다(현재 `grok -p "ping"` 도 무응답).
-- 제미나이는 위 `--skip-trust` 로 해결되지만, PC 실기에서 한 번 `--check` 로 확인하는 것이 좋다.
+- 제미나이: Antigravity CLI 설치 후 PC 터미널에서 `agy` 를 한 번 실행해 구글 로그인(헤드리스는 캐시된 자격증명 사용). `agy` 가 없으면 예전 `gemini` CLI 로 폴백하고, 그때는 `--skip-trust` + `GEMINI_CLI_TRUST_WORKSPACE=true` 로 신뢰 폴더 문제를 막는다.
+- 그록: PC 터미널에서 `grok login`(또는 `XAI_API_KEY`) → `grok --prompt-file <파일> --no-auto-update --always-approve` 로 동작. 실기에서 `--check` 로 한 번 확인한다.
 
 ---
 

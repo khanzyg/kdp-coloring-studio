@@ -40,6 +40,24 @@ CLI를 비대화형(headless) 모드로 **동시에** 호출하고, 네 답변�
   프롬프트의 줄바꿈·&·|·% 를 다시 해석해 프롬프트를 잘라 먹는다. 표준입력으로 보내면
   명령줄 길이 제한(8,191자)과 재해석을 둘 다 피할 수 있다(codex exec - 는 표준입력).
 
+제미나이(Antigravity) 경로
+  구글이 2026-06-18 부로 개인 계정(Google AI Pro/Ultra 포함)의 `gemini` CLI 지원을 끝내고
+  **Antigravity CLI(`agy`)** 로 옮겼다(`This client is no longer supported for Gemini Code
+  Assist for individuals`). 그래서 gemini 슬롯은 실행할 때마다 PATH 를 보고
+  `agy` 가 있으면 `agy`, 없으면 예전 `gemini` 로 내려간다(프리셋의 "fallback").
+  · `agy -p -` 는 표준입력을 읽지 않고, `agy -p "{prompt}"` 는 윈도우에서 긴 프롬프트를
+    자른다. → 공식 headless 문서의 스트림 JSON 모드를 쓴다.
+      stdin : {"event":"user","message":{"content": prompt}} 한 줄
+      stdout: NDJSON(init·step_update·result) → result.result.response 가 최종 답
+  · 헤드리스는 캐시된 자격증명을 쓰므로, 터미널에서 `agy` 로 한 번 로그인해야 한다.
+    미인증이면 `authentication required` 오류에 안내 문구를 덧붙인다.
+
+그록 경로
+  `grok -p "{prompt}"` 는 윈도우 argv 8,191자 제한·줄바꿈 재해석에 걸린다. 또 헤드리스는
+  표준입력을 프롬프트로 읽지 않는다. 그래서 `--prompt-file <임시 UTF-8 파일>` 로 넘기고,
+  `--no-auto-update` + `GROK_DISABLE_AUTOUPDATER=1` 로 업데이트 확인을 끄고,
+  `--always-approve` 로 도구 승인 대기 없이 끝나게 한다.
+
 의존성: 표준 라이브러리만. (외부 패키지 없음)
 """
 
@@ -54,6 +72,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -83,28 +102,225 @@ CLI_PRESETS: dict[str, dict] = {
     },
     "gemini": {
         "label": "제미나이",
-        # exit 55("Gemini CLI is not running in a trusted directory") 를 세 겹으로 막는다.
-        #  1) --skip-trust 를 맨 앞에 둔다. 예전처럼 -p {prompt} 뒤에 두면 윈도우 cmd /c 가
-        #     줄바꿈 들어간 프롬프트를 자르면서 뒤쪽 인자까지 날려 플래그가 사라진다.
-        #  2) 프롬프트를 표준입력으로 보낸다(codex 와 같은 방식) — 명령줄에 프롬프트가 없으니
-        #     cmd /c 재해석·길이 제한·잘림 자체가 일어나지 않고 줄바꿈도 그대로 전달된다.
-        #  3) GEMINI_CLI_TRUST_WORKSPACE=true 를 실행 환경에 기본값으로 넣는다(인자와 무관).
-        "cmd": ["gemini", "--skip-trust", "--output-format", "text"],
-        "prompt_stdin": True,
-        "env": {"GEMINI_CLI_TRUST_WORKSPACE": "true"},
+        # 2026-06-18 부로 개인 계정 `gemini` CLI 지원 종료 → Antigravity CLI(`agy`) 우선.
+        #  · agy -p - 는 표준입력을 읽지 않는 버그가 있고, agy -p "{prompt}" 는 윈도우에서
+        #    긴 프롬프트(7,000자↑·줄바꿈)가 잘린다. 그래서 공식 headless 문서의 스트림 JSON
+        #    모드를 쓴다. 프롬프트는 명령줄이 아니라 stdin 의 JSON 한 줄로만 간다.
+        #    stdin : 한 줄 JSON  {"event": "user", "message": {"content": 프롬프트}}
+        #    stdout: NDJSON  init → step_update* → result.response 가 최종 답
+        "cmd": ["agy", "--input-format", "stream-json", "--output-format", "stream-json"],
+        "input_format": "stream-json",
+        "output_format": "stream-json",
         "version": ["--version"],
         "timeout": 900,
+        # agy 가 아직 없는 PC 는 예전 gemini CLI 로 그대로 돈다(effective_spec 이 고른다).
+        "fallback": {
+            # exit 55("Gemini CLI is not running in a trusted directory") 를 세 겹으로 막는다.
+            #  1) --skip-trust 를 맨 앞에 둔다. -p {prompt} 뒤에 두면 윈도우 cmd /c 가
+            #     줄바꿈 들어간 프롬프트를 자르면서 뒤쪽 인자까지 날려 플래그가 사라진다.
+            #  2) 프롬프트를 표준입력으로 보낸다(codex 와 같은 방식) — 명령줄에 프롬프트가
+            #     없으니 cmd /c 재해석·길이 제한·잘림 자체가 일어나지 않고 줄바꿈도 전달된다.
+            #  3) GEMINI_CLI_TRUST_WORKSPACE=true 를 실행 환경에 기본값으로 넣는다(인자와 무관).
+            "cmd": ["gemini", "--skip-trust", "--output-format", "text"],
+            "prompt_stdin": True,
+            "env": {"GEMINI_CLI_TRUST_WORKSPACE": "true"},
+        },
     },
     "grok": {
         "label": "그록",
-        # --output-format plain 은 grok 1.0.100 에서 TUI 로 빠져 멈춘다(hang). -p 만 쓴다.
-        "cmd": ["grok", "-p", "{prompt}"],
+        # 공식 headless 문서(14-headless-mode): -p/--single · --prompt-file · --prompt-json 중
+        # 하나로 진입한다. **헤드리스는 표준입력을 프롬프트로 읽지 않는다.**
+        #  · -p "{prompt}" 는 윈도우 argv 8,191자 제한·줄바꿈 재해석에 걸려 프롬프트가 잘린다.
+        #    → 임시 UTF-8 파일 경로만 넘기는 --prompt-file 로 바꾼다(원문·줄바꿈 그대로).
+        #  · --output-format plain 은 grok 1.0.100 에서 TUI 로 빠져 멈춘 적이 있어 넣지 않는다
+        #    (기본값이 plain 이다).
+        #  · --no-auto-update + GROK_DISABLE_AUTOUPDATER=1: 회의 중 업데이트 확인이 끼어들지 않게.
+        #  · --always-approve: 헤드리스에서 도구 승인 대기로 멈추지 않게.
+        "cmd": ["grok", "--prompt-file", "{prompt_file}",
+                "--no-auto-update", "--always-approve"],
+        "env": {"GROK_DISABLE_AUTOUPDATER": "1"},
+        "auth_hint": "grok",
         "version": ["--version"],
         "timeout": 900,
     },
 }
 
 ORDER = ["codex", "claude", "gemini", "grok"]
+
+# ------------------------------------------------------- 제미나이 agy ↔ gemini 선택
+# PC 마다 설치 상태가 달라서 매 실행마다 PATH 를 보고 고른다.
+#   gemini 슬롯 → agy 있으면 agy, 없으면 gemini(프리셋의 "fallback")
+# UI/API 키("gemini")와 라벨("제미나이")은 그대로 둔다 — 화면·회의록에서 자리가 바뀌지 않게.
+
+STREAM_JSON = "stream-json"
+_FALLBACK_INHERIT = ("label", "version", "timeout")
+_RESULT_EVENTS = {"result", "run_result", "completion", "final", "done", "completed"}
+_TEXT_EVENTS = {"assistant", "message", "agent_response", "text", "delta", "step_update", "step"}
+_BAD_STATUS = {"error", "failed", "failure", "canceled", "cancelled", "timeout", "aborted"}
+_AUTH_PATTERNS = (
+    "authentication required", "not authenticated", "unauthenticated", "authentication failed",
+    "please log in", "please login", "login required", "auth required", "log in to continue",
+    "no credentials", "credentials not found", "missing credentials", "not logged in",
+    "xai_api_key", "grok login",
+)
+AGY_AUTH_HINT = ("제미나이(Antigravity) 인증이 없습니다 — PC 터미널에서 `agy`를 한 번 실행해 "
+                 "구글 로그인을 마친 뒤 다시 시도하세요(헤드리스는 캐시된 자격증명을 씁니다).")
+GEMINI_AUTH_HINT = ("제미나이 인증이 없습니다 — PC 터미널에서 `gemini`를 한 번 실행해 "
+                    "구글 로그인을 마친 뒤 다시 시도하세요.")
+GROK_AUTH_HINT = ("그록 인증이 필요합니다 — PC 터미널에서 `grok login` 을 실행하거나 "
+                  "`XAI_API_KEY` 를 설정한 뒤 다시 시도하세요.")
+
+
+def effective_spec(spec: dict) -> tuple[dict, str]:
+    """이 PC에서 실제로 쓸 (프리셋, 바이너리 이름).
+
+    cmd[0] 이 PATH 에 있으면 그대로. 없고 fallback(대체 CLI)이 있으면 그쪽 설정으로
+    내려간다(제미나이: agy → gemini). 둘 다 없으면 원래 프리셋·이름을 돌려주고,
+    '없음' 판정은 호출한 쪽(probe_cli·run_one)이 한다.
+    """
+    primary = spec["cmd"][0]
+    if shutil.which(primary):
+        return spec, primary
+    fallback = spec.get("fallback")
+    if isinstance(fallback, dict) and fallback.get("cmd") and shutil.which(fallback["cmd"][0]):
+        merged = {key: spec[key] for key in _FALLBACK_INHERIT if key in spec}
+        merged.update({key: value for key, value in fallback.items() if key != "fallback"})
+        merged["fallback_of"] = primary
+        return merged, fallback["cmd"][0]
+    return spec, primary
+
+
+def stream_json_line(prompt: str) -> str:
+    """`agy --input-format stream-json` 이 읽는 user 이벤트 한 줄."""
+    return json.dumps({"event": "user", "message": {"content": prompt}},
+                      ensure_ascii=False) + "\n"
+
+
+def build_stdin_text(spec: dict, prompt: str) -> str | None:
+    """이 프리셋이 표준입력으로 받는 형식(스트림 JSON / 원문 / 없음)."""
+    if spec.get("input_format") == STREAM_JSON:
+        return stream_json_line(prompt)
+    if spec.get("prompt_stdin"):
+        return prompt
+    return None
+
+
+def _text_of(value) -> str:
+    """문자열·텍스트 블록 목록·중첩 메시지에서 글자만 뽑는다."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        parts = []
+        for block in value:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict):
+                if str(block.get("type") or "text").lower() == "text":
+                    parts.append(_text_of(block.get("text") or block.get("content")))
+        return "".join(parts)
+    if isinstance(value, dict):
+        for key in ("response", "text", "content", "output_text", "result", "message"):
+            if key in value:
+                text = _text_of(value[key])
+                if text:
+                    return text
+    return ""
+
+
+def parse_stream_json(raw: str) -> tuple[str, str, bool]:
+    """NDJSON(stream-json) 출력 → (응답 텍스트, 상태, result 이벤트를 봤는지).
+
+    agy 는 `{"event":"result","result":{"status":"SUCCESS","response":"…"}}` 를 주지만
+    버전·구현에 따라 `{"type":"result","content":…}`, assistant/message 이벤트, 또는
+    text_delta 조각만 오기도 한다. 어떤 표준 필드로 와도 놓치지 않게 방어적으로 훑고,
+    JSON 이 아닌 줄만 있으면(경고·원문 출력) 그 글자를 그대로 돌려준다.
+    """
+    final_text = ""
+    deltas: list[str] = []
+    plain: list[str] = []
+    status = ""
+    saw_result = False
+    for line in (raw or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            plain.append(line)
+            continue
+        if isinstance(event, str):
+            deltas.append(event)
+            continue
+        if not isinstance(event, dict):
+            continue
+        name = str(event.get("event") or event.get("type") or "").lower()
+        payload: dict = {}
+        for key in (name, "result", "step_update", "message", "data"):
+            value = event.get(key)
+            if isinstance(value, dict):
+                payload = value
+                break
+        if name in _RESULT_EVENTS:
+            saw_result = True
+            status = str(payload.get("status") or event.get("status") or status or "")
+            text = _text_of(payload) or _text_of(event)
+            if text:
+                final_text = text
+        elif name in _TEXT_EVENTS:
+            delta = payload.get("text_delta") or event.get("text_delta")
+            if isinstance(delta, str) and delta:
+                deltas.append(delta)
+            text = _text_of(payload)
+            if text and name in ("assistant", "message", "agent_response"):
+                final_text = text
+        elif name and name not in ("init", "system", "usage", "meta", "metadata", "ping"):
+            # 이름만 다른 최종 이벤트(예: "completed")도 응답을 실어 오면 쓴다
+            text = _text_of(payload)
+            if text:
+                final_text = text
+    text = final_text or "".join(deltas) or "\n".join(plain)
+    return text.strip(), status.strip(), saw_result
+
+
+def stream_result_error(raw: str) -> str:
+    """스트림 안의 result 이벤트가 실어 온 오류 문구(없으면 "")."""
+    error = ""
+    for line in (raw or "").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        name = str(event.get("event") or event.get("type") or "").lower()
+        if name not in _RESULT_EVENTS:
+            continue
+        payload = event.get(name) if isinstance(event.get(name), dict) else event
+        err = payload.get("error") if isinstance(payload, dict) else None
+        if isinstance(err, dict):
+            err = err.get("message") or err.get("type")
+        if err:
+            error = str(err)
+    return error
+
+
+def auth_hint(binary: str, text: str) -> str:
+    """미인증 문구가 보이면 그 CLI 에 맞는 안내 한 줄을 붙인다."""
+    low = (text or "").lower()
+    if not any(pattern in low for pattern in _AUTH_PATTERNS):
+        return ""
+    if binary == "agy":
+        return AGY_AUTH_HINT
+    if binary == "gemini":
+        return GEMINI_AUTH_HINT
+    if binary == "grok":
+        return GROK_AUTH_HINT
+    return ""
+
 
 SLACK_DEFAULT_CHANNEL = "C0CMQNUPLBW"  # #kdp-coloring-council
 
@@ -154,7 +370,12 @@ def slugify(text: str, limit: int = 40) -> str:
 
 
 def load_config(args) -> dict[str, dict]:
-    """프리셋을 council.config.json(또는 --config)으로 덮어쓴다."""
+    """프리셋을 council.config.json(또는 --config)으로 덮어쓴다.
+
+    `"cmd"` 를 직접 지정한 항목은 그 사람이 명령줄을 통째로 바꾸는 것이다. 그래서 그 프리셋의
+    fallback(agy→gemini)·stream 형식 설정은 버리고, 옛 프리셋이 쓰던 env(예: 제미나이 신뢰
+    폴더)는 같은 설정을 유지하도록 cmd override 에 물려준다.
+    """
     presets = {k: dict(v) for k, v in CLI_PRESETS.items()}
     candidates = []
     if args.config:
@@ -169,6 +390,12 @@ def load_config(args) -> dict[str, dict]:
                 continue
             if not isinstance(over, dict):
                 continue
+            if over.get("cmd"):
+                fallback = presets[key].pop("fallback", None) or {}
+                for field in ("input_format", "output_format", "prompt_stdin"):
+                    presets[key].pop(field, None)
+                if "env" not in over and isinstance(fallback, dict) and fallback.get("env"):
+                    over = {**over, "env": dict(fallback["env"])}
             presets[key].update(over)
         print(f"[config] {path} 값을 적용했습니다.")
         break
@@ -177,10 +404,14 @@ def load_config(args) -> dict[str, dict]:
 
 def resolve_argv(spec: dict, prompt: str, prompt_file: str,
                  repo_root: Path | None = None) -> list[str]:
-    """프리셋 cmd의 플레이스홀더를 채우고 실제 실행 argv를 만든다."""
-    exe = shutil.which(spec["cmd"][0])
+    """프리셋 cmd의 플레이스홀더를 채우고 실제 실행 argv를 만든다.
+
+    spec 에 fallback(대체 CLI)이 있으면 이 PC 에 실제로 있는 바이너리로 내려간다.
+    """
+    spec, binary = effective_spec(spec)
+    exe = shutil.which(binary)
     if exe is None:
-        raise FileNotFoundError(spec["cmd"][0])
+        raise FileNotFoundError(binary)
     use_stdin = bool(spec.get("prompt_stdin"))
     root = str(repo_root or REPO_ROOT)
     parts = []
@@ -212,11 +443,7 @@ def preset_env(spec: dict) -> dict[str, str] | None:
     return env
 
 
-def version_of(spec: dict) -> tuple[str, str]:
-    """(경로, 버전문자열) — 없으면 ("", "")."""
-    exe = shutil.which(spec["cmd"][0])
-    if exe is None:
-        return "", ""
+def _version_text(spec: dict, exe: str) -> str:
     try:
         argv = [exe] + spec.get("version", ["--version"])
         if os.name == "nt" and exe.lower().endswith((".cmd", ".bat")):
@@ -224,9 +451,32 @@ def version_of(spec: dict) -> tuple[str, str]:
         out = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
                              errors="replace", timeout=30)
         text = (out.stdout or out.stderr or "").strip().splitlines()
-        return exe, (text[0][:80] if text else "")
+        return text[0][:80] if text else ""
     except Exception:
-        return exe, ""
+        return ""
+
+
+def probe_cli(spec: dict) -> dict:
+    """설치 여부·실제 바이너리(agy/gemini)·경로·버전.
+
+    `--check` 와 `/health` 의 `clis.<key>` 가 이 값을 쓴다. 제미나이는 agy 로 도는지
+    gemini 로 폴백하는지(binary·using_fallback)까지 드러낸다.
+    """
+    eff, binary = effective_spec(spec)
+    exe = shutil.which(binary)
+    return {
+        "installed": bool(exe),
+        "path": exe or "",
+        "binary": binary,
+        "version": _version_text(eff, exe) if exe else "",
+        "using_fallback": bool(eff.get("fallback_of")),
+    }
+
+
+def version_of(spec: dict) -> tuple[str, str]:
+    """(경로, 버전문자열) — 없으면 ("", ""). 실제 쓰이는 바이너리 기준."""
+    info = probe_cli(spec)
+    return info["path"], info["version"]
 
 
 def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
@@ -235,27 +485,58 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
     work_dir = Path(cwd) if cwd else REPO_ROOT
     res = {"key": key, "label": spec.get("label", key), "status": "ok", "output": "",
            "error": "", "seconds": 0.0}
+    eff, binary = effective_spec(spec)
+    res["binary"] = binary
+    res["using_fallback"] = bool(eff.get("fallback_of"))
+    hint_name = spec.get("auth_hint") or binary
     try:
-        argv = resolve_argv(spec, prompt, prompt_file, work_dir)
+        argv = resolve_argv(eff, prompt, prompt_file, work_dir)
     except FileNotFoundError:
-        res.update(status="missing", error=f"'{spec['cmd'][0]}' 실행 파일을 찾지 못했습니다.")
+        names = [spec["cmd"][0]]
+        fallback = spec.get("fallback") or {}
+        if fallback.get("cmd"):
+            names.append(fallback["cmd"][0])
+        message = " · ".join(f"'{name}' 실행 파일을 찾지 못했습니다." for name in names)
+        res.update(status="missing", error=message)
         return res
-    stdin_text = prompt if spec.get("prompt_stdin") else None
+    stdin_text = build_stdin_text(eff, prompt)
     try:
         proc = subprocess.run(argv, input=stdin_text, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=timeout,
-                              cwd=str(work_dir), env=preset_env(spec))
-        res["output"] = (proc.stdout or "").strip()
+                              cwd=str(work_dir), env=preset_env(eff))
+        raw = (proc.stdout or "").strip()
         tail = (proc.stderr or "").strip()
+        if eff.get("output_format") == STREAM_JSON:
+            text, event_status, _ = parse_stream_json(raw)
+            res["output"] = text
+            res["stream_status"] = event_status
+        else:
+            text, event_status = raw, ""
+            res["output"] = text
+        bad_status = event_status.lower() in _BAD_STATUS
+        event_error = stream_result_error(raw) if eff.get("output_format") == STREAM_JSON else ""
+        detail = event_error or (f"status={event_status}" if bad_status else "")
         if proc.returncode != 0:
             res["status"] = "error"
-            res["error"] = f"exit {proc.returncode}: {tail[-600:]}"
+            message = detail or f"exit {proc.returncode}"
+            if tail:
+                message += f" · {tail[-500:]}"
+            res["error"] = message[-700:]
+        elif bad_status:
+            res["status"] = "error"
+            res["error"] = (detail + (f" · {tail[-300:]}" if tail else ""))[-700:]
         elif not res["output"]:
             res["status"] = "empty"
             res["error"] = tail[-600:] or "표준출력이 비어 있습니다."
+        if res["status"] in ("error", "empty"):
+            hint = auth_hint(hint_name, " ".join([res["output"], tail, res["error"]]))
+            if hint and hint not in res["error"]:
+                res["error"] = (res["error"] + " → " + hint)[-900:]
     except subprocess.TimeoutExpired:
         res["status"] = "timeout"
         res["error"] = f"{timeout}초 안에 끝나지 않았습니다(--timeout 으로 늘릴 수 있음)."
+        if hint_name == "grok":
+            res["error"] += " → " + GROK_AUTH_HINT
     except Exception as exc:  # noqa: BLE001 - 어떤 실패든 회의록에 남긴다
         res["status"] = "error"
         res["error"] = f"{type(exc).__name__}: {exc}"
@@ -311,7 +592,8 @@ def write_minutes(topic: str, results: list[dict], out_dir: Path, slug: str,
         f"topic: {topic.strip()}",
         "status: draft",
         "sources:",
-        "  - PC 로컬 CLI 4종 (codex exec·gemini 는 표준입력 / claude -p / grok -p) — 오픈라우터 과금 0원",
+        "  - PC 로컬 CLI 4종 (codex exec·제미나이 agy(없으면 gemini) 는 표준입력 / claude -p / grok --prompt-file) — 오픈라우터 과금 0원",
+        "  - 제미나이는 Antigravity CLI `agy` 스트림 JSON(2026-06-18 개인 계정 gemini CLI 지원 종료)",
     ]
     for p in files:
         lines.append(f"  - {rel_or_abs(p)}")
@@ -372,18 +654,31 @@ def post_slack(token: str, channel: str, text: str, thread_ts: str | None) -> tu
 # ---------------------------------------------------------------- main
 
 
+def _disp_width(text: str) -> int:
+    """콘솔 폭 — 한글·전각 문자는 두 칸으로 센다."""
+    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in str(text))
+
+
+def _pad(text: str, width: int) -> str:
+    text = str(text)
+    return text + " " * max(0, width - _disp_width(text))
+
+
 def do_check(presets: dict[str, dict], strict: bool) -> int:
     print("\n[PC 로컬 CLI 점검]\n")
-    print(f"{'CLI':<10}{'상태':<8}{'경로':<46}버전")
-    print("-" * 100)
+    print(f"{_pad('CLI', 10)}{_pad('상태', 8)}{_pad('바이너리', 12)}{_pad('경로', 44)}버전")
+    print("-" * 112)
     missing = []
     for key in ORDER:
         spec = presets[key]
-        exe, ver = version_of(spec)
-        state = "OK" if exe else "없음"
-        if not exe:
+        info = probe_cli(spec)
+        state = "OK" if info["installed"] else "없음"
+        if not info["installed"]:
             missing.append(key)
-        print(f"{key:<10}{state:<8}{(exe or '-'):<46}{ver or '-'}")
+        print(f"{_pad(key, 10)}{_pad(state, 8)}{_pad(info['binary'], 12)}"
+              f"{_pad(info['path'] or '-', 44)}{info['version'] or '-'}")
+        if info["using_fallback"]:
+            print(f"{_pad('', 18)}└ '{spec['cmd'][0]}' 가 없어 '{info['binary']}' 로 대체합니다.")
     print()
     if missing:
         print(f"[!] 없는 CLI: {', '.join(missing)} — 설치/로그인 후 다시 --check")
@@ -455,10 +750,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         for key in keys:
             spec = presets[key]
-            exe = shutil.which(spec["cmd"][0]) or "(없음)"
-            print(f"  {key:<7} {spec['cmd'][0]:<7} → {exe}")
-            print(f"          {' '.join(spec['cmd'])[:160]}")
-            extra = spec.get("env") or {}
+            eff, binary = effective_spec(spec)
+            exe = shutil.which(binary) or "(없음)"
+            print(f"  {key:<7} {binary:<7} → {exe}")
+            print(f"          {' '.join(eff['cmd'])[:160]}")
+            if eff.get("fallback_of"):
+                print(f"          '{eff['fallback_of']}' 가 없어 {binary} 로 폴백합니다.")
+            if eff.get("input_format") == STREAM_JSON:
+                print("          stdin: stream-json 1줄(프롬프트 원문 그대로 — 길이·줄바꿈 제한 없음)")
+            extra = eff.get("env") or {}
             if extra:
                 pairs = ", ".join("%s=%s" % (k, v) for k, v in extra.items())
                 print(f"          env: {pairs}")

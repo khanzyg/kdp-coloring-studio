@@ -27,7 +27,8 @@
 - 4대장 CLI 중 쓰고 싶은 것 (이미 로그인돼 있으면 무과금)
     codex   : npm i -g @openai/codex
     claude  : npm i -g @anthropic-ai/claude-code
-    gemini  : npm i -g @google/gemini-cli
+    gemini  : Antigravity CLI 설치 → 터미널에서 `agy` 한 번 실행(구글 로그인)
+              (예전 gemini CLI 가 있으면 자동 폴백)
     grok    : npm i -g @xai-official/grok
 - cloudflared : 없으면 실행 스크립트가 자동 설치를 시도합니다
     Windows : winget install -e --id Cloudflare.cloudflared
@@ -67,7 +68,10 @@ Q. 프로젝트 추가가 안 된다 → 등록은 PC 화면(127.0.0.1/localhost
    보안상 막혀 있습니다. 폴더 경로는 절대 경로로 넣어 주세요.
 Q. 제미나이가 'not running in a trusted directory' 로 실패했다 → 새 버전은 --skip-trust 로
    실행합니다. 그래도 실패하면 PC에서:  gemini --skip-trust -p "ping"
-Q. 그록이 응답이 없다 → 그 PC 터미널에서 grok 을 한 번 대화형으로 실행해 로그인/온보딩을 끝내야 합니다.
+Q. 제미나이가 'authentication required' 로 실패했다 → PC 터미널에서 `agy`를 한 번 실행해
+   구글 로그인을 마칩니다(헤드리스는 캐시된 자격증명을 씁니다).
+Q. 그록이 응답이 없다 → 그 PC 터미널에서 `grok login` 을 한 번 실행하거나 XAI_API_KEY 를
+   설정합니다. 회의는 --prompt-file + --no-auto-update + --always-approve 로 돕니다.
 
 
 [ 폴더 구성 ]
