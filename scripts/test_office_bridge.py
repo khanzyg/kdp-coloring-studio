@@ -73,11 +73,70 @@ class SecretTokenTests(unittest.TestCase):
 
 
 class GrokPresetTests(unittest.TestCase):
-    def test_grok_has_no_output_format_flag(self) -> None:
-        cmd = local_council.CLI_PRESETS["grok"]["cmd"]
+    def test_grok_uses_prompt_file_instead_of_inline_prompt(self) -> None:
+        spec = local_council.CLI_PRESETS["grok"]
+        cmd = spec["cmd"]
+        # grok 1.0.100 은 --output-format plain 에서 TUI 로 빠져 멈춘 적이 있다 → 기본값(plain)에 맡긴다
         self.assertNotIn("--output-format", cmd)
-        self.assertIn("-p", cmd)
-        self.assertIn("{prompt}", cmd)
+        # 윈도우 argv 8,191자 제한·줄바꿈 잘림을 피해 프롬프트는 파일로 넘긴다
+        self.assertIn("--prompt-file", cmd)
+        self.assertEqual(cmd[cmd.index("--prompt-file") + 1], "{prompt_file}")
+        self.assertNotIn("-p", cmd)
+        self.assertNotIn("{prompt}", cmd)
+        self.assertIn("--no-auto-update", cmd)
+        self.assertIn("--always-approve", cmd)
+        self.assertEqual((spec.get("env") or {}).get("GROK_DISABLE_AUTOUPDATER"), "1")
+
+
+@unittest.skipIf(os.name == "nt", "더미 실행 파일은 POSIX 스크립트입니다")
+class HealthGeminiBinaryTests(unittest.TestCase):
+    """`/health` 의 clis.gemini 가 실제로 쓰는 바이너리(agy/gemini)를 보여 주는지."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="mungchi-health-"))
+        self.old_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = f"{self.tmp}{os.pathsep}{self.old_path}"
+
+    def tearDown(self) -> None:
+        os.environ["PATH"] = self.old_path
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def fake(self, name: str, version: str) -> None:
+        exe = self.tmp / name
+        exe.write_text(f"#!/bin/sh\necho '{version}'\n", encoding="utf-8")
+        exe.chmod(exe.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+    def server(self) -> "pc_office_server.OfficeBridgeServer":
+        return pc_office_server.OfficeBridgeServer(
+            ("127.0.0.1", 0), None, token="test-token",
+            presets={key: dict(spec) for key, spec in local_council.CLI_PRESETS.items()},
+            token_file=None, tunnel_file=None, state_file=None)
+
+    def test_health_shows_agy_when_available(self) -> None:
+        self.fake("agy", "agy 1.5.7")
+        self.fake("gemini", "0.21.0")
+        srv = self.server()
+        try:
+            info = srv.cli_status(force=True)["gemini"]
+        finally:
+            srv.server_close()
+        self.assertTrue(info["installed"])
+        self.assertEqual(info["binary"], "agy")
+        self.assertTrue(info["path"].endswith("agy"))
+        self.assertIn("1.5.7", info["version"])
+        self.assertFalse(info["using_fallback"])
+
+    def test_health_shows_gemini_fallback(self) -> None:
+        self.fake("gemini", "0.21.0")
+        srv = self.server()
+        try:
+            info = srv.cli_status(force=True)["gemini"]
+        finally:
+            srv.server_close()
+        self.assertTrue(info["installed"])
+        self.assertEqual(info["binary"], "gemini")
+        self.assertTrue(info["using_fallback"])
 
 
 if __name__ == "__main__":
