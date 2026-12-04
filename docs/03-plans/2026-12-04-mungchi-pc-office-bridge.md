@@ -274,6 +274,7 @@ curl -s $BASE/jobs/$JOB -H "Authorization: Bearer $TOKEN" | jq '{status, agents,
   - `agy -p -` 는 표준입력을 읽지 않고 `agy -p "{prompt}"` 는 윈도우에서 긴 프롬프트를 자르므로, 공식 headless 문서의 **스트림 JSON** 모드를 쓴다: `agy --input-format stream-json --output-format stream-json` + stdin 한 줄 `{"event":"user","message":{"content": …}}`, stdout NDJSON 의 `result.response` 파싱(이벤트 모양이 달라도 방어적).
   - `/health` 의 `clis.gemini` 에 `binary`(agy|gemini)·`using_fallback`·버전이 드러난다. 미인증이면 터미널 로그인 안내를 붙인다.
 - **그록 헤드리스 보강** — `-p "{prompt}"` 대신 `--prompt-file <임시 UTF-8 파일>`(윈도우 argv 8,191자·줄바꿈 잘림 방지), `--no-auto-update` + `GROK_DISABLE_AUTOUPDATER=1`, `--always-approve`. 미인증·타임아웃 메시지에 `grok login` 안내.
+- **그록 → ACP(agent stdio) 전환** (2026-12-04 후속) — Windows `grok 1.0.100`에서 `-p`·`--prompt-file` 헤드리스가 480초를 넘기고도 0자로 멈춰 `--prompt-file` 방식을 폐기했다. 이제 `grok agent --always-approve --no-auto-update stdio`를 띄우고 stdin/stdout JSON-RPC로 `initialize` → `authenticate(cached_token, headless)` → `session/new(yoloMode)` → `session/prompt`를 진행하며, `session/update`의 `agent_message_chunk`를 이어 붙여 답을 만든다. 프롬프트는 명령줄이 아니라 JSON으로만 가고, 멈추면 `step=…`와 stderr 마지막 줄이 오류에 남는다. 자세한 표는 `docs/03-plans/2026-12-04-mungchi-pc-local-workflow.md`.
 - `gemini` 프리셋에 `--skip-trust` 추가 — "Gemini CLI is not running in a trusted directory" 로 실행 전 차단되던 문제(2026-12-04 회의에서 제미나이만 실패).
 
 > `--always-approve` 는 그록이 회의 중 도구(명령·파일)를 승인 대기 없이 실행하게 한다는 뜻이다. 회의 폴더가 믿을 수 있는 곳일 때만 쓰는 전제다.
@@ -283,7 +284,8 @@ curl -s $BASE/jobs/$JOB -H "Authorization: Bearer $TOKEN" | jq '{status, agents,
 ### 제미나이·그록을 되살리려면 (PC에서 한 번)
 
 - 제미나이: Antigravity CLI 설치 후 PC 터미널에서 `agy` 를 한 번 실행해 구글 로그인(헤드리스는 캐시된 자격증명 사용). `agy` 가 없으면 예전 `gemini` CLI 로 폴백하고, 그때는 `--skip-trust` + `GEMINI_CLI_TRUST_WORKSPACE=true` 로 신뢰 폴더 문제를 막는다.
-- 그록: PC 터미널에서 `grok login`(또는 `XAI_API_KEY`) → `grok --prompt-file <파일> --no-auto-update --always-approve` 로 동작. 실기에서 `--check` 로 한 번 확인한다.
+- 그록: PC 터미널에서 `grok login`(0원 구독) → 회의는 `grok agent --always-approve --no-auto-update stdio`(ACP)로 돌고, `init.authMethods`의 `cached_token`으로 인증한다. 실기에서 `--dry-run`·실제 회의 1회로 확인한다.
+- ACP가 처음 나오는 실기(`grok 1.0.100`)에서는 `initialize.authMethods`에 `cached_token`이 있는지가 핵심이다. 없으면 `grok login` 안내가 뜨고, 있으면 과금 API 키 없이 0원으로 답한다.
 
 ---
 
