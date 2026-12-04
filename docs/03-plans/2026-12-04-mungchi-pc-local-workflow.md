@@ -27,7 +27,7 @@ sources:
 | 코덱스 CLI | `codex --version` | `npm i -g @openai/codex` → 터미널에서 `codex` 한 번 로그인 |
 | 클로드 CLI | `claude --version` | `npm i -g @anthropic-ai/claude-code` → `claude` 로그인 |
 | 제미나이 CLI | `agy --version` (없으면 `gemini --version`) | Antigravity CLI 설치 → 터미널에서 `agy` 한 번 실행해 구글 로그인 |
-| 그록 CLI | `grok --version` | `npm i -g @xai-official/grok` (macOS/Linux는 `curl -fsSL https://x.ai/cli/install.sh \| bash`) → `grok` 로그인 |
+| 그록 CLI | `grok --version` | `npm i -g @xai-official/grok` (macOS/Linux는 `curl -fsSL https://x.ai/cli/install.sh \| bash`) → `grok` 로그인(회의는 이 로그인을 `cached_token`으로 써서 0원) |
 
 > 네 CLI는 **이미 갖고 있는 구독/로그인**을 그대로 쓴다. 그래서 토큰 과금이 새로 생기지 않는다.
 > 제미나이는 2026-06-18 부로 개인 계정 `gemini` CLI 지원이 끝나 **Antigravity CLI(`agy`)** 를 쓴다.
@@ -115,12 +115,32 @@ python scripts/local_council.py --topic "..." --dry-run
 - 결과: `docs/01-meeting-notes/YYYY-MM-DD-mungchi-<슬러그>-council.md` (네 답변 + 상태표 + 종합 칸).
 - 실패한 CLI는 회의록에 `TIMEOUT`·`ERROR`·`MISSING`으로 남고 나머지는 그대로 저장된다.
 
-### 그록이 0자로 멈출 때 (외부 스킬·훅 로딩)
+### 그록은 ACP(agent stdio)로 돈다
 
-PC의 Claude/Cursor 호환 디렉토리에 400여 개 스킬·`plugin/ecc` 훅이 깔려 있으면 grok이 매 호출마다 그걸 스캔하느라 `-p` 헤드리스가 480초를 넘춨도 0자로 끝났다(2026-12-04 확인). `scripts/local_council.py`의 grok 프리셋은 **회의 실행에서만** 공식 스캐너 4종(`GROK_CLAUDE_SKILLS_ENABLED`·`GROK_CLAUDE_HOOKS_ENABLED`·`GROK_CURSOR_SKILLS_ENABLED`·`GROK_CURSOR_HOOKS_ENABLED`)을 `0`으로 끈다. 모델·추론 강도(`Grok 4.7 (high)`)는 낮추지 않았다.
-- `[확인]` 변수 이름·기본값은 공식 설정 문서의 "Cursor / Claude compatibility scanners" 표와 일치.
-- `[확인]` `--dry-run`의 `env:` 줄에 다섯 변수가 다 보이고, 더미 grok 테스트로 실행 환경까지 전달되는 것을 고정.
-- `확인 필요` 실제 PC에서 400여 개 스킬이 실제로 줄어드는지(응답 시간·`available_commands` 수) — 첫 회의 뒤 확인.
+Windows `grok 1.0.100`에서 `-p`·`--prompt-file` 헤드리스가 480초를 넘기고도 0자로 멈춰서(2026-12-04 확인), 그록은 공식 ACP(Agent Client Protocol) 모드로 바꿨다.
+
+```
+grok agent --always-approve --no-auto-update stdio
+```
+
+`scripts/local_council.py`가 이 프로세스의 stdin/stdout으로 JSON-RPC를 한 줄씩 주고받는다.
+
+| 단계 | 요청 | 하는 일 |
+| --- | --- | --- |
+| 1 | `initialize` | `protocolVersion: 1`, `clientCapabilities`(파일 읽기·쓰기, 터미널) |
+| 2 | `authenticate` | `methodId: "cached_token"` — 이미 로그인한 **0원 구독**을 쓴다(과금되는 `XAI_API_KEY` 경로는 쓰지 않음) |
+| 3 | `session/new` | `cwd`=작업 폴더, `mcpServers: []`, `_meta.yoloMode: true` → `sessionId` |
+| 4 | `session/prompt` | 프롬프트 원문을 `[{type: "text", text: …}]`로 보내고, `session/update`의 `agent_message_chunk` 조각을 이어 붙여 답을 만든다 |
+
+- 프롬프트가 명령줄이 아니라 JSON으로 가므로 윈도우 8,191자 제한·줄바꿈 재해석 문제가 없다.
+- 어느 단계에서 멈췄는지 오류에 `step=initialize`·`step=session/prompt`처럼 남고, `stderr` 마지막 줄들도 함께 남는다.
+- `cached_token`이 없으면(로그인 전) `grok login` 안내가 나온다.
+- 끝나면 stdin을 닫고 프로세스를 정리해 좀비가 남지 않는다.
+
+외부 스킬·훅 스캐너 4종(`GROK_CLAUDE_SKILLS_ENABLED`·`GROK_CLAUDE_HOOKS_ENABLED`·`GROK_CURSOR_SKILLS_ENABLED`·`GROK_CURSOR_HOOKS_ENABLED`)은 회의 실행에서 그대로 `0`이다. 모델·추론 강도(`Grok 4.7 (high)`)는 낮추지 않았다.
+- `[확인]` 가짜 `grok` ACP 서버로 initialize→authenticate→session/new→session/prompt 왕복, 조각 합치기, `cached_token` 없음 안내, 단계별 타임아웃(`step=`+`stderr`)을 테스트로 고정(`scripts/test_local_council.py`).
+- `[확인]` `--dry-run`에 `protocol: ACP JSON-RPC stdio — initialize → authenticate(cached_token) → …` 줄이 보인다.
+- `확인 필요` 실제 PC의 `grok 1.0.100`이 `initialize.authMethods`에 `cached_token`을 내려 주는지 — 첫 실행에서 `--check`가 아니라 실제 회의 1회로 확인한다(안 나오면 로그인 안내가 뜬다).
 
 - 슬랙에 요약을 자동 게시하려면 환경변수만 넣으면 된다:
 
@@ -143,6 +163,7 @@ CLI 옵션이 버전에 따라 바뀌면 저장소 루트에 `council.config.jso
 ```
 
 - `{prompt}` = 완성된 프롬프트, `{prompt_file}` = 프롬프트 임시 파일 경로, `{repo}` = 저장소 루트.
+- 그록은 `"protocol": "acp_stdio"`라서 `cmd`를 덮어써도 JSON-RPC 대화로 돈다. ACP를 끄고 예전처럼 한 번에 끝나는 실행으로 돌리려면 그 항목에 `"protocol": ""`을 넣는다.
 - 지금 설정을 그대로 보고 싶으면 `python scripts/local_council.py --print-config`.
 
 ## 자주 나는 오류
@@ -153,7 +174,7 @@ CLI 옵션이 버전에 따라 바뀌면 저장소 루트에 `council.config.jso
 | `claude: command not found` (Windows) | npm 전역 설치 경로가 PATH에 없음 → 새 터미널을 열거나 `npm config get prefix` 경로를 PATH에 추가. 스크립트는 `.cmd`를 `cmd /c`로 감싸 실행한다. |
 | 답변이 비어 있음(`EMPTY`) | 그 CLI가 로그인 안 됐거나 모델 쿼터 소진. 터미널에서 `claude -p "테스트"`처럼 직접 한 번 확인. |
 | `Pillow 와 numpy 가 필요합니다` | `python -m pip install Pillow numpy` |
-| 그록이 480초를 넘게 0자로 멈춤 | 외부 스킬·훅 스캔 때문. 프리셋이 스캐너 4종을 0으로 끈다(사용자가 `council.config.json`에 `env`를 적으면 그 값이 이긴다). |
+| 그록이 480초를 넘게 0자로 멈춤 | 예전 `-p`/`--prompt-file` 헤드리스의 문제. 지금은 ACP(`grok agent … stdio`)로 돈다. 그래도 멈추면 오류의 `step=…`(initialize·authenticate·session/new·session/prompt)와 `stderr` 마지막 줄을 본다. 로그인 전이면 `grok login` 안내가 뜬다. |
 | 검수 시간이 길다 | Lv.3(4500×6150)은 장당 10초 안팎 걸린다. 정상. |
 | `! 레벨을 알 수 없습니다` | 파일명에 `lv1`·`lv2`·`lv3`이 없거나 `samples/pilot/lvN/` 밖에 있음 → 폴더에 넣거나 `--level Lv.2`로 지정. |
 
@@ -161,7 +182,7 @@ CLI 옵션이 버전에 따라 바뀌면 저장소 루트에 `council.config.jso
 
 - `[확인]` 두 스크립트 모두 저장소 안에서 `python3 -m py_compile` 통과, 더미 CLI 4종으로 병렬 실행·회의록 저장·타임아웃·누락 처리 확인.
 - `[확인]` `inspect_samples.py`의 구역 계수는 같은 이미지에서 OpenCV `connectedComponentsWithStats`(4-연결)와 성분 수·면적이 일치.
-- `확인 필요` 실제 PC의 CLI 버전별 출력 형식(특히 그록 `--output-format plain`) — `--dry-run`으로 먼저 확인하고, 다르면 `council.config.json`으로 고친다.
+- `확인 필요` 실제 PC의 CLI 버전별 출력 형식 — `--dry-run`으로 먼저 확인하고, 다르면 `council.config.json`으로 고친다(그록은 ACP라 출력이 한 번에 오지 않고 `session/update` 조각으로 온다).
 - `확인 필요` 슬랙 봇 토큰은 저장소에 넣지 않는다. 환경변수로만 넣는다(AGENTS.md §5-4).
 
 ## 다음 사람이 할 일

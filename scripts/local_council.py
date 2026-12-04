@@ -36,6 +36,10 @@ CLI를 비대화형(headless) 모드로 **동시에** 호출하고, 네 답변�
   "prompt_stdin": true 이면 {prompt} 를 인자로 넣지 않고 표준입력으로 보낸다.
   "env": {"이름": "값"} 이면 그 CLI 를 실행할 때만 환경변수를 더한다(사용자가 이미
          정해 둔 값이 있으면 그 값을 그대로 둔다 = setdefault).
+  "protocol": "acp_stdio" 이면 한 번 실행으로 끝나는 CLI 가 아니라 JSON-RPC 대화(agent stdio)
+         로 돌린다(그록 프리셋). run_one 이 initialize→authenticate→session/new→session/prompt
+         단계를 진행하고, 멈춘 단계를 step=… 로 알린다. council.config.json 에서 grok 의 cmd
+         만 바꾸면 protocol 은 그대로 남아 ACP 로 돈다(끄려면 "protocol": "").
   윈도우에서 npm 전역 CLI 는 codex.cmd 같은 셔틀이라 cmd /c 로 감싸는데, cmd 는 긴
   프롬프트의 줄바꿈·&·|·% 를 다시 해석해 프롬프트를 잘라 먹는다. 표준입력으로 보내면
   명령줄 길이 제한(8,191자)과 재해석을 둘 다 피할 수 있다(codex exec - 는 표준입력).
@@ -52,15 +56,29 @@ CLI를 비대화형(headless) 모드로 **동시에** 호출하고, 네 답변�
   · 헤드리스는 캐시된 자격증명을 쓰므로, 터미널에서 `agy` 로 한 번 로그인해야 한다.
     미인증이면 `authentication required` 오류에 안내 문구를 덧붙인다.
 
-그록 경로
-  `grok -p "{prompt}"` 는 윈도우 argv 8,191자 제한·줄바꿈 재해석에 걸린다. 또 헤드리스는
-  표준입력을 프롬프트로 읽지 않는다. 그래서 `--prompt-file <임시 UTF-8 파일>` 로 넘기고,
-  `--no-auto-update` + `GROK_DISABLE_AUTOUPDATER=1` 로 업데이트 확인을 끄고,
-  `--always-approve` 로 도구 승인 대기 없이 끝나게 한다.
+그록 경로 (ACP agent stdio)
+  `-p` / `--prompt-file` 헤드리스는 Windows `grok 1.0.100` 에서 480초를 넘겨도 0자로 멈췄다.
+  그래서 공식 ACP(Agent Client Protocol) 모드로 바꾼다:
+
+      grok agent --always-approve --no-auto-update stdio
+
+  자식 프로세스의 stdin/stdout 으로 JSON-RPC 2.0 을 한 줄씩 주고받는다.
+    1) initialize  {protocolVersion: 1, clientCapabilities: {fs: {readTextFile, writeTextFile},
+                    terminal: true}}
+    2) init.authMethods 에서 `cached_token` 을 골라 authenticate
+       ({methodId: "cached_token", _meta: {headless: true}}) — 이미 로그인한 0원 구독을 쓴다.
+       (XAI_API_KEY 로 과금되는 API 경로는 쓰지 않는다. cached_token 이 없으면 로그인 안내.)
+    3) session/new {cwd: 작업 폴더, mcpServers: [], _meta: {yoloMode: true}} → sessionId
+    4) session/prompt {sessionId, prompt: [{type: "text", text: 프롬프트 원문}]}
+       → stdout 의 session/update 중 sessionUpdate == "agent_message_chunk" 의
+         content.text 를 이어 붙이고, session/prompt 의 result 가 오면 끝낸다.
+  프롬프트는 명령줄이 아니라 JSON 으로 가므로 윈도우 argv 8,191자 제한·줄바꿈 재해석이 없다.
+  initialize/authenticate/session/new/session/prompt 중 어느 단계에서 멈췄는지(step=...)와
+  stderr 마지막 줄들을 오류에 남긴다. 끝나면 stdin 을 닫고 프로세스를 정리한다.
 
   회의 실행에서는 외부 스킬·훅 스캔을 끈다. PC에 Claude/Cursor 호환 디렉토리(400여 개 스킬,
-  plugin/ecc 훅 등)가 깔려 있으면 grok 이 매 호출마다 그걸 읽느라 -p 헤드리스가 480초를
-  넘겨도 0자로 멈췄다. 공식 설정 문서(settings/reference)의 스캐너 스위치 4개를 0으로 둔다:
+  plugin/ecc 훅 등)가 깔려 있으면 grok 이 매 호출마다 그걸 읽느라 헤드리스가 멈췄다.
+  공식 설정 문서(settings/reference)의 스캐너 스위치 4개를 0으로 둔다:
     GROK_CLAUDE_SKILLS_ENABLED · GROK_CLAUDE_HOOKS_ENABLED ·
     GROK_CURSOR_SKILLS_ENABLED · GROK_CURSOR_HOOKS_ENABLED
   모델과 추론 강도는 건드리지 않는다(`-m`·`--effort` 없음) — Grok 4.7 (high) 그대로 돈다.
@@ -73,15 +91,18 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 import urllib.error
 import urllib.request
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -135,20 +156,18 @@ CLI_PRESETS: dict[str, dict] = {
     },
     "grok": {
         "label": "그록",
-        # 공식 headless 문서(14-headless-mode): -p/--single · --prompt-file · --prompt-json 중
-        # 하나로 진입한다. **헤드리스는 표준입력을 프롬프트로 읽지 않는다.**
-        #  · -p "{prompt}" 는 윈도우 argv 8,191자 제한·줄바꿈 재해석에 걸려 프롬프트가 잘린다.
-        #    → 임시 UTF-8 파일 경로만 넘기는 --prompt-file 로 바꾼다(원문·줄바꿈 그대로).
-        #  · --output-format plain 은 grok 1.0.100 에서 TUI 로 빠져 멈춘 적이 있어 넣지 않는다
-        #    (기본값이 plain 이다).
-        #  · --no-auto-update + GROK_DISABLE_AUTOUPDATER=1: 회의 중 업데이트 확인이 끼어들지 않게.
-        #  · --always-approve: 헤드리스에서 도구 승인 대기로 멈추지 않게.
+        # 공식 ACP(Agent Client Protocol) 모드. -p/--prompt-file 헤드리스는 Windows
+        # grok 1.0.100 에서 480초를 넘겨도 0자로 멈췄다(2026-12-04). ACP 는 프롬프트를
+        # 명령줄이 아니라 JSON-RPC 로 주고받아 argv 길이 제한·줄바꿈 재해석이 없다.
+        #  initialize → authenticate(cached_token, 0원 구독) → session/new → session/prompt
+        #  · --always-approve: 도구 승인 대기 없이 진행.
+        #  · --no-auto-update + GROK_DISABLE_AUTOUPDATER=1: 회의 중 업데이트 확인 차단.
         #  · Claude/Cursor 호환 스킬·훅 스캐너 4종을 0으로 끈다. PC에 400여 개 스킬과
-        #    plugin/ecc 훅이 깔려 있어 매 호출마다 그걸 읽다 0자로 멈추던 문제의 원인 제거.
+        #    plugin/ecc 훅이 깔려 있어 매 호출마다 그걸 읽다 멈추던 문제의 원인 제거.
         #    (settings/reference 의 "Cursor / Claude compatibility scanners" — 기본값 on)
         #  · 모델·추론 강도는 건드리지 않는다. -m/--effort 로 Grok 4.7 (high)를 낮추지 않는다.
-        "cmd": ["grok", "--prompt-file", "{prompt_file}",
-                "--no-auto-update", "--always-approve"],
+        "cmd": ["grok", "agent", "--always-approve", "--no-auto-update", "stdio"],
+        "protocol": "acp_stdio",
         "env": {
             "GROK_DISABLE_AUTOUPDATER": "1",
             "GROK_CLAUDE_SKILLS_ENABLED": "0",
@@ -170,6 +189,10 @@ ORDER = ["codex", "claude", "gemini", "grok"]
 # UI/API 키("gemini")와 라벨("제미나이")은 그대로 둔다 — 화면·회의록에서 자리가 바뀌지 않게.
 
 STREAM_JSON = "stream-json"
+ACP_STDIO = "acp_stdio"          # 그록: `grok agent … stdio` ACP JSON-RPC
+ACP_PROTOCOL_VERSION = 1
+ACP_HANDSHAKE_TIMEOUT = 60       # initialize·authenticate 단계 제한(초)
+ACP_SESSION_TIMEOUT = 120        # session/new 단계 제한(초)
 _FALLBACK_INHERIT = ("label", "version", "timeout")
 _RESULT_EVENTS = {"result", "run_result", "completion", "final", "done", "completed"}
 _TEXT_EVENTS = {"assistant", "message", "agent_response", "text", "delta", "step_update", "step"}
@@ -339,6 +362,310 @@ def auth_hint(binary: str, text: str) -> str:
     return ""
 
 
+# ------------------------------------------------ 그록 ACP(agent stdio) JSON-RPC
+# `grok agent --always-approve --no-auto-update stdio` 와 stdin/stdout 으로 한 줄씩
+# JSON-RPC 2.0 을 주고받는다. 자식이 보내는 알림(session/update)에서 답변 조각을 모으고,
+# 우리 요청(initialize·authenticate·session/new·session/prompt)의 result 로 단계를 진행한다.
+# 어느 단계에서 멈췄는지(step=…)와 stderr 마지막 줄들을 오류에 남기는 것이 핵심이다.
+
+
+class AcpError(RuntimeError):
+    """ACP 대화가 멈춘 단계(step)를 담는 오류."""
+
+    def __init__(self, step: str, message: str, *, timeout: bool = False):
+        self.step = step
+        self.timeout = timeout
+        super().__init__(f"step={step} · {message}")
+
+
+def acp_client_capabilities() -> dict:
+    """initialize 에 실어 보내는 클라이언트 능력(공식 문서 형태 그대로)."""
+    return {"fs": {"readTextFile": True, "writeTextFile": True}, "terminal": True}
+
+
+def _acp_chunk_text(content) -> str:
+    """agent_message_chunk 의 content → 글자. (문자열·텍스트 블록·목록)"""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(_acp_chunk_text(item) for item in content)
+    if isinstance(content, dict):
+        if str(content.get("type") or "text").lower() != "text":
+            return ""
+        value = content.get("text")
+        return value if isinstance(value, str) else _acp_chunk_text(value)
+    return ""
+
+
+class _AcpProcess:
+    """자식 프로세스 하나와 JSON-RPC 줄 단위 대화를 관리한다.
+
+    stdout 은 스레드가 읽어 큐에 넣고, 요청은 마감 시각(deadline)까지만 기다린다.
+    stderr 는 따로 읽어 마지막 줄들을 보관한다 — 타임아웃·오류 때 그대로 보여 주기 위해서다.
+    """
+
+    def __init__(self, argv: list[str], work_dir: Path | str, env: dict | None):
+        self.work_dir = Path(work_dir)
+        self.stderr_tail: deque[str] = deque(maxlen=20)
+        self.stdout_noise: deque[str] = deque(maxlen=10)
+        self.proc = subprocess.Popen(
+            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8", errors="replace", bufsize=1,
+            cwd=str(self.work_dir), env=env)
+        self._messages: "queue.Queue" = queue.Queue()
+        self._next_id = 0
+        self._stdout_thread = threading.Thread(target=self._pump_stdout, daemon=True)
+        self._stderr_thread = threading.Thread(target=self._pump_stderr, daemon=True)
+        self._stdout_thread.start()
+        self._stderr_thread.start()
+
+    # ------------------------------------------------------------ 내부 읽기
+    def _pump_stdout(self) -> None:
+        stream = self.proc.stdout
+        if stream is None:
+            self._messages.put(None)
+            return
+        try:
+            for line in stream:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    self._messages.put(json.loads(line))
+                except ValueError:
+                    self.stdout_noise.append(line[:300])
+        except Exception:
+            pass
+        finally:
+            self._messages.put(None)  # EOF 표시
+
+    def _pump_stderr(self) -> None:
+        stream = self.proc.stderr
+        if stream is None:
+            return
+        try:
+            for line in stream:
+                line = line.strip()
+                if line:
+                    self.stderr_tail.append(line[:300])
+        except Exception:
+            pass
+
+    def stderr_text(self, limit: int = 4) -> str:
+        lines = list(self.stderr_tail)[-limit:]
+        return " / ".join(lines)
+
+    def _tail_note(self) -> str:
+        tail = self.stderr_text()
+        return f" · stderr: {tail[:500]}" if tail else ""
+
+    # ------------------------------------------------------------ 보내기/받기
+    def send(self, payload: dict) -> None:
+        if self.proc.stdin is None:
+            raise AcpError("stdio", "stdin 이 없습니다.")
+        try:
+            self.proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+            self.proc.stdin.flush()
+        except (BrokenPipeError, ValueError, OSError) as exc:
+            raise AcpError("stdio", f"요청을 보내지 못했습니다({exc}){self._tail_note()}") from exc
+
+    def request(self, method: str, params: dict, step: str, deadline: float,
+                on_notification=None) -> dict:
+        """요청을 보내고 같은 id 의 result 를 받을 때까지 알림을 처리하며 기다린다."""
+        self._next_id += 1
+        rid = self._next_id
+        self.send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise AcpError(step, f"{method} 응답을 기다리다 시간이 끝났습니다"
+                                     f"{self._tail_note()}", timeout=True)
+            try:
+                msg = self._messages.get(timeout=remaining)
+            except queue.Empty:
+                continue
+            if msg is None:
+                raise AcpError(step, f"{method} 응답 전에 프로세스가 끝났습니다"
+                                     f"(exit={self.proc.poll()}){self._tail_note()}")
+            if not isinstance(msg, dict):
+                continue
+            if "method" in msg:
+                if "id" in msg:          # 자식이 우리에게 보낸 요청
+                    self.answer_client_request(msg)
+                elif on_notification is not None:
+                    on_notification(msg)
+                continue
+            if msg.get("id") != rid:
+                continue
+            if "error" in msg:
+                error = msg.get("error")
+                if isinstance(error, dict):
+                    error = error.get("message") or error.get("code") or error
+                raise AcpError(step, f"{method} 오류: {error}{self._tail_note()}")
+            result = msg.get("result")
+            return result if isinstance(result, dict) else {}
+
+    def respond(self, rid, result) -> None:
+        self.send({"jsonrpc": "2.0", "id": rid, "result": result})
+
+    def respond_error(self, rid, code: int, message: str) -> None:
+        self.send({"jsonrpc": "2.0", "id": rid,
+                   "error": {"code": code, "message": message}})
+
+    def _inside_workdir(self, raw) -> Path:
+        if not raw:
+            raise ValueError("path 가 비어 있습니다")
+        path = Path(str(raw))
+        if not path.is_absolute():
+            path = self.work_dir / path
+        resolved = path.resolve()
+        root = self.work_dir.resolve()
+        if resolved != root and root not in resolved.parents:
+            raise ValueError(f"작업 폴더 밖 경로는 다루지 않습니다: {raw}")
+        return resolved
+
+    def answer_client_request(self, msg: dict) -> None:
+        """자식이 보내는 요청(권한 승인·파일 읽기/쓰기)에 답한다.
+
+        답하지 않으면 그록이 그 요청을 기다리며 멈추므로, 모르는 방법도 오류로 답한다.
+        파일 접근은 작업 폴더(회의를 도는 프로젝트) 안으로 제한한다.
+        """
+        rid = msg.get("id")
+        method = str(msg.get("method") or "")
+        params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+        try:
+            if method == "session/request_permission":
+                options = [o for o in (params.get("options") or []) if isinstance(o, dict)]
+                allow = next((o for o in options
+                              if str(o.get("kind") or "").startswith("allow")), None)
+                option_id = (allow or {}).get("optionId")
+                if option_id:
+                    self.respond(rid, {"outcome": {"outcome": "selected", "optionId": option_id}})
+                else:
+                    self.respond(rid, {"outcome": {"outcome": "cancelled"}})
+            elif method == "fs/read_text_file":
+                path = self._inside_workdir(params.get("path"))
+                lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+                start = params.get("line")
+                limit = params.get("limit")
+                if isinstance(start, int) and start > 1:
+                    lines = lines[start - 1:]
+                if isinstance(limit, int) and limit > 0:
+                    lines = lines[:limit]
+                self.respond(rid, {"content": "\n".join(lines)})
+            elif method == "fs/write_text_file":
+                path = self._inside_workdir(params.get("path"))
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(str(params.get("content") or ""), encoding="utf-8")
+                self.respond(rid, None)
+            elif method.startswith("terminal/"):
+                self.respond_error(rid, -32601, "터미널 실행은 이 클라이언트가 지원하지 않습니다.")
+            else:
+                self.respond_error(rid, -32601, f"{method} 는 지원하지 않습니다.")
+        except Exception as exc:  # noqa: BLE001 - 요청 하나 실패로 대화 전체를 끊지 않는다
+            self.respond_error(rid, -32000, f"{type(exc).__name__}: {exc}")
+
+    # ------------------------------------------------------------ 정리
+    def close(self) -> None:
+        """좀비 프로세스를 남기지 않는다: stdin 닫기 → 기다리기 → terminate → kill."""
+        try:
+            if self.proc.stdin is not None and not self.proc.stdin.closed:
+                self.proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            if self.proc.poll() is None:
+                try:
+                    self.proc.wait(timeout=2)          # stdin EOF 로 스스로 끝나길 먼저 기다린다
+                except subprocess.TimeoutExpired:
+                    self.proc.terminate()
+                    try:
+                        self.proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        self.proc.kill()
+                        try:
+                            self.proc.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            pass
+        finally:
+            for thread in (self._stdout_thread, self._stderr_thread):
+                thread.join(timeout=1)
+            for stream in (self.proc.stdout, self.proc.stderr):
+                try:
+                    if stream is not None and not stream.closed:
+                        stream.close()
+                except (OSError, ValueError):
+                    pass
+
+
+def acp_stdio_converse(argv: list[str], prompt: str, work_dir: Path | str, timeout: int,
+                       env: dict | None) -> tuple[str, str]:
+    """그록 ACP 4단계를 돌려 (답변 텍스트, stderr 마지막 줄) 을 돌려준다.
+
+    단계마다 마감 시각을 두고, 멈추면 AcpError(step=…) 로 알린다.
+    """
+    start = time.monotonic()
+    hard_deadline = start + max(1, int(timeout))
+    client = _AcpProcess(argv, work_dir, env)
+    chunks: list[str] = []
+    try:
+        init = client.request(
+            "initialize",
+            {"protocolVersion": ACP_PROTOCOL_VERSION,
+             "clientCapabilities": acp_client_capabilities()},
+            "initialize",
+            min(start + ACP_HANDSHAKE_TIMEOUT, hard_deadline))
+
+        methods = [m for m in (init.get("authMethods") or []) if isinstance(m, dict)]
+        cached = next((m for m in methods if str(m.get("id") or "") == "cached_token"), None)
+        if cached is None:
+            offered = ", ".join(str(m.get("id")) for m in methods) or "없음"
+            raise AcpError(
+                "authenticate",
+                "init.authMethods 에 `cached_token` 이 없습니다(제공: " + offered + "). "
+                "PC 터미널에서 `grok login` 으로 0원 구독 로그인을 마친 뒤 다시 시도하세요.")
+        client.request("authenticate",
+                       {"methodId": "cached_token", "_meta": {"headless": True}},
+                       "authenticate",
+                       min(time.monotonic() + ACP_HANDSHAKE_TIMEOUT, hard_deadline))
+
+        session = client.request(
+            "session/new",
+            {"cwd": str(Path(work_dir)), "mcpServers": [], "_meta": {"yoloMode": True}},
+            "session/new",
+            min(time.monotonic() + ACP_SESSION_TIMEOUT, hard_deadline))
+        session_id = session.get("sessionId") or session.get("session_id")
+        if not session_id:
+            raise AcpError("session/new", "sessionId 를 받지 못했습니다" + client._tail_note())
+
+        def on_update(msg: dict) -> None:
+            params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+            sid = params.get("sessionId")
+            if sid is not None and sid != session_id:
+                return
+            update = params.get("update") if isinstance(params.get("update"), dict) else {}
+            if update.get("sessionUpdate") != "agent_message_chunk":
+                return
+            text = _acp_chunk_text(update.get("content"))
+            if text:
+                chunks.append(text)
+
+        result = client.request(
+            "session/prompt",
+            {"sessionId": session_id,
+             "prompt": [{"type": "text", "text": prompt}]},
+            "session/prompt",
+            hard_deadline,
+            on_notification=on_update)
+        stop = str(result.get("stopReason") or "").lower()
+        if stop in ("refusal", "cancelled"):
+            raise AcpError("session/prompt",
+                           f"그록이 답변을 끝내지 않았습니다(stopReason={stop})")
+        return "".join(chunks).strip(), client.stderr_text()
+    finally:
+        client.close()
+
+
 SLACK_DEFAULT_CHANNEL = "C0CMQNUPLBW"  # #kdp-coloring-council
 
 # 머리말은 프로젝트마다 다르다. 예전에는 "아마존 KDP 컬러링북 팀"으로 고정돼 있어
@@ -466,7 +793,7 @@ def _version_text(spec: dict, exe: str) -> str:
         if os.name == "nt" and exe.lower().endswith((".cmd", ".bat")):
             argv = ["cmd", "/c"] + argv
         out = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
-                             errors="replace", timeout=30)
+                             errors="replace", timeout=30, stdin=subprocess.DEVNULL)
         text = (out.stdout or out.stderr or "").strip().splitlines()
         return text[0][:80] if text else ""
     except Exception:
@@ -518,45 +845,55 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
         return res
     stdin_text = build_stdin_text(eff, prompt)
     try:
-        proc = subprocess.run(argv, input=stdin_text, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=timeout,
-                              cwd=str(work_dir), env=preset_env(eff))
-        raw = (proc.stdout or "").strip()
-        tail = (proc.stderr or "").strip()
-        if eff.get("output_format") == STREAM_JSON:
-            text, event_status, _ = parse_stream_json(raw)
+        if eff.get("protocol") == ACP_STDIO:
+            text, tail = acp_stdio_converse(argv, prompt, work_dir, timeout, preset_env(eff))
             res["output"] = text
-            res["stream_status"] = event_status
+            if not text:
+                res["status"] = "empty"
+                res["error"] = (tail[-600:] if tail
+                                else "ACP session/prompt 에서 답변 텍스트가 오지 않았습니다.")
         else:
-            text, event_status = raw, ""
-            res["output"] = text
-        bad_status = event_status.lower() in _BAD_STATUS
-        event_error = stream_result_error(raw) if eff.get("output_format") == STREAM_JSON else ""
-        detail = event_error or (f"status={event_status}" if bad_status else "")
-        if proc.returncode != 0:
-            res["status"] = "error"
-            message = detail or f"exit {proc.returncode}"
-            if tail:
-                message += f" · {tail[-500:]}"
-            res["error"] = message[-700:]
-        elif bad_status:
-            res["status"] = "error"
-            res["error"] = (detail + (f" · {tail[-300:]}" if tail else ""))[-700:]
-        elif not res["output"]:
-            res["status"] = "empty"
-            res["error"] = tail[-600:] or "표준출력이 비어 있습니다."
-        if res["status"] in ("error", "empty"):
-            hint = auth_hint(hint_name, " ".join([res["output"], tail, res["error"]]))
-            if hint and hint not in res["error"]:
-                res["error"] = (res["error"] + " → " + hint)[-900:]
+            proc = subprocess.run(argv, input=stdin_text, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=timeout,
+                                  cwd=str(work_dir), env=preset_env(eff))
+            raw = (proc.stdout or "").strip()
+            tail = (proc.stderr or "").strip()
+            if eff.get("output_format") == STREAM_JSON:
+                text, event_status, _ = parse_stream_json(raw)
+                res["output"] = text
+                res["stream_status"] = event_status
+            else:
+                text, event_status = raw, ""
+                res["output"] = text
+            bad_status = event_status.lower() in _BAD_STATUS
+            event_error = stream_result_error(raw) if eff.get("output_format") == STREAM_JSON else ""
+            detail = event_error or (f"status={event_status}" if bad_status else "")
+            if proc.returncode != 0:
+                res["status"] = "error"
+                message = detail or f"exit {proc.returncode}"
+                if tail:
+                    message += f" · {tail[-500:]}"
+                res["error"] = message[-700:]
+            elif bad_status:
+                res["status"] = "error"
+                res["error"] = (detail + (f" · {tail[-300:]}" if tail else ""))[-700:]
+            elif not res["output"]:
+                res["status"] = "empty"
+                res["error"] = tail[-600:] or "표준출력이 비어 있습니다."
+    except AcpError as exc:
+        res["status"] = "timeout" if exc.timeout else "error"
+        res["acp_step"] = exc.step
+        res["error"] = str(exc)[-1200:]
     except subprocess.TimeoutExpired:
         res["status"] = "timeout"
         res["error"] = f"{timeout}초 안에 끝나지 않았습니다(--timeout 으로 늘릴 수 있음)."
-        if hint_name == "grok":
-            res["error"] += " → " + GROK_AUTH_HINT
     except Exception as exc:  # noqa: BLE001 - 어떤 실패든 회의록에 남긴다
         res["status"] = "error"
         res["error"] = f"{type(exc).__name__}: {exc}"
+    if res["status"] in ("error", "empty"):
+        hint = auth_hint(hint_name, " ".join([res["output"], res["error"]]))
+        if hint and hint not in res["error"]:
+            res["error"] = (res["error"] + " → " + hint)[-1400:]
     res["seconds"] = round(time.time() - t0, 1)
     return res
 
@@ -609,7 +946,7 @@ def write_minutes(topic: str, results: list[dict], out_dir: Path, slug: str,
         f"topic: {topic.strip()}",
         "status: draft",
         "sources:",
-        "  - PC 로컬 CLI 4종 (codex exec·제미나이 agy(없으면 gemini) 는 표준입력 / claude -p / grok --prompt-file) — 오픈라우터 과금 0원",
+        "  - PC 로컬 CLI 4종 (codex exec·제미나이 agy(없으면 gemini) 는 표준입력 / claude -p / grok ACP agent stdio) — 오픈라우터 과금 0원",
         "  - 제미나이는 Antigravity CLI `agy` 스트림 JSON(2026-06-18 개인 계정 gemini CLI 지원 종료)",
     ]
     for p in files:
@@ -775,6 +1112,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"          '{eff['fallback_of']}' 가 없어 {binary} 로 폴백합니다.")
             if eff.get("input_format") == STREAM_JSON:
                 print("          stdin: stream-json 1줄(프롬프트 원문 그대로 — 길이·줄바꿈 제한 없음)")
+            if eff.get("protocol") == ACP_STDIO:
+                print("          protocol: ACP JSON-RPC stdio — "
+                      "initialize → authenticate(cached_token) → session/new → session/prompt")
             extra = eff.get("env") or {}
             if extra:
                 pairs = ", ".join("%s=%s" % (k, v) for k, v in extra.items())
