@@ -24,6 +24,7 @@ secrets*
 *.pem
 
 # 뭉치 PC 협업 사무실 브리지 — 로컬 비밀·런타임 파일
+.office_bridge.secret
 .office_bridge.token
 .office_bridge.tunnel
 .office_bridge_state.json

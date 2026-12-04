@@ -281,7 +281,8 @@ def auto_update(enabled: bool = True) -> str:
         return "skipped"
 
     emit("[0/4] 자동 업데이트 확인 중...")
-    code, out, err = git_run(["status", "--porcelain"], STATUS_TIMEOUT_SECONDS)
+    # -uno: 추적 중인 파일의 변경만 본다. 회의록(untracked)은 pull 을 막지 않는다.
+    code, out, err = git_run(["status", "--porcelain", "-uno"], STATUS_TIMEOUT_SECONDS)
     if code != 0:
         emit(f"[update] git status 를 읽지 못했습니다 — 그대로 시작합니다. ({(err or '').strip()[:160]})")
         return "failed"
