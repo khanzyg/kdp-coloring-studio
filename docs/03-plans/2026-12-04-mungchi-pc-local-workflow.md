@@ -140,7 +140,20 @@ grok --no-auto-update agent --always-approve --model grok-4.7 --reasoning-effort
 - 끝나면 stdin을 닫고 프로세스를 정리해 좀비가 남지 않는다.
 
 외부 스킬·훅 스캐너 4종(`GROK_CLAUDE_SKILLS_ENABLED`·`GROK_CLAUDE_HOOKS_ENABLED`·`GROK_CURSOR_SKILLS_ENABLED`·`GROK_CURSOR_HOOKS_ENABLED`)은 회의 실행에서 그대로 `0`이다. 모델·추론 강도는 `--model grok-4.7 --reasoning-effort high` 로 명시해 `Grok 4.7 (high)` 를 그대로 유지한다.
+
+#### 격리 `GROK_HOME` — MCP·플러그인·훅 원천 차단
+
+PC의 `~/.grok` 에는 MCP 서버(`mcp.json` 등)·플러그인·훅이 깔려 있다. 그록은 세션을 열 때 MCP 서버를 초기화하는데, MCP 하나가 OAuth 를 요구하며 죽으면 `stderr: ERROR worker quit with fatal: Transport channel closed, when AuthRequired("https://…/mcp")` 로 `session/prompt` 가 242초 타임아웃까지 멈춘다(2026-12-04 PC 실측). 같은 PC에서 **훅·플러그인·MCP 가 0개인 임시 프로필 + 기존 구독 로그인(`auth.json`)만 재사용**했을 때는 `2.76초` 만에 답이 왔다.
+
+그래서 `scripts/local_council.py` 는 그록을 띄울 때:
+
+- 사용자가 `GROK_HOME` 을 직접 넘기지 않았다면 원본(`GROK_HOME` 또는 `~/.grok`)에서 `auth.json` **하나만** 임시 디렉터리로 복사하고, 그 디렉터리를 `GROK_HOME` 으로 준다.
+- `mcp`·`plugins`·`hooks`·`config.toml`·`skills` 는 **절대 복사하지 않는다**(화이트리스트에 없으면 복사 안 함 + 금지 목록은 이중 차단).
+- 회의가 끝나면 `finally` 로 임시 디렉터리를 지운다. 사용자의 `~/.grok` 은 읽기만 하고 수정·삭제하지 않는다.
+- `auth.json` 이 없으면(Windows 자격 증명 관리자 등 다른 저장소를 쓰는 경우) 실패시키지 않고 예전처럼 기본 `GROK_HOME` 으로 진행한다.
+- `--dry-run` 에 `grok home: … auth.json 만 복사한 임시 GROK_HOME — MCP·플러그인·훅 제외` 줄이 보인다.
 - `[확인]` 가짜 `grok` ACP 서버로 initialize→authenticate→session/new→session/prompt 왕복, 조각 합치기, `cached_token` 없음 안내, 단계별 타임아웃(`step=`+`stderr`)을 테스트로 고정(`scripts/test_local_council.py`).
+- `[확인]` 가짜 `~/.grok`(auth.json + mcp.json·plugins·hooks·config.toml·skills)으로 바꾼 `HOME` 에서 실행 프로세스의 `GROK_HOME` 이 임시 디렉터리이고 그 안에 `auth.json` 만 있으며, 원본 `~/.grok` 은 그대로인 것을 테스트로 고정.
 - `[확인]` `--dry-run`에 `protocol: ACP JSON-RPC stdio — initialize → authenticate(cached_token) → …` 줄이 보인다.
 - `확인 필요` 실제 PC의 `grok 1.0.100`이 `initialize.authMethods`에 `cached_token`을 내려 주는지 — 첫 실행에서 `--check`가 아니라 실제 회의 1회로 확인한다(안 나오면 로그인 안내가 뜬다).
 
@@ -177,6 +190,7 @@ CLI 옵션이 버전에 따라 바뀌면 저장소 루트에 `council.config.jso
 | 답변이 비어 있음(`EMPTY`) | 그 CLI가 로그인 안 됐거나 모델 쿼터 소진. 터미널에서 `claude -p "테스트"`처럼 직접 한 번 확인. |
 | `Pillow 와 numpy 가 필요합니다` | `python -m pip install Pillow numpy` |
 | 그록이 480초를 넘게 0자로 멈춤 | 예전 `-p`/`--prompt-file` 헤드리스의 문제. 지금은 ACP(`grok agent … stdio`)로 돈다. 그래도 멈추면 오류의 `step=…`(initialize·authenticate·session/new·session/prompt)와 `stderr` 마지막 줄을 본다. 로그인 전이면 `grok login` 안내가 뜬다. |
+| `stderr: … AuthRequired(…/mcp) · Transport channel closed` 로 `step=session/prompt` 멈춤 | `~/.grok` 의 MCP 서버가 OAuth 를 요구하며 죽은 것. 회의는 `auth.json` 만 복사한 격리 `GROK_HOME` 으로 돌아 이미 차단된다. 그래도 나오면 `GROK_HOME` 을 직접 지정했는지 확인한다(직접 지정하면 격리를 끈다). |
 | 검수 시간이 길다 | Lv.3(4500×6150)은 장당 10초 안팎 걸린다. 정상. |
 | `! 레벨을 알 수 없습니다` | 파일명에 `lv1`·`lv2`·`lv3`이 없거나 `samples/pilot/lvN/` 밖에 있음 → 폴더에 넣거나 `--level Lv.2`로 지정. |
 

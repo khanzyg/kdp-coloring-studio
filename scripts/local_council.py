@@ -86,12 +86,26 @@ CLI를 비대화형(headless) 모드로 **동시에** 호출하고, 네 답변�
     GROK_CURSOR_SKILLS_ENABLED · GROK_CURSOR_HOOKS_ENABLED
   모델과 추론 강도는 건드리지 않는다(`-m`·`--effort` 없음) — Grok 4.7 (high) 그대로 돈다.
 
+  격리 GROK_HOME (MCP·플러그인·훅 원천 차단)
+  PC에는 `~/.grok` 에 MCP 서버(`~/.grok/mcp.json` 등)와 플러그인·훅이 깔려 있다. 그록은
+  세션을 열 때 MCP 서버를 초기화하는데, MCP 서버 하나가 OAuth 를 요구하며 죽으면
+  `stderr: ERROR worker quit with fatal: Transport channel closed, when AuthRequired(...)`
+  로 session/prompt 가 242초 타임아웃까지 멈췄다(2026-12-04 PC 실측). 같은 PC에서 훅·플러그인·
+  MCP 가 0개인 임시 프로필에 기존 구독 로그인(`auth.json`)만 재사용했을 때는 2.76초 만에 답이 왔다.
+  그래서 grok 을 띄울 때 사용자가 `GROK_HOME` 을 직접 정하지 않았다면:
+    · 원본(`GROK_HOME` 또는 `~/.grok`)에서 `auth.json` 하나만 임시 디렉터리로 복사하고
+    · 그 임시 디렉터리를 `GROK_HOME` 으로 준다 (mcp·plugins·hooks·config.toml·skills 는 절대 복사 안 함)
+    · 회의가 끝나면(finally) 임시 디렉터리를 지운다. 사용자의 `~/.grok` 은 읽기만 한다.
+  `auth.json` 이 없으면(Windows 자격 증명 관리자 등 다른 저장소를 쓰는 경우) 실패시키지 않고
+  예전처럼 기본 `GROK_HOME` 으로 진행한다.
+
 의존성: 표준 라이브러리만. (외부 패키지 없음)
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import queue
@@ -175,6 +189,9 @@ CLI_PRESETS: dict[str, dict] = {
         "cmd": ["grok", "--no-auto-update", "agent", "--always-approve",
                 "--model", "grok-4.7", "--reasoning-effort", "high", "stdio"],
         "protocol": "acp_stdio",
+        # 격리 GROK_HOME: auth.json 만 복사한 임시 홈에서 돈다 — ~/.grok 의 MCP·플러그인·훅
+        # 때문에 session/prompt 가 멈추던 문제(AuthRequired → Transport channel closed) 차단.
+        "isolated_home": True,
         "env": {
             "GROK_DISABLE_AUTOUPDATER": "1",
             "GROK_CLAUDE_SKILLS_ENABLED": "0",
@@ -197,9 +214,19 @@ ORDER = ["codex", "claude", "gemini", "grok"]
 
 STREAM_JSON = "stream-json"
 ACP_STDIO = "acp_stdio"          # 그록: `grok agent … stdio` ACP JSON-RPC
+
+# ----------------------------------------------------------- 그록 격리 GROK_HOME
+# 그록 ACP 실행은 `auth.json` 만 복사한 임시 GROK_HOME 에서 돈다(위 모듈 설명 참고).
+GROK_HOME_ENV = "GROK_HOME"
+GROK_ISOLATED_COPY = ("auth.json",)   # 인증 파일 화이트리스트 — 여기 없는 건 복사하지 않는다
+GROK_ISOLATED_DENY = frozenset({      # 실수로 화이트리스트에 들어와도 절대 복사 금지
+    "mcp", "mcp.json", "plugins", "plugin", "hooks", "hook",
+    "config.toml", "config", "skills",
+})
 ACP_PROTOCOL_VERSION = 1
 ACP_HANDSHAKE_TIMEOUT = 60       # initialize·authenticate 단계 제한(초)
 ACP_SESSION_TIMEOUT = 120        # session/new 단계 제한(초)
+ACP_GROK_HOME_PREFIX = "grok-home-"   # 격리 GROK_HOME 임시 디렉터리 접두사
 _FALLBACK_INHERIT = ("label", "version", "timeout")
 _RESULT_EVENTS = {"result", "run_result", "completion", "final", "done", "completed"}
 _TEXT_EVENTS = {"assistant", "message", "agent_response", "text", "delta", "step_update", "step"}
@@ -801,6 +828,62 @@ def preset_env(spec: dict) -> dict[str, str] | None:
     return env
 
 
+def grok_source_home() -> Path:
+    """복사해 올 원본 그록 홈 — `GROK_HOME` 이 있으면 그곳, 없으면 `~/.grok`."""
+    raw = (os.environ.get(GROK_HOME_ENV) or "").strip()
+    return Path(raw).expanduser() if raw else Path.home() / ".grok"
+
+
+def copy_grok_auth_only(source: Path, target: Path) -> list[str]:
+    """`auth.json` 같은 인증 파일만 골라 복사하고, 실제로 복사한 이름들을 돌려준다.
+
+    mcp·plugins·hooks·config.toml·skills 는 화이트리스트에 있어도 건너뛴다(그록이
+    세션을 열 때 MCP 서버를 초기화하다 멈추는 원인을 원천 차단).
+    """
+    copied: list[str] = []
+    for name in GROK_ISOLATED_COPY:
+        if name.lower() in GROK_ISOLATED_DENY:
+            continue
+        item = source / name
+        if not item.is_file():
+            continue
+        shutil.copy2(item, target / name)
+        copied.append(name)
+    return copied
+
+
+@contextlib.contextmanager
+def grok_isolated_home(base_env: dict | None = None):
+    """그록 실행용 격리 `GROK_HOME` 을 (env, info) 로 내준다.
+
+    · 사용자가 `GROK_HOME` 을 직접 넘겼으면 그대로 둔다(info["isolated"]=False).
+    · 원본에 `auth.json` 이 없으면(Windows 자격 증명 관리자 등) 예전처럼 기본 홈으로 돈다.
+    · 있으면 `auth.json` 만 복사한 임시 디렉터리를 `GROK_HOME` 으로 넣고, 끝나면(finally)
+      그 디렉터리를 지운다. 사용자의 `~/.grok` 은 읽기만 한다.
+    """
+    env = dict(base_env) if base_env is not None else os.environ.copy()
+    if (env.get(GROK_HOME_ENV) or "").strip():
+        yield env, {"isolated": False, "reason": "user_env", "path": env[GROK_HOME_ENV]}
+        return
+
+    source = grok_source_home()
+    if not (source / "auth.json").is_file():
+        yield env, {"isolated": False, "reason": "no_auth_json", "path": ""}
+        return
+
+    tmp = tempfile.TemporaryDirectory(prefix=ACP_GROK_HOME_PREFIX)
+    try:
+        copied = copy_grok_auth_only(source, Path(tmp.name))
+        env[GROK_HOME_ENV] = tmp.name
+        yield env, {"isolated": True, "reason": "auth_only", "path": tmp.name,
+                   "copied": copied}
+    finally:
+        try:
+            tmp.cleanup()
+        except OSError:
+            pass  # 윈도우에서 파일 핸들이 늦게 풀려도 회의 결과는 그대로 쓴다
+
+
 def _version_text(spec: dict, exe: str) -> str:
     try:
         argv = [exe] + spec.get("version", ["--version"])
@@ -860,7 +943,14 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
     stdin_text = build_stdin_text(eff, prompt)
     try:
         if eff.get("protocol") == ACP_STDIO:
-            text, tail = acp_stdio_converse(argv, prompt, work_dir, timeout, preset_env(eff))
+            # 그록은 MCP·플러그인·훅이 없는 격리 홈(auth.json 만)에서 띄운다.
+            # 임시 디렉터리는 이 with 블록이 끝날 때(오류 포함) 지워진다.
+            if eff.get("isolated_home"):
+                with grok_isolated_home(preset_env(eff)) as (env, home):
+                    res["grok_home"] = {k: home[k] for k in ("isolated", "reason")}
+                    text, tail = acp_stdio_converse(argv, prompt, work_dir, timeout, env)
+            else:
+                text, tail = acp_stdio_converse(argv, prompt, work_dir, timeout, preset_env(eff))
             res["output"] = text
             if not text:
                 res["status"] = "empty"
@@ -1129,6 +1219,17 @@ def main(argv: list[str] | None = None) -> int:
             if eff.get("protocol") == ACP_STDIO:
                 print("          protocol: ACP JSON-RPC stdio — "
                       "initialize → authenticate(cached_token) → session/new → session/prompt")
+            if eff.get("protocol") == ACP_STDIO and eff.get("isolated_home"):
+                source = grok_source_home()
+                has_auth = (source / "auth.json").is_file()
+                user_home = (os.environ.get(GROK_HOME_ENV) or "").strip()
+                if user_home:
+                    note = f"GROK_HOME 직접 지정({user_home}) — 격리 안 함"
+                elif has_auth:
+                    note = f"{source} 의 auth.json 만 복사한 임시 GROK_HOME — MCP·플러그인·훅 제외"
+                else:
+                    note = f"{source} 에 auth.json 없음 — 기본 GROK_HOME 으로 진행"
+                print(f"          grok home: {note}")
             extra = eff.get("env") or {}
             if extra:
                 pairs = ", ".join("%s=%s" % (k, v) for k, v in extra.items())
