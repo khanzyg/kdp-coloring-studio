@@ -19,6 +19,12 @@ V2 1단계 (2026-12-04)
   · 받은편지함 이미지 첨부(POST /api/inbox, multipart 또는 base64) — .office_inbox_files/ 에
     저장하고 GET /api/inbox/file/<name> 으로 뭉치가 내려받는다(토큰 필요).
 
+V2 2단계 (2026-12-04)
+  · 자체 업데이트(POST /api/self-update, PC 로컬 전용) — 대시보드 상단 `🔄 업데이트` 버튼.
+    로컬 수정이 없을 때만 이 저장소에서 `git pull --ff-only` 를 돌리고 결과를 돌려준다.
+    파이썬 파일이 바뀌면 재시작 안내, UI HTML 만 바뀌면 새로고침 안내를 준다.
+    (런처 scripts/launch_office.py 도 기동 직전에 같은 pull 을 자동으로 한다)
+
 실행
   python scripts/pc_office_server.py                 # 기본 포트 8765
   python scripts/pc_office_server.py --port 9000 --open
@@ -72,7 +78,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
 
 SERVICE_NAME = "mungchi-pc-office-bridge"
-SERVICE_VERSION = "2.0.0"
+SERVICE_VERSION = "2.1.0"
 
 DEFAULT_PORT = 8765
 DEFAULT_TIMEOUT = 180
@@ -232,6 +238,83 @@ def run_fixed(argv: List[str], cwd: Path, timeout: float = 15.0) -> Tuple[int, s
         return -1, "", f"{int(timeout)}초 안에 끝나지 않았습니다."
     except OSError as exc:
         return -1, "", f"{type(exc).__name__}: {exc}"
+
+
+# --------------------------------------------------------------------- 자체 업데이트
+
+SELF_UPDATE_TIMEOUT = 20.0
+SELF_UPDATE_STATUS_TIMEOUT = 10.0
+SELF_UPDATE_FILE_LIMIT = 40
+_self_update_lock = threading.Lock()
+
+
+def _git_head(root: Path, short: bool = False) -> str:
+    argv = ["git", "rev-parse"] + (["--short"] if short else []) + ["HEAD"]
+    code, out, _ = run_fixed(argv, root, 8)
+    return out.strip() if code == 0 else ""
+
+
+def self_update(root: Optional[Path] = None) -> Dict[str, Any]:
+    """이 저장소를 `git pull --ff-only` 로 최신으로 맞추고 결과를 돌려준다.
+
+    · 로컬 수정(untracked 포함)이 있으면 절대 덮어쓰지 않고 state="dirty" 로 끝난다.
+    · 실패해도 예외를 던지지 않고 state="failed" + 안내 문구를 준다.
+    · 동시에 두 번 눌러도 하나만 돈다(state="busy").
+    """
+    root = Path(root or REPO_ROOT)
+    if not (root / ".git").exists():
+        return {"ok": False, "state": "not_repo",
+                "message": "이 폴더는 git 저장소가 아닙니다. 압축만 풀어 쓴 경우 자동 업데이트를 쓸 수 없습니다."}
+    if not _self_update_lock.acquire(blocking=False):
+        return {"ok": False, "state": "busy",
+                "message": "이미 업데이트를 확인하는 중입니다. 잠시 뒤 다시 눌러 주세요."}
+    try:
+        code, out, err = run_fixed(["git", "status", "--porcelain"], root, SELF_UPDATE_STATUS_TIMEOUT)
+        if code != 0:
+            return {"ok": False, "state": "error",
+                    "message": "git status 를 읽지 못했습니다. git 이 설치돼 있는지 확인해 주세요.",
+                    "detail": (err or "").strip()[:300]}
+        dirty = [ln for ln in out.splitlines() if ln.strip()]
+        if dirty:
+            return {"ok": False, "state": "dirty",
+                    "changed_files": [ln[3:].strip()[:200] for ln in dirty[:SELF_UPDATE_FILE_LIMIT]],
+                    "changed_count": len(dirty),
+                    "message": (f"로컬 변경사항 {len(dirty)}개가 있어 덮어쓰지 않았습니다. "
+                                "커밋하거나 `git stash` 한 뒤 다시 눌러 주세요.")}
+
+        before = _git_head(root)
+        code, out, err = run_fixed(["git", "pull", "--ff-only"], root, SELF_UPDATE_TIMEOUT)
+        if code != 0:
+            tail = [ln for ln in (err or out or "").strip().splitlines() if ln.strip()][-3:]
+            return {"ok": False, "state": "failed", "before": before[:12],
+                    "message": ("pull 이 실패했습니다(네트워크 없음 또는 원격과 이력이 갈라짐). "
+                                "지금 버전 그대로 계속 쓸 수 있습니다."),
+                    "detail": "\n".join(ln[:200] for ln in tail)}
+
+        after = _git_head(root)
+        if before and after and before != after:
+            code, out, _ = run_fixed(["git", "diff", "--name-only", before, after], root, 10)
+            files = [ln.strip() for ln in out.splitlines() if ln.strip()] if code == 0 else []
+            py_files = [f for f in files if f.endswith(".py")]
+            html_files = [f for f in files if f.endswith(".html")]
+            return {
+                "ok": True, "state": "updated",
+                "before": before[:12], "after": after[:12],
+                "changed_count": len(files),
+                "changed_files": files[:SELF_UPDATE_FILE_LIMIT],
+                "needs_restart": bool(py_files),
+                "needs_reload": bool(html_files),
+                "message": f"{before[:12]} → {after[:12]} 로 업데이트했습니다.",
+            }
+        return {"ok": True, "state": "up_to_date", "before": before[:12], "after": after[:12],
+                "changed_count": 0, "changed_files": [],
+                "needs_restart": False, "needs_reload": False,
+                "message": "이미 최신입니다."}
+    finally:
+        try:
+            _self_update_lock.release()
+        except RuntimeError:
+            pass
 
 
 class ProjectRegistry:
@@ -1288,6 +1371,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self._handle_inbox_ack()
                 elif path == "/api/mungchi-reply":
                     self._handle_reply()
+                elif path == "/api/self-update":
+                    self._handle_self_update()
                 else:
                     self._not_found()
         except BrokenPipeError:
@@ -1508,6 +1593,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "POST /api/inbox/ack": "읽음 처리 (ids 또는 all)",
                 "POST /api/mungchi-reply": "PC 화면에 뭉치 답장 말풍선",
                 "POST /api/local-run": "로컬 UI에서 4대장 즉시 실행",
+                "POST /api/self-update": "저장소 자체 업데이트(PC 로컬 전용, git pull --ff-only)",
             },
             "agents": AGENT_ORDER,
         }
@@ -1789,6 +1875,31 @@ class BridgeHandler(BaseHTTPRequestHandler):
         message = self.server.add_inbox(text.strip(), images)
         self._send_json(HTTPStatus.CREATED, {"ok": True, "message": message,
                                              "pending": self.server.inbox_stats()["pending"]})
+
+    # -- 자체 업데이트 ------------------------------------------------------
+    def _handle_self_update(self) -> None:
+        """POST /api/self-update — PC 로컬 화면에서만 `git pull --ff-only` 를 돌린다."""
+        if not self._is_local_request():
+            self.close_connection = True
+            self._send_json(HTTPStatus.FORBIDDEN,
+                            {"ok": False, "error": "local_only",
+                             "detail": "업데이트는 PC 화면(127.0.0.1/localhost)에서만 누를 수 있습니다."})
+            return
+        # 본문을 보내 와도 쓰지 않는다. 그래도 남은 바이트 때문에 연결이 꼬이지 않게 비워 둔다.
+        raw_length = self.headers.get("Content-Length")
+        if raw_length:
+            try:
+                length = int(raw_length)
+            except ValueError:
+                length = 0
+            if length > 0:
+                try:
+                    self.rfile.read(min(length, 8192))
+                    self._body_read = True
+                except (OSError, ValueError):
+                    self.close_connection = True
+        result = self_update(REPO_ROOT)
+        self._send_json(HTTPStatus.OK, result)
 
     # -- 프로젝트 ---------------------------------------------------------
     def _handle_project_register(self) -> None:
