@@ -31,7 +31,9 @@ V2 2단계 (2026-12-04)
   python scripts/pc_office_server.py --token mytoken
 
 보안
-  · 시작할 때 임의의 Bearer 토큰을 만들어 콘솔에 크게 출력한다(--token / OFFICE_BRIDGE_TOKEN 지정 가능).
+  · 토큰은 .office_bridge.secret(0600, gitignore) 에 1회 생성해 저장하고, 다음 실행부터는 같은
+    토큰을 그대로 재사용한다(매번 새 토큰을 복붙하지 않게). --token / OFFICE_BRIDGE_TOKEN 으로
+    직접 지정하거나 --no-secret-file 로 고정을 끌 수 있다.
   · /health, 대시보드 HTML 을 뺀 모든 API 는 Authorization: Bearer <token> 을 검사한다.
   · 로컬(127.0.0.1/localhost 로 직접 연 브라우저)에서만 토큰 없이 쓰는 엔드포인트가 있고,
     터널로 들어온 요청은 Host·CF 헤더로 구분해 토큰을 요구한다.
@@ -108,6 +110,7 @@ AUTH_FAIL_LIMIT = 20
 AUTH_FAIL_WINDOW = 60.0
 
 TOKEN_FILE_NAME = ".office_bridge.token"
+SECRET_FILE_NAME = ".office_bridge.secret"   # 고정 토큰 — 한 번 만들면 재사용(0600)
 TUNNEL_FILE_NAME = ".office_bridge.tunnel"
 STATE_FILE_NAME = ".office_bridge_state.json"
 PROJECTS_FILE_NAME = ".office_projects.json"
@@ -212,6 +215,26 @@ def write_private_text(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def load_or_create_secret(path: Path) -> Tuple[str, bool]:
+    """고정 토큰을 .office_bridge.secret(0600) 에 1회만 만들어 계속 재사용한다.
+
+    매번 새 토큰이 나오면 채팅창에 옮겨 적은 토큰이 재기동마다 죽는다.
+    반환: (토큰, 이번에 새로 만들었는지)
+    """
+    try:
+        saved = path.read_text(encoding="utf-8").strip()
+        if len(saved) >= 16:
+            return saved, False
+    except OSError:
+        pass
+    token = secrets.token_urlsafe(24)
+    try:
+        write_private_text(path, token + "\n")
+    except OSError as exc:
+        emit(f"[warn] 고정 토큰 파일을 쓰지 못했습니다: {exc}")
+    return token, True
+
+
 # --------------------------------------------------------------------- 프로젝트
 
 
@@ -278,7 +301,10 @@ def self_update(root: Optional[Path] = None) -> Dict[str, Any]:
         return {"ok": False, "state": "busy",
                 "message": "이미 업데이트를 확인하는 중입니다. 잠시 뒤 다시 눌러 주세요."}
     try:
-        code, out, err = run_fixed(["git", "status", "--porcelain"], root,
+        # -uno: untracked(회의록·첨부 등)는 빼고 **추적 중인 파일의 변경만** 본다.
+        # 회의를 돌리면 docs/01-meeting-notes/*.md 같은 새 파일이 계속 생기는데,
+        # 그것 때문에 자동 업데이트가 영영 'dirty' 로 막히면 안 된다.
+        code, out, err = run_fixed(["git", "status", "--porcelain", "-uno"], root,
                                    SELF_UPDATE_STATUS_TIMEOUT, env=_git_env())
         if code != 0:
             return {"ok": False, "state": "error",
@@ -516,7 +542,7 @@ def project_summary(project: Dict[str, Any]) -> Dict[str, Any]:
         code, out, _ = run_fixed(["git", "rev-parse", "--short", "HEAD"], root, 6)
         if code == 0:
             info["head"] = out.strip()
-        code, out, _ = run_fixed(["git", "status", "--porcelain"], root, 8)
+        code, out, _ = run_fixed(["git", "status", "--porcelain", "-uno"], root, 8)
         if code == 0:
             info["changed_files"] = len([ln for ln in out.splitlines() if ln.strip()])
     with _cache_lock:
@@ -2094,10 +2120,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--port", type=int, default=int(os.environ.get("OFFICE_BRIDGE_PORT", DEFAULT_PORT)),
                         help=f"포트(기본 {DEFAULT_PORT})")
     parser.add_argument("--token", default=os.environ.get("OFFICE_BRIDGE_TOKEN", ""),
-                        help="Bearer 토큰 지정(기본: 시작할 때 임의 생성)")
+                        help="Bearer 토큰 직접 지정(기본: .office_bridge.secret 고정 토큰)")
     parser.add_argument("--token-file", default=str(REPO_ROOT / TOKEN_FILE_NAME),
-                        help="토큰을 적어 둘 파일(런처가 화면에 같이 띄울 때 사용)")
+                        help="이번 실행의 토큰을 적어 두는 런타임 파일(종료 시 삭제)")
     parser.add_argument("--no-token-file", action="store_true", help="토큰 파일을 만들지 않는다")
+    parser.add_argument("--secret-file", default=str(REPO_ROOT / SECRET_FILE_NAME),
+                        help="고정 토큰을 보관하는 비밀 파일(0600, 다음 실행에도 재사용)")
+    parser.add_argument("--no-secret-file", action="store_true",
+                        help="고정 토큰을 저장하지 않고 매번 새로 만든다")
     parser.add_argument("--tunnel-file", default=str(REPO_ROOT / TUNNEL_FILE_NAME),
                         help="cloudflared 터널 주소를 읽어 올 파일")
     parser.add_argument("--state-file", default=str(REPO_ROOT / STATE_FILE_NAME),
@@ -2121,7 +2151,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         except (AttributeError, ValueError):
             pass
 
-    token = (args.token or "").strip() or secrets.token_urlsafe(24)
+    token = (args.token or "").strip()
+    secret_file = None if args.no_secret_file else Path(args.secret_file)
+    if not token:
+        if secret_file:
+            # 고정 토큰 — 다음 실행에서도 같은 값을 재사용한다(매번 복붙하지 않게).
+            token, made_now = load_or_create_secret(secret_file)
+            emit(f"[token] 고정 토큰을 {'새로 만들었습니다' if made_now else '재사용합니다'} — {secret_file}")
+        else:
+            token = secrets.token_urlsafe(24)
     if len(token) < 12:
         emit("[warn] 토큰이 짧습니다. 12자 이상을 권장합니다.")
 

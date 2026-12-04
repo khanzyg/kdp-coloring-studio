@@ -131,12 +131,30 @@ class SelfUpdateTests(unittest.TestCase):
         self.assertEqual((fx.work / "scripts" / "pc_office_ui.html").read_text(encoding="utf-8"),
                          "<html>local edit</html>")
 
-    def test_untracked_file_also_blocks(self) -> None:
+    def test_untracked_files_do_not_block(self) -> None:
+        """회의록(docs/01-meeting-notes/*.md) 같은 untracked 파일은 pull 을 막지 않는다."""
         fx = RepoFixture(self.tmp / "untracked")
-        fx.push_change()
-        (fx.work / "scratch.txt").write_text("draft", encoding="utf-8")
+        new_sha = fx.push_change()
+        notes = fx.work / "docs" / "01-meeting-notes"
+        notes.mkdir(parents=True, exist_ok=True)
+        (notes / "2026-12-04-회의록.md").write_text("# 회의록", encoding="utf-8")
         result = pc_office_server.self_update(fx.work)
-        self.assertEqual(result["state"], "dirty", result)
+        self.assertEqual(result["state"], "updated", result)
+        self.assertEqual(head(fx.work), new_sha)
+        # 회의록 파일은 그대로 남아 있어야 한다(덮어쓰지 않음)
+        self.assertTrue((notes / "2026-12-04-회의록.md").is_file())
+
+    def test_launcher_untracked_does_not_block(self) -> None:
+        fx = RepoFixture(self.tmp / "launcher-untracked")
+        new_sha = fx.push_change()
+        (fx.work / "scratch.txt").write_text("draft", encoding="utf-8")
+        original = launch_office.REPO_ROOT
+        launch_office.REPO_ROOT = fx.work
+        try:
+            self.assertEqual(launch_office.auto_update(True), "updated")
+        finally:
+            launch_office.REPO_ROOT = original
+        self.assertEqual(head(fx.work), new_sha)
 
     def test_non_repo_is_skipped(self) -> None:
         plain = self.tmp / "plain"
