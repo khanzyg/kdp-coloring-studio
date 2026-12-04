@@ -11,6 +11,14 @@ PC에 이미 로그인돼 있는 4대장 CLI(코덱스·클로드·제미나이�
 앙증맞은 5인 캐릭터가 뛰어다니며 회의 진행을 실시간으로 보여 주고,
 PC에서 뭉치에게 메모를 남기거나 4대장에게 바로 지시를 내릴 수 있다.
 
+V2 1단계 (2026-12-04)
+  · 프로젝트 레지스트리(.office_projects.json) — 회의의 cwd·회의록 저장경로·프롬프트 역할을
+    프로젝트 단위로 고른다. 기본은 이 저장소 하나. 등록은 PC 로컬 화면에서만 된다.
+  · 자료 미리보기(GET /api/projects/<id>/context?dry=1) — AGENTS.md·최근 커밋·git status·
+    (설정 시) 열린 이슈를 몇 자나 붙일지 회의 전에 보여 준다.
+  · 받은편지함 이미지 첨부(POST /api/inbox, multipart 또는 base64) — .office_inbox_files/ 에
+    저장하고 GET /api/inbox/file/<name> 으로 뭉치가 내려받는다(토큰 필요).
+
 실행
   python scripts/pc_office_server.py                 # 기본 포트 8765
   python scripts/pc_office_server.py --port 9000 --open
@@ -29,10 +37,15 @@ PC에서 뭉치에게 메모를 남기거나 4대장에게 바로 지시를 내�
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
+import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
+import subprocess
 import signal
 import sys
 import tempfile
@@ -47,7 +60,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
@@ -59,7 +72,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
 
 SERVICE_NAME = "mungchi-pc-office-bridge"
-SERVICE_VERSION = "1.0.0"
+SERVICE_VERSION = "2.0.0"
 
 DEFAULT_PORT = 8765
 DEFAULT_TIMEOUT = 180
@@ -74,6 +87,12 @@ MAX_PROMPT_CHARS = 200_000
 MAX_OUTPUT_CHARS = 120_000
 MAX_ACTIVE_JOBS = 4
 MAX_JOBS_KEPT = 200
+MAX_IMAGES_PER_MESSAGE = 6
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_INBOX_BODY_BYTES = MAX_IMAGE_BYTES * MAX_IMAGES_PER_MESSAGE + 4_000_000
+MAX_PROJECTS = 40
+CONTEXT_CACHE_SECONDS = 120
+MAX_CONTEXT_SOURCES = 6
 MAX_TIMELINE = 200
 MAX_INBOX = 200
 MAX_REPLIES = 60
@@ -85,6 +104,13 @@ AUTH_FAIL_WINDOW = 60.0
 TOKEN_FILE_NAME = ".office_bridge.token"
 TUNNEL_FILE_NAME = ".office_bridge.tunnel"
 STATE_FILE_NAME = ".office_bridge_state.json"
+PROJECTS_FILE_NAME = ".office_projects.json"
+INBOX_FILES_DIR_NAME = ".office_inbox_files"
+
+# 회의 종류를 화면에 그대로 쓴다(1명 지시를 "4대장 회의"로 부르던 문제).
+KIND_LABELS = {"run": "4대장 회의", "local-run": "PC 즉시 지시", "exec": "단건 지시"}
+IMAGE_EXTS = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+              ".webp": "image/webp"}
 
 UI_FILE_NAME = "pc_office_ui.html"
 
@@ -125,9 +151,10 @@ def same_token(a: str, b: str) -> bool:
     return hmac.compare_digest(a.encode("utf-8", "ignore"), b.encode("utf-8", "ignore"))
 
 
-def build_council_prompt(topic: str, context: str = "") -> str:
-    """local_council 의 머리말을 그대로 재사용해 서버용 프롬프트를 만든다."""
-    chunks = [local_council.PROMPT_HEADER.format(topic=topic.strip())]
+def build_council_prompt(topic: str, context: str = "", role: str = "",
+                         project: str = "") -> str:
+    """프로젝트 역할·이름을 넣은 범용 머리말로 서버용 프롬프트를 만든다."""
+    chunks = [local_council.build_header(topic, role=role, project=project)]
     context = (context or "").strip()
     if context:
         chunks.append("\n[참고 자료]\n" + context)
@@ -179,6 +206,379 @@ def write_private_text(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+# --------------------------------------------------------------------- 프로젝트
+
+
+def is_within(child: Path, parent: Path) -> bool:
+    try:
+        child.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
+def slug_id(text: str, limit: int = 40) -> str:
+    s = re.sub(r"[^0-9A-Za-z가-힣_-]+", "-", text).strip("-").lower()
+    return (s[:limit].rstrip("-") or "project")
+
+
+def run_fixed(argv: List[str], cwd: Path, timeout: float = 15.0) -> Tuple[int, str, str]:
+    """정해진 인자만으로 외부 명령을 짧게 돌린다(임의 셸 금지 원칙)."""
+    try:
+        proc = subprocess.run(argv, cwd=str(cwd), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout)
+        return proc.returncode, (proc.stdout or ""), (proc.stderr or "")
+    except subprocess.TimeoutExpired:
+        return -1, "", f"{int(timeout)}초 안에 끝나지 않았습니다."
+    except OSError as exc:
+        return -1, "", f"{type(exc).__name__}: {exc}"
+
+
+class ProjectRegistry:
+    """PC 로컬 프로젝트 목록(.office_projects.json). 기본으로 이 저장소를 자동 등록한다.
+
+    · 등록은 PC 로컬 화면(POST /api/projects)에서만 된다.
+    · 경로는 실제로 해석한 뒤(resolve) 저장하고, 폴더인지·중복인지 검사한다.
+    · OFFICE_PROJECT_ROOTS 가 설정돼 있으면 그 밑의 경로만 등록한다.
+    """
+
+    def __init__(self, path: Optional[Path], default_root: Optional[Path],
+                 allowed_roots: Optional[List[Path]] = None) -> None:
+        self._lock = threading.Lock()
+        self._path = path
+        self._projects: Dict[str, Dict[str, Any]] = {}
+        self._default_id = ""
+        self._allowed = [p.resolve() for p in (allowed_roots or [])]
+        self._load()
+        if default_root is not None:
+            self._ensure_default(default_root)
+        with self._lock:
+            if self._default_id not in self._projects and self._projects:
+                self._default_id = next(iter(self._projects))
+
+    # -- 불러오기/저장 -----------------------------------------------------
+    def _load(self) -> None:
+        if not self._path or not self._path.is_file():
+            return
+        try:
+            data = json.loads(self._path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        items = data.get("projects") if isinstance(data, dict) else None
+        for item in items if isinstance(items, list) else []:
+            entry = self._normalize(item)
+            if entry:
+                self._projects[entry["id"]] = entry
+        if isinstance(data, dict) and isinstance(data.get("default_id"), str):
+            self._default_id = data["default_id"]
+
+    @staticmethod
+    def _normalize(item: Any) -> Optional[Dict[str, Any]]:
+        if not isinstance(item, dict):
+            return None
+        root = str(item.get("canonical_root") or item.get("root") or "").strip()
+        label = str(item.get("label") or "").strip()
+        pid = slug_id(str(item.get("id") or label or root))
+        if not root or not label:
+            return None
+        return {
+            "id": pid,
+            "label": label,
+            "root": str(item.get("root") or root),
+            "canonical_root": root,
+            "role": str(item.get("role") or ""),
+            "issue_repo": str(item.get("issue_repo") or ""),
+            "enabled": bool(item.get("enabled", True)),
+            "created_at": str(item.get("created_at") or iso_kst(time.time())),
+        }
+
+    def _save(self) -> None:
+        if not self._path:
+            return
+        with self._lock:
+            payload = {
+                "schema_version": 1,
+                "default_id": self._default_id,
+                "projects": list(self._projects.values()),
+            }
+            try:
+                write_private_text(self._path, json.dumps(payload, ensure_ascii=False, indent=1))
+            except OSError as exc:
+                emit(f"[warn] 프로젝트 목록 저장 실패: {exc}")
+
+    def _ensure_default(self, root: Path) -> None:
+        try:
+            resolved = root.resolve()
+        except OSError:
+            return
+        for entry in self._projects.values():
+            if entry["canonical_root"] == str(resolved):
+                self._default_id = self._default_id or entry["id"]
+                return
+        label = resolved.name or "현재 저장소"
+        pid = slug_id(label)
+        n = 2
+        while pid in self._projects:
+            pid = f"{slug_id(label)}-{n}"
+            n += 1
+        self._projects[pid] = {
+            "id": pid, "label": label, "root": str(resolved),
+            "canonical_root": str(resolved), "role": "", "issue_repo": "",
+            "enabled": True, "created_at": iso_kst(time.time()),
+        }
+        self._default_id = pid
+        self._save()
+
+    # -- 조회/등록 ---------------------------------------------------------
+    def get(self, project_id: Optional[str]) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            if not project_id:
+                return dict(self._projects[self._default_id]) if self._default_id in self._projects else None
+            found = self._projects.get(project_id)
+            return dict(found) if found and found.get("enabled", True) else None
+
+    def default_id(self) -> str:
+        return self._default_id
+
+    def list_public(self, local: bool) -> List[Dict[str, Any]]:
+        with self._lock:
+            items = [dict(p) for p in self._projects.values() if p.get("enabled", True)]
+        out = []
+        for p in items:
+            row = {"id": p["id"], "label": p["label"], "role": p["role"],
+                   "issue_repo": p["issue_repo"], "is_default": p["id"] == self._default_id}
+            if local:
+                row["root"] = p["root"]
+                row["canonical_root"] = p["canonical_root"]
+            out.append(row)
+        out.sort(key=lambda r: (not r["is_default"], r["label"]))
+        return out
+
+    def register(self, raw_path: str, label: str = "", role: str = "",
+                 issue_repo: str = "") -> Tuple[Optional[Dict[str, Any]], str]:
+        text = str(raw_path or "").strip().strip('"')
+        if not text:
+            return None, "프로젝트 폴더 경로를 넣어 주세요."
+        p = Path(os.path.expanduser(text))
+        if not p.is_absolute():
+            return None, "절대 경로를 넣어 주세요. 예: C:\\work\\my-repo"
+        try:
+            resolved = p.resolve(strict=True)
+        except (OSError, RuntimeError):
+            return None, f"그 경로를 찾지 못했습니다: {text}"
+        if not resolved.is_dir():
+            return None, f"폴더가 아닙니다: {text}"
+        if resolved.parent == resolved:
+            return None, "드라이브·루트 경로는 등록할 수 없습니다."
+        if self._allowed and not any(is_within(resolved, root) for root in self._allowed):
+            return None, "OFFICE_PROJECT_ROOTS 로 허용된 경로 밖입니다."
+        with self._lock:
+            for existing in self._projects.values():
+                if existing["canonical_root"] == str(resolved):
+                    return None, f"이미 등록된 프로젝트입니다: {existing['label']} ({existing['id']})"
+            if len(self._projects) >= MAX_PROJECTS:
+                return None, f"프로젝트는 최대 {MAX_PROJECTS}개까지 등록할 수 있습니다."
+            name = (label or "").strip() or resolved.name
+            pid = slug_id(name)
+            n = 2
+            while pid in self._projects:
+                pid = f"{slug_id(name)}-{n}"
+                n += 1
+            entry = {
+                "id": pid, "label": name, "root": text,
+                "canonical_root": str(resolved), "role": (role or "").strip()[:400],
+                "issue_repo": (issue_repo or "").strip()[:200],
+                "enabled": True, "created_at": iso_kst(time.time()),
+            }
+            self._projects[pid] = entry
+        self._save()
+        return dict(entry), ""
+
+
+# -- 자료 수집(미리보기와 실제 실행이 같은 함수를 쓴다) --------------------
+_context_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_issue_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_summary_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_cache_lock = threading.Lock()
+
+
+def project_summary(project: Dict[str, Any]) -> Dict[str, Any]:
+    """목록 칩에 쓸 짧은 상태(브랜치·짧은 커밋·변경 파일 수). 30초 캐시."""
+    pid = project["id"]
+    now = time.time()
+    with _cache_lock:
+        cached = _summary_cache.get(pid)
+    if cached and now - cached[0] < 30:
+        return cached[1]
+    root = Path(project["canonical_root"])
+    info: Dict[str, Any] = {"branch": "", "head": "", "changed_files": 0,
+                            "is_repo": root.is_dir()}
+    if root.is_dir():
+        code, out, _ = run_fixed(["git", "rev-parse", "--abbrev-ref", "HEAD"], root, 6)
+        if code == 0:
+            info["is_repo"] = True
+            info["branch"] = out.strip()
+        code, out, _ = run_fixed(["git", "rev-parse", "--short", "HEAD"], root, 6)
+        if code == 0:
+            info["head"] = out.strip()
+        code, out, _ = run_fixed(["git", "status", "--porcelain"], root, 8)
+        if code == 0:
+            info["changed_files"] = len([ln for ln in out.splitlines() if ln.strip()])
+    with _cache_lock:
+        _summary_cache[pid] = (now, info)
+    return info
+
+
+def collect_issues(repo: str) -> Dict[str, Any]:
+    """열린 이슈 20개(5분 캐시). 조회 실패와 0건을 구분해 표시한다."""
+    now = time.time()
+    with _cache_lock:
+        cached = _issue_cache.get(repo)
+    if cached and now - cached[0] < 300:
+        return cached[1]
+    code, out, err = run_fixed(
+        ["gh", "issue", "list", "-R", repo, "--state", "open", "--limit", "20",
+         "--json", "number,title"], Path.cwd(), 20)
+    if code != 0:
+        result = {"state": "error", "count": 0,
+                  "note": (err or "gh 조회 실패").strip().splitlines()[-1][:160]}
+    else:
+        try:
+            items = json.loads(out or "[]")
+        except ValueError:
+            items = []
+        result = {"state": "empty" if not items else "ok", "count": len(items),
+                  "items": [{"number": i.get("number"), "title": str(i.get("title", ""))[:160]}
+                            for i in items if isinstance(i, dict)]}
+    with _cache_lock:
+        _issue_cache[repo] = (now, result)
+    return result
+
+
+def collect_project_context(project: Dict[str, Any], max_chars: int = MAX_CONTEXT_CHARS,
+                            refresh: bool = False) -> Dict[str, Any]:
+    """이번 회의에 붙일 자료를 모은다(AGENTS.md → 최근 커밋 → git status → 열린 이슈)."""
+    pid = project["id"]
+    now = time.time()
+    with _cache_lock:
+        cached = _context_cache.get(pid)
+    if cached and not refresh and now - cached[0] < CONTEXT_CACHE_SECONDS:
+        return cached[1]
+
+    root = Path(project["canonical_root"])
+    sources: List[Dict[str, Any]] = []
+    parts: List[str] = []
+    if not root.is_dir():
+        result = {"project_id": pid, "collected_at": iso_kst(now), "sources": [
+            {"kind": "root", "label": "프로젝트 폴더", "state": "missing", "chars": 0,
+             "note": "폴더가 없습니다."}], "total_chars": 0, "digest": "", "text": ""}
+        return result
+
+    agents_md = root / "AGENTS.md"
+    if agents_md.is_file():
+        try:
+            body = agents_md.read_text(encoding="utf-8", errors="replace")
+            sources.append({"kind": "agents", "label": "AGENTS.md", "state": "ok",
+                            "chars": len(body)})
+            parts.append("[AGENTS.md]\n" + body)
+        except OSError as exc:
+            sources.append({"kind": "agents", "label": "AGENTS.md", "state": "error",
+                            "chars": 0, "note": str(exc)[:120]})
+    else:
+        sources.append({"kind": "agents", "label": "AGENTS.md", "state": "missing",
+                        "chars": 0})
+
+    code, out, err = run_fixed(["git", "log", "--oneline", "-15"], root, 12)
+    if code == 0 and out.strip():
+        commits = out.strip().splitlines()[:15]
+        sources.append({"kind": "commits", "label": "최근 커밋", "state": "ok",
+                        "chars": len(out), "count": len(commits)})
+        parts.append("[최근 커밋]\n" + "\n".join(commits))
+    else:
+        sources.append({"kind": "commits", "label": "최근 커밋",
+                        "state": "empty" if code == 0 else "error", "chars": 0,
+                        "note": "git 저장소가 아닙니다" if code != 0 else "커밋 없음"})
+
+    code, out, err = run_fixed(["git", "status", "--short", "--branch"], root, 12)
+    if code == 0:
+        lines = [ln for ln in out.splitlines() if ln.strip()]
+        sources.append({"kind": "status", "label": "git status", "state": "ok" if lines else "empty",
+                        "chars": len(out), "count": max(0, len(lines) - 1)})
+        parts.append("[git status]\n" + ("\n".join(lines) if lines else "(변경 없음)"))
+    else:
+        sources.append({"kind": "status", "label": "git status", "state": "error",
+                        "chars": 0, "note": "git 저장소가 아닙니다"})
+
+    repo = project.get("issue_repo") or ""
+    if repo:
+        info = collect_issues(repo)
+        sources.append({"kind": "issues", "label": f"열린 이슈 · {repo}", "state": info["state"],
+                        "chars": 0, "count": info.get("count", 0), "note": info.get("note", "")})
+        if info["state"] == "ok":
+            body = "\n".join(f"#{i['number']} {i['title']}" for i in info.get("items", []))
+            sources[-1]["chars"] = len(body)
+            parts.append(f"[열린 이슈 · {repo}]\n" + body)
+        elif info["state"] == "empty":
+            parts.append(f"[열린 이슈 · {repo}]\n(열린 이슈 없음)")
+
+    text = "\n\n".join(parts)
+    truncated = False
+    if len(text) > max_chars:
+        text = text[:max_chars]
+        truncated = True
+    result = {
+        "project_id": pid,
+        "label": project["label"],
+        "role": project.get("role", ""),
+        "collected_at": iso_kst(now),
+        "sources": sources,
+        "total_chars": len(text),
+        "truncated": truncated,
+        "digest": hashlib.sha256(text.encode("utf-8")).hexdigest()[:16],
+        "text": text,
+    }
+    with _cache_lock:
+        _context_cache[pid] = (now, result)
+    return result
+
+
+# -- 이미지 첨부 -------------------------------------------------------
+
+
+def sniff_image_ext(data: bytes) -> str:
+    """내용(매직 바이트)으로 확장자를 정한다 — 이름·MIME 만 믿지 않는다."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if len(data) > 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    return ""
+
+
+def decode_image_payload(item: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], str]:
+    """{data(base64|dataURL), name, mime} → {data(bytes), ext, mime, name}. 실패는 사유와 함께."""
+    raw = item.get("data") or item.get("base64") or ""
+    if not isinstance(raw, str) or not raw.strip():
+        return None, "이미지 data(base64)가 비어 있습니다."
+    text = raw.strip()
+    if text.startswith("data:"):
+        _, _, text = text.partition(",")
+    try:
+        blob = base64.b64decode(text, validate=True)
+    except (binascii.Error, ValueError):
+        return None, "base64 를 해석하지 못했습니다."
+    if not blob:
+        return None, "이미지가 0바이트입니다."
+    if len(blob) > MAX_IMAGE_BYTES:
+        return None, f"이미지 한 장은 {MAX_IMAGE_BYTES // (1024 * 1024)}MB 이하여야 합니다."
+    ext = sniff_image_ext(blob)
+    if not ext:
+        return None, "PNG · JPG · WEBP 만 첨부할 수 있습니다."
+    name = str(item.get("name") or "").strip()[:120] or ("image" + ext)
+    return {"data": blob, "ext": ext, "mime": IMAGE_EXTS[ext], "name": name}, ""
+
+
 # --------------------------------------------------------------------- 작업 저장소
 
 
@@ -194,7 +594,9 @@ class JobStore:
         self._total = 0
         self._latest_id: Optional[str] = None
 
-    def create(self, kind: str, topic: str, agents: List[str], timeout: int) -> Optional[Dict[str, Any]]:
+    def create(self, kind: str, topic: str, agents: List[str], timeout: int,
+               project_id: str = "", project_label: str = "", cwd: str = "",
+               context_digest: str = "", context_chars: int = 0) -> Optional[Dict[str, Any]]:
         with self._lock:
             if self._active >= self._max_active:
                 return None
@@ -209,6 +611,11 @@ class JobStore:
                 "started_at": now,
                 "finished_at": None,
                 "timeout": timeout,
+                "project_id": project_id,
+                "project_label": project_label,
+                "cwd": cwd,
+                "context_digest": context_digest,
+                "context_chars": context_chars,
                 "agents": {
                     key: {
                         "label": AGENT_LABELS.get(key, key),
@@ -295,8 +702,15 @@ class JobStore:
                 return None
             return self._snapshot_locked(job, with_markdown)
 
-    def latest(self) -> Optional[Dict[str, Any]]:
+    def latest(self, project_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
         with self._lock:
+            if project_id:
+                candidates = [j for j in self._jobs.values()
+                              if j.get("project_id") == project_id]
+                if not candidates:
+                    return None
+                job = max(candidates, key=lambda j: j["created_at"])
+                return self._snapshot_locked(job)
             if not self._latest_id:
                 return None
             job = self._jobs.get(self._latest_id)
@@ -311,11 +725,16 @@ class JobStore:
             "job_id": job["job_id"],
             "kind": job["kind"],
             "status": job["status"],
+            "kind_label": KIND_LABELS.get(job["kind"], job["kind"]),
             "topic": job["topic"],
             "created_at": iso_kst(job["created_at"]),
             "finished_at": iso_kst(job["finished_at"]),
             "elapsed": round(max(0.0, end - job["started_at"]), 1),
             "timeout": job["timeout"],
+            "project_id": job.get("project_id", ""),
+            "project_label": job.get("project_label", ""),
+            "context_digest": job.get("context_digest", ""),
+            "context_chars": job.get("context_chars", 0),
             "agents": {k: dict(v) for k, v in job["agents"].items()},
             "answers": dict(job["answers"]),
             "errors": dict(job["errors"]),
@@ -323,19 +742,25 @@ class JobStore:
             "poll": f"/jobs/{job['job_id']}",
         }
 
-    def list_recent(self, limit: int = 20) -> List[Dict[str, Any]]:
+    def list_recent(self, limit: int = 20, project_id: Optional[str] = None) -> List[Dict[str, Any]]:
         with self._lock:
-            jobs = sorted(self._jobs.values(), key=lambda j: j["created_at"], reverse=True)
+            jobs = [j for j in self._jobs.values()
+                    if not project_id or j.get("project_id") == project_id]
+            jobs.sort(key=lambda j: j["created_at"], reverse=True)
             out = []
             for job in jobs[:limit]:
                 end = job["finished_at"] or time.time()
                 out.append({
                     "job_id": job["job_id"],
                     "kind": job["kind"],
+                    "kind_label": KIND_LABELS.get(job["kind"], job["kind"]),
                     "status": job["status"],
                     "topic": job["topic"][:120],
                     "created_at": iso_kst(job["created_at"]),
                     "elapsed": round(max(0.0, end - job["started_at"]), 1),
+                    "project_id": job.get("project_id", ""),
+                    "ok_count": sum(1 for a in job.get("agents", {}).values() if a.get("status") == "ok"),
+                    "agent_count": len(job.get("agents", {})),
                 })
             return out
 
@@ -348,14 +773,15 @@ class JobStore:
 
 
 def run_agent(job_store: JobStore, job_id: str, key: str, spec: Dict[str, Any],
-              prompt: str, timeout: int) -> None:
+              prompt: str, timeout: int, cwd: str = "") -> None:
     """CLI 한 개를 비대화형으로 실행하고 결과를 작업에 기록한다."""
     tmp_path = ""
+    work_dir = Path(cwd) if cwd and Path(cwd).is_dir() else REPO_ROOT
     try:
         with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as fh:
             fh.write(prompt)
             tmp_path = fh.name
-        result = local_council.run_one(key, spec, prompt, tmp_path, timeout)
+        result = local_council.run_one(key, spec, prompt, tmp_path, timeout, cwd=work_dir)
     except Exception as exc:  # noqa: BLE001 - 어떤 실패든 상태로 남긴다
         job_store.finish_agent(job_id, key, "error", "", f"{type(exc).__name__}: {exc}", 0.0)
         return
@@ -395,9 +821,10 @@ def finalize_minutes(server: "OfficeBridgeServer", job_id: str) -> None:
             "seconds": agent.get("seconds") or 0.0,
         })
     topic = snap.get("topic") or "PC 4대장 회의"
+    project_root = server.project_root(snap.get("project_id"))
     try:
         path = local_council.write_minutes(
-            topic, results, REPO_ROOT / "docs" / "01-meeting-notes",
+            topic, results, project_root / "docs" / "01-meeting-notes",
             local_council.slugify(topic), [],
             "PC 로컬 CLI 4종 · 오픈라우터 과금 0원 · 뭉치 브리지",
         )
@@ -418,7 +845,8 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
     """작업 하나(에이전트 1~4명)를 병렬 실행한다."""
     job_id = job["job_id"]
     keys = list(job["agents"].keys())
-    server.add_timeline("job", f"회의 시작 · {job['topic'][:80]}", agent="mungchi")
+    where = f" · {job['project_label']}" if job.get("project_label") else ""
+    server.add_timeline("job", f"회의 시작{where} · {job['topic'][:80]}", agent="mungchi")
     try:
         with ThreadPoolExecutor(max_workers=len(keys)) as pool:
             futures = {}
@@ -426,7 +854,7 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
                 server.jobs.mark_running(job_id, key)
                 futures[key] = pool.submit(
                     run_agent, server.jobs, job_id, key,
-                    server.presets[key], prompts[key], job["timeout"],
+                    server.presets[key], prompts[key], job["timeout"], job.get("cwd", ""),
                 )
             for key, future in futures.items():
                 try:
@@ -464,7 +892,9 @@ class OfficeBridgeServer(ThreadingHTTPServer):
     def __init__(self, address: Tuple[str, int], handler, *, token: str,
                  presets: Dict[str, Dict[str, Any]], token_file: Optional[Path],
                  tunnel_file: Optional[Path], state_file: Optional[Path],
-                 save_minutes_enabled: bool = True) -> None:
+                 save_minutes_enabled: bool = True,
+                 projects: Optional[ProjectRegistry] = None,
+                 inbox_dir: Optional[Path] = None) -> None:
         super().__init__(address, handler)
         self.token = token
         self.presets = presets
@@ -472,6 +902,12 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         self.tunnel_file = tunnel_file
         self.state_file = state_file
         self.save_minutes_enabled = save_minutes_enabled
+        self.projects = projects or ProjectRegistry(None, REPO_ROOT)
+        self.inbox_dir = inbox_dir or (REPO_ROOT / INBOX_FILES_DIR_NAME)
+        try:
+            self.inbox_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            emit(f"[warn] 첨부 폴더를 만들지 못했습니다: {exc}")
         self.jobs = JobStore()
         self.started_at = time.time()
 
@@ -509,7 +945,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         inbox = data.get("inbox")
         replies = data.get("replies")
         if isinstance(inbox, list):
-            self._inbox = [m for m in inbox if isinstance(m, dict) and m.get("text")][-MAX_INBOX:]
+            self._inbox = [m for m in inbox
+                           if isinstance(m, dict) and (m.get("text") or m.get("images"))][-MAX_INBOX:]
         if isinstance(replies, list):
             self._replies = [r for r in replies if isinstance(r, dict) and r.get("text")][-MAX_REPLIES:]
 
@@ -522,27 +959,74 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         except OSError as exc:
             emit(f"[warn] 상태 저장 실패: {exc}")
 
+    # -- 프로젝트 -------------------------------------------------------
+    def project_root(self, project_id: Optional[str]) -> Path:
+        """회의록 저장·cwd 에 쓸 프로젝트 루트(없으면 이 저장소)."""
+        project = self.projects.get(project_id)
+        if not project:
+            return REPO_ROOT
+        root = Path(project["canonical_root"])
+        return root if root.is_dir() else REPO_ROOT
+
     # -- 받은편지함 -------------------------------------------------------
-    def add_inbox(self, text: str) -> Dict[str, Any]:
-        message = {
-            "id": "msg_" + uuid.uuid4().hex[:10],
-            "text": text,
-            "created_at": iso_kst(time.time()),
-            "clock": clock_kst(),
-            "read_at": None,
-        }
+    def add_inbox(self, text: str, images: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+        """메모 + 이미지(base64 해석·검증 끝난 것)를 저장한다. 파일은 inbox_dir 에 쓴다."""
+        msg_id = "msg_" + uuid.uuid4().hex[:10]
+        saved: List[Dict[str, Any]] = []
         with self._lock:
+            for idx, img in enumerate(images or [], 1):
+                stored = f"{msg_id}_{idx}{img['ext']}"
+                path = self.inbox_dir / stored
+                try:
+                    path.write_bytes(img["data"])
+                except OSError as exc:
+                    emit(f"[warn] 첨부 저장 실패: {exc}")
+                    continue
+                saved.append({"name": img["name"], "stored": stored, "mime": img["mime"],
+                              "bytes": len(img["data"]), "path": str(path),
+                              "url": f"/api/inbox/file/{stored}"})
+            message = {
+                "id": msg_id,
+                "text": text,
+                "created_at": iso_kst(time.time()),
+                "clock": clock_kst(),
+                "read_at": None,
+                "images": saved,
+            }
             self._inbox.append(message)
             if len(self._inbox) > MAX_INBOX:
                 del self._inbox[:-MAX_INBOX]
             self._save_state_locked()
-        self.add_timeline("inbox", f"PC 메모 · {text[:80]}", agent="mungchi")
-        return dict(message)
+        label = f"PC 메모 · {text[:80]}" if text else "PC 메모(이미지)"
+        if saved:
+            label += f" · 이미지 {len(saved)}장"
+        self.add_timeline("inbox", label, agent="mungchi")
+        return self.public_message(dict(message), local=True)
 
-    def list_inbox(self, unread_only: bool = False, limit: int = 50) -> List[Dict[str, Any]]:
+    @staticmethod
+    def public_message(message: Dict[str, Any], local: bool) -> Dict[str, Any]:
+        """원격(터널)에는 절대 경로를 내보내지 않는다."""
+        item = dict(message)
+        images = []
+        for img in item.get("images") or []:
+            row = {k: v for k, v in img.items() if k != "path"}
+            if local:
+                row["path"] = img.get("path", "")
+            images.append(row)
+        item["images"] = images
+        return item
+
+    def list_inbox(self, unread_only: bool = False, limit: int = 50,
+                   local: bool = True) -> List[Dict[str, Any]]:
         with self._lock:
             items = [dict(m) for m in self._inbox if not unread_only or not m.get("read_at")]
-        return items[-limit:]
+        return [self.public_message(m, local) for m in items[-limit:]]
+
+    def inbox_stats(self) -> Dict[str, int]:
+        """받은편지함 집계 — 반드시 lock 안에서(순회 중 다른 스레드가 append 한다)."""
+        with self._lock:
+            pending = sum(1 for m in self._inbox if not m.get("read_at"))
+            return {"pending": pending, "total": len(self._inbox)}
 
     def ack_inbox(self, ids: Optional[List[str]] = None) -> int:
         now = iso_kst(time.time())
@@ -631,8 +1115,15 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             return len(hits) >= AUTH_FAIL_LIMIT
 
     # -- 라이브 뷰 -------------------------------------------------------
-    def live_payload(self) -> Dict[str, Any]:
-        job = self.jobs.latest()
+    def live_payload(self, project_id: Optional[str] = None,
+                     job_id: Optional[str] = None) -> Dict[str, Any]:
+        job = None
+        if job_id:
+            job = self.jobs.snapshot(job_id.strip())
+            if job and project_id and job.get("project_id") != project_id:
+                job = None  # 다른 프로젝트 회의를 섞어 보여 주지 않는다
+        if job is None:
+            job = self.jobs.latest(project_id)
         agents: Dict[str, Dict[str, Any]] = {}
         now = time.time()
         for key in AGENT_ORDER:
@@ -663,17 +1154,24 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                             entry["bubble"] = (info.get("error") or status)[:80]
                         entry["topic"] = job.get("topic", "")
             agents[key] = entry
-        pending = sum(1 for m in self._inbox if not m.get("read_at"))
+        stats = self.inbox_stats()
+        active = self.projects.get(project_id)
         return {
             "ok": True,
             "now": iso_kst(now),
             "clock": clock_kst(now),
             "server": {"uptime": round(now - self.started_at, 1), **self.jobs.stats()},
             "tunnel_url": self.tunnel_url(),
+            "project": ({"id": active["id"], "label": active["label"]} if active else None),
+            "projects": self.projects.list_public(local=False),
+            "default_project_id": self.projects.default_id(),
+            "jobs": self.jobs.list_recent(20, project_id),
+            "done_hold_seconds": int(DONE_HOLD_SECONDS),
             "job": job,
             "agents": agents,
             "timeline": self.timeline_tail(40),
-            "inbox": {"pending": pending, "items": self.list_inbox(False, 30)},
+            "inbox": {"pending": stats["pending"], "total": stats["total"],
+                      "items": self.list_inbox(False, 30, local=False)},
             "replies": self.list_replies(20),
         }
 
@@ -743,16 +1241,36 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 if path == "/":
                     self._send_json(HTTPStatus.OK, self._info_payload())
                 elif path == "/jobs":
-                    self._send_json(HTTPStatus.OK, {"ok": True, "jobs": self.server.jobs.list_recent()})
+                    pid = (query.get("project_id") or [""])[0] or None
+                    self._send_json(HTTPStatus.OK, {"ok": True,
+                                                    "jobs": self.server.jobs.list_recent(20, pid)})
                 elif path.startswith("/jobs/"):
                     self._send_job(path[len("/jobs/"):])
                 elif path == "/api/live":
-                    self._send_json(HTTPStatus.OK, self.server.live_payload())
+                    pid = (query.get("project_id") or [""])[0] or None
+                    jid = (query.get("job_id") or [""])[0] or None
+                    self._send_json(HTTPStatus.OK, self.server.live_payload(pid, jid))
+                elif path == "/api/projects":
+                    local = self._is_local_request()
+                    rows = self.server.projects.list_public(local=local)
+                    for row in rows:
+                        project = self.server.projects.get(row["id"])
+                        if project:
+                            row["summary"] = project_summary(project)
+                    self._send_json(HTTPStatus.OK, {
+                        "ok": True,
+                        "default_id": self.server.projects.default_id(),
+                        "projects": rows,
+                    })
+                elif path.startswith("/api/projects/") and path.endswith("/context"):
+                    self._send_project_context(path[len("/api/projects/"):-len("/context")], query)
                 elif path == "/api/inbox":
                     unread = str((query.get("unread") or ["0"])[0]).lower() in ("1", "true", "yes")
-                    items = self.server.list_inbox(unread_only=unread)
+                    items = self.server.list_inbox(unread_only=unread, local=self._is_local_request())
                     self._send_json(HTTPStatus.OK, {"ok": True, "unread_only": unread,
                                                     "count": len(items), "items": items})
+                elif path.startswith("/api/inbox/file/"):
+                    self._send_inbox_file(path[len("/api/inbox/file/"):], query)
                 else:
                     self._not_found()
             else:
@@ -762,6 +1280,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self._handle_exec()
                 elif path == "/api/local-run":
                     self._handle_local_run()
+                elif path == "/api/projects":
+                    self._handle_project_register()
                 elif path == "/api/inbox":
                     self._handle_inbox_post()
                 elif path == "/api/inbox/ack":
@@ -865,7 +1385,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         return False
 
     # -- 본문 -------------------------------------------------------------
-    def _read_json(self) -> Optional[Dict[str, Any]]:
+    def _read_body(self, max_bytes: int) -> Optional[bytes]:
         raw_length = self.headers.get("Content-Length")
         if raw_length is None:
             self._bad_request("length_required", "Content-Length 헤더가 필요합니다.")
@@ -876,16 +1396,22 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self._bad_request("bad_length", "Content-Length 가 숫자가 아닙니다.")
             return None
         if length <= 0:
-            self._bad_request("empty_body", "JSON 본문을 보내 주세요.")
+            self._bad_request("empty_body", "본문을 보내 주세요.")
             return None
-        if length > MAX_BODY_BYTES:
+        if length > max_bytes:
             self.close_connection = True
             self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                             {"ok": False, "error": "body_too_large",
-                             "detail": f"본문은 {MAX_BODY_BYTES:,}바이트 이하여야 합니다."})
+                             "detail": f"본문은 {max_bytes:,}바이트 이하여야 합니다."})
             return None
         body = self.rfile.read(length)
         self._body_read = True
+        return body
+
+    def _read_json(self, max_bytes: int = MAX_BODY_BYTES) -> Optional[Dict[str, Any]]:
+        body = self._read_body(max_bytes)
+        if body is None:
+            return None
         try:
             data = json.loads(body.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
@@ -896,9 +1422,54 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return None
         return data
 
+    def _read_multipart(self) -> Optional[Dict[str, Any]]:
+        """multipart/form-data — 텍스트 필드와 파일(이미지)을 꺼낸다."""
+        ctype = self.headers.get("Content-Type") or ""
+        boundary = ""
+        for part in ctype.split(";"):
+            part = part.strip()
+            if part.lower().startswith("boundary="):
+                boundary = part[len("boundary="):].strip().strip('"')
+        if not boundary:
+            self._bad_request("bad_multipart", "multipart boundary 를 찾지 못했습니다.")
+            return None
+        body = self._read_body(MAX_INBOX_BODY_BYTES)
+        if body is None:
+            return None
+        form: Dict[str, Any] = {}
+        files: List[Dict[str, Any]] = []
+        for chunk in body.split(b"--" + boundary.encode("utf-8"))[1:]:
+            if chunk.startswith(b"--"):
+                break
+            chunk = chunk[2:] if chunk.startswith(b"\r\n") else chunk
+            if chunk.endswith(b"\r\n"):
+                chunk = chunk[:-2]
+            head, _, payload = chunk.partition(b"\r\n\r\n")
+            headers: Dict[str, str] = {}
+            for line in head.split(b"\r\n"):
+                if b":" in line:
+                    key, _, value = line.partition(b":")
+                    headers[key.strip().lower().decode("ascii", "replace")] = value.strip().decode("utf-8", "replace")
+            disposition = headers.get("content-disposition", "")
+            name = filename = ""
+            for piece in disposition.split(";"):
+                piece = piece.strip()
+                if piece.startswith("name="):
+                    name = piece[5:].strip().strip('"')
+                elif piece.startswith("filename="):
+                    filename = piece[9:].strip().strip('"')
+            if filename:
+                files.append({"name": filename, "mime": headers.get("content-type", ""),
+                              "data": payload})
+            elif name:
+                form[name] = payload.decode("utf-8", "replace")
+        form["_files"] = files
+        return form
+
     # -- GET 처리 ---------------------------------------------------------
     def _health_payload(self) -> Dict[str, Any]:
         clis = self.server.cli_status()
+        installed = [k for k, info in clis.items() if info.get("installed")]
         return {
             "ok": True,
             "service": SERVICE_NAME,
@@ -907,9 +1478,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "uptime_seconds": round(time.time() - self.server.started_at, 1),
             "cache_seconds": HEALTH_CACHE_SECONDS,
             "agents": AGENT_ORDER,
+            "installed_list": installed,
+            "missing_list": [k for k in AGENT_ORDER if k not in installed],
             "timeout_default": DEFAULT_TIMEOUT,
             "clis": clis,
-            "installed": sum(1 for info in clis.values() if info.get("installed")),
+            "installed": len(installed),
+            "projects": len(self.server.projects.list_public(local=False)),
+            "default_project_id": self.server.projects.default_id(),
         }
 
     def _info_payload(self) -> Dict[str, Any]:
@@ -925,7 +1500,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "GET /jobs": "최근 작업 목록",
                 "POST /exec": "특정 CLI 1명에게 단일 프롬프트",
                 "GET /api/live": "대시보드용 실시간 상태",
-                "GET /api/inbox?unread=1": "PC에서 남긴 메모",
+                "GET /api/inbox?unread=1": "PC에서 남긴 메모(+images 목록)",
+                "GET /api/inbox/file/<name>": "첨부 이미지 내려받기(토큰 또는 로컬)",
+                "GET /api/projects": "등록된 프로젝트 목록",
+                "POST /api/projects": "프로젝트 등록(PC 로컬 전용)",
+                "GET /api/projects/<id>/context?dry=1": "이번 회의에 붙는 자료 미리보기",
                 "POST /api/inbox/ack": "읽음 처리 (ids 또는 all)",
                 "POST /api/mungchi-reply": "PC 화면에 뭉치 답장 말풍선",
                 "POST /api/local-run": "로컬 UI에서 4대장 즉시 실행",
@@ -956,6 +1535,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "tunnel_url": self.server.tunnel_url(),
             "agents": AGENT_ORDER,
             "labels": {k: AGENT_LABELS.get(k, k) for k in AGENT_ORDER},
+            "default_project_id": self.server.projects.default_id(),
+            "projects": self.server.projects.list_public(local=local),
         }
         if local:
             config["token"] = self.server.token
@@ -976,25 +1557,77 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
     # -- POST 처리 --------------------------------------------------------
     def _start_job(self, kind: str, topic: str, agents: List[str], timeout: int,
-                   prompts: Dict[str, str], via: str) -> None:
-        job = self.server.jobs.create(kind, topic, agents, timeout)
+                   prompts: Dict[str, str], via: str, project: Optional[Dict[str, Any]] = None,
+                   context: Dict[str, Any] | None = None) -> None:
+        project = project or {}
+        context = context or {}
+        job = self.server.jobs.create(
+            kind, topic, agents, timeout,
+            project_id=project.get("id", ""), project_label=project.get("label", ""),
+            cwd=project.get("canonical_root", ""),
+            context_digest=context.get("digest", ""), context_chars=context.get("total_chars", 0),
+        )
         if job is None:
             self._busy()
             return
-        self.server.add_timeline("job", f"{kind} 요청({via}) · {topic[:80]}", agent="mungchi")
+        where = f" · {project['label']}" if project else ""
+        self.server.add_timeline("job", f"{KIND_LABELS.get(kind, kind)} 요청({via}){where} · {topic[:80]}",
+                                 agent="mungchi")
         threading.Thread(target=run_job, args=(self.server, job, prompts), daemon=True).start()
-        emit(f"[{clock_kst()}] {job['job_id']} 시작 · {', '.join(agents)} · {timeout}s · {via}")
+        emit(f"[{clock_kst()}] {job['job_id']} 시작 · {', '.join(agents)} · {timeout}s · {via}"
+             f" · {job.get('cwd') or REPO_ROOT}")
         self._send_json(HTTPStatus.ACCEPTED, {
             "ok": True,
             "job_id": job["job_id"],
             "status": "running",
             "kind": kind,
+            "kind_label": KIND_LABELS.get(kind, kind),
             "agents": agents,
             "timeout": timeout,
             "topic": topic,
+            "project_id": job.get("project_id", ""),
+            "project_label": job.get("project_label", ""),
+            "context_chars": job.get("context_chars", 0),
+            "context_digest": job.get("context_digest", ""),
             "poll": f"/jobs/{job['job_id']}",
             "created_at": iso_kst(job["created_at"]),
         })
+
+    def _resolve_project(self, data: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], str]:
+        raw = data.get("project_id")
+        if raw in (None, ""):
+            project = self.server.projects.get(None)
+            return project, "" if project else "등록된 프로젝트가 없습니다. GET /api/projects 를 확인하세요."
+        if not isinstance(raw, str):
+            return None, "'project_id' 는 문자열이어야 합니다."
+        project = self.server.projects.get(raw.strip())
+        if not project:
+            return None, f"모르는 프로젝트입니다: {raw!r} (GET /api/projects 로 확인)"
+        return project, ""
+
+    def _prepare_context(self, data: Dict[str, Any], project: Dict[str, Any],
+                         default_attach: bool) -> Tuple[str, Dict[str, Any], str, str]:
+        """'context' 문자열이 있으면 그것을, 없으면 프로젝트 자료를 모아 붙인다.
+
+        돌려주는 것: (붙일 자료, 메타, 오류 문구, 오류 코드). 정상이면 오류는 빈 문자열.
+        """
+        raw = data.get("context") or ""
+        if not isinstance(raw, str):
+            return "", {}, "'context' 는 문자열이어야 합니다.", "bad_context"
+        attach = data.get("attach_context")
+        if attach is None:
+            attach = default_attach
+        if raw.strip():
+            if len(raw) > MAX_CONTEXT_CHARS:
+                return "", {}, f"참고 자료는 {MAX_CONTEXT_CHARS:,}자 이하여야 합니다.", "context_too_long"
+            return raw, {"digest": hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16],
+                         "total_chars": len(raw), "sources": []}, "", ""
+        if not attach:
+            return "", {}, "", ""
+        collected = collect_project_context(project, refresh=bool(data.get("refresh_context")))
+        if collected["total_chars"] == 0:
+            return "", collected, "", ""
+        return collected["text"], collected, "", ""
 
     def _handle_run(self) -> None:
         data = self._read_json()
@@ -1007,12 +1640,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if len(topic) > MAX_TOPIC_CHARS:
             self._bad_request("topic_too_long", f"안건은 {MAX_TOPIC_CHARS:,}자 이하여야 합니다.")
             return
-        context = data.get("context") or ""
-        if not isinstance(context, str):
-            self._bad_request("bad_context", "'context' 는 문자열이어야 합니다.")
+        project, err = self._resolve_project(data)
+        if err:
+            self._bad_request("bad_project", err)
             return
-        if len(context) > MAX_CONTEXT_CHARS:
-            self._bad_request("context_too_long", f"참고 자료는 {MAX_CONTEXT_CHARS:,}자 이하여야 합니다.")
+        assert project is not None
+        context, meta, err, code = self._prepare_context(data, project, default_attach=True)
+        if err:
+            self._bad_request(code or "bad_context", err)
             return
         agents, err = validate_agents(data.get("agents"))
         if err:
@@ -1022,14 +1657,15 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if err:
             self._bad_request("bad_timeout", err)
             return
-        prompt = build_council_prompt(topic, context)
+        prompt = build_council_prompt(topic, context, role=project.get("role", ""),
+                                      project=project["label"])
         if len(prompt) > MAX_PROMPT_CHARS:
             self._bad_request("prompt_too_long",
                               f"안건+참고 자료가 너무 깁니다({len(prompt):,}자). "
                               f"합쳐서 {MAX_PROMPT_CHARS:,}자 이하로 줄여 주세요.")
             return
         self._start_job("run", topic.strip(), agents, timeout,
-                        {key: prompt for key in agents}, "external")
+                        {key: prompt for key in agents}, "external", project, meta)
 
     def _handle_exec(self) -> None:
         data = self._read_json()
@@ -1072,6 +1708,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if len(topic) > MAX_TOPIC_CHARS:
             self._bad_request("topic_too_long", f"안건은 {MAX_TOPIC_CHARS:,}자 이하여야 합니다.")
             return
+        project, err = self._resolve_project(data)
+        if err:
+            self._bad_request("bad_project", err)
+            return
+        assert project is not None
+        # /run 과 같은 검증·같은 자료 수집 함수를 쓴다(예전에는 context 가 문자열이 아니면 조용히 버렸다).
+        context, meta, err, code = self._prepare_context(data, project, default_attach=True)
+        if err:
+            self._bad_request(code or "bad_context", err)
+            return
         agents, err = validate_agents(data.get("agents"))
         if err:
             self._bad_request("bad_agents", err)
@@ -1080,34 +1726,152 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if err:
             self._bad_request("bad_timeout", err)
             return
-        context = data.get("context") or ""
-        if not isinstance(context, str):
-            context = ""
-        prompt = build_council_prompt(topic, context)
+        prompt = build_council_prompt(topic, context, role=project.get("role", ""),
+                                      project=project["label"])
+        if len(prompt) > MAX_PROMPT_CHARS:
+            self._bad_request("prompt_too_long",
+                              f"안건+참고 자료가 너무 깁니다({len(prompt):,}자). "
+                              f"합쳐서 {MAX_PROMPT_CHARS:,}자 이하로 줄여 주세요.")
+            return
         self._start_job("local-run", topic.strip(), agents, timeout,
-                        {key: prompt for key in agents}, "local-ui")
+                        {key: prompt for key in agents}, "local-ui", project, meta)
 
     def _handle_inbox_post(self) -> None:
-        if not self._is_local_request() and not self._bearer_ok():
+        local = self._is_local_request()
+        if not local and not self._bearer_ok():
             self.close_connection = True
             self._send_json(HTTPStatus.FORBIDDEN,
                             {"ok": False, "error": "local_only",
                              "detail": "메모 남기기는 PC 화면에서만 됩니다."})
             return
-        data = self._read_json()
-        if data is None:
+        ctype = (self.headers.get("Content-Type") or "").lower()
+        raw_images: List[Any] = []
+        if ctype.startswith("multipart/form-data"):
+            form = self._read_multipart()
+            if form is None:
+                return
+            text = form.get("text") or form.get("message") or ""
+            for part in form.get("_files", []):
+                raw_images.append({"data": base64.b64encode(part["data"]).decode("ascii"),
+                                   "name": part.get("name", ""), "mime": part.get("mime", "")})
+        else:
+            data = self._read_json(max_bytes=MAX_INBOX_BODY_BYTES)
+            if data is None:
+                return
+            text = data.get("text") or data.get("message") or ""
+            raw_images = data.get("images") or []
+            if raw_images and not isinstance(raw_images, list):
+                self._bad_request("bad_images", "'images' 는 배열이어야 합니다.")
+                return
+        if not isinstance(text, str):
+            self._bad_request("text_required", "메모 내용은 문자열이어야 합니다.")
             return
-        text = data.get("text") or data.get("message")
-        if not isinstance(text, str) or not text.strip():
-            self._bad_request("text_required", "남길 메모 내용을 적어 주세요.")
+        if not text.strip() and not raw_images:
+            self._bad_request("text_required", "남길 메모 내용(또는 이미지)을 적어 주세요.")
             return
         if len(text) > 8000:
             self._bad_request("text_too_long", "메모는 8,000자 이하여야 합니다.")
             return
-        message = self.server.add_inbox(text.strip())
+        if len(raw_images) > MAX_IMAGES_PER_MESSAGE:
+            self._bad_request("too_many_images",
+                              f"이미지는 한 번에 {MAX_IMAGES_PER_MESSAGE}장까지 붙일 수 있습니다.")
+            return
+        images: List[Dict[str, Any]] = []
+        for item in raw_images:
+            if not isinstance(item, dict):
+                self._bad_request("bad_images", "'images' 안에는 {data,name} 객체만 넣을 수 있습니다.")
+                return
+            decoded, err = decode_image_payload(item)
+            if err or not decoded:
+                self._bad_request("bad_image", err or "이미지를 읽지 못했습니다.")
+                return
+            images.append(decoded)
+        message = self.server.add_inbox(text.strip(), images)
         self._send_json(HTTPStatus.CREATED, {"ok": True, "message": message,
-                                             "pending": sum(
-                                                 1 for m in self.server.list_inbox(True))})
+                                             "pending": self.server.inbox_stats()["pending"]})
+
+    # -- 프로젝트 ---------------------------------------------------------
+    def _handle_project_register(self) -> None:
+        if not self._is_local_request():
+            self.close_connection = True
+            self._send_json(HTTPStatus.FORBIDDEN,
+                            {"ok": False, "error": "local_only",
+                             "detail": "프로젝트 등록은 PC 화면(127.0.0.1/localhost)에서만 됩니다."})
+            return
+        data = self._read_json()
+        if data is None:
+            return
+        raw_path = data.get("path") or data.get("root") or ""
+        entry, err = self.server.projects.register(
+            str(raw_path),
+            label=str(data.get("label") or ""),
+            role=str(data.get("role") or ""),
+            issue_repo=str(data.get("issue_repo") or ""),
+        )
+        if err or not entry:
+            self._bad_request("project_not_registered", err or "프로젝트를 등록하지 못했습니다.")
+            return
+        self.server.add_timeline("system", f"프로젝트 등록 · {entry['label']}", agent="mungchi")
+        self._send_json(HTTPStatus.CREATED, {
+            "ok": True,
+            "project": {"id": entry["id"], "label": entry["label"], "root": entry["root"],
+                        "role": entry["role"], "issue_repo": entry["issue_repo"],
+                        "is_default": False},
+        })
+
+    def _send_project_context(self, raw_id: str, query: Dict[str, List[str]]) -> None:
+        pid = unquote(raw_id).strip()
+        project = self.server.projects.get(pid)
+        if not project:
+            self._send_json(HTTPStatus.NOT_FOUND,
+                            {"ok": False, "error": "project_not_found", "project_id": pid})
+            return
+        refresh = str((query.get("refresh") or ["0"])[0]).lower() in ("1", "true", "yes")
+        collected = collect_project_context(project, refresh=refresh)
+        full = str((query.get("full") or ["0"])[0]).lower() in ("1", "true", "yes")
+        payload: Dict[str, Any] = {
+            "ok": True,
+            "project_id": project["id"],
+            "label": project["label"],
+            "role": project.get("role", ""),
+            "collected_at": collected["collected_at"],
+            "sources": collected["sources"],
+            "total_chars": collected["total_chars"],
+            "truncated": collected["truncated"],
+            "digest": collected["digest"],
+            "preview": collected["text"][:400],
+            "summary": project_summary(project),
+            "cache_seconds": CONTEXT_CACHE_SECONDS,
+        }
+        if full:
+            payload["text"] = collected["text"]
+        self._send_json(HTTPStatus.OK, payload)
+
+    def _send_inbox_file(self, raw_name: str, query: Dict[str, List[str]]) -> None:
+        name = unquote(raw_name).strip()
+        if not re.fullmatch(r"msg_[0-9a-f]{10}_[1-9][0-9]?\.(png|jpg|webp)", name):
+            self._send_json(HTTPStatus.NOT_FOUND,
+                            {"ok": False, "error": "file_not_found", "name": name})
+            return
+        path = self.server.inbox_dir / name
+        try:
+            data = path.read_bytes()
+        except OSError:
+            self._send_json(HTTPStatus.NOT_FOUND,
+                            {"ok": False, "error": "file_not_found", "name": name})
+            return
+        ctype = IMAGE_EXTS.get(path.suffix.lower(), "application/octet-stream")
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "private, max-age=300")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Disposition", f'inline; filename="{name}"')
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
 
     def _handle_inbox_ack(self) -> None:
         data = self._read_json()
@@ -1126,7 +1890,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 return
         changed = self.server.ack_inbox(None if mark_all else ids)
         self._send_json(HTTPStatus.OK, {"ok": True, "acked": changed,
-                                        "pending": sum(1 for m in self.server.list_inbox(True))})
+                                        "pending": self.server.inbox_stats()["pending"]})
 
     def _handle_reply(self) -> None:
         data = self._read_json()
@@ -1183,6 +1947,11 @@ def print_banner(server: OfficeBridgeServer, host: str, port: int,
         emit("   [!] 없는 CLI: " + ", ".join(missing))
         emit("       터미널에서 한 번 설치·로그인하면 무과금으로 돕니다.")
     emit("")
+    default_project = server.projects.get(None)
+    emit("   프로젝트   : " + (f"{default_project['label']} ({default_project['id']})"
+                              if default_project else "(등록 없음)")
+           + f" · 등록 {len(server.projects.list_public(local=True))}개")
+    emit("")
     emit("   1) cloudflared 터널을 켜면 https://....trycloudflare.com 주소가 뜹니다.")
     emit("   2) 그 주소와 위 토큰을 뭉치 채팅창에 한 번만 붙여넣으면 끝.")
     emit("   3) PC 화면 대시보드: http://localhost:%d" % port)
@@ -1211,6 +1980,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--state-file", default=str(REPO_ROOT / STATE_FILE_NAME),
                         help="받은편지함·답장을 보관할 파일")
     parser.add_argument("--config", help="CLI 프리셋 오버라이드 JSON (council.config.json)")
+    parser.add_argument("--projects-file", default=str(REPO_ROOT / PROJECTS_FILE_NAME),
+                        help="프로젝트 목록 파일(기본 .office_projects.json)")
+    parser.add_argument("--inbox-dir", default=str(REPO_ROOT / INBOX_FILES_DIR_NAME),
+                        help="받은편지함 첨부 이미지 폴더")
+    parser.add_argument("--no-default-project", action="store_true",
+                        help="이 저장소 자동 등록을 건너뛴다")
     parser.add_argument("--open", action="store_true", help="시작 후 기본 브라우저로 대시보드를 연다")
     parser.add_argument("--no-minutes", action="store_true",
                         help="회의록을 docs/01-meeting-notes/ 에 자동 저장하지 않는다")
@@ -1233,12 +2008,27 @@ def main(argv: Optional[List[str]] = None) -> int:
     tunnel_file = Path(args.tunnel_file) if args.tunnel_file else None
     state_file = Path(args.state_file) if args.state_file else None
 
+    allowed_roots = []
+    raw_roots = os.environ.get("OFFICE_PROJECT_ROOTS", "").strip()
+    if raw_roots:
+        for piece in raw_roots.split(os.pathsep):
+            piece = piece.strip()
+            if piece:
+                allowed_roots.append(Path(os.path.expanduser(piece)))
+    projects = ProjectRegistry(
+        Path(args.projects_file) if args.projects_file else None,
+        None if args.no_default_project else REPO_ROOT,
+        allowed_roots or None,
+    )
+
     try:
         server = OfficeBridgeServer((args.host, args.port), BridgeHandler,
                                     token=token, presets=presets,
                                     token_file=token_file, tunnel_file=tunnel_file,
                                     state_file=state_file,
-                                    save_minutes_enabled=not args.no_minutes)
+                                    save_minutes_enabled=not args.no_minutes,
+                                    projects=projects,
+                                    inbox_dir=Path(args.inbox_dir) if args.inbox_dir else None)
     except OSError as exc:
         emit()
         emit(f"[!] {args.host}:{args.port} 에 서버를 열지 못했습니다: {exc}")
