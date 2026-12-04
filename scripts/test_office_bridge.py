@@ -13,11 +13,13 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import stat
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -27,6 +29,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 import local_council  # noqa: E402
 import pc_office_server  # noqa: E402
 from office_test_support import assert_private_file, use_fixture_commands
+from pc_office_server import KST
 
 
 class SecretTokenTests(unittest.TestCase):
@@ -138,6 +141,215 @@ class HealthGeminiBinaryTests(unittest.TestCase):
         self.assertTrue(info["installed"])
         self.assertEqual(info["binary"], "gemini")
         self.assertTrue(info["using_fallback"])
+
+
+class StudioStateTests(unittest.TestCase):
+    """V2 2단계 '야간 방송국' — 4상태(idle/running/done/blocked)와 ON AIR 집계."""
+
+    T = datetime(2026, 12, 4, 22, 0, 0, tzinfo=KST)
+
+    @staticmethod
+    def iso(dt: datetime) -> str:
+        return dt.isoformat(timespec="seconds")
+
+    def agent(self, status: str, *, seconds=None, chars: int = 0, error=None) -> dict:
+        return {"status": status, "seconds": seconds, "chars": chars, "error": error}
+
+    def job(self, agents: dict, *, status: str = "running", finished_at=None,
+            timeout: int = 180, job_id: str = "job_t") -> dict:
+        return {"job_id": job_id, "status": status, "agents": agents, "answers": {},
+                "timeout": timeout, "finished_at": finished_at, "elapsed": 12.0}
+
+    def studio(self, job, ts=None) -> dict:
+        return pc_office_server.build_studio(job, now_ts=ts or self.T.timestamp())
+
+    def counts(self, studio: dict) -> tuple:
+        return tuple(studio["counts"][k] for k in pc_office_server.STUDIO_STATES)
+
+    def test_no_job(self) -> None:
+        out = self.studio(None)
+        self.assertEqual(self.counts(out), (4, 0, 0, 0))
+        self.assertFalse(out["on_air"])
+        self.assertIsNone(out["job_id"])
+        self.assertIsNone(out["blocked_line"])
+        self.assertEqual(out["mc_state"], "idle")
+        self.assertEqual(set(out["agents"]), set(pc_office_server.AGENT_ORDER))
+        for entry in out["agents"].values():
+            self.assertEqual(entry["state_label"], "○대기")
+            self.assertIsNone(entry["reason"])
+
+    def test_pending_then_running(self) -> None:
+        pending = self.studio(self.job({"codex": self.agent("pending")}))
+        self.assertEqual(self.counts(pending), (4, 0, 0, 0))
+        self.assertFalse(pending["on_air"])
+        running = self.studio(self.job({"codex": self.agent("running")}))
+        self.assertEqual(self.counts(running), (3, 1, 0, 0))
+        self.assertTrue(running["on_air"])
+        self.assertEqual(running["agents"]["codex"]["state_label"], "▶작업")
+        self.assertIsNone(running["agents"]["claude"]["reason"])
+
+    def test_mixed_live_snapshot(self) -> None:
+        job = self.job({
+            "codex": self.agent("running"),
+            "claude": self.agent("ok", seconds=8.5, chars=230),
+            "gemini": self.agent("timeout", seconds=30),
+            "grok": self.agent("pending"),
+        })
+        out = self.studio(job)
+        self.assertEqual(self.counts(out), (1, 1, 1, 1))
+        self.assertTrue(out["on_air"])
+        self.assertEqual(out["agents"]["claude"]["state"], "done")
+        self.assertEqual(out["agents"]["claude"]["seconds"], 8.5)
+        self.assertEqual(out["agents"]["claude"]["chars"], 230)
+        self.assertEqual(out["agents"]["gemini"]["state"], "blocked")
+        self.assertEqual(out["agents"]["gemini"]["reason"], "시간 초과 · 30s")
+        self.assertEqual(out["blocked_line"], "제미나이 · 시간 초과 · 30s")
+        self.assertEqual(out["mc_state"], "running")
+        labels = {k: v["state_label"] for k, v in out["agents"].items()}
+        self.assertEqual(labels, {"codex": "▶작업", "claude": "✓완료",
+                                  "gemini": "!막힘", "grok": "○대기"})
+
+    def test_blocked_reason(self) -> None:
+        cases = [
+            (self.agent("error", error="모델 응답 파싱 실패\r\n둘째 줄은 버린다"), "모델 응답 파싱 실패"),
+            (self.agent("error", error="가" * 100), "가" * 60),
+            (self.agent("error", error="error"), "응답 없음"),
+            (self.agent("timeout", seconds=0), "시간 초과 · 180s"),
+            (self.agent("timeout"), "시간 초과 · 180s"),
+            (self.agent("timeout", error="boom\nmore"), "boom"),
+        ]
+        for info, expected in cases:
+            with self.subTest(info=info):
+                out = self.studio(self.job({"grok": info}))
+                self.assertEqual(out["agents"]["grok"]["state"], "blocked")
+                self.assertEqual(out["agents"]["grok"]["reason"], expected)
+        # 제한 시간도 초도 없으면 응답 없음
+        out = self.studio(self.job({"grok": self.agent("timeout")}, timeout=0))
+        self.assertEqual(out["agents"]["grok"]["reason"], "응답 없음")
+
+    def test_absent_vs_missing_participant(self) -> None:
+        out = self.studio(self.job({"codex": self.agent("running"), "claude": {}}))
+        self.assertEqual(self.counts(out), (2, 1, 0, 1))
+        self.assertEqual(out["agents"]["claude"]["state"], "blocked")
+        self.assertEqual(out["agents"]["claude"]["reason"], "응답 없음")
+        self.assertEqual(out["agents"]["gemini"]["state"], "idle")
+        self.assertIsNone(out["agents"]["gemini"]["reason"])
+
+    def test_multiple_blocked_console_order(self) -> None:
+        job = self.job({"grok": self.agent("timeout"),
+                        "claude": self.agent("error", error="모델 응답 파싱 실패")},
+                       status="done", finished_at=self.iso(self.T))
+        out = self.studio(job)
+        self.assertEqual(self.counts(out), (2, 0, 0, 2))
+        self.assertFalse(out["on_air"])
+        self.assertEqual(out["mc_state"], "blocked")
+        self.assertEqual(out["blocked_line"], "클로드 · 모델 응답 파싱 실패 · 외 1명")
+
+    def test_done_hold_boundary(self) -> None:
+        job = self.job({"codex": self.agent("ok", seconds=9, chars=120),
+                        "claude": self.agent("error", error="권한 없음")},
+                       status="done", finished_at=self.iso(self.T))
+        before = self.studio(job, ts=(self.T + timedelta(seconds=119.999)).timestamp())
+        self.assertEqual(self.counts(before), (2, 0, 1, 1))
+        self.assertEqual(before["job_id"], "job_t")
+        for offset in (120, 121):
+            out = self.studio(job, ts=(self.T + timedelta(seconds=offset)).timestamp())
+            self.assertEqual(self.counts(out), (4, 0, 0, 0))
+            self.assertEqual(out["job_id"], "job_t")
+            self.assertIsNone(out["blocked_line"])
+            self.assertIsNone(out["agents"]["claude"]["reason"])
+            self.assertIsNone(out["agents"]["codex"]["seconds"])
+            self.assertEqual(out["agents"]["codex"]["chars"], 0)
+
+    def test_new_job_drops_old_results(self) -> None:
+        old = self.job({"codex": self.agent("error", error="옛날 오류")},
+                       status="done", finished_at=self.iso(self.T), job_id="job_a")
+        self.studio(old)
+        fresh = self.job({"gemini": self.agent("pending")}, job_id="job_b")
+        first = self.studio(fresh)
+        second = self.studio(fresh)
+        self.assertEqual(first, second)
+        self.assertEqual(first["job_id"], "job_b")
+        self.assertEqual(self.counts(first), (4, 0, 0, 0))
+        self.assertIsNone(first["agents"]["codex"]["reason"])
+
+    def test_input_job_is_not_mutated(self) -> None:
+        job = self.job({"codex": self.agent("running"),
+                        "claude": self.agent("error", error="권한 없음")})
+        snapshot = copy.deepcopy(job)
+        self.studio(job)
+        self.assertEqual(job, snapshot)
+
+    def test_unknown_status_is_blocked_only_while_running(self) -> None:
+        running = self.studio(self.job({"codex": {"status": None}}))
+        self.assertEqual(running["agents"]["codex"]["state"], "blocked")
+        idle = self.studio(self.job({"codex": {"status": None}}, status="done",
+                                    finished_at=self.iso(self.T)))
+        self.assertEqual(idle["agents"]["codex"]["state"], "idle")
+
+
+class OfficeUiContractTests(unittest.TestCase):
+    """야간 방송국 화면 계약 — 레이어 슬롯과 V1/V2.1 기능이 파일에서 사라지지 않았는지."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = (SCRIPTS_DIR / "pc_office_ui.html").read_text(encoding="utf-8")
+
+    def test_layer_slots_exist(self) -> None:
+        for token in ('id="stage"', 'id="onair"', 'id="status-console"', 'id="sc-list"',
+                      'id="sc-live"', 'id="studio-sign"', 'class="wall"', 'class="floor"'):
+            with self.subTest(token=token):
+                self.assertIn(token, self.html)
+
+    def test_console_binds_four_states(self) -> None:
+        self.assertIn("const SC_LABEL = {idle:'○대기', running:'▶작업', done:'✓완료', blocked:'!막힘'}",
+                      self.html)
+        self.assertIn("function renderStudio(studio)", self.html)
+        self.assertIn("const studio = d.studio || null;", self.html)
+        self.assertIn("studio.mc_state", self.html)
+
+    def test_five_silhouettes_are_separate(self) -> None:
+        start = self.html.index("function charSVG(key)")
+        end = self.html.index("const BOOTH_POS", start)
+        body = self.html[start:end]
+        for key in ("codex", "claude", "gemini", "grok", "mungchi"):
+            with self.subTest(key=key):
+                self.assertIn(f"      {key}: `", body)
+        self.assertIn('class="sil', body)
+
+    def test_v1_v21_features_are_preserved(self) -> None:
+        # 프로젝트 선택 · 참고자료 미리보기 · 이미지 첨부 · 🔄 업데이트 · 토큰 · 회의록/답장 · 채팅
+        for token in ('id="proj-btn"', 'id="proj-list"', 'id="ctx-card"', 'id="attach-input"',
+                      'id="attach-strip"', 'id="self-update"', 'id="token-val"',
+                      'id="copy-minutes"', 'id="chat-log"', 'id="send"', 'id="pane-answers"'):
+            with self.subTest(token=token):
+                self.assertIn(token, self.html)
+        self.assertIn("MAX_ATTACH", self.html)
+
+    def test_reduced_motion_and_live_region(self) -> None:
+        self.assertIn("prefers-reduced-motion:reduce", self.html)
+        self.assertIn('role="status" aria-live="polite"', self.html)
+
+
+class LivePayloadStudioTests(unittest.TestCase):
+    """실서버 /api/live 가 studio 블록을 함께 내려주는지(하위 호환 포함)."""
+
+    def test_live_payload_includes_studio(self) -> None:
+        srv = pc_office_server.OfficeBridgeServer(
+            ("127.0.0.1", 0), None, token="test-token",
+            presets={key: dict(spec) for key, spec in local_council.CLI_PRESETS.items()},
+            token_file=None, tunnel_file=None, state_file=None)
+        try:
+            payload = srv.live_payload()
+        finally:
+            srv.server_close()
+        self.assertIn("studio", payload)
+        studio = payload["studio"]
+        self.assertFalse(studio["on_air"])
+        self.assertEqual(studio["counts"], {"idle": 4, "running": 0, "done": 0, "blocked": 0})
+        self.assertEqual(set(studio["agents"]), set(pc_office_server.AGENT_ORDER))
+        self.assertIn("agents", payload)          # V1/V2.1 경로 유지
+        self.assertIn("done_hold_seconds", payload)
 
 
 if __name__ == "__main__":
