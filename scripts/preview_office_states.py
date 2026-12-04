@@ -33,6 +33,13 @@ PROJECT = {"id": "kdp-coloring-studio", "label": "kdp-coloring-studio",
            "root": "C:/work/kdp-coloring-studio",
            "summary": {"branch": "mungchi/v2-night-studio", "head": "a1b2c3d",
                        "changed_files": 3}}
+# 하단 라이브 티커가 여러 줄을 그리는지 확인하려면 기록이 몇 줄 있어야 한다.
+TIMELINE = [
+    {"ago": 96, "kind": "job", "agent": "mungchi", "text": "4대장에게 지시 — " + TOPIC},
+    {"ago": 64, "kind": "agent", "agent": "codex", "text": "코덱스 작업 시작 · 코드/문서 리뷰"},
+    {"ago": 38, "kind": "reply", "agent": "mungchi", "text": "뭉치: 반장님, 표지 카피 3안 먼저 올렸습니다."},
+    {"ago": 12, "kind": "done", "agent": "grok", "text": "그록 응답 완료 · 52.4s · 283자"},
+]
 
 
 def agent(status: str, *, seconds=None, chars: int = 0, error=None) -> Dict[str, Any]:
@@ -113,8 +120,10 @@ def live_payload(scene: str, now: datetime) -> Dict[str, Any]:
         }],
         "done_hold_seconds": 120,
         "job": job, "agents": agents, "studio": studio,
-        "timeline": [{"at": now.isoformat(timespec="seconds"), "kind": "job",
-                      "agent": "mungchi", "text": "야간 방송국 미리보기 · " + scene}],
+        "timeline": [{"at": (now - timedelta(seconds=item["ago"])).isoformat(timespec="seconds"),
+                      "clock": (now - timedelta(seconds=item["ago"])).strftime("%H:%M:%S"),
+                      "kind": item["kind"], "agent": item["agent"], "text": item["text"]}
+                     for item in TIMELINE],
         "inbox": {"pending": 0, "total": 0, "items": []},
         "replies": [],
     }

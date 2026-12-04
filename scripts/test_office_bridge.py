@@ -330,6 +330,31 @@ class OfficeUiContractTests(unittest.TestCase):
         self.assertIn("prefers-reduced-motion:reduce", self.html)
         self.assertIn('role="status" aria-live="polite"', self.html)
 
+    def test_theme_switcher_and_org_command(self) -> None:
+        """V2 3단계 — 테마 전환 필과 AI 조직도(org-command) 무대 계약."""
+        # 헤더의 테마 전환 필 + localStorage 키
+        for token in ('id="theme-switch"', 'data-theme-target="night-studio"',
+                      'data-theme-target="org-command"', 'mungchi_office_theme'):
+            with self.subTest(token=token):
+                self.assertIn(token, self.html)
+        # 조직도 무대 슬롯 — KPI · 허브 · 노드 · 연결선 · 티커
+        for token in ('id="org-stage"', 'class="og-kpi"', 'id="og-kpis"', 'id="og-links"',
+                      'id="og-hub"', 'id="og-nodes"', 'id="og-mission-fill"',
+                      'id="og-tick-list"', 'id="og-ring-fg"'):
+            with self.subTest(token=token):
+                self.assertIn(token, self.html)
+        # 테마는 #app 의 클래스/data-theme 만 바꾸고, 조직도는 /api/live 값으로만 칠한다.
+        self.assertIn("app.classList.toggle('theme-org', name === 'org-command')", self.html)
+        self.assertIn("localStorage.setItem(THEME_KEY, name)", self.html)
+        self.assertIn("function renderOrg(d)", self.html)
+        self.assertIn("renderOrg(d);", self.html)
+        self.assertIn("const counts = (studio && studio.counts)", self.html)
+        self.assertIn("studio.mc_state", self.html)
+        # 두 테마 모두 같은 폴링·패널·첨부·업데이트를 쓴다(구조는 그대로).
+        for token in ('id="panel"', 'id="chat-log"', 'id="attach-input"', 'id="self-update"'):
+            with self.subTest(token=token):
+                self.assertIn(token, self.html)
+
 
 class LivePayloadStudioTests(unittest.TestCase):
     """실서버 /api/live 가 studio 블록을 함께 내려주는지(하위 호환 포함)."""
