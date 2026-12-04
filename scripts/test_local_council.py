@@ -138,7 +138,23 @@ def read():
 dump(".argv", sys.argv[1:])
 dump(".envs", {key: os.environ.get(key, "unset") for key in (
     "GROK_DISABLE_AUTOUPDATER", "GROK_CLAUDE_SKILLS_ENABLED", "GROK_CLAUDE_HOOKS_ENABLED",
-    "GROK_CURSOR_SKILLS_ENABLED", "GROK_CURSOR_HOOKS_ENABLED")})
+    "GROK_CURSOR_SKILLS_ENABLED", "GROK_CURSOR_HOOKS_ENABLED", "GROK_HOME")})
+
+# 격리 GROK_HOME 검증용 — 프로세스가 받은 홈의 경로·항목·auth.json 내용을 남긴다.
+# (임시 디렉터리는 실행이 끝나면 지워지므로 지금 찍어야 한다)
+home = os.environ.get("GROK_HOME") or ""
+if home and os.path.isdir(home):
+    entries = []
+    for name in sorted(os.listdir(home)):
+        entries.append(name + ("/" if os.path.isdir(os.path.join(home, name)) else ""))
+    auth = ""
+    auth_path = os.path.join(home, "auth.json")
+    if os.path.isfile(auth_path):
+        with open(auth_path, encoding="utf-8", errors="replace") as fh:
+            auth = fh.read()
+    dump(".grokhome", {"path": home, "entries": entries, "auth": auth})
+else:
+    dump(".grokhome", {"path": home, "exists": False})
 
 while True:
     msg = read()
@@ -233,7 +249,7 @@ class FakeCliCase(unittest.TestCase):
     ENV_KEYS = ("GEMINI_CLI_TRUST_WORKSPACE", "GROK_DISABLE_AUTOUPDATER",
                 "GROK_CLAUDE_SKILLS_ENABLED", "GROK_CLAUDE_HOOKS_ENABLED",
                 "GROK_CURSOR_SKILLS_ENABLED", "GROK_CURSOR_HOOKS_ENABLED", "FAKE_LOG",
-                "FAKE_ACP_MODE")
+                "FAKE_ACP_MODE", "GROK_HOME")
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="council-fake-"))
@@ -617,6 +633,128 @@ class GrokAcpStdioTest(FakeCliCase):
         os.environ["FAKE_ACP_MODE"] = "no_text"
         res = self.run_grok()
         self.assertEqual(res["status"], "empty")
+
+
+class GrokIsolatedHomeTest(FakeCliCase):
+    """그록 ACP 는 `auth.json` 만 복사한 임시 GROK_HOME 에서 돈다.
+
+    PC의 `~/.grok` 에는 MCP 서버·플러그인·훅이 깔려 있고, MCP 하나가 인증을 요구하며 죽으면
+    그록이 session/prompt 에서 멈춘다(2026-12-04 PC: AuthRequired → Transport channel closed,
+    242초 타임아웃). 같은 PC에서 훅·MCP·플러그인이 0개인 임시 프로필 + `auth.json` 재사용은
+    2.76초에 답했다. 그래서 회의 실행은 인증 파일만 복사한 격리 홈을 쓴다.
+    """
+
+    PROMPT = "[프로젝트]\nPC 사무실\n\n[안건]\n격리 GROK_HOME 확인"
+    BLOCKED = ("mcp", "mcp.json", "plugins", "hooks", "config.toml", "skills")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.install("grok", FAKE_GROK_ACP)
+        os.environ["FAKE_ACP_MODE"] = "ok"
+        self.work = self.tmp / "work"
+        self.work.mkdir()
+        self.home = self.tmp / "home"
+        self.grok_dir = self.home / ".grok"
+        self.grok_dir.mkdir(parents=True)
+        self.old_home = {key: os.environ.get(key) for key in ("HOME", "USERPROFILE")}
+        os.environ["HOME"] = str(self.home)
+        os.environ["USERPROFILE"] = str(self.home)
+        self.addCleanup(self.restore_home)
+
+    def restore_home(self) -> None:
+        for key, value in self.old_home.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+
+    def write_source_home(self, auth: bool = True) -> None:
+        """실제 PC의 `~/.grok` 처럼 인증 파일 + MCP·플러그인·훅·설정을 둔다."""
+        if auth:
+            (self.grok_dir / "auth.json").write_text('{"token": "cached-token-0won"}',
+                                                    encoding="utf-8")
+        (self.grok_dir / "mcp.json").write_text('{"servers": {"tuesbelle": {}}}', encoding="utf-8")
+        (self.grok_dir / "config.toml").write_text("model = 'grok-4.7'\n", encoding="utf-8")
+        for name in ("mcp", "plugins", "hooks", "skills"):
+            folder = self.grok_dir / name
+            folder.mkdir()
+            (folder / "leftover.txt").write_text(name, encoding="utf-8")
+
+    def run_grok(self) -> dict:
+        return local_council.run_one("grok", local_council.CLI_PRESETS["grok"],
+                                     self.PROMPT, "/tmp/p.md", 30, cwd=self.work)
+
+    def child_home(self) -> dict:
+        raw = self.read_log(".grokhome")
+        self.assertTrue(raw.strip(), "가짜 그록이 GROK_HOME 을 기록하지 않았습니다")
+        return local_council.json.loads(raw)
+
+    def test_auth_json_only_is_copied_into_temp_home(self) -> None:
+        self.write_source_home()
+        res = self.run_grok()
+        self.assertEqual(res["status"], "ok", res["error"])
+        home = self.child_home()
+        self.assertNotEqual(home["path"], str(self.grok_dir), "원본 ~/.grok 을 그대로 쓰면 안 됩니다")
+        self.assertTrue(Path(home["path"]).name.startswith(local_council.ACP_GROK_HOME_PREFIX))
+        self.assertEqual(home["entries"], ["auth.json"],
+                         "격리 홈에는 auth.json 만 있어야 합니다")
+        self.assertEqual(home["auth"], '{"token": "cached-token-0won"}',
+                         "구독 로그인(auth.json) 내용이 그대로 복사돼야 합니다")
+        self.assertEqual(res["grok_home"], {"isolated": True, "reason": "auth_only"})
+
+    def test_mcp_plugins_hooks_config_skills_are_not_copied(self) -> None:
+        self.write_source_home()
+        res = self.run_grok()
+        self.assertEqual(res["status"], "ok", res["error"])
+        entries = self.child_home()["entries"]
+        for blocked in self.BLOCKED:
+            self.assertNotIn(blocked, entries, f"{blocked} 는 격리 홈으로 복사되면 안 됩니다")
+            self.assertNotIn(blocked + "/", entries)
+
+    def test_temp_home_is_deleted_after_success(self) -> None:
+        self.write_source_home()
+        res = self.run_grok()
+        self.assertEqual(res["status"], "ok", res["error"])
+        self.assertFalse(Path(self.child_home()["path"]).exists(),
+                         "회의가 끝나면 임시 GROK_HOME 은 지워져야 합니다")
+
+    def test_temp_home_is_deleted_after_failure(self) -> None:
+        self.write_source_home()
+        os.environ["FAKE_ACP_MODE"] = "no_cached_token"
+        res = self.run_grok()
+        self.assertEqual(res["status"], "error")
+        self.assertFalse(Path(self.child_home()["path"]).exists(),
+                         "실패해도 finally 로 임시 GROK_HOME 을 지워야 합니다")
+
+    def test_user_grok_home_is_respected(self) -> None:
+        custom = self.tmp / "my-grok"
+        custom.mkdir()
+        (custom / "auth.json").write_text("{}", encoding="utf-8")
+        os.environ["GROK_HOME"] = str(custom)
+        res = self.run_grok()
+        self.assertEqual(res["status"], "ok", res["error"])
+        self.assertEqual(self.child_home()["path"], str(custom),
+                         "사용자가 직접 정한 GROK_HOME 은 덮어쓰지 않습니다")
+        self.assertEqual(res.get("grok_home", {}).get("isolated"), False)
+
+    def test_missing_auth_json_falls_back_without_failing(self) -> None:
+        """Windows 자격 증명 관리자처럼 auth.json 이 없어도 실패시키지 않고 예전처럼 돈다."""
+        self.write_source_home(auth=False)
+        res = self.run_grok()
+        self.assertEqual(res["status"], "ok", res["error"])
+        envs = local_council.json.loads(self.read_log(".envs"))
+        self.assertEqual(envs.get("GROK_HOME"), "unset",
+                         "복사할 auth.json 이 없으면 기본 GROK_HOME 으로 진행합니다")
+        self.assertEqual(res.get("grok_home", {}).get("reason"), "no_auth_json")
+
+    def test_source_grok_dir_is_read_only(self) -> None:
+        self.write_source_home()
+        before = {p.relative_to(self.grok_dir): p.read_bytes()
+                  for p in self.grok_dir.rglob("*") if p.is_file()}
+        res = self.run_grok()
+        self.assertEqual(res["status"], "ok", res["error"])
+        after = {p.relative_to(self.grok_dir): p.read_bytes()
+                 for p in self.grok_dir.rglob("*") if p.is_file()}
+        self.assertEqual(before, after, "사용자의 ~/.grok 은 읽기만 해야 합니다")
 
 
 class OtherCliUntouchedTest(unittest.TestCase):

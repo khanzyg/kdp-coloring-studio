@@ -304,6 +304,7 @@ curl -s $BASE/jobs/$JOB -H "Authorization: Bearer $TOKEN" | jq '{status, agents,
 - **그록 헤드리스 보강** — `-p "{prompt}"` 대신 `--prompt-file <임시 UTF-8 파일>`(윈도우 argv 8,191자·줄바꿈 잘림 방지), `--no-auto-update` + `GROK_DISABLE_AUTOUPDATER=1`, `--always-approve`. 미인증·타임아웃 메시지에 `grok login` 안내.
 - **그록 → ACP(agent stdio) 전환** (2026-12-04 후속) — Windows `grok 1.0.100`에서 `-p`·`--prompt-file` 헤드리스가 480초를 넘기고도 0자로 멈춰 `--prompt-file` 방식을 폐기했다. 이제 `grok --no-auto-update agent --always-approve --model grok-4.7 --reasoning-effort high stdio`를 띄우고 stdin/stdout JSON-RPC로 `initialize` → `authenticate(cached_token, headless)` → `session/new(yoloMode)` → `session/prompt`를 진행하며, `session/update`의 `agent_message_chunk`를 이어 붙여 답을 만든다. 프롬프트는 명령줄이 아니라 JSON으로만 가고, 멈추면 `step=…`와 stderr 마지막 줄이 오류에 남는다. 자세한 표는 `docs/03-plans/2026-12-04-mungchi-pc-local-workflow.md`.
 - **그록 ACP 옵션 순서 수정** (2026-12-04 PC 실측) — `--no-auto-update`는 `agent` 하위명령의 플래그가 아니라 루트 플래그라, `agent` 뒤에 두면 `unexpected argument '--no-auto-update' found`(exit code 2)로 즉시 실패한다. `grok --no-auto-update agent …` 순서로 바로잡고, `cached_token` 0원 구독 + `Grok 4.7 (high)`를 유지한 정확한 명령어(`--model grok-4.7 --reasoning-effort high`)를 프리셋에 고정했다.
+- **그록 격리 `GROK_HOME`** (2026-12-04 PC 실측) — `~/.grok` 의 MCP 서버 중 하나가 OAuth 를 요구하며 죽어 `stderr: ERROR worker quit with fatal: Transport channel closed, when AuthRequired("…/mcp")` 로 `session/prompt` 가 242초 타임아웃까지 멈췄다. 같은 PC에서 훅·플러그인·MCP 0개인 임시 프로필에 기존 구독 로그인(`auth.json`)만 재사용하면 `2.76초`에 답이 왔다. 그래서 그록 실행은 `auth.json` 하나만 복사한 임시 `GROK_HOME` 에서 돌린다(`mcp`·`plugins`·`hooks`·`config.toml`·`skills` 는 절대 복사 안 함). 실행이 끝나면 `finally` 로 임시 디렉터리를 지우고, 사용자의 `~/.grok` 은 읽기만 한다. `auth.json` 이 없으면(Windows 자격 증명 관리자 등) 실패시키지 않고 기본 `GROK_HOME` 으로 진행한다. `GROK_HOME` 을 직접 지정한 경우에는 손대지 않는다.
 - `gemini` 프리셋에 `--skip-trust` 추가 — "Gemini CLI is not running in a trusted directory" 로 실행 전 차단되던 문제(2026-12-04 회의에서 제미나이만 실패).
 
 > `--always-approve` 는 그록이 회의 중 도구(명령·파일)를 승인 대기 없이 실행하게 한다는 뜻이다. 회의 폴더가 믿을 수 있는 곳일 때만 쓰는 전제다.
@@ -313,7 +314,7 @@ curl -s $BASE/jobs/$JOB -H "Authorization: Bearer $TOKEN" | jq '{status, agents,
 ### 제미나이·그록을 되살리려면 (PC에서 한 번)
 
 - 제미나이: Antigravity CLI 설치 후 PC 터미널에서 `agy` 를 한 번 실행해 구글 로그인(헤드리스는 캐시된 자격증명 사용). `agy` 가 없으면 예전 `gemini` CLI 로 폴백하고, 그때는 `--skip-trust` + `GEMINI_CLI_TRUST_WORKSPACE=true` 로 신뢰 폴더 문제를 막는다.
-- 그록: PC 터미널에서 `grok login`(0원 구독) → 회의는 `grok --no-auto-update agent --always-approve --model grok-4.7 --reasoning-effort high stdio`(ACP)로 돌고, `init.authMethods`의 `cached_token`으로 인증한다. `--no-auto-update`는 루트 플래그라 `agent` 앞에 와야 한다(뒤에 두면 exit code 2). 실기에서 `--dry-run`·실제 회의 1회로 확인한다.
+- 그록: PC 터미널에서 `grok login`(0원 구독) → 회의는 `grok --no-auto-update agent --always-approve --model grok-4.7 --reasoning-effort high stdio`(ACP)로 돌고, `init.authMethods`의 `cached_token`으로 인증한다. `--no-auto-update`는 루트 플래그라 `agent` 앞에 와야 한다(뒤에 두면 exit code 2). 실기에서 `--dry-run`·실제 회의 1회로 확인한다. 회의는 `~/.grok` 의 `auth.json` 만 복사한 임시 `GROK_HOME` 으로 돌아 MCP·플러그인·훅 간섭을 피한다(`GROK_HOME` 을 직접 지정하면 그 값을 그대로 쓴다).
 - ACP가 처음 나오는 실기(`grok 1.0.100`)에서는 `initialize.authMethods`에 `cached_token`이 있는지가 핵심이다. 없으면 `grok login` 안내가 뜨고, 있으면 과금 API 키 없이 0원으로 답한다.
 
 ---
