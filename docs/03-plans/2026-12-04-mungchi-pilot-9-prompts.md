@@ -4,7 +4,7 @@ agent: mungchi
 topic: 시범 3권 9장(001~003) 생성용 완성 프롬프트
 status: proposed
 sources:
-  - docs/03-plans/2026-12-04-kdp-healing-pilot-3books.md §8-4 프롬프트 템플릿 · §9 장면표
+  - 《성인 힐링 시범 3권 마스터 기획서》 2026-12-04 §8-4 프롬프트 템플릿 · §9 장면표 (핸드오프 산출물, 레포 밖)
   - docs/03-plans/kdp-healing-pilot-scenes-2026-12-04.csv
 ---
 
