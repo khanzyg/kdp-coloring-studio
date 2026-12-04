@@ -120,8 +120,10 @@ python scripts/local_council.py --topic "..." --dry-run
 Windows `grok 1.0.100`에서 `-p`·`--prompt-file` 헤드리스가 480초를 넘기고도 0자로 멈춰서(2026-12-04 확인), 그록은 공식 ACP(Agent Client Protocol) 모드로 바꿨다.
 
 ```
-grok agent --always-approve --no-auto-update stdio
+grok --no-auto-update agent --always-approve --model grok-4.7 --reasoning-effort high stdio
 ```
+
+`--no-auto-update` 는 루트 플래그라 `agent` 앞에 와야 한다. 뒤에 두면 `unexpected argument '--no-auto-update' found`(exit code 2)로 바로 죽는다(PC 실측). 모델·추론 강도는 `--model grok-4.7 --reasoning-effort high` 로 사용자 설정(Grok 4.7 high)을 그대로 명시해 고정한다 — `cached_token` 0원 구독으로 2.7초 만에 붙은 명령어 그대로다(2026-12-04 PC 실측).
 
 `scripts/local_council.py`가 이 프로세스의 stdin/stdout으로 JSON-RPC를 한 줄씩 주고받는다.
 
@@ -137,7 +139,7 @@ grok agent --always-approve --no-auto-update stdio
 - `cached_token`이 없으면(로그인 전) `grok login` 안내가 나온다.
 - 끝나면 stdin을 닫고 프로세스를 정리해 좀비가 남지 않는다.
 
-외부 스킬·훅 스캐너 4종(`GROK_CLAUDE_SKILLS_ENABLED`·`GROK_CLAUDE_HOOKS_ENABLED`·`GROK_CURSOR_SKILLS_ENABLED`·`GROK_CURSOR_HOOKS_ENABLED`)은 회의 실행에서 그대로 `0`이다. 모델·추론 강도(`Grok 4.7 (high)`)는 낮추지 않았다.
+외부 스킬·훅 스캐너 4종(`GROK_CLAUDE_SKILLS_ENABLED`·`GROK_CLAUDE_HOOKS_ENABLED`·`GROK_CURSOR_SKILLS_ENABLED`·`GROK_CURSOR_HOOKS_ENABLED`)은 회의 실행에서 그대로 `0`이다. 모델·추론 강도는 `--model grok-4.7 --reasoning-effort high` 로 명시해 `Grok 4.7 (high)` 를 그대로 유지한다.
 - `[확인]` 가짜 `grok` ACP 서버로 initialize→authenticate→session/new→session/prompt 왕복, 조각 합치기, `cached_token` 없음 안내, 단계별 타임아웃(`step=`+`stderr`)을 테스트로 고정(`scripts/test_local_council.py`).
 - `[확인]` `--dry-run`에 `protocol: ACP JSON-RPC stdio — initialize → authenticate(cached_token) → …` 줄이 보인다.
 - `확인 필요` 실제 PC의 `grok 1.0.100`이 `initialize.authMethods`에 `cached_token`을 내려 주는지 — 첫 실행에서 `--check`가 아니라 실제 회의 1회로 확인한다(안 나오면 로그인 안내가 뜬다).
