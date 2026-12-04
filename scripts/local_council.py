@@ -97,7 +97,8 @@ CLI_PRESETS: dict[str, dict] = {
     },
     "grok": {
         "label": "그록",
-        "cmd": ["grok", "-p", "{prompt}", "--output-format", "plain"],
+        # --output-format plain 은 grok 1.0.100 에서 TUI 로 빠져 멈춘다(hang). -p 만 쓴다.
+        "cmd": ["grok", "-p", "{prompt}"],
         "version": ["--version"],
         "timeout": 900,
     },
