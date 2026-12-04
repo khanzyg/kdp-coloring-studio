@@ -21,6 +21,8 @@
 
 ## 파일명 규칙
 
+협업을 맡은 AI는 회장의 공통 작업 지침에 따라 보고서와 장부를 함께 남긴다. [_work 경로를 지정한 지침](04-decisions/2026-10-23-president-collaboration-records.md)에 따라 작업별 보고서는 저장소 루트의 `_work/reports/`, 결과를 추적할 장부는 `_work/COLLAB_LOG.md`에 둔다. 독자가 보는 검토 자료는 위 표의 `05-reviews/`에서 찾을 수 있다.
+
 ```
 YYYY-MM-DD-<에이전트>-<주제>.md
 ```
