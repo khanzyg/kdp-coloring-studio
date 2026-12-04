@@ -27,6 +27,8 @@ secrets*
 .office_bridge.token
 .office_bridge.tunnel
 .office_bridge_state.json
+.office_projects.json
+.office_inbox_files/
 .office_bridge_server.log
 .office_bridge_tunnel.log
 .office_bridge_bin/

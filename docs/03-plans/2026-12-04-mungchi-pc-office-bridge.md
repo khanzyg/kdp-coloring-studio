@@ -98,7 +98,7 @@ git switch main && git pull
 
 - 대시보드는 `GET /api/live` 를 **1초마다** 폴링한다.
 - 뭉치가 외부에서 `/run` 을 호출하는 순간, PC 화면의 캐릭터들이 **실제로 뛰어가서 일하고** 답변 말풍선을 띄운다.
-- 회의가 끝나면 Web Audio 로 **완료 차임벨**, 작업 중에는 **톡톡 타자음**(🔊 버튼으로 끄기).
+- 소리는 **답변 도착 1음 + 회의 끝 2음**만 낸다(2026-12-04 V2에서 110ms 반복 타자음 폐기 — 같은 소리가 계속 나 시끄럽다는 지적). 🔇 버튼으로 끌 수 있다.
 
 ### 채팅 2모드
 
@@ -131,7 +131,11 @@ git switch main && git pull
 | `POST /api/inbox/ack` | 읽음 처리 (`{"all":true}` 또는 `{"ids":["msg_..."]}`) |
 | `POST /api/mungchi-reply` | PC 채팅창에 뭉치 답장 말풍선 |
 | `POST /api/local-run` | 로컬 UI 전용 즉시 실행 (외부는 토큰 필요) |
-| `POST /api/inbox` | 로컬 UI 전용 메모 저장 |
+| `POST /api/inbox` | 메모 저장 (+ 이미지 첨부: JSON base64 또는 multipart) |
+| `GET /api/inbox/file/<name>` | 첨부 이미지 내려받기 (토큰 또는 로컬) |
+| `GET /api/projects` | 등록된 프로젝트 목록(원격에는 경로 숨김) |
+| `POST /api/projects` | 프로젝트 등록 — **PC 로컬 전용** |
+| `GET /api/projects/<id>/context?dry=1` | 이번 회의에 붙는 자료 미리보기(`full=1` 이면 본문 포함) |
 
 ### 예시 (뭉치가 쓰는 순서)
 
@@ -155,7 +159,9 @@ curl -s $BASE/jobs/$JOB -H "Authorization: Bearer $TOKEN" | jq '{status, agents,
 ```json
 {
   "topic": "검토할 안건 (필수)",
-  "context": "참고 자료 텍스트 (선택)",
+  "context": "참고 자료 텍스트 (선택 — 생략하면 프로젝트 자료를 자동으로 붙인다)",
+  "project_id": "kdp-coloring-studio (선택 — 생략하면 기본 프로젝트)",
+  "attach_context": true,
   "agents": ["codex", "claude", "gemini", "grok"],
   "timeout": 180
 }
@@ -163,6 +169,8 @@ curl -s $BASE/jobs/$JOB -H "Authorization: Bearer $TOKEN" | jq '{status, agents,
 
 - `agents` 생략 시 4명 전부. `"codex,claude"` 같은 문자열도 허용.
 - `timeout` 은 5~900초(기본 180).
+- `context` 를 주지 않고 `attach_context` 가 `true`(기본)이면 서버가 그 프로젝트의 AGENTS.md·최근 커밋·git status·(설정 시) 열린 이슈를 **회의 시작 순간에** 모아 붙인다. 응답의 `context_chars`·`context_digest` 로 몇 자가 붙었는지 확인할 수 있다.
+- `cwd` 와 회의록 저장 폴더는 그 프로젝트의 루트를 따른다.
 - `POST /exec`: `{"agent":"codex","prompt":"...","timeout":120}`
 
 ---
@@ -225,7 +233,54 @@ curl -s $BASE/jobs/$JOB -H "Authorization: Bearer $TOKEN" | jq '{status, agents,
 - `확인 필요` 각 CLI 의 실제 출력 형식·소요 시간(그록 `--output-format plain` 등) — 다르면 `council.config.json` 으로 보정.
 - `확인 필요` Cloudflare 퀵 터널의 실제 지연·100초 타임아웃 동작 — 비동기 큐라 영향은 없지만 실측은 아직.
 
-## 8. 다음 사람이 할 일
+## 8. V2 1단계 — 프로젝트·이미지·버그 10건 (2026-12-04)
+
+4대장 V2 분석(`handoffs/🏢-pc-사무실-v2-리모델링-4대장-회의/v2-리모델링-종합안.md`) 1주차 범위를 반영했다.
+
+### 프로젝트
+
+- `.office_projects.json`(gitignore)에 프로젝트 목록을 둔다. 첫 실행 때 **이 저장소가 기본 프로젝트로 자동 등록**된다.
+- 회의의 **cwd·회의록 저장경로·프롬프트 역할**이 모두 프로젝트를 따른다(예전에는 이 저장소 고정).
+- 등록은 **PC 화면에서만** 된다(`POST /api/projects` 는 로컬 요청만 허용, 터널 요청은 403). 경로는 `resolve(strict=True)` 로 실제 해석한 뒤 폴더인지·중복인지 검사하고, `OFFICE_PROJECT_ROOTS` 를 설정하면 그 아래 경로만 허용한다.
+- 회의 전에 `GET /api/projects/<id>/context?dry=1` 로 **AGENTS.md · 최근 커밋 15개 · git status ·(설정 시) 열린 이슈 20개**를 몇 자 붙일지 미리 보여 준다. 실제 실행도 같은 함수를 쓴다(미리보기 = 실행).
+- 이슈 조회는 5분 캐시, **조회 실패 / 0건을 구분**해 표시한다.
+
+### 이미지 첨부
+
+- 채팅창에서 `📎` 또는 **Ctrl+V**(클립보드 이미지)로 붙이고, 썸네일을 확인한 뒤 보낸다.
+- 서버는 `POST /api/inbox` 로 PNG·JPG·WEBP(한 장 10MB, 6장)를 받아 `.office_inbox_files/`(gitignore)에 저장하고, 메시지에 `images` 목록을 넣는다. 파일 형식은 **매직 바이트로 검사**한다(이름·MIME 불신).
+- 뭉치는 `GET /api/inbox/file/<name>` 으로 내려받는다(토큰 필요, 경로 탈출 차단).
+- 회의 모드에서 이미지를 붙이면 파일만 저장하고, CLI 프롬프트에는 그 **절대 경로**를 `[첨부 이미지]` 로 넣는다.
+
+### 고친 버그 (V1)
+
+| # | 증상 | 수정 |
+| --- | --- |
+| 1 | 1초 폴링마다 답변 `innerHTML` 전체 재작성 → 펼침·스크롤·선택 소실 | 회의(job)당 카드를 한 번만 만들고 상태·본문 `textContent` 만 갱신. 폴링해도 접은 카드는 접힌 채 |
+| 2 | 먼저 끝난 답변 본문이 진행 중엔 안 보임 | 진행 중에도 본문을 즉시 채움(서버 `/api/live` 는 원래 답변을 즉시 포함 — E2E로 고정) |
+| 3 | 종료음이 안 울림 | 같은 회의의 `running→done` 전이에서 1회 재생(110ms 반복 타자음 제거) |
+| 4 | 진행 중 회의가 화면에서 밀림 | `GET /api/live?job_id=` 로 보던 회의 고정 + `#job-select` 최근 회의 목록 |
+| 5 | Ctrl+Enter 중복 접수 | 전송 잠금(`state.sending`) 하나로 버튼·단축키 공통 차단 |
+| 6 | `4대장 연결됨` 하드코딩 | `/health` 의 실제 설치 결과로 `4대장 3/4 온라인 · 그록 없음` 표시 |
+| 7 | 완료 상태 유지 15초 vs 서버 120초 | 서버가 `done_hold_seconds` 를 내려 주고 화면이 그 값을 씀 |
+| 8 | `local-run` 검증 누락 | `/run` 과 같은 검증 함수 공유(비문자열 `context`, 120,000자 초과 → 400) |
+| 9 | 1명 지시도 `4대장 회의`로 표시 | `kind_label`(4대장 회의·PC 즉시 지시·단건 지시) |
+| 10 | 받은편지함 무잠금 순회 | `inbox_stats()` 로 lock 안에서 집계 |
+
+### CLI 패치
+
+- `gemini` 프리셋에 `--skip-trust` 추가 — "Gemini CLI is not running in a trusted directory" 로 실행 전 차단되던 문제(2026-12-04 회의에서 제미나이만 실패).
+- `PROMPT_HEADER` 의 "아마존 KDP 컬러링북 팀" 하드코딩을 **프로젝트별 역할·이름**을 받는 범용 머리말로 교체. 기본 역할은 "이 프로젝트를 함께 만드는 팀의 시니어 검토자".
+- `codex` 는 프롬프트를 **표준입력**(`codex exec -`)으로 보낸다. 윈도우 `cmd /c` 가 긴 프롬프트의 줄바꿈·`&`·`|`·`%` 를 재해석해 잘라 먹던 문제(1,800자 → 82자)를 없앴다. 5,047자 프롬프트가 그대로 전달되는 것을 더미 CLI로 확인.
+
+### 제미나이·그록을 되살리려면 (PC에서 한 번)
+
+- 그록: 로컬 터미널에서 `grok` 을 한 번 대화형으로 실행해 로그인/온보딩을 끝낸다(현재 `grok -p "ping"` 도 무응답).
+- 제미나이는 위 `--skip-trust` 로 해결되지만, PC 실기에서 한 번 `--check` 로 확인하는 것이 좋다.
+
+---
+
+## 9. 다음 사람이 할 일
 
 1. Windows 실기에서 `실행하기_start_office.bat` → winget 설치 → 브라우저 자동 오픈까지 한 번에 되는지 확인(2026-12-04 런처 교체 후 실기 미검증).
 2. 뭉치 쪽에 "이 주소·토큰으로 `/run` 호출" 규칙을 기억시키고, 실제 4대장 회의 1회 왕복 테스트.
