@@ -60,8 +60,11 @@ CLI를 비대화형(headless) 모드로 **동시에** 호출하고, 네 답변�
   `-p` / `--prompt-file` 헤드리스는 Windows `grok 1.0.100` 에서 480초를 넘겨도 0자로 멈췄다.
   그래서 공식 ACP(Agent Client Protocol) 모드로 바꾼다:
 
-      grok agent --always-approve --no-auto-update stdio
+      grok --no-auto-update agent --always-approve --model grok-4.7 \
+           --reasoning-effort high stdio
 
+  `--no-auto-update` 는 루트 플래그라 `agent` 앞에 와야 한다. 뒤에 두면
+  `unexpected argument '--no-auto-update' found`(exit code 2)로 즉시 죽는다(PC 실측).
   자식 프로세스의 stdin/stdout 으로 JSON-RPC 2.0 을 한 줄씩 주고받는다.
     1) initialize  {protocolVersion: 1, clientCapabilities: {fs: {readTextFile, writeTextFile},
                     terminal: true}}
@@ -162,11 +165,15 @@ CLI_PRESETS: dict[str, dict] = {
         #  initialize → authenticate(cached_token, 0원 구독) → session/new → session/prompt
         #  · --always-approve: 도구 승인 대기 없이 진행.
         #  · --no-auto-update + GROK_DISABLE_AUTOUPDATER=1: 회의 중 업데이트 확인 차단.
+        #    --no-auto-update 는 루트 플래그라 반드시 `agent` 앞에 둔다. 뒤에 두면
+        #    `unexpected argument '--no-auto-update' found`(exit code 2)로 즉시 죽는다.
         #  · Claude/Cursor 호환 스킬·훅 스캐너 4종을 0으로 끈다. PC에 400여 개 스킬과
         #    plugin/ecc 훅이 깔려 있어 매 호출마다 그걸 읽다 멈추던 문제의 원인 제거.
         #    (settings/reference 의 "Cursor / Claude compatibility scanners" — 기본값 on)
-        #  · 모델·추론 강도는 건드리지 않는다. -m/--effort 로 Grok 4.7 (high)를 낮추지 않는다.
-        "cmd": ["grok", "agent", "--always-approve", "--no-auto-update", "stdio"],
+        #  · 모델·추론 강도는 사용자 설정 그대로(Grok 4.7 high)를 명시해 고정한다 —
+        #    PC 실측에서 cached_token 0원 구독으로 2.7초 만에 붙은 명령어 그대로.
+        "cmd": ["grok", "--no-auto-update", "agent", "--always-approve",
+                "--model", "grok-4.7", "--reasoning-effort", "high", "stdio"],
         "protocol": "acp_stdio",
         "env": {
             "GROK_DISABLE_AUTOUPDATER": "1",
@@ -363,8 +370,8 @@ def auth_hint(binary: str, text: str) -> str:
 
 
 # ------------------------------------------------ 그록 ACP(agent stdio) JSON-RPC
-# `grok agent --always-approve --no-auto-update stdio` 와 stdin/stdout 으로 한 줄씩
-# JSON-RPC 2.0 을 주고받는다. 자식이 보내는 알림(session/update)에서 답변 조각을 모으고,
+# `grok --no-auto-update agent --always-approve --model grok-4.7 --reasoning-effort high stdio`
+# 로 띄우고 stdin/stdout 으로 JSON-RPC 2.0 을 한 줄씩 주고받는다. 자식이 보내는 알림(session/update)에서 답변 조각을 모으고,
 # 우리 요청(initialize·authenticate·session/new·session/prompt)의 result 로 단계를 진행한다.
 # 어느 단계에서 멈췄는지(step=…)와 stderr 마지막 줄들을 오류에 남기는 것이 핵심이다.
 

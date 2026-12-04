@@ -17,9 +17,11 @@
        · 둘 다 없으면 'missing' 이고 오류에 두 이름이 다 나온다
 
   2) 그록은 `-p`/`--prompt-file` 대신 공식 ACP(agent stdio) JSON-RPC 로 돌린다
-     (`grok agent --always-approve --no-auto-update stdio`). 가짜 ACP 서버로 다음을 고정한다.
+     (`grok --no-auto-update agent --always-approve --model grok-4.7 --reasoning-effort high
+     stdio`). 가짜 ACP 서버로 다음을 고정한다.
 
-       · argv 는 `agent --always-approve --no-auto-update stdio` 이고 프롬프트는 명령줄에 없다
+       · argv 는 `--no-auto-update agent --always-approve --model grok-4.7 --reasoning-effort
+         high stdio` 이고 프롬프트는 명령줄에 없다 (--no-auto-update 가 agent 앞 = 루트 플래그)
        · initialize(protocolVersion 1·clientCapabilities) → authenticate(cached_token, headless)
          → session/new(yoloMode) → session/prompt(prompt [{type:text, text:원문}])
        · session/update 의 agent_message_chunk 조각을 이어 붙여 최종 답을 만든다
@@ -463,8 +465,9 @@ class GrokAcpStdioTest(FakeCliCase):
     # ---------------------------------------------------------------- 프리셋·argv
     def test_preset_uses_agent_stdio(self) -> None:
         spec = local_council.CLI_PRESETS["grok"]
-        self.assertEqual(spec["cmd"], ["grok", "agent", "--always-approve",
-                                       "--no-auto-update", "stdio"])
+        self.assertEqual(spec["cmd"], ["grok", "--no-auto-update", "agent", "--always-approve",
+                                       "--model", "grok-4.7", "--reasoning-effort", "high",
+                                       "stdio"])
         self.assertEqual(spec.get("protocol"), local_council.ACP_STDIO)
         for gone in ("--prompt-file", "{prompt_file}", "-p", "{prompt}", "--output-format"):
             self.assertNotIn(gone, spec["cmd"], f"폐기된 실행 방식이 남아 있습니다: {gone}")
@@ -472,20 +475,31 @@ class GrokAcpStdioTest(FakeCliCase):
         for key in self.SCANNER_VARS:
             self.assertEqual(spec["env"].get(key), "0", f"{key}=0 이 프리셋에 있어야 합니다")
 
+    def test_no_auto_update_precedes_agent(self) -> None:
+        """`--no-auto-update` 는 루트 플래그다. `agent` 뒤에 오면 exit code 2 로 죽는다(PC 실측)."""
+        cmd = local_council.CLI_PRESETS["grok"]["cmd"]
+        self.assertIn("--no-auto-update", cmd)
+        self.assertLess(cmd.index("--no-auto-update"), cmd.index("agent"),
+                        "--no-auto-update 는 agent 하위명령 앞에 와야 합니다")
+        self.assertEqual(cmd[-1], "stdio")
+
     def test_resolve_argv_keeps_prompt_off_command_line(self) -> None:
         argv_close = local_council.resolve_argv(local_council.CLI_PRESETS["grok"],
                                                 self.PROMPT, "/tmp/p.md", self.work)
         self.assertTrue(argv_close[0].endswith("grok"))
-        self.assertEqual(argv_close[1:], ["agent", "--always-approve",
-                                         "--no-auto-update", "stdio"])
+        self.assertEqual(argv_close[1:], ["--no-auto-update", "agent", "--always-approve",
+                                         "--model", "grok-4.7", "--reasoning-effort", "high",
+                                         "stdio"])
         self.assertNotIn(self.PROMPT, " ".join(argv_close))
 
-    def test_model_and_effort_untouched(self) -> None:
-        spec = local_council.CLI_PRESETS["grok"]
-        for flag in ("-m", "--model", "--effort", "--reasoning-effort"):
-            self.assertNotIn(flag, spec["cmd"], "Grok 4.7 (high) 를 낮추는 플래그는 넣지 않는다")
-        self.assertNotIn("GROK_DEFAULT_MODEL", spec["env"],
-                         "모델은 사용자 설정(4.7 high)을 그대로 둔다")
+    def test_model_and_effort_pin_grok_4_7_high(self) -> None:
+        """모델·추론 강도는 사용자 설정(Grok 4.7 high)을 낮추지 않고 그대로 못박는다."""
+        cmd = local_council.CLI_PRESETS["grok"]["cmd"]
+        for flag, want in (("--model", "grok-4.7"), ("--reasoning-effort", "high")):
+            self.assertIn(flag, cmd, f"{flag} 가 프리셋에 있어야 합니다")
+            self.assertEqual(cmd[cmd.index(flag) + 1], want)
+        self.assertNotIn("GROK_DEFAULT_MODEL", local_council.CLI_PRESETS["grok"]["env"],
+                         "모델은 명령줄(--model)로만 지정한다")
 
     # ---------------------------------------------------------------- 정상 왕복
     def test_round_trip_accumulates_chunks(self) -> None:
@@ -530,7 +544,9 @@ class GrokAcpStdioTest(FakeCliCase):
         self.assertEqual(envs.get("GROK_DISABLE_AUTOUPDATER"), "1")
         for key in self.SCANNER_VARS:
             self.assertEqual(envs.get(key), "0", f"{key}=0 이 실행 환경에 전달돼야 합니다")
-        self.assertEqual(local_council.json.loads(self.read_log(".argv"))[0], "agent")
+        argv = local_council.json.loads(self.read_log(".argv"))
+        self.assertEqual(argv[:2], ["--no-auto-update", "agent"],
+                         "루트 플래그(--no-auto-update)가 agent 앞에 와야 한다")
 
     def test_user_env_value_wins_for_scanners(self) -> None:
         os.environ["GROK_CLAUDE_SKILLS_ENABLED"] = "1"
