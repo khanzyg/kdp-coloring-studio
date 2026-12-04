@@ -58,6 +58,13 @@ CLI를 비대화형(headless) 모드로 **동시에** 호출하고, 네 답변�
   `--no-auto-update` + `GROK_DISABLE_AUTOUPDATER=1` 로 업데이트 확인을 끄고,
   `--always-approve` 로 도구 승인 대기 없이 끝나게 한다.
 
+  회의 실행에서는 외부 스킬·훅 스캔을 끈다. PC에 Claude/Cursor 호환 디렉토리(400여 개 스킬,
+  plugin/ecc 훅 등)가 깔려 있으면 grok 이 매 호출마다 그걸 읽느라 -p 헤드리스가 480초를
+  넘겨도 0자로 멈췄다. 공식 설정 문서(settings/reference)의 스캐너 스위치 4개를 0으로 둔다:
+    GROK_CLAUDE_SKILLS_ENABLED · GROK_CLAUDE_HOOKS_ENABLED ·
+    GROK_CURSOR_SKILLS_ENABLED · GROK_CURSOR_HOOKS_ENABLED
+  모델과 추론 강도는 건드리지 않는다(`-m`·`--effort` 없음) — Grok 4.7 (high) 그대로 돈다.
+
 의존성: 표준 라이브러리만. (외부 패키지 없음)
 """
 
@@ -136,9 +143,19 @@ CLI_PRESETS: dict[str, dict] = {
         #    (기본값이 plain 이다).
         #  · --no-auto-update + GROK_DISABLE_AUTOUPDATER=1: 회의 중 업데이트 확인이 끼어들지 않게.
         #  · --always-approve: 헤드리스에서 도구 승인 대기로 멈추지 않게.
+        #  · Claude/Cursor 호환 스킬·훅 스캐너 4종을 0으로 끈다. PC에 400여 개 스킬과
+        #    plugin/ecc 훅이 깔려 있어 매 호출마다 그걸 읽다 0자로 멈추던 문제의 원인 제거.
+        #    (settings/reference 의 "Cursor / Claude compatibility scanners" — 기본값 on)
+        #  · 모델·추론 강도는 건드리지 않는다. -m/--effort 로 Grok 4.7 (high)를 낮추지 않는다.
         "cmd": ["grok", "--prompt-file", "{prompt_file}",
                 "--no-auto-update", "--always-approve"],
-        "env": {"GROK_DISABLE_AUTOUPDATER": "1"},
+        "env": {
+            "GROK_DISABLE_AUTOUPDATER": "1",
+            "GROK_CLAUDE_SKILLS_ENABLED": "0",
+            "GROK_CLAUDE_HOOKS_ENABLED": "0",
+            "GROK_CURSOR_SKILLS_ENABLED": "0",
+            "GROK_CURSOR_HOOKS_ENABLED": "0",
+        },
         "auth_hint": "grok",
         "version": ["--version"],
         "timeout": 900,
