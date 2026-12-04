@@ -34,3 +34,4 @@ secrets*
 .office_bridge_server.log
 .office_bridge_tunnel.log
 .office_bridge_bin/
+/ngrok.exe

@@ -84,6 +84,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
+from office_permissions import restrict_to_owner
 
 SERVICE_NAME = "mungchi-pc-office-bridge"
 SERVICE_VERSION = "2.2.0"
@@ -216,7 +217,7 @@ def write_private_text(path: Path, text: str) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     try:
-        os.chmod(tmp, 0o600)
+        restrict_to_owner(tmp)
     except OSError:
         pass
     os.replace(tmp, path)
@@ -460,7 +461,7 @@ def save_ngrok_config(root: Optional[Path], domain: Any = "", authtoken: Any = N
                 pass
             raise
         try:
-            os.chmod(tmp_path, 0o600)   # mkstemp 는 이미 0600 이지만 윈도우에서도 명시
+            restrict_to_owner(tmp_path)
         except OSError:
             pass
         os.replace(tmp_path, path)

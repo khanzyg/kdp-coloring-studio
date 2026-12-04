@@ -26,6 +26,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import local_council  # noqa: E402
 import pc_office_server  # noqa: E402
+from office_test_support import assert_private_file, use_fixture_commands
 
 
 class SecretTokenTests(unittest.TestCase):
@@ -52,8 +53,7 @@ class SecretTokenTests(unittest.TestCase):
 
     def test_file_is_private(self) -> None:
         pc_office_server.load_or_create_secret(self.path)
-        mode = stat.S_IMODE(os.stat(self.path).st_mode)
-        self.assertEqual(mode, 0o600, oct(mode))
+        assert_private_file(self, self.path)
         self.assertEqual(self.path.read_text(encoding="utf-8").strip(),
                          pc_office_server.load_or_create_secret(self.path)[0])
 
@@ -89,12 +89,12 @@ class GrokPresetTests(unittest.TestCase):
         self.assertEqual((spec.get("env") or {}).get("GROK_DISABLE_AUTOUPDATER"), "1")
 
 
-@unittest.skipIf(os.name == "nt", "더미 실행 파일은 POSIX 스크립트입니다")
 class HealthGeminiBinaryTests(unittest.TestCase):
     """`/health` 의 clis.gemini 가 실제로 쓰는 바이너리(agy/gemini)를 보여 주는지."""
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="mungchi-health-"))
+        use_fixture_commands(self, self.tmp, ("agy", "gemini", "grok", "claude", "codex"))
         self.old_path = os.environ.get("PATH", "")
         os.environ["PATH"] = f"{self.tmp}{os.pathsep}{self.old_path}"
 
@@ -105,7 +105,7 @@ class HealthGeminiBinaryTests(unittest.TestCase):
 
     def fake(self, name: str, version: str) -> None:
         exe = self.tmp / name
-        exe.write_text(f"#!/bin/sh\necho '{version}'\n", encoding="utf-8")
+        exe.write_text(f"#!{sys.executable}\nprint({version!r})\n", encoding="utf-8")
         exe.chmod(exe.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
     def server(self) -> "pc_office_server.OfficeBridgeServer":
