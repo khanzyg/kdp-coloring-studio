@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>뭉치 PC 협업 사무실</title>
+<title>뭉치 야간 방송국 · PC 협업 사무실</title>
 <!--OFFICE_CONFIG-->
 <style>
   :root{
@@ -648,14 +648,231 @@
     100%{opacity:0;transform:translate(var(--sx,0px),var(--sy,-70px)) scale(1.15) rotate(140deg)}}
   @keyframes progSweep{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
   @keyframes confettiTwinkle{0%,100%{opacity:1}50%{opacity:.45}}
+  /* ===================================================================
+     V2 2단계 · 야간 방송국 (NIGHT STUDIO)
+     저채도·저대비 정적 배경 / 공용 ON AIR 램프 / 역할별 실루엣 / 상태 콘솔
+     슬롯: 배경(z1~4) · ON AIR(z30) · 부스·실루엣(z8~20) · 콘솔(z60) · 패널(z70)
+     =================================================================== */
+  :root{
+    --bg-void:#05070c; --wall-top:#0a0f18; --wall-bot:#111827; --wall-trim:#18202e;
+    --panel-tile:#0d1420; --panel-seam:#1a2330;
+    --floor-top:#080c13; --floor-bot:#0b111b; --floor-grid:#141c29;
+    --booth-top:#1b2434; --booth-body:#0f1622; --booth-edge:#28344a;
+    --sil-fill:#131b28;
+    --st-idle:#93a5bd; --st-running:#22d3ee; --st-done:#34d399; --st-blocked:#ff7a6b;
+    --console:#0c1220; --console-line:#26324a;
+  }
+  #app.studio-night{background:var(--bg-void)}
+  .studio-night .window,.studio-night .plantwin,.studio-night .neon,.studio-night .neon-sub,
+  .studio-night .shelf,.studio-night .shelf-tag,.studio-night .polaroids,.studio-night .stringlight,
+  .studio-night .rug,.studio-night .prop,.studio-night .lounge{display:none}
+
+  /* (1) 배경 — 정적 1장: 음향 패널 벽 + 케이블 트레이 + 바닥 */
+  .studio-night .wall{position:absolute;left:0;top:0;width:1440px;height:330px;z-index:1;
+    background:
+      radial-gradient(680px 220px at 34% 12%,rgba(34,211,238,.06),transparent 72%),
+      linear-gradient(180deg,var(--wall-top) 0%,var(--wall-bot) 86%,var(--wall-trim) 100%)}
+  .studio-night .wall::before{content:"";position:absolute;left:0;top:10px;width:1440px;height:14px;z-index:3;
+    background:
+      repeating-linear-gradient(90deg,var(--tray-rail,#243144) 0 4px,transparent 4px 28px),
+      linear-gradient(180deg,#151e2c,#0b1018);
+    border-top:2px solid #243144;border-bottom:1px solid #090d14}
+  .studio-night .wall::after{content:"";position:absolute;left:0;top:300px;width:100%;height:30px;
+    background:linear-gradient(180deg,#243144 0 2px,#0b1018 2px 26px,#090d14 26px);
+    box-shadow:inset 0 6px 10px rgba(0,0,0,.5)}
+  .studio-night .wall-lines{position:absolute;left:0;top:34px;width:1440px;height:266px;z-index:2;opacity:.9;
+    background:
+      repeating-linear-gradient(90deg,var(--panel-seam) 0 1px,transparent 1px 48px),
+      repeating-linear-gradient(0deg,var(--panel-seam) 0 1px,transparent 1px 48px),
+      repeating-linear-gradient(135deg,rgba(255,255,255,.016) 0 2px,transparent 2px 10px);
+    background-color:var(--panel-tile);border-top:1px solid #243144}
+  .studio-night .floor{position:absolute;left:0;top:330px;width:1440px;height:520px;z-index:1;
+    background:linear-gradient(180deg,var(--floor-top) 0%,var(--floor-bot) 62%,var(--bg-void) 100%)}
+  .studio-night .floor-lines{position:absolute;left:-120px;top:330px;width:1700px;height:520px;z-index:2;opacity:.5;
+    background-image:
+      repeating-linear-gradient(90deg,var(--floor-grid) 0 1px,transparent 1px 72px),
+      repeating-linear-gradient(0deg,var(--floor-grid) 0 1px,transparent 1px 58px);
+    transform:perspective(720px) rotateX(54deg);transform-origin:top center}
+  .studio-night #stage::after{content:"";position:absolute;inset:0;z-index:4;pointer-events:none;
+    background:radial-gradient(ellipse 66% 64% at 33% 46%,transparent 46%,rgba(3,5,10,.7) 100%)}
+
+  /* 세트 소품 — 소프트 라이트 바 · 스튜디오 시계 · 케이블 */
+  .night-set{position:absolute;inset:0;z-index:3;pointer-events:none}
+  .night-set .light-bar{position:absolute;left:300px;top:30px;width:430px;height:5px;border-radius:3px;
+    background:linear-gradient(90deg,transparent,#dff6ff 12%,#ffffff 50%,#dff6ff 88%,transparent);
+    box-shadow:0 0 22px rgba(223,246,255,.55),0 0 60px rgba(94,231,255,.18);opacity:.7}
+  .night-set .sconce{position:absolute;top:96px;width:16px;height:38px;border-radius:5px;
+    background:linear-gradient(180deg,#f4d9a8,#8a6a3a);box-shadow:0 0 26px rgba(244,217,168,.28);opacity:.55}
+  .night-set .sconce.l{left:14px}
+  .night-set .sconce.r{left:1006px}
+  .night-set .clock{position:absolute;left:918px;top:74px;padding:6px 10px 5px;border-radius:8px;text-align:right;
+    background:rgba(6,10,18,.88);border:1px solid #243144;color:#9fe9f7;
+    font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;letter-spacing:1.6px;
+    text-shadow:0 0 12px rgba(34,211,238,.55)}
+  .night-set .clock small{display:block;font-size:8px;letter-spacing:2.4px;color:#5e7fa0;text-shadow:none}
+  .night-set .cable{position:absolute;left:0;top:318px;width:1020px;height:12px;
+    background:repeating-linear-gradient(90deg,#1b2433 0 22px,transparent 22px 26px);opacity:.8}
+
+  /* (2) ON AIR 램프 — 작업 중인 사람이 한 명이라도 있으면 점등 */
+  #onair{position:absolute;left:456px;top:20px;width:150px;height:54px;z-index:30;border-radius:12px;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+    background:#12151d;border:1px solid #232733;transition:background .3s,border-color .3s,box-shadow .3s}
+  #onair .lamp{display:flex;align-items:center;gap:7px;font-weight:900;font-size:15px;letter-spacing:2.4px;
+    color:#646e80;transition:color .3s,text-shadow .3s}
+  #onair .lamp i{width:9px;height:9px;border-radius:50%;background:#4a5263;transition:.3s}
+  #onair .onair-sub{font-size:8.5px;letter-spacing:1.6px;color:#4d5769;font-weight:700}
+  #onair.on{background:#2a0e10;border-color:#7d2a26;box-shadow:0 0 0 1px rgba(255,90,90,.18),0 0 34px rgba(255,60,60,.45)}
+  #onair.on .lamp{color:#ff6b6b;text-shadow:0 0 10px rgba(255,90,90,.9),0 0 26px rgba(255,60,60,.55)}
+  #onair.on .lamp i{background:#ff5a5a;box-shadow:0 0 12px #ff5a5a;animation:onAirPulse 1.4s ease-in-out infinite}
+  #onair.on .onair-sub{color:#c8827e}
+  #studio-sign{position:absolute;left:56px;top:56px;z-index:8;pointer-events:none}
+  #studio-sign b{display:block;font-size:22px;letter-spacing:4.5px;font-weight:900;color:#cfeef8;
+    text-shadow:0 0 16px rgba(94,231,255,.35)}
+  #studio-sign small{display:block;margin-top:4px;font-size:9px;letter-spacing:3.4px;color:#5f86a5;font-weight:700}
+
+  /* 부스 — 저채도 다크 데스크 */
+  .studio-night .booth .desk-top{background:linear-gradient(180deg,var(--booth-top),var(--booth-body));
+    border:1px solid var(--booth-edge);box-shadow:0 3px 0 #090d14,0 10px 24px rgba(0,0,0,.55)}
+  .studio-night .booth .desk-front{background:var(--booth-body);box-shadow:none;
+    border:1px solid #1a2331;border-top:0}
+  .studio-night .booth .desk::after{background:#0d1420;box-shadow:6px 6px 14px rgba(0,0,0,.5)}
+  .studio-night .booth::after{background:radial-gradient(ellipse,rgba(0,0,0,.55),transparent 72%)}
+  .studio-night .booth .nameplate{background:rgba(9,14,24,.92);color:#b9cee2;border:1px solid #2b3a51;
+    box-shadow:0 4px 12px rgba(0,0,0,.45)}
+  .studio-night .booth .monitor{top:-62px}
+  .studio-night .booth .screen{border-color:#263348;background:linear-gradient(160deg,#121c2c,#090e17);
+    box-shadow:0 0 18px rgba(107,127,153,.14)}
+  .studio-night .booth .screen .glow{opacity:.2;
+    background:radial-gradient(ellipse at 50% 85%,rgba(107,127,153,.5),transparent 72%)}
+  .studio-night .booth[data-state="running"] .screen .glow{opacity:1;
+    background:radial-gradient(ellipse at 50% 85%,rgba(34,211,238,.85),transparent 72%)}
+  .studio-night .booth[data-state="running"] .desk-top{box-shadow:0 0 26px rgba(34,211,238,.16),0 3px 0 #090d14}
+  .studio-night .booth .lamp{background:#2a3546}
+  .studio-night .booth .lamp::after{background:linear-gradient(180deg,#ffe9a8,#f5cd63);opacity:.28;box-shadow:none}
+  .studio-night .booth[data-state="running"] .lamp::after{opacity:1;box-shadow:0 8px 22px rgba(245,200,90,.5)}
+  .studio-night .booth[data-state="blocked"] .lamp::after{background:linear-gradient(180deg,#ffb4a8,#ff6b5a);
+    opacity:1;box-shadow:0 8px 22px rgba(255,90,80,.5)}
+  .studio-night .booth .mug{border-color:#3a4a63;background:#16202e}
+  .studio-night .booth .steam{opacity:0}
+  .studio-night .booth[data-state="running"] .steam{opacity:.55;animation:steam 1.8s infinite}
+  .studio-night .booth .chair .back{background:linear-gradient(180deg,#26364c,#1a2637)}
+  .studio-night .booth .chair .seat{background:linear-gradient(180deg,#2f4259,#223145)}
+  .studio-night .booth .chair .leg{background:#1d2a3c}
+  .studio-night .booth .cover{position:absolute;left:-104px;top:-6px;width:208px;height:96px;z-index:6;
+    display:flex;align-items:center;justify-content:center;border-radius:10px;
+    background:repeating-linear-gradient(135deg,rgba(8,12,18,.82) 0 8px,rgba(14,20,30,.82) 8px 16px);
+    border:1px dashed #4a4038;color:#c9a27f;font-size:11px;font-weight:800;letter-spacing:1px;
+    opacity:0;transition:opacity .25s}
+  .studio-night .booth.noresp .cover{opacity:1}
+
+  /* (3) 실루엣 — 상태마다 림 컬러·자세가 바뀐다 */
+  .studio-night .char{--rim:var(--st-idle)}
+  .studio-night .sil{fill:var(--sil-fill);stroke:var(--rim);stroke-width:2;
+    stroke-linejoin:round;stroke-linecap:round;transition:stroke .25s,stroke-width .25s}
+  .studio-night .sil-line{fill:none;stroke:var(--rim);stroke-width:3.2;stroke-linecap:round}
+  .studio-night .accent{fill:var(--rim);stroke:none}
+  .studio-night .rim-aura{fill:var(--rim);opacity:.12;filter:blur(14px);
+    transition:opacity .25s,transform .25s}
+  .studio-night .pose{transform-box:fill-box;transform-origin:50% 96%;transition:transform .28s ease}
+  .studio-night .head{transform-box:fill-box;transform-origin:50% 88%;transition:transform .25s ease}
+  .studio-night .char .arm-l{--dir:-1;transform-box:fill-box;transform-origin:80% 18%;transition:transform .25s ease}
+  .studio-night .char .arm-r{--dir:1;transform-box:fill-box;transform-origin:20% 18%;transition:transform .25s ease}
+  .studio-night .beacon{opacity:0;pointer-events:none}
+  .studio-night .beacon circle{fill:var(--st-blocked)}
+  .studio-night .beacon .beacon-ring{fill:none;stroke:#f59e0b;stroke-width:1.6}
+  .studio-night .char[data-state="idle"]{--rim:var(--st-idle)}
+  .studio-night .char[data-state="idle"] .sil{stroke-width:1.5}
+  .studio-night .char[data-state="idle"] .rim-aura{opacity:.1}
+  .studio-night .char[data-state="idle"] .pose{transform:translateY(4px) scaleY(.97)}
+  .studio-night .char[data-state="idle"] .arm-l{transform:rotate(6deg) translateY(2px)}
+  .studio-night .char[data-state="idle"] .arm-r{transform:rotate(-6deg) translateY(2px)}
+  .studio-night .char[data-state="running"]{--rim:var(--st-running)}
+  .studio-night .char[data-state="running"] .sil{stroke-width:2.4}
+  .studio-night .char[data-state="running"] .rim-aura{opacity:.32;transform:translate(10px,-8px)}
+  .studio-night .char[data-state="running"] .pose{transform:translateY(2px) rotate(-3deg)}
+  .studio-night .char[data-state="running"] .arm-l,
+  .studio-night .char[data-state="running"] .arm-r{animation:typeArm .45s ease-in-out infinite alternate}
+  .studio-night .char[data-state="running"] .arm-r{animation-delay:.22s}
+  .studio-night .char[data-state="done"]{--rim:var(--st-done)}
+  .studio-night .char[data-state="done"] .sil{stroke-width:2.5}
+  .studio-night .char[data-state="done"] .rim-aura{opacity:.3;transform:translateY(-6px)}
+  .studio-night .char[data-state="done"] .pose{transform:translateY(-4px)}
+  .studio-night .char[data-state="done"] .arm-r{transform:rotate(-135deg) translateY(-4px)}
+  .studio-night .char[data-state="blocked"]{--rim:var(--st-blocked)}
+  .studio-night .char[data-state="blocked"] .sil{stroke-width:2.4}
+  .studio-night .char[data-state="blocked"] .rim-aura{opacity:.26}
+  .studio-night .char[data-state="blocked"] .pose{transform:translateY(5px)}
+  .studio-night .char[data-state="blocked"] .head{transform:translateY(6px) rotate(11deg)}
+  .studio-night .char[data-state="blocked"] .beacon{opacity:1;animation:beaconBlink 1.1s steps(2,end) infinite}
+  .studio-night .char[data-state="blocked"] .bubble{background:#2a1518;color:#ffd9d4;
+    box-shadow:0 10px 22px rgba(0,0,0,.5),0 0 0 2px rgba(255,122,107,.55)}
+  .studio-night .char[data-state="blocked"] .bubble::after{background:#2a1518}
+  .studio-night .char[data-state="blocked"] .bubble b{color:#ffb0a6}
+  /* 응답 없음 — 자리는 비어 있고 덮개만 남긴다 */
+  .studio-night .char.missing{opacity:.18;filter:saturate(.35)}
+  .studio-night .char.missing .bubble{display:none}
+
+  /* (4) 방송 콘솔 — 4행: 아이콘 · 이름 · 상태 · 경과 · 사유(1줄) */
+  #status-console{position:absolute;left:16px;top:700px;width:950px;height:132px;z-index:60;
+    padding:8px 12px;border-radius:12px;background:var(--console);border:1px solid var(--console-line);
+    box-shadow:0 18px 40px rgba(0,0,0,.5);color:#c9d6e6;box-sizing:border-box}
+  #status-console .sc-head{display:flex;align-items:center;gap:10px;height:20px}
+  #status-console h2{margin:0;font-size:10px;letter-spacing:2.6px;color:#6f8bae;font-weight:800;text-transform:uppercase}
+  #status-console .sc-sum{margin-left:auto;font-size:10.5px;color:#7f9ab8;letter-spacing:.4px;
+    font-variant-numeric:tabular-nums}
+  .sc-list{list-style:none;margin:4px 0 0;padding:0;display:grid;row-gap:2px}
+  .sc-row{display:grid;grid-template-columns:20px 96px 76px 54px minmax(0,1fr);align-items:center;
+    column-gap:10px;height:24px;min-width:0;font-size:12.5px;border-top:1px solid rgba(38,50,74,.55);
+    outline:none}
+  .sc-row:first-child{border-top:0}
+  .sc-row .sc-ic{display:grid;place-items:center;color:#93a5bd}
+  .sc-row .sc-name{display:flex;align-items:center;gap:6px;font-weight:700;color:#dbe7f5;white-space:nowrap}
+  .sc-row .sc-name .sw{width:7px;height:7px;border-radius:2px;flex:0 0 auto;background:var(--sw,#93a5bd)}
+  .sc-row .sc-state{display:flex;align-items:center;gap:5px;font-weight:800;white-space:nowrap;color:var(--st-idle)}
+  .sc-row .sc-elapsed{font-size:11px;color:#7f9ab8;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .sc-row .sc-reason{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#c9d4e4}
+  .sc-row[data-state="running"] .sc-ic,.sc-row[data-state="running"] .sc-state{color:var(--st-running)}
+  .sc-row[data-state="running"] .sc-name .sw{background:var(--st-running);box-shadow:0 0 8px rgba(34,211,238,.8)}
+  .sc-row[data-state="done"] .sc-ic,.sc-row[data-state="done"] .sc-state{color:var(--st-done)}
+  .sc-row[data-state="done"] .sc-name .sw{background:var(--st-done)}
+  .sc-row[data-state="blocked"] .sc-ic,.sc-row[data-state="blocked"] .sc-state,
+  .sc-row[data-state="blocked"] .sc-reason{color:var(--st-blocked)}
+  .sc-row[data-state="blocked"] .sc-name .sw{background:var(--st-blocked);box-shadow:0 0 8px rgba(255,122,107,.7)}
+  .sc-row[data-state="idle"] .sc-name{color:#aebfd2}
+  .sc-row:focus-visible{outline:2px solid #67e8f9;outline-offset:2px;border-radius:4px}
+  #party{position:absolute;inset:0;z-index:25;pointer-events:none;overflow:hidden}
+  #party .spark{position:absolute;font-size:16px;line-height:1;opacity:0;
+    animation:partyPop 1.6s ease-out forwards;animation-delay:var(--d,0s)}
+  @keyframes partyPop{0%{opacity:0;transform:translate(0,0) scale(.6)}
+    18%{opacity:1}100%{opacity:0;transform:translate(var(--sx,0),var(--sy,-90px)) scale(1.15)}}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+    clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+  /* 우측 패널 — 이미 다크. 야간 배경이 비치지 않게 밀도만 올린다(V2.1 구조 유지) */
+  .studio-night #panel{--panel:rgba(10,15,24,.94);border-color:#26324a}
+  .studio-night .pill.live{background:rgba(255,90,90,.16);color:#ff9b9b;border-color:rgba(255,90,90,.45)}
+
+  @keyframes typeArm{0%{transform:rotate(calc(var(--dir)*16deg)) translateY(0)}
+    100%{transform:rotate(calc(var(--dir)*30deg)) translateY(-5px)}}
+  @keyframes beaconBlink{0%{opacity:1}100%{opacity:.22}}
+  @keyframes onAirPulse{0%,100%{opacity:1;box-shadow:0 0 12px #ff5a5a}50%{opacity:.45;box-shadow:0 0 4px #ff5a5a}}
+  @media (prefers-reduced-motion:reduce){
+    .studio-night .char *,.studio-night .booth *,#onair *{animation:none!important;transition:none!important}
+    .studio-night .char[data-state="running"] .arm-l{transform:rotate(-24deg) translateY(-3px)}
+    .studio-night .char[data-state="running"] .arm-r{transform:rotate(24deg) translateY(-3px)}
+    .studio-night .char[data-state="done"] .pose{transform:translateY(-4px)}
+    .studio-night .char[data-state="blocked"] .beacon{opacity:1}
+    #onair.on{border-color:#ff5a5a;box-shadow:0 0 0 2px rgba(255,90,90,.4)}
+  }
+
 </style>
 </head>
 <body>
-<div id="app">
+<div id="app" class="studio-night">
   <div id="topbar">
     <div class="brand">
       <div class="logo">🏢</div>
-      <div><b>뭉치 PC 협업 사무실</b><small>4 AI · PC 구독 무과금 브리지</small></div>
+      <div><b>뭉치 야간 방송국</b><small>NIGHT STUDIO · 4 AI 무과금 브리지</small></div>
     </div>
     <div class="projectbar">
       <button class="proj-chip" id="proj-btn" title="회의를 돌릴 프로젝트 선택">
@@ -690,57 +907,38 @@
   </div>
 
   <div id="stage">
-    <div class="wall">
-      <div class="wall-lines"></div>
-      <div class="window">
-        <div class="sky">
-          <div class="sun"></div>
-          <span class="cloud c1"></span><span class="cloud c2"></span><span class="cloud c3"></span>
-        </div>
-        <div class="mullion"></div><div class="sill"></div>
-      </div>
-      <div class="plantwin">🪴</div>
-      <div class="neon">MUNGCHI OFFICE<small>4 AI · ZERO COST</small></div>
-      <div class="neon-sub">━ PC BRIDGE CONTROL ROOM ━</div>
-      <div class="shelf">
-        <div class="book"></div><div class="book"></div><div class="book"></div><div class="book"></div><div class="book"></div>
-        <div class="vase"></div>
-      </div>
-      <div class="shelf-tag">MEETING NOTES · docs/01</div>
-      <div class="polaroids">
-        <div class="polaroid p1"><div class="ph"></div></div>
-        <div class="polaroid p2"><div class="ph"></div></div>
-        <div class="polaroid p3"><div class="ph"></div></div>
-      </div>
-      <div class="stringlight" id="lights"></div>
-    </div>
+    <div class="wall"><div class="wall-lines"></div></div>
     <div class="floor"></div>
     <div class="floor-lines"></div>
-    <div class="rug"></div>
 
-    <div class="prop copier" style="left:20px;top:700px">
-      <div class="body"><div class="top"></div><div class="tray"></div><div class="led"></div><div class="cup"></div></div>
+    <div class="night-set" aria-hidden="true">
+      <div class="light-bar"></div>
+      <div class="sconce l"></div><div class="sconce r"></div>
+      <div class="clock" id="studio-clock">00:00<small>SEOUL · KST</small></div>
+      <div class="cable"></div>
     </div>
-    <div class="prop coffeebar">
-      <div class="sign">ESPRESSO</div>
-      <div class="machine"></div><div class="steam2"></div>
-      <div class="counter"></div><div class="legs"></div>
-      <div class="cup"></div><div class="cup c2"></div>
+
+    <div id="studio-sign" aria-hidden="true">
+      <b>MUNGCHI NIGHT STUDIO</b><small>4 AI · ZERO COST · 24H</small>
     </div>
-    <div class="prop cooler"><div class="tower"></div><div class="bottle"></div><div class="tap"></div></div>
-    <div class="prop plant"><div class="pot"></div><div class="leaf l1"></div><div class="leaf l2"></div><div class="leaf l3"></div></div>
+
+    <div id="onair" class="off" role="img" aria-label="OFF AIR · 대기 중">
+      <span class="lamp"><i></i><span id="onair-text">OFF AIR</span></span>
+      <span class="onair-sub" id="onair-sub">대기 중 · 실시간 중계</span>
+    </div>
 
     <div class="booths" id="booths"></div>
-
-    <div class="lounge">
-      <div class="table"></div>
-      <div class="laptop l1"></div><div class="laptop l2"></div><div class="papers"></div><div class="cup"></div>
-      <div class="flower">🌷</div>
-      <div class="chair-seat" style="left:-120px;top:64px"></div>
-      <div class="chair-seat" style="left:66px;top:64px"></div>
-    </div>
-
     <div class="chars" id="chars"></div>
+    <div id="party" aria-hidden="true"></div>
+
+    <section id="status-console" aria-labelledby="sc-h">
+      <div class="sc-head">
+        <h2 id="sc-h">방송 콘솔 · ON AIR STATUS</h2>
+        <span class="sc-sum" id="sc-sum">대기 4명</span>
+        <span class="sr-only" id="sc-live" role="status" aria-live="polite" aria-atomic="true"></span>
+      </div>
+      <div class="sc-list" id="sc-list"></div>
+    </section>
   </div>
 
   <aside id="panel">
@@ -868,7 +1066,8 @@
     attachments: [], viewJobId:null, jobs:[],
     seenAnswers:new Set(), prevStatus:{}, lastDoneJob:null,
     sending:false, health:null, healthAt:0, doneHoldMs:120000,
-    answerJob:null, liveFailures:0, tick:0, celebrated:null
+    answerJob:null, liveFailures:0, tick:0, celebrated:null,
+    studioJob:null, scSeen:{}
   };
 
   /* ---------- layout scale ---------- */
@@ -881,7 +1080,7 @@
 
   /* ---------- string lights ---------- */
   (function(){
-    const box = $('#lights');
+    const box = $('#lights'); if(!box) return;
     for(let i=0;i<16;i++){
       const b=document.createElement('span'); b.className='bulb';
       b.style.left=(i*62)+'px'; b.style.top=(12+Math.sin(i*0.9)*10)+'px';
@@ -891,130 +1090,71 @@
 
   /* ---------- characters ---------- */
   function charSVG(key){
-    const m = META[key] || META.mungchi;
-    const fur=m.fur, dark=m.furDark, col=m.color;
-    const isM = key==='mungchi';
-    return `
-    <svg viewBox="0 0 132 166" aria-hidden="true">
-      ${key==='gemini' ? `<defs><clipPath id="tabClipGm"><rect x="93" y="107" width="20" height="14" rx="2"/></clipPath></defs>` : ''}
-      ${key==='grok' ? `<defs><clipPath id="shadeGk"><rect x="36" y="52" width="60" height="20" rx="9"/></clipPath></defs>` : ''}
-      <ellipse class="shadow" cx="66" cy="156" rx="36" ry="7.5" fill="rgba(60,60,90,.16)"/>
-      <g class="breathe">
-        <g class="legs">
-          <rect class="leg leg-l" x="42" y="124" width="20" height="28" rx="10" fill="${dark}"/>
-          <rect class="leg leg-r" x="70" y="124" width="20" height="28" rx="10" fill="${dark}"/>
-        </g>
-        <g class="body">
-          <ellipse cx="66" cy="110" rx="37" ry="31" fill="${fur}"/>
-          <ellipse cx="66" cy="116" rx="24" ry="20" fill="#fff6e6" opacity=".55"/>
-          ${isM ? `<rect x="48" y="94" width="36" height="26" rx="8" fill="#e8f8ff" stroke="#8fd8ff" stroke-width="2"/>
-                   <text x="66" y="113" text-anchor="middle" font-size="15" font-weight="900" fill="#0b7fb8">ㅁ</text>` : ''}
-          ${key==='codex' ? `<path d="M30 108 Q66 86 102 108 L102 132 Q66 144 30 132 Z" fill="${col}" opacity=".92"/>` : ''}
-          ${key==='claude' ? `<path d="M32 112 Q66 92 100 112 L100 128 Q66 140 32 128 Z" fill="${col}" opacity=".9"/>` : ''}
-          ${key==='gemini' ? `<rect x="34" y="106" width="64" height="26" rx="8" fill="#eef2ff" opacity=".85"/>` : ''}
-          ${key==='grok' ? `<path d="M36 112 Q66 96 96 112 L96 126 Q66 138 36 126 Z" fill="#2a1b3d" opacity=".85"/>` : ''}
-        </g>
-        <g class="arms">
-          <rect class="arm arm-l" x="24" y="100" width="15" height="30" rx="7.5" fill="${dark}"
-                style="transform-box:fill-box;transform-origin:top center"/>
-          <rect class="arm arm-r" x="93" y="100" width="15" height="30" rx="7.5" fill="${dark}"
-                style="transform-box:fill-box;transform-origin:top center"/>
-          ${key==='claude' ? `<rect x="98" y="112" width="20" height="22" rx="5" fill="#fff" stroke="#f0c9a0" stroke-width="2"/>
-             <path d="M118 117 q8 3 0 10" fill="none" stroke="#f0c9a0" stroke-width="2"/>` : ''}
-          ${key==='gemini' ? `<rect x="90" y="104" width="26" height="20" rx="4" fill="#33415a"/>
-             <rect x="93" y="107" width="20" height="14" rx="2" fill="#9fd8ff" opacity=".9"/>` : ''}
-        </g>
+    // V2 2단계 — 실루엣만으로 구분되는 5종(비버·토끼·아기새·사막여우·카피바라 MC).
+    // 형태 요소: 비버=평평한 꼬리·앞니 / 토끼=긴 귀 / 아기새=동그란 몸·머리깃·부리 /
+    //            사막여우=큰 삼각 귀·큰 꼬리 / 카피바라=사각 주둥이·헤드셋·붐마이크.
+    const parts = {
+      codex: `
+        <path class="sil tail" d="M88 122C111 118 126 126 125 138C124 148 106 150 86 140Z"/>
+        <path class="sil" d="M38 96C34 114 36 144 48 150H84C96 144 98 114 94 96C88 86 44 86 38 96Z"/>
+        <path class="sil arm-l" d="M38 102C26 106 24 122 32 130C37 132 42 126 42 118Z"/>
+        <path class="sil arm-r" d="M94 102C106 106 108 122 100 130C95 132 90 126 90 118Z"/>
         <g class="head">
-          <ellipse cx="34" cy="40" rx="12" ry="13" fill="${dark}"/>
-          <ellipse cx="98" cy="40" rx="12" ry="13" fill="${dark}"/>
-          <ellipse cx="34" cy="41" rx="7" ry="8" fill="#ffd3c0" opacity=".75"/>
-          <ellipse cx="98" cy="41" rx="7" ry="8" fill="#ffd3c0" opacity=".75"/>
-          <circle cx="66" cy="66" r="37" fill="${fur}"/>
-          <ellipse cx="66" cy="78" rx="22" ry="15" fill="#fff6e6" opacity=".9"/>
-          <ellipse cx="66" cy="72" rx="6.5" ry="5" fill="#7a5a49"/>
-          <path d="M58 80 q8 7 16 0" fill="none" stroke="#8a6a58" stroke-width="2.4" stroke-linecap="round"/>
-          <g class="eyes">
-            <g><ellipse class="eye" cx="51" cy="62" rx="7.4" ry="8.2" fill="#2b2b3d"/>
-               <circle cx="53.4" cy="59.4" r="2.7" fill="#fff"/><circle cx="49.4" cy="65" r="1.3" fill="#fff" opacity=".8"/></g>
-            <g><ellipse class="eye" cx="81" cy="62" rx="7.4" ry="8.2" fill="#2b2b3d"/>
-               <circle cx="83.4" cy="59.4" r="2.7" fill="#fff"/><circle cx="79.4" cy="65" r="1.3" fill="#fff" opacity=".8"/></g>
-          </g>
-          <ellipse cx="34" cy="74" rx="8" ry="5" fill="#ff9db0" opacity=".55"/>
-          <ellipse cx="98" cy="74" rx="8" ry="5" fill="#ff9db0" opacity=".55"/>
-          ${isM ? `<path d="M28 58 q0 -26 38 -26 q38 0 38 26" fill="none" stroke="#0f2b45" stroke-width="6" stroke-linecap="round"/>
-                   <rect x="22" y="52" width="12" height="18" rx="6" fill="#0f2b45"/>
-                   <rect x="98" y="52" width="12" height="18" rx="6" fill="#0f2b45"/>
-                   <path d="M98 70 q10 6 4 18" fill="none" stroke="#0f2b45" stroke-width="3.4" stroke-linecap="round"/>
-                   <circle cx="101" cy="90" r="4" fill="#38bdf8"/>` : ''}
-          ${key==='codex' ? `<path d="M32 52 q34 -34 68 0 q-8 -8 -20 -4 q-14 6 -28 -2 q-12 -4 -20 6 Z" fill="#2dd4a7"/>
-                   <rect x="26" y="48" width="80" height="12" rx="6" fill="#25b895" opacity=".9"/>` : ''}
-          ${key==='claude' ? `<ellipse cx="66" cy="34" rx="34" ry="13" fill="#fb923c" transform="rotate(-7 66 34)"/>
-                   <ellipse cx="66" cy="27" rx="20" ry="9" fill="#fdba74" transform="rotate(-7 66 27)"/>
-                   <circle cx="66" cy="22" r="5" fill="#f97316"/>` : ''}
-          ${key==='gemini' ? `<path d="M96 34 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4 Z" fill="#7c9dff" stroke="#e0e7ff" stroke-width="1.5"/>
-                   <circle cx="36" cy="34" r="6" fill="#ffd166"/>` : ''}
-          ${key==='grok' ? `<rect x="36" y="52" width="60" height="20" rx="9" fill="#1c1030" opacity=".95"/>
-                   <rect x="40" y="56" width="22" height="7" rx="3.5" fill="#c084fc" opacity=".85"/>
-                   <path d="M78 60 l6 -10 4 0 -4 8 6 0 -9 12 2 -10 Z" fill="#c6ff5e"/>` : ''}
-        </g>
-        <g class="props">
-          ${key==='codex' ? `
-            <g class="kbd">
-              <rect x="22" y="115" width="88" height="20" rx="5" fill="#1e2b3f" stroke="#3d5473" stroke-width="2"/>
-              <rect class="key" x="28" y="119" width="8" height="5" rx="1.5" fill="#9fd8ff"/>
-              <rect class="key" x="40" y="119" width="8" height="5" rx="1.5" fill="#9fd8ff"/>
-              <rect class="key" x="52" y="119" width="8" height="5" rx="1.5" fill="#9fd8ff"/>
-              <rect class="key" x="64" y="119" width="8" height="5" rx="1.5" fill="#9fd8ff"/>
-              <rect class="key" x="76" y="119" width="8" height="5" rx="1.5" fill="#9fd8ff"/>
-              <rect class="key" x="88" y="119" width="8" height="5" rx="1.5" fill="#9fd8ff"/>
-              <rect class="key" x="34" y="126" width="8" height="5" rx="1.5" fill="#9fd8ff"/>
-              <rect class="key" x="46" y="126" width="8" height="5" rx="1.5" fill="#9fd8ff"/>
-              <rect class="key" x="58" y="126" width="8" height="5" rx="1.5" fill="#9fd8ff"/>
-              <rect class="key" x="70" y="126" width="8" height="5" rx="1.5" fill="#9fd8ff"/>
-              <rect class="key" x="82" y="126" width="8" height="5" rx="1.5" fill="#9fd8ff"/>
-              <rect class="key" x="94" y="126" width="8" height="5" rx="1.5" fill="#9fd8ff"/>
-            </g>
-            <g class="sipmug">
-              <rect x="97" y="94" width="18" height="16" rx="4" fill="#fff" stroke="#e0c9a8" stroke-width="2"/>
-              <path d="M115 99 q7 3 0 8" fill="none" stroke="#e0c9a8" stroke-width="2"/>
-              <ellipse cx="106" cy="96" rx="8" ry="2.6" fill="#8a5a3a" opacity=".8"/>
-            </g>` : ''}
-          ${key==='claude' ? `
-            <g transform="translate(22,9)"><g class="bulb2">
-              <circle class="halo" r="13" fill="#fff3b0" opacity=".35"/>
-              <path d="M0 -9 a7 7 0 0 1 4.4 12.5 l0 3 h-8.8 l0 -3 A7 7 0 0 1 0 -9 Z" fill="#ffe066" stroke="#f0c33c" stroke-width="1.2"/>
-              <rect x="-3" y="7.4" width="6" height="3" rx="1.5" fill="#d9a72e"/>
-            </g></g>
-            <g class="mugsteam">
-              <path d="M104 100 q6 -7 0 -14" stroke="#ffffff" stroke-width="3" fill="none" stroke-linecap="round" opacity=".6"/>
-              <path d="M112 102 q6 -7 0 -14" stroke="#ffffff" stroke-width="3" fill="none" stroke-linecap="round" opacity=".45"/>
-            </g>` : ''}
-          ${key==='gemini' ? `
-            <g transform="translate(112,16)"><g class="star4">
-              <path d="M0 -9 L3 -2.5 L9.5 0 L3 2.5 L0 9 L-3 2.5 L-9.5 0 L-3 -2.5 Z" fill="#ffffff" opacity=".95"/>
-            </g></g>
-            <rect class="tabglow" x="93" y="107" width="20" height="14" rx="2" fill="#eaf6ff" opacity=".3"/>
-            <g clip-path="url(#tabClipGm)"><rect class="swipe" x="90" y="107" width="5" height="14" rx="2" fill="#ffffff" opacity="0"/></g>` : ''}
-          ${key==='grok' ? `
-            <g clip-path="url(#shadeGk)"><rect class="scan" x="34" y="52" width="9" height="20" fill="#c6ff5e" opacity=".2"/></g>
-            <g class="zap" transform="translate(104,92)">
-              <path d="M0 0 l5 -9 3.5 0 -3 7 5 0 -8 12 1.5 -9 Z" fill="#c6ff5e" stroke="#eaffc4" stroke-width=".8"/>
-            </g>` : ''}
-          ${key==='mungchi' ? `
-            <g class="micwave">
-              <path d="M108 86 q6 -5 0 -11" stroke="#5ee7ff" fill="none" stroke-width="2" stroke-linecap="round" opacity=".8"/>
-              <path d="M115 90 q9 -7 0 -17" stroke="#5ee7ff" fill="none" stroke-width="2" stroke-linecap="round" opacity=".5"/>
-            </g>
-            <circle class="micdot" cx="101" cy="90" r="4" fill="#38bdf8"/>` : ''}
-        </g>
-        <g class="fx">
-          <path class="sweat" d="M104 46 q6 10 0 14 q-6 -4 0 -14" fill="#8fd8ff"/>
-          <g class="spark"><path d="M22 62 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3 Z" fill="#ffe066"/></g>
-          <g class="spark" style="animation-delay:.4s"><path d="M112 78 l2.5 6 6 2.5 -6 2.5 -2.5 6 -2.5 -6 -6 -2.5 6 -2.5 Z" fill="#fff"/></g>
-          <g class="dots" transform="translate(84,8)">
-            <circle cx="0" cy="0" r="4.5" fill="#fff"/><circle cx="14" cy="0" r="4.5" fill="#fff"/><circle cx="28" cy="0" r="4.5" fill="#fff"/>
-          </g>
-        </g>
+          <circle class="sil" cx="43" cy="52" r="7"/><circle class="sil" cx="89" cy="52" r="7"/>
+          <path class="sil" d="M38 66C38 46 94 46 94 66C96 80 86 90 66 90C46 90 36 80 38 66Z"/>
+          <path class="accent" d="M60 84h5v11h-5zM67 84h5v11h-5z"/>
+        </g>`,
+      claude: `
+        <circle class="sil tail" cx="96" cy="136" r="8"/>
+        <path class="sil" d="M42 94C38 112 40 144 50 150H82C92 144 94 112 90 94C84 86 48 86 42 94Z"/>
+        <path class="sil arm-l" d="M42 100C31 106 30 124 37 130C42 132 45 124 46 116Z"/>
+        <path class="sil arm-r" d="M90 100C101 106 102 124 95 130C90 132 87 124 86 116Z"/>
+        <g class="head">
+          <path class="sil" d="M48 55C40 30 42 10 51 10C59 10 60 32 58 55Z"/>
+          <path class="sil" d="M74 55C73 32 76 10 85 11C93 12 93 32 84 55Z"/>
+          <path class="sil" d="M42 69C42 52 90 52 90 69C90 84 79 90 66 90C53 90 42 84 42 69Z"/>
+        </g>`,
+      gemini: `
+        <path class="sil-line" d="M55 140v12m-6 0h12M77 140v12m-6 0h12"/>
+        <path class="sil" d="M32 109C32 82 100 82 100 109C100 136 86 144 66 144C46 144 32 136 32 109Z"/>
+        <path class="sil arm-l" d="M34 98C16 102 14 122 28 128C34 126 36 114 36 106Z"/>
+        <path class="sil arm-r" d="M98 98C116 102 118 122 104 128C98 126 96 114 96 106Z"/>
+        <g class="head">
+          <path class="sil" d="M59 50C54 34 62 24 66 38C70 22 80 28 73 46C79 38 86 44 76 52Z"/>
+          <path class="sil" d="M40 72C40 48 92 48 92 72C92 90 80 94 66 94C52 94 40 90 40 72Z"/>
+          <path class="sil accent" d="M89 67L102 72L89 77Z"/>
+        </g>`,
+      grok: `
+        <path class="sil tail" d="M86 134C112 134 128 112 122 92C116 80 102 88 96 106C92 116 88 122 84 126Z"/>
+        <path class="sil" d="M44 96C40 116 42 144 50 150H82C90 144 92 116 88 96C82 88 50 88 44 96Z"/>
+        <path class="sil arm-l" d="M44 102C33 108 32 124 39 130C44 131 46 123 47 116Z"/>
+        <path class="sil arm-r" d="M88 102C99 108 100 124 93 130C88 131 86 123 85 116Z"/>
+        <g class="head">
+          <path class="sil" d="M46 62L12 22C24 18 46 30 56 50Z"/>
+          <path class="sil" d="M86 62L120 22C108 18 86 30 76 50Z"/>
+          <path class="sil" d="M42 64C44 48 88 48 90 64L78 86L66 91L54 86Z"/>
+        </g>`,
+      mungchi: `
+        <path class="sil" d="M32 94C28 116 32 146 46 151H86C100 146 104 116 100 94C92 84 40 84 32 94Z"/>
+        <path class="sil arm-l" d="M32 100C20 106 20 124 28 131C34 132 37 124 37 116Z"/>
+        <path class="sil arm-r" d="M100 100C112 106 112 124 104 131C98 132 95 124 95 116Z"/>
+        <g class="head">
+          <path class="sil" d="M38 54C34 45 43 42 48 49Z"/><path class="sil" d="M94 54C98 45 89 42 84 49Z"/>
+          <path class="sil" d="M36 62C36 46 96 46 96 62L98 78C98 90 84 93 66 93C48 93 34 90 34 78Z"/>
+          <path class="sil-line" d="M30 62C30 28 102 28 102 62"/>
+          <rect class="sil" x="24" y="54" width="11" height="22" rx="5"/>
+          <rect class="sil" x="97" y="54" width="11" height="22" rx="5"/>
+          <path class="sil-line" d="M102 74Q102 90 82 88"/>
+          <circle class="accent" cx="77" cy="88" r="4.5"/>
+        </g>`
+    };
+    return `
+    <svg viewBox="0 0 132 166" aria-hidden="true" focusable="false">
+      <ellipse class="shadow" cx="66" cy="156" rx="34" ry="7" fill="rgba(0,0,0,.48)"/>
+      <g class="pose">
+        <ellipse class="rim-aura" cx="66" cy="100" rx="44" ry="52"/>
+        ${parts[key] || parts.mungchi}
+        <g class="beacon"><circle cx="66" cy="8" r="5.5"/><circle class="beacon-ring" cx="66" cy="8" r="10"/></g>
       </g>
     </svg>`;
   }
@@ -1023,16 +1163,16 @@
     codex:  {x:172, y:352},
     mungchi:{x:508, y:300},
     gemini: {x:846, y:352},
-    claude: {x:150, y:560},
-    grok:   {x:862, y:560}
+    claude: {x:150, y:540},
+    grok:   {x:862, y:540}
   };
   const DESK_OFFSET = {x:-46, y:118};
   const MEET_POS = {
-    mungchi:{x:508, y:520},
-    codex:  {x:322, y:650},
-    gemini: {x:700, y:650},
-    claude: {x:430, y:742},
-    grok:   {x:588, y:742}
+    mungchi:{x:508, y:470},
+    codex:  {x:322, y:600},
+    gemini: {x:700, y:600},
+    claude: {x:430, y:690},
+    grok:   {x:588, y:690}
   };
 
   function buildBooths(){
@@ -1041,7 +1181,7 @@
       const m = META[key];
       const el = document.createElement('div');
       el.className = 'booth' + (key==='mungchi'?' mc':'');
-      el.dataset.agent = key;
+      el.dataset.agent = key; el.dataset.state = 'idle';
       el.style.left = pos.x+'px'; el.style.top = pos.y+'px';
       el.innerHTML = `
         <div class="desk-shadow"></div>
@@ -1053,7 +1193,8 @@
           <div class="nameplate" style="${key==='mungchi'?'':`color:${m.color};`}">${m.label}</div>
           <div class="mug"></div><div class="steam"></div>
         </div>
-        <div class="chair"><div class="back"></div><div class="seat"></div><div class="leg"></div></div>`;
+        <div class="chair"><div class="back"></div><div class="seat"></div><div class="leg"></div></div>
+        <div class="cover" aria-hidden="true">응답 없음</div>`;
       box.appendChild(el);
     });
   }
@@ -1174,7 +1315,27 @@
   }
   /* 회의 전체 완료 — 라운지 테이블 주변 축하 스파클 */
   function celebrateLounge(job){
-    const lounge=document.querySelector('.lounge'); if(!lounge) return;
+    const lounge=document.querySelector('.lounge');
+    const night=document.querySelector('#party');
+    const host=(lounge && lounge.offsetParent) ? lounge : night;
+    if(!host) return;
+    if(host!==lounge){
+      const okN=Object.values((job&&job.agents)||{}).filter(a=>a.status==='ok').length;
+      const glyphs=['⭐','✨','🎉','💫'];
+      for(let i=0;i<22;i++){
+        const sp=document.createElement('span'); sp.className='spark';
+        sp.textContent=glyphs[i%glyphs.length];
+        sp.style.left=(320+Math.random()*420)+'px';
+        sp.style.top=(300+Math.random()*160)+'px';
+        sp.style.setProperty('--sx',(Math.random()*220-110)+'px');
+        sp.style.setProperty('--sy',(-70-Math.random()*120)+'px');
+        sp.style.setProperty('--d',(Math.random()*.5)+'s');
+        host.appendChild(sp);
+        setTimeout(()=>sp.remove(),2400);
+      }
+      if(okN) toast(`🎉 방송 종료 · ${okN}명 응답`);
+      return;
+    }
     lounge.classList.remove('celebrate'); void lounge.offsetWidth;
     lounge.classList.add('celebrate');
     const okN=Object.values((job&&job.agents)||{}).filter(a=>a.status==='ok').length;
@@ -1364,6 +1525,84 @@
     h.title = all ? '네 CLI 모두 설치되어 있습니다' : '미연결: '+missing.join(', ');
   }
 
+  /* ---------- 야간 방송국: ON AIR 램프 · 상태 콘솔 ---------- */
+  const SC_ICON = {
+    idle: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
+    running: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.6 10.4 6 3 10.4Z" fill="currentColor"/></svg>',
+    done: '<svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><path d="M2 7.2 5.2 10.2 11 3.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    blocked: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1 11 6 6 11 1 6Z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 3.4v3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="6" cy="8.5" r=".9" fill="currentColor"/></svg>'
+  };
+  const SC_LABEL = {idle:'○대기', running:'▶작업', done:'✓완료', blocked:'!막힘'};
+  function clockText(secs){
+    secs = Math.max(0, Math.round(Number(secs)||0));
+    const m = Math.floor(secs/60), ss = secs%60;
+    return String(m).padStart(2,'0')+':'+String(ss).padStart(2,'0');
+  }
+  function buildConsoleRows(){
+    const list = $('#sc-list'); if(!list) return;
+    list.innerHTML = '';
+    AGENT_KEYS.forEach(key=>{
+      const m = META[key] || {label:key, color:'#93a5bd'};
+      const li = document.createElement('li');
+      li.className = 'sc-row'; li.dataset.agent = key; li.dataset.state = 'idle'; li.tabIndex = 0;
+      li.innerHTML = `<span class="sc-ic" aria-hidden="true">${SC_ICON.idle}</span>`
+        + `<span class="sc-name"><i class="sw" style="--sw:${m.color}"></i>${m.label}</span>`
+        + `<span class="sc-state">${SC_LABEL.idle}</span>`
+        + `<span class="sc-elapsed">—</span><span class="sc-reason"></span>`;
+      list.appendChild(li);
+    });
+  }
+  function renderStudio(studio){
+    const on = !!(studio && studio.on_air);
+    const box = $('#onair');
+    if(box){
+      box.classList.toggle('on', on);
+      box.classList.toggle('off', !on);
+      $('#onair-text').textContent = on ? 'ON AIR' : 'OFF AIR';
+      const c = (studio && studio.counts) || {running:0,done:0,blocked:0};
+      $('#onair-sub').textContent = on ? '송출 중 · 실시간 중계'
+        : (c.done === 4 ? '방송 종료 · 4/4' : '대기 중 · 실시간 중계');
+      box.setAttribute('aria-label', on ? 'ON AIR · 송출 중' : 'OFF AIR · 대기 중');
+    }
+    if(!studio) return;
+    const c = studio.counts || {idle:0,running:0,done:0,blocked:0};
+    const sum = $('#sc-sum');
+    if(sum) sum.textContent = on
+      ? `▶작업 ${c.running} · ✓완료 ${c.done} · !막힘 ${c.blocked}`
+      : `대기 ${c.idle} · ✓완료 ${c.done} · !막힘 ${c.blocked}`;
+    const jobElapsed = (state.live && state.live.job) ? state.live.job.elapsed : 0;
+    const changed = [];
+    const seen = state.scSeen || {};
+    AGENT_KEYS.forEach(key=>{
+      const info = (studio.agents || {})[key] || {state:'idle'};
+      const st = ['idle','running','done','blocked'].includes(info.state) ? info.state : 'idle';
+      const li = document.querySelector(`.sc-row[data-agent="${key}"]`); if(!li) return;
+      li.dataset.state = st;
+      const ic = $('.sc-ic', li); if(ic) ic.innerHTML = SC_ICON[st];
+      const lab = $('.sc-state', li); if(lab) lab.textContent = SC_LABEL[st];
+      const el = $('.sc-elapsed', li);
+      if(el) el.textContent = st === 'running' ? clockText(jobElapsed)
+                            : (info.seconds != null ? Math.round(info.seconds)+'s' : '—');
+      const reason = st === 'blocked' ? (info.reason || '응답 없음') : '';
+      const rs = $('.sc-reason', li);
+      if(rs){ rs.textContent = reason; rs.title = reason; }
+      const name = (META[key] || {}).label || key;
+      li.setAttribute('aria-label', `${name} ${SC_LABEL[st]}` + (reason ? ` · ${reason}` : ''));
+      if(seen[key] !== st) changed.push(`${name} ${SC_LABEL[st]}` + (reason ? ` ${reason}` : ''));
+    });
+    state.scSeen = {};
+    AGENT_KEYS.forEach(k=>{ state.scSeen[k] = ((studio.agents||{})[k]||{}).state || 'idle'; });
+    const live = $('#sc-live');
+    if(live && changed.length) live.textContent = changed.join(' · ');
+  }
+  function tickClock(clock){
+    const el = $('#studio-clock');
+    if(!el) return;
+    const t = (clock && /^\d{2}:\d{2}/.test(clock)) ? clock.slice(0,5)
+      : new Date().toLocaleTimeString('ko-KR',{hour12:false,hour:'2-digit',minute:'2-digit'});
+    el.childNodes[0].nodeValue = t;
+  }
+
   function applyLive(d){
     state.live = d;
     state.tick = (state.tick||0) + 1;
@@ -1383,60 +1622,79 @@
     }
     if(!d.tunnel_url) $('#tunnel-url').textContent = '터널 대기 중…';
 
-    // characters
-    const meetingAgents = job && job.status!=='done' ? Object.keys(job.agents) : Object.keys(job?job.agents:{});
+    // characters — V2 2단계: 서버가 계산한 studio 4상태(idle/running/done/blocked)를 우선 읽는다.
+    const studio = d.studio || null;
+    if(studio && studio.job_id && studio.job_id !== state.studioJob){
+      state.studioJob = studio.job_id;   // 재실행 — 이전 완료 연출·사유를 먼저 비운다
+      state.celebrated = null;
+      $$('.char').forEach(el=>{ delete el.dataset.confetti; });
+    }
     const isFresh = job && job.status==='done' && job.finished_at &&
       (Date.now() - new Date(job.finished_at).getTime() < state.doneHoldMs);
     AGENT_KEYS.forEach(key=>{
       const info = (d.agents||{})[key] || {};
       const jinfo = (job && job.agents) ? job.agents[key] : null;
+      const sinfo = (studio && studio.agents) ? studio.agents[key] : null;
       const el = $('#char-'+key); if(!el) return;
-      let st = info.state || 'idle';
-      // 회의가 끝나기 전에도 답이 온 캐릭터는 바로 '완료' 연출(만세 점프 + 폭죽) — 한 명씩 터지는 재미
-      if(jinfo){
+      let st = sinfo ? sinfo.state : (info.state || 'idle');
+      if(!sinfo && jinfo){
+        // 구형 서버(studio 없음) 하위 호환
         const s = jinfo.status;
-        if(s==='pending' || s==='running') st='working';
-        else if(s==='ok' || s==='error' || s==='timeout') st = (job.status==='running' || isFresh) ? 'done' : 'idle';
+        if(s==='pending' || s==='running') st='running';
+        else if(s==='ok') st = (job.status==='running' || isFresh) ? 'done' : 'idle';
+        else if(s==='error' || s==='timeout') st = (job.status==='running' || isFresh) ? 'blocked' : 'idle';
+        else st='idle';
       }
+      if(!['idle','running','done','blocked'].includes(st)) st='idle';
       el.dataset.state = st;
-      const inMeeting = job && (job.status==='running' || isFresh) && jinfo;
-      placeChar(key, !!inMeeting);
+      // 야간 방송국: 각자 자기 부스에서 작업한다(회의석으로 몰려가지 않음)
+      placeChar(key, false);
       if(st==='done' && job && el.dataset.confetti!==job.job_id){
         el.dataset.confetti=job.job_id; confetti(key);
       }
-      const jsecs = (jinfo && jinfo.seconds!=null) ? jinfo.seconds
+      const jsecs = (sinfo && sinfo.seconds!=null) ? sinfo.seconds
+                  : (jinfo && jinfo.seconds!=null) ? jinfo.seconds
                   : (job && job.status==='running' ? Math.round(job.elapsed||0) : null);
-      const jsub = (st==='working' && jinfo && jinfo.status==='pending') ? '' : (jsecs!=null ? jsecs+'s' : '');
-      const text = st==='working' ? workBubble(key, job, jinfo || info, state.tick)
+      const reason = (sinfo && sinfo.state==='blocked') ? (sinfo.reason || '응답 없음') : '';
+      const text = st==='running' ? workBubble(key, job, jinfo || info, state.tick)
                  : st==='done' ? doneBubble(Object.assign({}, info, jinfo||{}))
+                 : st==='blocked' ? ('! ' + reason)
                  : '';
-      setBubble(key, text, (st==='done' || st==='working') ? jsub : '');
+      setBubble(key, text, (st==='done' || st==='running') && jsecs!=null ? jsecs+'s' : '');
+      el.classList.toggle('missing', st==='blocked' && reason==='응답 없음');
       const booth = document.querySelector(`.booth[data-agent="${key}"]`);
-      if(booth) booth.classList.toggle('working', st==='working');
+      if(booth){
+        booth.dataset.state = st;
+        booth.classList.toggle('working', st==='running');
+        booth.classList.toggle('noresp', st==='blocked' && reason==='응답 없음');
+      }
     });
-    // 뭉치 MC states — 현재 몇 명이 응답했는지 실시간 중계
+    // 뭉치 MC — studio.mc_state 를 따르고, 몇 명이 응답했는지 중계한다.
     const mc = $('#char-mungchi');
+    const mcState = studio ? studio.mc_state
+      : (job && job.status==='running' ? 'running' : (isFresh ? 'done' : 'idle'));
     if(mc && job){
       const okN = Object.values(job.agents||{}).filter(a=>a.status==='ok').length;
       const totN = Object.keys(job.agents||{}).length || 4;
-      const secs = Math.round(job.elapsed||0);
-      mc.dataset.state = job.status==='running' ? 'working' : (isFresh?'done':'idle');
-      placeChar('mungchi', job.status==='running' || isFresh);
+      mc.dataset.state = mcState;
+      placeChar('mungchi', false);
       setBubble('mungchi', job.status==='running' ? `🎙️ 현재 ${okN}/${totN}명 응답!`
-                              : (isFresh ? `🎉 ${okN}/${totN} 전원 응답! 회의 끝!` : ''),
-                job.status==='running' ? `${secs}s` : '');
+                              : (isFresh ? `🎉 ${okN}/${totN} 응답 · 방송 종료!` : ''),
+                job.status==='running' ? `${Math.round(job.elapsed||0)}s` : '');
     } else if(mc){
       mc.dataset.state='idle'; placeChar('mungchi',false); setBubble('mungchi','');
     }
     const lounge = document.querySelector('.lounge');
     if(lounge) lounge.classList.toggle('hot', !!(job && job.status==='running'));
 
+    renderStudio(studio);
+    tickClock(d.clock);
     renderJob(job, isFresh);
     renderTimeline(d.timeline||[]);
     renderChat(d);
     renderAnswers(job);
     $('#status-pill').className = 'pill ' + (job && job.status==='running' ? 'live' : (isFresh?'done':''));
-    $('#status-pill').textContent = job && job.status==='running' ? 'MEETING LIVE' : (isFresh?'DONE':'IDLE');
+    $('#status-pill').textContent = job && job.status==='running' ? 'ON AIR' : (isFresh?'DONE':'IDLE');
     // 전체 완료 순간 — 라운지에 축하 스파클
     if(job && job.status==='done' && state.celebrated!==job.job_id){
       state.celebrated=job.job_id; celebrateLounge(job);
@@ -1919,13 +2177,13 @@
     const job=state.live.job;
     if(job && job.status==='running') return;
     const key=AGENT_KEYS[Math.floor(Math.random()*AGENT_KEYS.length)];
-    const el=$('#char-'+key); if(!el || el.classList.contains('show-bubble')) return;
+    const el=$('#char-'+key); if(!el || el.dataset.state!=='idle' || el.classList.contains('show-bubble')) return;
     const lines=IDLE_LINES[key]||['…'];
     setBubble(key, lines[Math.floor(Math.random()*lines.length)]);
     setTimeout(()=>{ if(el && el.dataset.state==='idle') setBubble(key,''); }, 3200);
   }, 7000);
 
-  buildBooths(); buildChars(); wire(); syncChips(); renderAttachments();
+  buildBooths(); buildChars(); buildConsoleRows(); wire(); syncChips(); renderAttachments();
   if(!CFG.local) $('#token-val').textContent='원격 · 숨김';
   else $('#token-val').textContent = (CFG.token||'').slice(0,10)+'…';
   if(CFG.local) $('#self-update').hidden=false;
