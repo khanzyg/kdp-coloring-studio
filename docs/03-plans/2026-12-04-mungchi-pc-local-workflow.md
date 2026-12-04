@@ -26,11 +26,12 @@ sources:
 | Pillow · numpy | `python -c "import PIL, numpy"` | `python -m pip install Pillow numpy` |
 | 코덱스 CLI | `codex --version` | `npm i -g @openai/codex` → 터미널에서 `codex` 한 번 로그인 |
 | 클로드 CLI | `claude --version` | `npm i -g @anthropic-ai/claude-code` → `claude` 로그인 |
-| 제미나이 CLI | `gemini --version` | `npm i -g @google/gemini-cli` → `gemini` 로그인 |
+| 제미나이 CLI | `agy --version` (없으면 `gemini --version`) | Antigravity CLI 설치 → 터미널에서 `agy` 한 번 실행해 구글 로그인 |
 | 그록 CLI | `grok --version` | `npm i -g @xai-official/grok` (macOS/Linux는 `curl -fsSL https://x.ai/cli/install.sh \| bash`) → `grok` 로그인 |
 
 > 네 CLI는 **이미 갖고 있는 구독/로그인**을 그대로 쓴다. 그래서 토큰 과금이 새로 생기지 않는다.
-> 제미나이는 안티그래비티(Antigravity)를 쓰더라도, 그 터미널에 `gemini` CLI가 함께 깔려 있으면 그대로 동작한다.
+> 제미나이는 2026-06-18 부로 개인 계정 `gemini` CLI 지원이 끝나 **Antigravity CLI(`agy`)** 를 쓴다.
+> `agy` 가 있으면 `agy`(스트림 JSON), 없으면 예전 `gemini` 로 자동 폴백한다.
 > 오픈라우터 키도, 이미지 API 키도 이 두 스크립트에는 쓰지 않는다.
 
 ## ① 코드 받기 (한 줄)
@@ -54,11 +55,11 @@ python scripts/local_council.py --check
 ```
 
 ```
-CLI       상태      경로                                            버전
-codex     OK        C:\Users\...\codex.cmd                          codex-cli 0.172.0
-claude    OK        C:\Users\...\claude.cmd                        2.1.310
-gemini    OK        C:\Users\...\gemini.cmd                        0.21.0
-grok      OK        C:\Users\...\grok.exe                          grok 1.0.100
+CLI       상태    바이너리    경로                                        버전
+codex     OK      codex       C:\Users\...\codex.cmd                      codex-cli 0.172.0
+claude    OK      claude      C:\Users\...\claude.cmd                     2.1.310
+gemini    OK      agy         C:\Users\...\agy.exe                        antigravity 1.5.7
+grok      OK      grok        C:\Users\...\grok.exe                       grok 1.0.100
 ```
 
 하나라도 `없음`이면 그 CLI만 설치·로그인하고 다시 `--check`. 네 개 다 `OK`면 다음 단계로.
