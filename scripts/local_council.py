@@ -34,6 +34,8 @@ CLI를 비대화형(headless) 모드로 **동시에** 호출하고, 네 답변�
 
 프리셋 옵션
   "prompt_stdin": true 이면 {prompt} 를 인자로 넣지 않고 표준입력으로 보낸다.
+  "env": {"이름": "값"} 이면 그 CLI 를 실행할 때만 환경변수를 더한다(사용자가 이미
+         정해 둔 값이 있으면 그 값을 그대로 둔다 = setdefault).
   윈도우에서 npm 전역 CLI 는 codex.cmd 같은 셔틀이라 cmd /c 로 감싸는데, cmd 는 긴
   프롬프트의 줄바꿈·&·|·% 를 다시 해석해 프롬프트를 잘라 먹는다. 표준입력으로 보내면
   명령줄 길이 제한(8,191자)과 재해석을 둘 다 피할 수 있다(codex exec - 는 표준입력).
@@ -81,9 +83,15 @@ CLI_PRESETS: dict[str, dict] = {
     },
     "gemini": {
         "label": "제미나이",
-        # --skip-trust: 폴더를 신뢰 폴더로 등록하지 않아도 실행되게 한다
-        # (2026-12-04 실제 오류: "Gemini CLI is not running in a trusted directory")
-        "cmd": ["gemini", "-p", "{prompt}", "--output-format", "text", "--skip-trust"],
+        # exit 55("Gemini CLI is not running in a trusted directory") 를 세 겹으로 막는다.
+        #  1) --skip-trust 를 맨 앞에 둔다. 예전처럼 -p {prompt} 뒤에 두면 윈도우 cmd /c 가
+        #     줄바꿈 들어간 프롬프트를 자르면서 뒤쪽 인자까지 날려 플래그가 사라진다.
+        #  2) 프롬프트를 표준입력으로 보낸다(codex 와 같은 방식) — 명령줄에 프롬프트가 없으니
+        #     cmd /c 재해석·길이 제한·잘림 자체가 일어나지 않고 줄바꿈도 그대로 전달된다.
+        #  3) GEMINI_CLI_TRUST_WORKSPACE=true 를 실행 환경에 기본값으로 넣는다(인자와 무관).
+        "cmd": ["gemini", "--skip-trust", "--output-format", "text"],
+        "prompt_stdin": True,
+        "env": {"GEMINI_CLI_TRUST_WORKSPACE": "true"},
         "version": ["--version"],
         "timeout": 900,
     },
@@ -189,6 +197,20 @@ def resolve_argv(spec: dict, prompt: str, prompt_file: str,
     return argv
 
 
+def preset_env(spec: dict) -> dict[str, str] | None:
+    """프리셋이 요구하는 환경변수를 현재 환경에 얹은 사본(사용자 값은 존중).
+
+    넣을 것이 없으면 None 을 돌려주어 subprocess 가 환경을 그대로 물려받게 한다.
+    """
+    extra = spec.get("env") or {}
+    if not extra:
+        return None
+    env = os.environ.copy()
+    for key, value in extra.items():
+        env.setdefault(str(key), str(value))
+    return env
+
+
 def version_of(spec: dict) -> tuple[str, str]:
     """(경로, 버전문자열) — 없으면 ("", "")."""
     exe = shutil.which(spec["cmd"][0])
@@ -221,7 +243,7 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
     try:
         proc = subprocess.run(argv, input=stdin_text, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=timeout,
-                              cwd=str(work_dir))
+                              cwd=str(work_dir), env=preset_env(spec))
         res["output"] = (proc.stdout or "").strip()
         tail = (proc.stderr or "").strip()
         if proc.returncode != 0:
@@ -288,7 +310,7 @@ def write_minutes(topic: str, results: list[dict], out_dir: Path, slug: str,
         f"topic: {topic.strip()}",
         "status: draft",
         "sources:",
-        "  - PC 로컬 CLI 4종 (codex exec / claude -p / gemini -p / grok -p) — 오픈라우터 과금 0원",
+        "  - PC 로컬 CLI 4종 (codex exec·gemini 는 표준입력 / claude -p / grok -p) — 오픈라우터 과금 0원",
     ]
     for p in files:
         lines.append(f"  - {rel_or_abs(p)}")
@@ -435,6 +457,10 @@ def main(argv: list[str] | None = None) -> int:
             exe = shutil.which(spec["cmd"][0]) or "(없음)"
             print(f"  {key:<7} {spec['cmd'][0]:<7} → {exe}")
             print(f"          {' '.join(spec['cmd'])[:160]}")
+            extra = spec.get("env") or {}
+            if extra:
+                pairs = ", ".join("%s=%s" % (k, v) for k, v in extra.items())
+                print(f"          env: {pairs}")
         print(f"[dry-run] 실제 호출은 하지 않았습니다. 프롬프트 임시 파일: {prompt_file}")
         return 0
 
