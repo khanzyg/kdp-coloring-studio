@@ -62,6 +62,9 @@ ngrok 무료 계정은 고정 도메인 1개를 주기 때문에 뭉치에게 �
    → 주소가 https://myname.ngrok-free.app 로 고정됩니다(배너에 "ngrok 고정 도메인" 표시).
 
 * ngrok 설정이 없거나 ngrok 이 설치돼 있지 않으면 예전처럼 cloudflared 를 씁니다.
+* 휴대폰·PC 브라우저로 ngrok 주소를 직접 열면 무료 플랜 안내 페이지(ERR_NGROK_6024 "Visit")가
+  한 번 뜰 수 있습니다. Visit 을 누르면 그 브라우저에서 7일간 안 뜨고,
+  뭉치의 API 호출(POST /run, GET /jobs 등)에는 영향이 없습니다.
 * cloudflared 가 `invalid UUID length: 0` 으로 죽거나 15초 안에 주소를 못 주면
   기본 ssh 로 localhost.run 폴백을 자동 시도합니다(주소는 https://....lhr.life, 켤 때마다 바뀜).
   ssh 는 -R 80:127.0.0.1:<포트> 로 넘겨 localhost 가 ::1 로 풀려 502 나는 문제를 피합니다.
