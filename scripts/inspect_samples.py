@@ -290,8 +290,10 @@ def inspect(path: Path, level: str) -> dict:
     fringe = dilate_bool((gray <= 60) | (gray >= 245), 2)
     mid = (gray > 60) & (gray < 205) & (chroma <= 24)
     # 205~244 의 옅은 회색이 사각지대였다(리뷰 #4794717302).
+    # 경계값 205 도 포함한다 — 위 mid 조건이 gray < 205 라서 205 가 어느 쪽에도
+    # 안 걸려 '회색 면적 0%'로 빠졌다(리뷰 #issuecomment-7402003469, 덱스 확인).
     # 선 가장자리 안티에일리어싱은 1~2px 띠라서 침식으로 사라지고, 넓게 칠한 면만 남는다.
-    light = (gray > 205) & (gray < 245) & (chroma <= 24)
+    light = (gray >= 205) & (gray < 245) & (chroma <= 24)
     broad_light = dilate_bool(erode_bool(light, 2), 2) & light
     mid_ratio = float(((mid & ~fringe) | broad_light).mean())
     light_gray_ratio = float(broad_light.mean())
