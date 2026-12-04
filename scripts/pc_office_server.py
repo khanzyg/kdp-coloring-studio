@@ -25,6 +25,12 @@ V2 2단계 (2026-12-04)
     파이썬 파일이 바뀌면 재시작 안내, UI HTML 만 바뀌면 새로고침 안내를 준다.
     (런처 scripts/launch_office.py 도 기동 직전에 같은 pull 을 자동으로 한다)
 
+V2 3단계 (2026-12-04)
+  · ngrok 무료 고정 도메인 설정(POST /api/ngrok-config, PC 로컬 전용) — {"domain", "authtoken"}
+    을 저장소 루트 `.office_ngrok.json` (0600, gitignore) 에 저장한다. 토큰은 응답에 돌려주지 않는다.
+    런처가 다음 실행에서 이 파일을 읽어 cloudflared 보다 ngrok 을 먼저 쓴다.
+    (cloudflared 가 `invalid UUID length: 0` 로 죽으면 `ssh -R` localhost.run 으로 자동 폴백)
+
 실행
   python scripts/pc_office_server.py                 # 기본 포트 8765
   python scripts/pc_office_server.py --port 9000 --open
@@ -80,7 +86,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
 
 SERVICE_NAME = "mungchi-pc-office-bridge"
-SERVICE_VERSION = "2.1.0"
+SERVICE_VERSION = "2.2.0"
 
 DEFAULT_PORT = 8765
 DEFAULT_TIMEOUT = 180
@@ -115,6 +121,7 @@ TUNNEL_FILE_NAME = ".office_bridge.tunnel"
 STATE_FILE_NAME = ".office_bridge_state.json"
 PROJECTS_FILE_NAME = ".office_projects.json"
 INBOX_FILES_DIR_NAME = ".office_inbox_files"
+NGROK_FILE_NAME = ".office_ngrok.json"   # ngrok 무료 고정 도메인·authtoken (0600, gitignore)
 
 # 회의 종류를 화면에 그대로 쓴다(1명 지시를 "4대장 회의"로 부르던 문제).
 KIND_LABELS = {"run": "4대장 회의", "local-run": "PC 즉시 지시", "exec": "단건 지시"}
@@ -353,6 +360,125 @@ def self_update(root: Optional[Path] = None) -> Dict[str, Any]:
             _self_update_lock.release()
         except RuntimeError:
             pass
+
+
+# --------------------------------------------------------------------- ngrok 고정 도메인
+
+MAX_NGROK_DOMAIN_CHARS = 253
+MAX_NGROK_TOKEN_CHARS = 512
+NGROK_DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
+
+
+def ngrok_config_path(root: Optional[Path] = None) -> Path:
+    return Path(root or REPO_ROOT) / NGROK_FILE_NAME
+
+
+def normalize_ngrok_domain(raw: Any) -> str:
+    """`https://xxx.ngrok-free.app/` 처럼 통째로 넣어도 호스트만 남긴다. 아니면 빈 문자열."""
+    text = str(raw or "").strip().lower()
+    if not text:
+        return ""
+    if "://" in text:
+        text = text.split("://", 1)[1]
+    text = text.split("/", 1)[0].split("?", 1)[0]
+    if "@" in text:
+        text = text.rsplit("@", 1)[1]
+    if ":" in text:
+        text = text.split(":", 1)[0]
+    if len(text) > MAX_NGROK_DOMAIN_CHARS or not NGROK_DOMAIN_RE.match(text):
+        return ""
+    return text
+
+
+def _read_ngrok_file(root: Optional[Path] = None) -> Dict[str, Any]:
+    path = ngrok_config_path(root)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def load_ngrok_config(root: Optional[Path] = None) -> Dict[str, Any]:
+    """저장된 설정을 **토큰 없이** 돌려준다(대시보드·검사용).
+
+    돌려주는 값: {"path": str, "domain": str, "has_authtoken": bool, "exists": bool}
+    authtoken 값은 절대 응답에 담지 않는다.
+    """
+    path = ngrok_config_path(root)
+    data = _read_ngrok_file(root)
+    token = data.get("authtoken")
+    domain = normalize_ngrok_domain(data.get("domain") or "")
+    return {
+        "path": str(path),
+        "exists": path.is_file(),
+        "domain": domain,
+        "has_authtoken": bool(isinstance(token, str) and token.strip()),
+    }
+
+
+def save_ngrok_config(root: Optional[Path], domain: Any = "", authtoken: Any = None) -> Dict[str, Any]:
+    """`.office_ngrok.json` 을 0600 으로 저장한다(임시 파일 → 원자적 교체).
+
+    · domain 이 비었거나 호스트 이름 형식이 아니면 400 용 오류를 돌려준다.
+    · authtoken 을 주지 않으면(빈 문자열·None) 기존 파일의 토큰을 유지한다
+      — 대시보드에서 도메인만 고쳐도 토큰을 다시 붙여넣지 않게.
+    · 돌려주는 값에는 토큰을 넣지 않는다(있음/없음만).
+    """
+    clean_domain = normalize_ngrok_domain(domain)
+    if not clean_domain:
+        return {"ok": False, "error": "domain_required",
+                "detail": "'domain' 에 ngrok 고정 도메인(예: myname.ngrok-free.app)을 넣어 주세요."}
+
+    existing = _read_ngrok_file(root)
+    raw_token = authtoken.strip() if isinstance(authtoken, str) else ""
+    kept = False
+    if not raw_token:
+        previous = existing.get("authtoken")
+        if isinstance(previous, str):
+            raw_token = previous.strip()
+            kept = bool(raw_token)
+    if len(raw_token) > MAX_NGROK_TOKEN_CHARS or any(ch in raw_token for ch in "\r\n\x00"):
+        return {"ok": False, "error": "bad_authtoken",
+                "detail": f"authtoken 은 줄바꿈 없는 {MAX_NGROK_TOKEN_CHARS}자 이하여야 합니다."}
+
+    path = ngrok_config_path(root)
+    payload = {"domain": clean_domain, "authtoken": raw_token}
+    tmp_path = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".office_ngrok.", suffix=".tmp")
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle, ensure_ascii=False, indent=2)
+                handle.write("\n")
+        except OSError:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
+        try:
+            os.chmod(tmp_path, 0o600)   # mkstemp 는 이미 0600 이지만 윈도우에서도 명시
+        except OSError:
+            pass
+        os.replace(tmp_path, path)
+        tmp_path = None
+    except OSError as exc:
+        return {"ok": False, "error": "write_failed",
+                "detail": f"설정 파일을 쓰지 못했습니다: {exc}"}
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+    return {"ok": True, "path": str(path), "domain": clean_domain,
+            "has_authtoken": bool(raw_token), "kept_existing_token": kept,
+            "message": (f"{clean_domain} 저장 완료. 이 창을 닫고 런처를 다시 실행하면 "
+                        "그 주소로 터널이 열립니다.")}
 
 
 class ProjectRegistry:
@@ -1391,6 +1517,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         "default_id": self.server.projects.default_id(),
                         "projects": rows,
                     })
+                elif path == "/api/ngrok-config":
+                    self._handle_ngrok_config_get()
                 elif path.startswith("/api/projects/") and path.endswith("/context"):
                     self._send_project_context(path[len("/api/projects/"):-len("/context")], query)
                 elif path == "/api/inbox":
@@ -1419,6 +1547,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self._handle_reply()
                 elif path == "/api/self-update":
                     self._handle_self_update()
+                elif path == "/api/ngrok-config":
+                    self._handle_ngrok_config()
                 else:
                     self._not_found()
         except BrokenPipeError:
@@ -1640,6 +1770,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "POST /api/mungchi-reply": "PC 화면에 뭉치 답장 말풍선",
                 "POST /api/local-run": "로컬 UI에서 4대장 즉시 실행",
                 "POST /api/self-update": "저장소 자체 업데이트(PC 로컬 전용, git pull --ff-only)",
+                "POST /api/ngrok-config": "ngrok 고정 도메인·authtoken 저장(PC 로컬 전용)",
+                "GET /api/ngrok-config": "ngrok 설정 확인(토큰 제외, PC 로컬 전용)",
             },
             "agents": AGENT_ORDER,
         }
@@ -1946,6 +2078,41 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self.close_connection = True
         result = self_update(REPO_ROOT)
         self._send_json(HTTPStatus.OK, result)
+
+    # -- ngrok 고정 도메인 설정 ----------------------------------------------
+    def _handle_ngrok_config_get(self) -> None:
+        """GET /api/ngrok-config — 저장된 ngrok 설정을 토큰 없이 보여 준다(PC 로컬 전용)."""
+        if not self._is_local_request():
+            self.close_connection = True
+            self._send_json(HTTPStatus.FORBIDDEN,
+                            {"ok": False, "error": "local_only",
+                             "detail": "ngrok 설정은 PC 화면(127.0.0.1/localhost)에서만 볼 수 있습니다."})
+            return
+        self._send_json(HTTPStatus.OK, {"ok": True, **load_ngrok_config(REPO_ROOT)})
+
+    def _handle_ngrok_config(self) -> None:
+        """POST /api/ngrok-config — {"domain", "authtoken"} 를 .office_ngrok.json 에 저장.
+
+        `/api/self-update` 와 같은 규칙: PC 로컬 요청만(터널로 들어온 요청은 토큰이 있어도 403).
+        런처가 다음 실행에서 이 파일을 읽어 ngrok 고정 도메인 터널을 연다.
+        """
+        if not self._is_local_request():
+            self.close_connection = True
+            self._send_json(HTTPStatus.FORBIDDEN,
+                            {"ok": False, "error": "local_only",
+                             "detail": "ngrok 설정은 PC 화면(127.0.0.1/localhost)에서만 저장됩니다."})
+            return
+        data = self._read_json()
+        if data is None:
+            return
+        result = save_ngrok_config(REPO_ROOT, data.get("domain"), data.get("authtoken"))
+        if not result.get("ok"):
+            self._send_json(HTTPStatus.BAD_REQUEST, result)
+            return
+        self.server.add_timeline("system", f"ngrok 고정 도메인 저장 · {result.get('domain')}", agent="mungchi")
+        emit(f"[{clock_kst()}] ngrok 설정 저장 · {result.get('domain')} "
+             f"(authtoken {'있음' if result.get('has_authtoken') else '없음'})")
+        self._send_json(HTTPStatus.CREATED, result)
 
     # -- 프로젝트 ---------------------------------------------------------
     def _handle_project_register(self) -> None:

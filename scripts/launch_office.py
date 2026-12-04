@@ -12,11 +12,27 @@
   2) 이전 실행에서 남은 .office_bridge.token / .office_bridge.tunnel / 터널 로그 정리
   3) scripts/pc_office_server.py --port <포트> 를 띄우고 토큰 파일을 최대 30초 기다림
      (실패하면 .office_bridge_server.log 를 보여 주고 Enter 대기 — 창이 바로 안 닫힘)
-  4) cloudflared 찾기(shutil.which + WinGet Links 경로) → 없으면 윈도우에서 winget 자동 설치 시도
-  5) cloudflared tunnel --url http://localhost:<포트> 를 띄우고 trycloudflare 주소 추출(최대 30초)
+  4) 터널을 아래 순서로 시도한다(성공하면 거기서 끝):
+     a) ngrok 무료 고정 도메인 — `.office_ngrok.json` 또는 NGROK_DOMAIN 이 있을 때만.
+        주소가 매번 바뀌지 않아 뭉치에게 한 번만 알려 주면 된다.
+     b) cloudflared quick tunnel — 없으면 윈도우에서 winget 자동 설치 시도
+     c) `ssh -R` 폴백(localhost.run) — cloudflared 가 `invalid UUID length: 0` 로 죽거나
+        15초 안에 주소를 못 주면 기본 ssh 로 넘어간다. 반드시 127.0.0.1:<포트> 로 전달한다
+        (`localhost` 가 IPv6 ::1 로 풀려 502 가 나던 문제 회피).
+  5) 터널 공개 주소를 `.office_bridge.tunnel` 에 저장
   6) 기본 브라우저로 대시보드 자동 오픈
   7) TUNNEL 주소·TOKEN·대시보드 주소를 큰 배너로 출력하고 대기
      (Ctrl+C → 정리 후 종료, 창 X 로 닫기 → 윈도우 콘솔 핸들러가 서버·터널을 먼저 종료)
+
+ngrok 무료 고정 도메인 (한 번만 설정)
+  ngrok 가입 → 무료 도메인 1개 발급 → authtoken 복사 후
+    Windows : winget install -e --id ngrok.ngrok
+    macOS   : brew install ngrok/ngrok/ngrok
+    저장    : 저장소 루트의 .office_ngrok.json 에
+              {"domain": "내도메인.ngrok-free.app", "authtoken": "NGROK_AUTHTOKEN"}
+              (0600 권한, .gitignore 대상 — 절대 커밋되지 않는다)
+              또는 환경변수 NGROK_DOMAIN / NGROK_AUTHTOKEN (환경변수가 우선)
+  PC 대시보드에서도 저장할 수 있다: POST /api/ngrok-config (PC 로컬 전용)
 
 실행
   python scripts/launch_office.py            # 기본 포트 8765
@@ -31,6 +47,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -42,7 +59,7 @@ import webbrowser
 from pathlib import Path
 from typing import Callable, Optional, Tuple
 
-LAUNCHER_VERSION = "1.3.0"
+LAUNCHER_VERSION = "1.4.0"
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
@@ -52,14 +69,30 @@ TOKEN_FILE = REPO_ROOT / ".office_bridge.token"
 TUNNEL_FILE = REPO_ROOT / ".office_bridge.tunnel"
 SERVER_LOG = REPO_ROOT / ".office_bridge_server.log"
 TUNNEL_LOG = REPO_ROOT / ".office_bridge_tunnel.log"
+NGROK_CONFIG_NAME = ".office_ngrok.json"      # ngrok 고정 도메인·authtoken (0600, gitignore)
+NGROK_CONFIG_FILE = REPO_ROOT / NGROK_CONFIG_NAME
 
 DEFAULT_PORT = 8765
 UPDATE_TIMEOUT_SECONDS = 15.0
 STATUS_TIMEOUT_SECONDS = 8.0
 SERVER_WAIT_SECONDS = 30.0
-TUNNEL_WAIT_SECONDS = 30.0
+TUNNEL_WAIT_SECONDS = 15.0        # cloudflared: 15초 안에 주소가 안 나오면 ssh 폴백으로 넘어간다
+NGROK_WAIT_SECONDS = 20.0
+SSH_WAIT_SECONDS = 25.0
 POLL_SECONDS = 0.25
-TUNNEL_URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+# 실제 터널 주소에만 매칭한다 — 실패 로그의 api.trycloudflare.com 같은 호스트를 주소로 착각하지 않게
+TUNNEL_URL_RE = re.compile(r"https://(?!api\.|www\.)[a-z0-9-]+\.trycloudflare\.com")
+NGROK_URL_RE = re.compile(r"https://[a-z0-9.-]+\.ngrok(?:-free)?\.(?:app|dev)")
+SSH_FALLBACK_URL_RE = re.compile(r"https://[a-z0-9-]+\.lhr\.life")
+# 워커/설정이 만료돼 quick tunnel 이 죽을 때 나오는 문구(2026-12-04 실제 발생)
+CLOUDFLARED_UUID_MARKER = "invalid UUID"
+# 호스트 이름만 허용(스킴·경로·포트는 normalize 단계에서 떼어 낸다)
+NGROK_DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
+TUNNEL_METHOD_LABELS = {
+    "ngrok": "ngrok 고정 도메인 — 주소가 바뀌지 않습니다",
+    "cloudflared": "cloudflare 임시 터널 — 다시 켜면 주소가 바뀝니다",
+    "ssh": "localhost.run 폴백 — 다시 켜면 주소가 바뀝니다",
+}
 LINE = "=" * 60
 THIN = "-" * 60
 
@@ -236,6 +269,361 @@ def install_cloudflared() -> Optional[str]:
         except OSError:
             pass
     return None
+
+
+# --------------------------------------------------------------------- ngrok 고정 도메인
+
+
+def normalize_ngrok_domain(raw: str) -> str:
+    """`https://xxx.ngrok-free.app/` 처럼 통째로 붙여넣어도 호스트만 남긴다.
+
+    형식이 호스트 이름이 아니면 빈 문자열(설정이 깨진 것으로 보고 무시한다).
+    """
+    text = str(raw or "").strip().lower()
+    if not text:
+        return ""
+    if "://" in text:
+        text = text.split("://", 1)[1]
+    text = text.split("/", 1)[0].split("?", 1)[0]
+    if "@" in text:
+        text = text.rsplit("@", 1)[1]
+    if ":" in text:  # 포트는 ngrok 도메인이 아니다
+        text = text.split(":", 1)[0]
+    if len(text) > 253 or not NGROK_DOMAIN_RE.match(text):
+        return ""
+    return text
+
+
+def load_ngrok_config(root: Optional[Path] = None) -> dict:
+    """ngrok 고정 도메인 설정을 읽는다.
+
+    우선순위: 환경변수(`NGROK_DOMAIN`·`NGROK_AUTHTOKEN`) > 저장소 루트의 `.office_ngrok.json`.
+    돌려주는 값: {"domain": str, "authtoken": str, "source": "env"|"file"|"", "path": str}
+    파일이 없거나 깨져 있어도 예외 없이 빈 설정을 돌려준다(런처 기동을 막지 않는다).
+    """
+    path = (Path(root) / NGROK_CONFIG_NAME) if root is not None else NGROK_CONFIG_FILE
+    domain = ""
+    authtoken = ""
+    source = ""
+    try:
+        if path.is_file():
+            data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(data, dict):
+                domain = normalize_ngrok_domain(data.get("domain") or "")
+                token = data.get("authtoken")
+                authtoken = token.strip() if isinstance(token, str) else ""
+                if domain:
+                    source = "file"
+    except (OSError, ValueError):
+        domain, authtoken, source = "", "", ""
+
+    if source == "file":
+        try:  # authtoken 이 든 파일이다 — 손으로 만들었어도 0600 으로 조인다
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+
+    env_domain = normalize_ngrok_domain(os.environ.get("NGROK_DOMAIN", ""))
+    if env_domain:
+        domain, source = env_domain, "env"
+    env_token = (os.environ.get("NGROK_AUTHTOKEN") or "").strip()
+    if env_token:
+        authtoken = env_token
+    return {"domain": domain, "authtoken": authtoken, "source": source, "path": str(path)}
+
+
+def ngrok_hint() -> str:
+    """ngrok 수동 설치 한 줄 안내."""
+    if IS_WINDOWS:
+        return "winget install -e --id ngrok.ngrok"
+    return "brew install ngrok/ngrok/ngrok   (또는 https://ngrok.com/download)"
+
+
+def find_ngrok() -> Optional[str]:
+    """PATH 와 윈도우 WinGet/기본 설치 경로에서 ngrok 실행 파일을 찾는다."""
+    found = shutil.which("ngrok")
+    if found:
+        return found
+    candidates = []
+    if IS_WINDOWS:
+        local = os.environ.get("LOCALAPPDATA", "")
+        program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+        if local:
+            candidates.append(Path(local) / "Microsoft" / "WinGet" / "Links" / "ngrok.exe")
+        candidates.append(Path(program_files) / "ngrok" / "ngrok.exe")
+        candidates.append(Path(r"C:\ngrok\ngrok.exe"))
+    else:
+        candidates.append(Path("/opt/homebrew/bin/ngrok"))
+        candidates.append(Path("/usr/local/bin/ngrok"))
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                return str(candidate)
+        except OSError:
+            continue
+    return None
+
+
+def apply_ngrok_authtoken(ngrok: str, authtoken: str, timeout: float = 15.0) -> bool:
+    """`ngrok config add-authtoken <token>` — 토큰은 화면에 찍지 않는다."""
+    token = str(authtoken or "").strip()
+    if not token:
+        return False
+    try:
+        proc = subprocess.run(  # noqa: S603
+            [ngrok, "config", "add-authtoken", token],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        emit(f"    ngrok authtoken 등록 실패: {exc}")
+        return False
+    return proc.returncode == 0
+
+
+def ngrok_command(ngrok: str, domain: str, port: int) -> list:
+    """ngrok v3 고정 도메인 실행 인자.
+
+    `--url=https://<도메인>` 은 v3.5+, `--domain=<도메인>` 은 그 이전 표기다(지금은 deprecated).
+    주소를 먼저, 플래그를 뒤에 두는 ngrok 문서 표기를 따른다.
+    포트만 주면 `localhost` 가 ::1 로 풀려 502 가 날 수 있어 127.0.0.1 을 명시한다.
+    """
+    return [ngrok, "http", f"127.0.0.1:{port}", f"--url=https://{domain}", "--log=stdout"]
+
+
+# --------------------------------------------------------------------- 터널 공통
+
+
+def _tunnel_popen(cmd: list, log_path: Path, env: Optional[dict] = None) -> Optional[subprocess.Popen]:
+    """터널 프로세스를 띄우고 출력을 로그 파일로 보낸다(실패하면 None)."""
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    try:
+        log_handle = log_path.open("wb")
+    except OSError as exc:
+        emit(f"[!] 터널 로그 파일을 열지 못했습니다: {exc}")
+        return None
+    try:
+        return subprocess.Popen(  # noqa: S603
+            cmd,
+            cwd=str(REPO_ROOT),
+            stdin=subprocess.DEVNULL,
+            stdout=log_handle,
+            stderr=subprocess.STDOUT,
+            env=env,
+            **child_popen_kwargs(),
+        )
+    except OSError as exc:
+        emit(f"[!] 터널 실행 실패: {exc}")
+        return None
+    finally:
+        log_handle.close()
+
+
+def _read_log(log_path: Path) -> str:
+    try:
+        return log_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _wait_for_log(proc: Optional[subprocess.Popen], log_path: Path,
+                  pattern: "re.Pattern[str]", seconds: float) -> bool:
+    """로그에 pattern 이 나타날 때까지 기다린다. 프로세스가 죽으면 바로 포기."""
+    def check() -> bool:
+        return pattern.search(_read_log(log_path)) is not None
+
+    return wait_until(check, seconds, (proc,))
+
+
+def write_tunnel_file(url: str, path: Optional[Path] = None) -> None:
+    """공개 주소를 `.office_bridge.tunnel` 에 적는다(서버·뭉치가 읽는 곳)."""
+    target = Path(path or TUNNEL_FILE)
+    try:
+        target.write_text(url.rstrip("/") + "\n", encoding="utf-8")
+    except OSError as exc:
+        emit(f"[!] 터널 주소를 파일에 쓰지 못했습니다: {exc}")
+
+
+def start_ngrok_tunnel(ngrok: str, domain: str, port: int, authtoken: str = "",
+                       log_path: Optional[Path] = None) -> Tuple[Optional[subprocess.Popen], Optional[str], str]:
+    """ngrok 고정 도메인 터널을 열고 (프로세스, 주소, 실패사유)를 돌려준다.
+
+    실패사유: ""(성공) · bad_domain · exec_failed · exited · timeout
+    """
+    clean = normalize_ngrok_domain(domain)
+    if not clean:
+        return None, None, "bad_domain"
+    log_path = Path(log_path or TUNNEL_LOG)
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
+    if authtoken:
+        env["NGROK_AUTHTOKEN"] = str(authtoken)  # config 등록이 막혀도 이 값으로 동작
+    proc = _tunnel_popen(ngrok_command(ngrok, clean, port), log_path, env=env)
+    if proc is None:
+        return None, None, "exec_failed"
+    url = f"https://{clean}"
+    pattern = re.compile(r"https://" + re.escape(clean))
+    if _wait_for_log(proc, log_path, pattern, NGROK_WAIT_SECONDS):
+        return proc, url, ""
+    if NGROK_URL_RE.search(_read_log(log_path)):
+        # 고정 도메인이 이 계정에 없거나 이미 쓰이고 있으면 ngrok 이 다른 주소를 준다
+        return proc, None, "wrong_url"
+    if proc.poll() is not None:
+        return proc, None, "exited"
+    return proc, None, "timeout"
+
+
+def cloudflared_command(cloudflared: str, port: int) -> list:
+    """quick tunnel 실행 인자 — 서버가 127.0.0.1 에 바인딩하므로 그대로 지정한다."""
+    return [cloudflared, "tunnel", "--url", f"http://127.0.0.1:{port}", "--no-autoupdate"]
+
+
+def start_cloudflared_tunnel(cloudflared: str, port: int, log_path: Optional[Path] = None,
+                             wait_seconds: Optional[float] = None
+                             ) -> Tuple[Optional[subprocess.Popen], Optional[str], str]:
+    """cloudflared quick tunnel. 실패사유: "" · invalid_uuid · exec_failed · exited · timeout"""
+    log_path = Path(log_path or TUNNEL_LOG)
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
+    proc = _tunnel_popen(cloudflared_command(cloudflared, port), log_path, env=env)
+    if proc is None:
+        return None, None, "exec_failed"
+    seconds = TUNNEL_WAIT_SECONDS if wait_seconds is None else wait_seconds
+    if _wait_for_log(proc, log_path, TUNNEL_URL_RE, seconds):
+        match = TUNNEL_URL_RE.search(_read_log(log_path))
+        if match:
+            return proc, match.group(0), ""
+    text = _read_log(log_path)
+    if CLOUDFLARED_UUID_MARKER in text:
+        return proc, None, "invalid_uuid"
+    if proc.poll() is not None:
+        return proc, None, "exited"
+    return proc, None, "timeout"
+
+
+def start_tunnel(cloudflared: str, port: int) -> Tuple[subprocess.Popen, Optional[str]]:
+    """(호환용) cloudflared 터널만 연다 — 예전 이름으로 부르는 곳을 위해 남겨 둔다."""
+    proc, url, _reason = start_cloudflared_tunnel(cloudflared, port)
+    if url:
+        write_tunnel_file(url)
+    return proc, url  # type: ignore[return-value]
+
+
+def ssh_tunnel_command(ssh_path: str, port: int) -> list:
+    """localhost.run 폴백 명령.
+
+    `-R 80:127.0.0.1:<port>` — `localhost:<port>` 로 넘기면 원격이 IPv6 ::1 로 붙어 502 가 난다.
+    BatchMode=yes 로 비밀번호/패스프레이즈 입력 대기 없이 바로 실패하게 한다.
+    """
+    return [
+        ssh_path,
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "ServerAliveInterval=30",
+        "-o", "ConnectTimeout=15",
+        "-o", "BatchMode=yes",
+        "-R", f"80:127.0.0.1:{port}",
+        "nokey@localhost.run",
+    ]
+
+
+def start_ssh_tunnel(port: int, ssh_path: Optional[str] = None, log_path: Optional[Path] = None,
+                     wait_seconds: Optional[float] = None
+                     ) -> Tuple[Optional[subprocess.Popen], Optional[str], str]:
+    """localhost.run 무료 터널. 실패사유: "" · no_ssh · exec_failed · exited · timeout"""
+    ssh_path = ssh_path or shutil.which("ssh") or shutil.which("ssh.exe")
+    if not ssh_path:
+        return None, None, "no_ssh"
+    log_path = Path(log_path or TUNNEL_LOG)
+    proc = _tunnel_popen(ssh_tunnel_command(ssh_path, port), log_path)
+    if proc is None:
+        return None, None, "exec_failed"
+    seconds = SSH_WAIT_SECONDS if wait_seconds is None else wait_seconds
+    if _wait_for_log(proc, log_path, SSH_FALLBACK_URL_RE, seconds):
+        match = SSH_FALLBACK_URL_RE.search(_read_log(log_path))
+        if match:
+            return proc, match.group(0), ""
+    if proc.poll() is not None:
+        return proc, None, "exited"
+    return proc, None, "timeout"
+
+
+def open_tunnel(port: int, config: Optional[dict] = None, log_path: Optional[Path] = None,
+                tunnel_file: Optional[Path] = None) -> dict:
+    """터널을 ngrok(고정) → cloudflared → ssh(localhost.run) 순서로 시도한다.
+
+    돌려주는 값: {"proc": Popen|None, "url": str|None, "method": "ngrok"|"cloudflared"|"ssh"|"",
+                 "state": "ok"|"failed", "reason": str, "detail": str}
+    `ngrok` 은 고정 도메인이 설정돼 있을 때만, 그리고 설치돼 있을 때만 쓴다.
+    """
+    log_path = Path(log_path or TUNNEL_LOG)
+    tunnel_file = Path(tunnel_file or TUNNEL_FILE)
+    config = load_ngrok_config() if config is None else dict(config)
+    domain = normalize_ngrok_domain(config.get("domain") or "")
+    authtoken = str(config.get("authtoken") or "")
+
+    def done(proc: Optional[subprocess.Popen], url: str, method: str) -> dict:
+        write_tunnel_file(url, tunnel_file)
+        emit(f"      터널 OK - {url}")
+        return {"proc": proc, "url": url, "method": method, "state": "ok", "reason": "", "detail": ""}
+
+    # 1) ngrok 무료 고정 도메인 (설정이 있을 때 최우선)
+    if domain:
+        ngrok = find_ngrok()
+        if not ngrok:
+            emit(f"[3/4] ngrok 이 없어 고정 주소를 못 씁니다. 한 번만 설치하세요: {ngrok_hint()}")
+        else:
+            if authtoken:
+                apply_ngrok_authtoken(ngrok, authtoken)
+            emit(f"[3/4] ngrok OK - 고정 도메인 터널을 여는 중... ({domain})")
+            proc, url, reason = start_ngrok_tunnel(ngrok, domain, port, authtoken, log_path)
+            if url:
+                return done(proc, url, "ngrok")
+            emit(f"[!] ngrok 터널을 열지 못했습니다({reason}). 로그:")
+            show_file(log_path, tail_lines=15)
+            stop_process(proc)
+            if reason == "wrong_url":
+                emit("    ngrok 이 다른 주소를 줬습니다 — 그 도메인이 이 계정에 있는지 확인하세요: ngrok domains")
+            elif reason in ("exited", "timeout"):
+                emit("    authtoken·도메인이 맞는지 확인하세요: ngrok config check")
+    else:
+        emit("[3/4] ngrok 고정 도메인 설정 없음(.office_ngrok.json / NGROK_DOMAIN)")
+
+    # 2) cloudflared quick tunnel
+    cloudflared = find_cloudflared()
+    if cloudflared:
+        emit("[3/4] cloudflared OK - 터널을 여는 중...")
+    else:
+        emit("[3/4] cloudflared 가 없습니다. 자동 설치를 시도합니다.")
+        cloudflared = install_cloudflared()
+    if cloudflared:
+        proc, url, reason = start_cloudflared_tunnel(cloudflared, port, log_path)
+        if url:
+            return done(proc, url, "cloudflared")
+        if reason == "invalid_uuid":
+            emit("[!] cloudflared 가 만료된 설정으로 실패했습니다 (invalid UUID length: 0)")
+        else:
+            emit(f"[!] cloudflared 가 주소를 주지 못했습니다({reason}). 로그:")
+        show_file(log_path, tail_lines=15)
+        stop_process(proc)
+    else:
+        emit("[!] cloudflared 자동 설치가 안 됐습니다. 한 줄만 직접 실행해 주세요:")
+        emit(f"      {cloudflared_hint()}")
+
+    # 3) ssh -R 폴백 (localhost.run)
+    emit("[3/4] ssh -R 폴백을 시도합니다 (localhost.run)...")
+    proc, url, reason = start_ssh_tunnel(port, log_path=log_path)
+    if url:
+        return done(proc, url, "ssh")
+    emit(f"[!] ssh 폴백도 실패했습니다({reason}). 로그:")
+    show_file(log_path, tail_lines=15)
+    stop_process(proc)
+    return {"proc": None, "url": None, "method": "", "state": "failed", "reason": reason,
+            "detail": "터널을 열지 못했습니다. PC 안에서는 http://localhost:%d/ 로 쓸 수 있습니다." % port}
 
 
 def git_run(args: list, timeout: float) -> Tuple[int, str, str]:
@@ -439,46 +827,6 @@ def stop_process(proc: Optional[subprocess.Popen]) -> None:
         pass
 
 
-def start_tunnel(cloudflared: str, port: int) -> Tuple[subprocess.Popen, Optional[str]]:
-    """cloudflared 로 임시 터널을 열고 공개 주소를 뽑아낸다."""
-    log_handle = TUNNEL_LOG.open("wb")
-    cmd = [cloudflared, "tunnel", "--url", f"http://localhost:{port}", "--no-autoupdate"]
-    try:
-        proc = subprocess.Popen(  # noqa: S603
-            cmd,
-            cwd=str(REPO_ROOT),
-            stdin=subprocess.DEVNULL,
-            stdout=log_handle,
-            stderr=subprocess.STDOUT,
-            **child_popen_kwargs(),
-        )
-    finally:
-        log_handle.close()
-
-    def find_url() -> Optional[str]:
-        try:
-            text = TUNNEL_LOG.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return None
-        match = TUNNEL_URL_RE.search(text)
-        return match.group(0) if match else None
-
-    found: dict = {"url": None}
-
-    def check() -> bool:
-        found["url"] = find_url()
-        return found["url"] is not None
-
-    wait_until(check, TUNNEL_WAIT_SECONDS, (proc,))
-    url = found["url"] or find_url()
-    if url:
-        try:
-            TUNNEL_FILE.write_text(url + "\n", encoding="utf-8")
-        except OSError as exc:
-            emit(f"[!] 터널 주소를 파일에 쓰지 못했습니다: {exc}")
-    return proc, url
-
-
 def open_dashboard(port: int) -> None:
     def _open() -> None:
         try:
@@ -492,8 +840,9 @@ def open_dashboard(port: int) -> None:
         pass
 
 
-def print_banner(port: int, token: str, tunnel_url: Optional[str], tunnel_state: str) -> None:
-    """tunnel_state: ok / failed / off"""
+def print_banner(port: int, token: str, tunnel_url: Optional[str], tunnel_state: str,
+                 tunnel_method: str = "") -> None:
+    """tunnel_state: ok / failed / off · tunnel_method: ngrok / cloudflared / ssh / """
     emit()
     emit(LINE)
     emit("   준비 완료! 뭉치에게 아래 두 줄만 붙여넣으세요")
@@ -501,9 +850,12 @@ def print_banner(port: int, token: str, tunnel_url: Optional[str], tunnel_state:
     emit()
     if tunnel_url:
         emit(f"   주소 : {tunnel_url}")
+        if tunnel_method:
+            emit(f"          ({TUNNEL_METHOD_LABELS.get(tunnel_method, tunnel_method)})")
     elif tunnel_state == "failed":
         emit("   주소 : (터널 없음 - PC 안에서만 사용 가능)")
         emit(f"          {cloudflared_hint()}")
+        emit(f"          고정 주소를 쓰려면 ngrok 1회 설정: {ngrok_hint()}")
     else:
         emit("   주소 : (터널 끔 - PC 안에서만 사용 가능)")
     emit(f"   토큰 : {token}")
@@ -593,31 +945,16 @@ def run(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool,
 
         # ---- 터널 ----
         tunnel_state = "off"
+        tunnel_method = ""
         if use_tunnel:
-            cloudflared = find_cloudflared()
-            if cloudflared:
-                emit("[3/4] cloudflared OK - 터널을 여는 중...")
-            else:
-                emit("[3/4] cloudflared 가 없습니다. 자동 설치를 시도합니다.")
-                cloudflared = install_cloudflared()
-            if cloudflared:
-                tunnel_state = "failed"
-                tunnel_proc, tunnel_url = start_tunnel(cloudflared, port)
-                if tunnel_url:
-                    tunnel_state = "ok"
-                    emit(f"      터널 OK - {tunnel_url}")
-                else:
-                    emit("[!] 터널 주소를 못 받았습니다. 로그를 확인하세요:")
-                    show_file(TUNNEL_LOG, tail_lines=20)
-                    emit(f"    PC 안에서는 http://localhost:{port}/ 로 쓸 수 있습니다.")
-                    stop_process(tunnel_proc)
-                    tunnel_proc = None
-            else:
-                tunnel_state = "failed"
-                emit("[!] cloudflared 자동 설치가 안 됐습니다. 한 줄만 직접 실행해 주세요:")
-                emit(f"      {cloudflared_hint()}")
-                emit("    설치 후 이 창을 닫고 다시 실행하면 됩니다.")
-                emit(f"    (터널 없이도 PC 안에서는 http://localhost:{port}/ 로 대시보드가 열립니다)")
+            result = open_tunnel(port)
+            tunnel_proc = result.get("proc")
+            tunnel_url = result.get("url")
+            tunnel_method = result.get("method", "")
+            tunnel_state = "ok" if tunnel_url else "failed"
+            if tunnel_state == "failed":
+                emit(f"    PC 안에서는 http://localhost:{port}/ 로 쓸 수 있습니다.")
+                emit("    다음에 다시 켜면 터널을 새로 시도합니다. (--no-tunnel 로 끕니다)")
         else:
             emit("[3/4] 터널 끔 (--no-tunnel)")
 
@@ -629,7 +966,7 @@ def run(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool,
         else:
             emit("[4/4] 브라우저 자동 열기 끔 (--no-open)")
 
-        print_banner(port, token, tunnel_url, tunnel_state)
+        print_banner(port, token, tunnel_url, tunnel_state, tunnel_method)
 
         if smoke_test:
             ok = True
