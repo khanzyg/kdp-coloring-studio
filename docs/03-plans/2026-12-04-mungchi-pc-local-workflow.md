@@ -27,9 +27,10 @@ sources:
 | 코덱스 CLI | `codex --version` | `npm i -g @openai/codex` → 터미널에서 `codex` 한 번 로그인 |
 | 클로드 CLI | `claude --version` | `npm i -g @anthropic-ai/claude-code` → `claude` 로그인 |
 | 제미나이 CLI | `gemini --version` | `npm i -g @google/gemini-cli` → `gemini` 로그인 |
-| 그록 CLI | `grok --version` | macOS/Linux `curl -fsSL https://x.ai/cli/install.sh \| bash` · Windows `irm https://x.ai/cli/install.ps1 \| iex` → `grok` 로그인 |
+| 그록 CLI | `grok --version` | `npm i -g @xai-official/grok` (macOS/Linux는 `curl -fsSL https://x.ai/cli/install.sh \| bash`) → `grok` 로그인 |
 
 > 네 CLI는 **이미 갖고 있는 구독/로그인**을 그대로 쓴다. 그래서 토큰 과금이 새로 생기지 않는다.
+> 제미나이는 안티그래비티(Antigravity)를 쓰더라도, 그 터미널에 `gemini` CLI가 함께 깔려 있으면 그대로 동작한다.
 > 오픈라우터 키도, 이미지 API 키도 이 두 스크립트에는 쓰지 않는다.
 
 ## ① 코드 받기 (한 줄)
