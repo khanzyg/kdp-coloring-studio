@@ -6,7 +6,8 @@ status: decided
 kind: decision
 decides:
   - v1 「The Shop Window System」의 액자 3요소(좌우 여백·아치 창·두꺼운 하단 띠)를 폐기하고 전폭 잉크 간판 + 풀블리드 창 + 0.42in 띠로 바꾸는 v2 규격 전체
-  - 시범 3권 표지의 제목·부제·띠 문구·삽화 지시문 (Lv.3는 제목 `Fine Line Sanctuary` + 부제 `Sunlit Greenhouse`로 분리)
+  - 시범 3권 표지의 제목·부제·띠 문구·삽화 지시문 (Lv.3는 제목 `Fine Line Sanctuary` + 부제 `Sunlit Greenhouse Coloring Book`로 분리)
+  - 시범 3권 부제에 `Coloring Book`을 넣는다 (2026-12-05 회장 지시 — KDP 등록·판권면·표지 3곳 동일 문자열)
   - Scene Walk 표지 표현을 '레벨 띠의 채운 원 1~3개'로 확정
   - 표지 재현 생성기 `scripts/build_cover.py` 를 규격의 실행 정의로 삼는다
 approval:
@@ -99,12 +100,13 @@ v1 문서의 `frame` 계측값(테두리 ΔL 101~107)이 액자형의 증거다.
 
 | 권 | 키커(표지) | 지배어(표지에서 가장 큰 줄) | 지배어 120px | KDP 제목 / 부제(=등록 문자열, 3곳 동일) |
 | --- | --- | --- | ---: | --- |
-| Lv.1 | `ROOMS IN` | **Little Things** | **14.9px** | 《Rooms in Little Things》 / `Bold & Easy Miniature Rooms & Dollhouse Corners` |
-| Lv.2 | `THE WEEKEND` | **Workshop** | **14.9px** | 《The Weekend Workshop》 / `Classic Cars, Tool Sheds, Fishing & Cabin Scenes for Men` |
-| Lv.3 | `FINE LINE` | **Sanctuary** | **14.9px** | 《Fine Line Sanctuary》 / `Sunlit Greenhouse` |
+| Lv.1 | `ROOMS IN` | **Little Things** | **14.9px** | 《Rooms in Little Things》 / `Bold & Easy Miniature Rooms Coloring Book` |
+| Lv.2 | `THE WEEKEND` | **Workshop** | **14.9px** | 《The Weekend Workshop》 / `Classic Cars, Tool Sheds & Cabin Coloring Book for Men` |
+| Lv.3 | `FINE LINE` | **Sanctuary** | **14.9px** | 《Fine Line Sanctuary》 / `Sunlit Greenhouse Coloring Book` |
 
 - **왜 키커 + 지배어인가** — 두 줄을 같은 크기로 쌓으면(`Fine Line Sanctuary:`) 7.5in 안에서 55pt가 한계다. 키커로 첫 낱말을 내리면 지배어가 76pt까지 올라가고, 표지 위에서 읽는 제목은 그대로 《Fine Line Sanctuary》가 된다(키커 `FINE LINE` + 지배어 `Sanctuary`).
-- **Lv.3 제목/부제 분리(2026-12-05 확정)** — KDP 제목 `Fine Line Sanctuary` · 부제 `Sunlit Greenhouse` · 표지 키커+지배어가 같은 문자열이다. 한 덩어리였을 때는 지배어가 `Sunlit Greenhouse`(66pt·12.9px)에서 막혔고, 지금은 `Sanctuary`가 76pt(14.9px)로 올라간다. 부제의 `Sunlit Greenhouse`는 11pt로 그 아래에 선다.
+- **Lv.3 제목/부제 분리(2026-12-05 확정)** — KDP 제목 `Fine Line Sanctuary` · 부제 `Sunlit Greenhouse Coloring Book` · 표지 키커+지배어가 같은 문자열이다. 한 덩어리였을 때는 지배어가 `Sunlit Greenhouse`(66pt·12.9px)에서 막혔고, 지금은 `Sanctuary`가 76pt(14.9px)로 올라간다. 부제 `Sunlit Greenhouse Coloring Book`은 11pt로 그 아래에 선다.
+- **부제에 `Coloring Book`(2026-12-05 회장 지시)** — 아마존 상위 28권 전부가 제목이나 부제에 `Coloring Book`을 넣었다. 1·2권과 같은 계열로 맞추고 검색어 매칭·장르 인지를 살린다. KDP 등록 부제 = 판권면 = 표지 부제의 3곳 동일 문자열이며, 실행 정의는 `build_cover.py` BOOKS다.
 - **띠 라벨**: `LEVEL 1 · 15–30 MIN` / `LEVEL 2 · 60–90 MIN` / `LEVEL 3 · 100–180 MIN`. `BOLD & EASY`는 부제가 이미 말하므로 띠가 반복하지 않는다.
 
 ---
@@ -127,13 +129,13 @@ v1 문서의 `frame` 계측값(테두리 ΔL 101~107)이 액자형의 증거다.
 
 ## 5. 3권 표지 디테일 (권별 확정안)
 
-| | Lv.1 《Rooms in Little Things》 | Lv.2 《The Weekend Workshop》 | Lv.3 《Fine Line Sanctuary》 / 부제 《Sunlit Greenhouse》 |
+| | Lv.1 《Rooms in Little Things》 | Lv.2 《The Weekend Workshop》 | Lv.3 《Fine Line Sanctuary》 / 부제 《Sunlit Greenhouse Coloring Book》 |
 | --- | --- | --- | --- |
 | 장면 | 반쯤 열린 나무 찻통 서랍의 단면 속 작은 방(창·러그·책장·찻잔). 서랍이 화면 2/3를 차지 | 햇살 드는 목조 차고 — 왼쪽 클래식 로드스터 앞부분, 오른쪽 바이스·페그보드 작업대 | 아치형 빅토리안 유리온실 분갈이대 — 유리창살·덩굴·물뿌리개, 바닥은 돌타일 |
 | 순백 주인공 | 중앙의 **돌하우스 단면**(3.5pt 선) | 작업대 위 **공구 상자**(2.0pt) | 중앙의 **유리 테라리움**(1.2pt) |
 | 삽화 팔레트 3색 | `#D9A86C` `#C98B7A` `#9FB3A0` | `#8A5A3B` `#C9A23F` `#7A7B4E` | `#F2D98A` `#8DB27A` `#C9B79C` |
 | 액센트 충돌 | 낮음 — 따뜻한 톤이 테라코타와 이웃하므로 **하단 0.9in에서만** 테라코타 계열 금지 | 중간 — 차고의 청회색이 인디고와 겹침. 하단은 나무·황동만 | **높음** — 온실은 본래 녹색. 바닥을 `#C9B79C` 돌타일로 고정해 띠와 분리 |
-| 가장 큰 글자 | `Little Things` | `Workshop` | `Sanctuary` (부제 `Sunlit Greenhouse`는 11pt) |
+| 가장 큰 글자 | `Little Things` | `Workshop` | `Sanctuary` (부제 `Sunlit Greenhouse Coloring Book`은 11pt) |
 | 공통 | 삽화 맨 위 0.4in(간판에 가리는 구간)에는 명도 35 미만 어두운 색을 쓰지 않는다 — 간판과 경계가 사라진다 | | |
 
 ---
@@ -219,6 +221,7 @@ v1 문서의 `frame` 계측값(테두리 ΔL 101~107)이 액자형의 증거다.
 2. ~~회장 승인 요청~~ — ✅ 2026-12-05 14:17 KST 승인. v2 채택 · Lv.3 제목/부제 분리 · (1·2권 2판 소급 시점은 계속 보류, §9).
 3. ~~삽화 프롬프트에 3줄 추가~~ — ✅ `docs/03-plans/2026-12-05-mungchi-cover-illustration-prompts.md` (하단 0.9in 금지색 · 최상단 0.4in 어두은 색 금지 · 중앙 주인공은 순백 선화 1개).
 4. **남은 일** — ① 새 표지 삽화 3장을 이 프롬프트로 생성해 `build_cover.py --art`로 실제 표지 렌더 ② 인쇄 교정본에서 색 재현 확인 ③ 1·2권 2판 소급 시점 결정 ④ 판권면·KDP 등록값을 §3 표 문자열로 채우기.
+5. **2026-12-05 14:46 갱신** — 회장 지시("배경 자체에서 몇 부분을 색칠안한걸로 보이게 하던가")로 4대장 회의를 열어, §5의 '순백 주인공 1개'를 **주인공+받침면 한 덩어리(가시 장면의 18%)**로 바꾸는 프롬프트 **v3**를 올렸다(`docs/03-plans/2026-12-05-mungchi-cover-illustration-prompts.md`, status: proposed). 회의록 `docs/01-meeting-notes/2026-12-05-mungchi-cover-uncolored-council.md`. **회장 확인 전에는 삽화를 생성하지 않는다.**
 
 ---
 
@@ -227,8 +230,9 @@ v1 문서의 `frame` 계측값(테두리 ΔL 101~107)이 액자형의 증거다.
 | # | 항목 | 결정 | 실행 |
 | --- | --- | --- | --- |
 | 1 | v2 규격 채택 | proposed → **decided** | 이 문서 |
-| 2 | Lv.3 제목/부제 분리 | KDP 《Fine Line Sanctuary》 + 부제 `Sunlit Greenhouse`. 표지 키커 `FINE LINE` + 지배어 `Sanctuary` | §3·§5, `build_cover.py` BOOKS[3] |
+| 2 | Lv.3 제목/부제 분리 | KDP 《Fine Line Sanctuary》 + 부제 `Sunlit Greenhouse Coloring Book`. 표지 키커 `FINE LINE` + 지배어 `Sanctuary` | §3·§5, `build_cover.py` BOOKS[3] |
 | 3 | 표지 실행 정의 | 목업 코드 → **`scripts/build_cover.py`** + 테스트 31건 | PR (2026-12-05) |
 | 4 | 지배어 크기 재산정 | 69/62/66pt(em 기준 추정) → **76pt 상한**(내림까지 계산) = 120px **14.9px** | §3 표 갱신 |
 | 5 | 컬렉션 번호 위치 | 판 우하단 → **판 우상단(키커 줄)** — Lv.1 긴 부제와 겹쳤다 | `build_cover.py` |
 | 6 | 1·2권 2판 소급 | **보류 유지** (두 권 KDP In review, 파일 무수정) | §9 |
+| 7 | 3권 부제에 `Coloring Book` (2026-12-05 14:57 KST 회장 지시) | Lv.1 `Bold & Easy Miniature Rooms Coloring Book` · Lv.2 `Classic Cars, Tool Sheds & Cabin Coloring Book for Men` · Lv.3 `Sunlit Greenhouse Coloring Book` | §3 표, `build_cover.py` BOOKS, `test_build_cover.py` |
