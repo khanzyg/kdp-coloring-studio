@@ -1259,15 +1259,16 @@ class QuarterBoundCover:
         draw = ImageDraw.Draw(img)
         scratch = ImageDraw.Draw(Image.new("RGB", (8, 8)))
         pt = 46.0
+        title_text = f'{self.copy["small"]} {self.copy["big"]}'
         while pt > 20:
             f = self.fonts.px(CORMORANT_LIGHT, pt, self.dpi)
-            if _measure(scratch, self.book.full_title, f) <= (self.trim_w - 2.0) * self.dpi:
+            if _measure(scratch, title_text, f) <= (self.trim_w - 2.0) * self.dpi:
                 break
             pt -= 1
         f = self.fonts.px(CORMORANT_LIGHT, pt, self.dpi)
         title_y = h * 0.30
-        draw.text((w / 2, title_y), self.book.full_title, font=f, fill=QUARTER_DARK, anchor="ms")
-        tbox = _ink_box(scratch, self.book.full_title, f)
+        draw.text((w / 2, title_y), title_text, font=f, fill=QUARTER_DARK, anchor="ms")
+        tbox = _ink_box(scratch, title_text, f)
         sub_f = self.fonts.px(INTER_SEMIBOLD, 9.0, self.dpi)
         # 부제는 제목 잉크 바닥(디센더 포함) 아래 0.18in에 놓는다 — 겹치지 않게
         draw_ink_top(draw, self.copy["subtitle"], sub_f, (90, 98, 96),
