@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FEE500">
+<title>피클 데스크 단톡방</title>
+<meta name="description" content="김용민 님과 AI 5인(뭉치·코덱스·클로드·제미나이·그록)의 카카오톡 스타일 단톡방">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%23FEE500'/><text y='72' x='50' font-size='58' text-anchor='middle'>💬</text></svg>">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="assets/theme.css">
+<link rel="stylesheet" href="assets/app.css">
+<link rel="stylesheet" href="assets/anim.css">
+</head>
+<body>
+
+<!-- ============ PIN LOCK ============ -->
+<section id="lockScreen" class="lock" aria-label="잠금 화면">
+  <div class="lock__bg" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="lock__card">
+    <div class="lock__logo">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="18" fill="#FEE500"/><path d="M32 13c-10.5 0-19 6.6-19 14.8 0 5.2 3.3 9.8 8.3 12.6l-1.9 7.1c-.2.8.6 1.4 1.3 1l8.2-5.4c1 .2 2 .3 3.1.3 10.5 0 19-6.6 19-14.8S42.5 13 32 13z" fill="#3C1E1E"/><circle cx="24" cy="28" r="2.4" fill="#FEE500"/><circle cx="32" cy="28" r="2.4" fill="#FEE500"/><circle cx="40" cy="28" r="2.4" fill="#FEE500"/></svg>
+    </div>
+    <h1 class="lock__title">피클 데스크</h1>
+    <p class="lock__sub">단톡방 잠금</p>
+    <div class="lock__dots" id="lockDots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <p class="lock__hint" id="lockHint">4자리 PIN을 눌러 주세요</p>
+    <div class="lock__pad" id="lockPad"></div>
+    <button class="lock__forgot" id="lockForgot" type="button">PIN이 기억나지 않아요</button>
+  </div>
+</section>
+
+<!-- ============ APP ============ -->
+<div id="app" class="app" hidden>
+
+  <!-- left rail -->
+  <nav class="rail" aria-label="주 메뉴">
+    <div class="rail__brand" title="피클 데스크">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="20" fill="#FEE500"/><path d="M32 14c-10 0-18 6.3-18 14.1 0 5 3.1 9.4 7.9 12.1l-1.8 6.8c-.2.8.6 1.4 1.3 1l7.8-5.1c1 .2 1.9.2 2.8.2 10 0 18-6.3 18-14.1S42 14 32 14z" fill="#391B1B"/></svg>
+    </div>
+
+    <button class="rail__btn is-active" data-panel="friends" type="button" aria-label="친구">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12.2a4.1 4.1 0 1 0 0-8.2 4.1 4.1 0 0 0 0 8.2Zm0 1.8c-4.1 0-7.4 2.1-7.4 4.7 0 .8.6 1.3 1.4 1.3h12c.8 0 1.4-.5 1.4-1.3 0-2.6-3.3-4.7-7.4-4.7Z"/></svg>
+      <span>친구</span>
+    </button>
+    <button class="rail__btn" data-panel="chats" type="button" aria-label="채팅">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4c-5.2 0-9.4 3.4-9.4 7.6 0 2.4 1.4 4.6 3.7 6l-.9 3.4c-.1.5.4.9.8.6l3.9-2.6c.6.1 1.2.2 1.9.2 5.2 0 9.4-3.4 9.4-7.6S17.2 3.4 12 3.4Z"/></svg>
+      <span>채팅</span>
+      <b class="rail__badge" id="railBadge" hidden>0</b>
+    </button>
+    <button class="rail__btn" data-panel="search" type="button" aria-label="검색">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 3.5a7.1 7.1 0 1 0 4.4 12.6l3.6 3.6a1.2 1.2 0 0 0 1.7-1.7l-3.6-3.6A7.1 7.1 0 0 0 10.6 3.5Zm0 2.2a4.9 4.9 0 1 1 0 9.8 4.9 4.9 0 0 1 0-9.8Z"/></svg>
+      <span>검색</span>
+    </button>
+
+    <div class="rail__spacer"></div>
+
+    <button class="rail__btn rail__btn--ghost" id="themeBtn" type="button" aria-label="테마 바꾸기" title="라이트/다크">
+      <svg class="ico-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.7 8.7 0 1 0 11.1 11.1Z"/></svg>
+      <svg class="ico-sun" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm0-14a1 1 0 0 1 1 1v1.6a1 1 0 0 1-2 0V4a1 1 0 0 1 1-1Zm0 16.4a1 1 0 0 1 1 1V22a1 1 0 0 1-2 0v-1.6a1 1 0 0 1 1-1ZM3 11h1.6a1 1 0 0 1 0 2H3a1 1 0 0 1 0-2Zm16.4 0H21a1 1 0 0 1 0 2h-1.6a1 1 0 0 1 0-2ZM5.3 4a1 1 0 0 1 1.4 0l1.1 1.1A1 1 0 0 1 6.4 6.5L5.3 5.4a1 1 0 0 1 0-1.4Zm12.9 12.9a1 1 0 0 1 1.4 0l.1.1a1 1 0 0 1-1.4 1.4l-1.1-1.1a1 1 0 0 1 0-1.4ZM18.7 4a1 1 0 0 1 0 1.4l-1.1 1.1a1 1 0 1 1-1.4-1.4l1.1-1.1a1 1 0 0 1 1.4 0ZM5.8 16.9a1 1 0 0 1 0 1.4l-1.1 1.1A1 1 0 0 1 3.3 18l1.1-1.1a1 1 0 0 1 1.4 0Z"/></svg>
+    </button>
+    <button class="rail__btn rail__btn--ghost" id="settingsBtn" type="button" aria-label="설정">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Zm8.2 4.6.1-1.2-.1-1.2 1.7-1.3a.6.6 0 0 0 .1-.8l-1.6-2.8a.6.6 0 0 0-.7-.3l-2 .8a7.7 7.7 0 0 0-2-1.2l-.3-2.1a.6.6 0 0 0-.6-.5h-3.2a.6.6 0 0 0-.6.5l-.3 2.1c-.7.3-1.4.7-2 1.2l-2-.8a.6.6 0 0 0-.7.3L3.4 8.7c-.2.3-.1.6.1.8l1.7 1.3-.1 1.2.1 1.2-1.7 1.3a.6.6 0 0 0-.1.8l1.6 2.8c.1.2.4.4.7.3l2-.8c.6.5 1.3.9 2 1.2l.3 2.1c0 .3.3.5.6.5h3.2c.3 0 .5-.2.6-.5l.3-2.1c.7-.3 1.4-.7 2-1.2l2 .8c.3.1.6 0 .7-.3l1.6-2.8a.6.6 0 0 0-.1-.8l-1.7-1.3Z"/></svg>
+    </button>
+    <button class="rail__me" id="railMe" type="button" aria-label="내 프로필">
+      <span class="avatar avatar--me" data-size="34">김</span>
+    </button>
+  </nav>
+
+  <!-- list panel -->
+  <section class="panel" id="panel">
+    <header class="panel__head">
+      <h1 class="panel__title" id="panelTitle">친구</h1>
+      <div class="panel__actions">
+        <button class="iconbtn" id="panelSearchBtn" type="button" aria-label="검색">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 3.5a7.1 7.1 0 1 0 4.4 12.6l3.6 3.6a1.2 1.2 0 0 0 1.7-1.7l-3.6-3.6A7.1 7.1 0 0 0 10.6 3.5Zm0 2.2a4.9 4.9 0 1 1 0 9.8 4.9 4.9 0 0 1 0-9.8Z"/></svg>
+        </button>
+        <button class="iconbtn" id="newChatBtn" type="button" aria-label="새 채팅">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a1 1 0 0 1 1 1v6h6a1 1 0 0 1 0 2h-6v6a1 1 0 0 1-2 0v-6H5a1 1 0 0 1 0-2h6V5a1 1 0 0 1 1-1Z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="panel__search" id="panelSearch" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 3.5a7.1 7.1 0 1 0 4.4 12.6l3.6 3.6a1.2 1.2 0 0 0 1.7-1.7l-3.6-3.6A7.1 7.1 0 0 0 10.6 3.5Zm0 2.2a4.9 4.9 0 1 1 0 9.8 4.9 4.9 0 0 1 0-9.8Z"/></svg>
+      <input id="panelSearchInput" type="search" placeholder="이름 또는 메시지 검색" autocomplete="off">
+      <button class="iconbtn iconbtn--sm" id="panelSearchClose" type="button" aria-label="검색 닫기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 6.2a1 1 0 0 1 1.4 0L12 10.6l4.4-4.4a1 1 0 1 1 1.4 1.4L13.4 12l4.4 4.4a1 1 0 0 1-1.4 1.4L12 13.4l-4.4 4.4a1 1 0 0 1-1.4-1.4L10.6 12 6.2 7.6a1 1 0 0 1 0-1.4Z"/></svg>
+      </button>
+    </div>
+
+    <div class="panel__scroll" id="panelScroll">
+      <!-- 친구 -->
+      <div class="view" id="friendsView">
+        <div class="me-card" id="meCard">
+          <span class="avatar avatar--me" data-size="48">김</span>
+          <div class="me-card__txt">
+            <b>김용민</b>
+            <span>나 · @kimyongmin20</span>
+          </div>
+          <button class="iconbtn iconbtn--sm" id="meEditBtn" type="button" aria-label="프로필">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4.2l9.5-9.5a2.1 2.1 0 0 0-3-3L5.2 17 4 20Zm14.9-12.7 1-1a2.1 2.1 0 0 0-3-3l-1 1 3 3Z"/></svg>
+          </button>
+        </div>
+        <div class="section-head">
+          <span>친구 <b id="friendCount">5</b></span>
+          <span class="section-head__hint">AI 친구</span>
+        </div>
+        <ul class="friendlist" id="friendList"></ul>
+        <div class="panel__note">
+          <b>💡 초대해서 단톡방 만들기</b>
+          <p>친구를 눌러 1:1로 말하거나, <b>＋</b>로 여러 AI를 한 번에 초대할 수 있어요.</p>
+        </div>
+      </div>
+      <!-- 채팅 -->
+      <div class="view" id="chatsView" hidden>
+        <div class="section-head">
+          <span>채팅 <b id="roomCount">0</b></span>
+          <button class="textbtn" id="chatsNewBtn" type="button">＋ 새 단톡방</button>
+        </div>
+        <ul class="chatlist" id="chatList"></ul>
+        <div class="empty" id="chatsEmpty" hidden>
+          <div class="empty__art">💬</div>
+          <p>아직 채팅이 없어요.<br>친구를 불러와 첫 단톡방을 열어 보세요.</p>
+          <button class="btn btn--kakao" id="chatsEmptyBtn" type="button">새 단톡방 만들기</button>
+        </div>
+      </div>
+      <!-- 검색 -->
+      <div class="view" id="searchView" hidden>
+        <div class="section-head"><span>검색 결과</span><span class="section-head__hint" id="searchCount"></span></div>
+        <ul class="chatlist" id="searchResults"></ul>
+        <div class="empty" id="searchEmpty" hidden>
+          <div class="empty__art">🔍</div>
+          <p>찾는 대화가 없어요.</p>
+        </div>
+      </div>
+    </div>
+
+    <footer class="panel__foot">
+      <button class="connpill" id="connPill" type="button">
+        <span class="connpill__dot" id="connDot"></span>
+        <span id="connText">연결 확인 중…</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </footer>
+  </section>
+
+  <!-- chat -->
+  <main class="chat" id="chat" aria-label="채팅방">
+    <header class="chat__head">
+      <button class="iconbtn chat__back" id="chatBack" type="button" aria-label="뒤로">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 5.3a1 1 0 0 1 0 1.4L9.4 12l5.3 5.3a1 1 0 1 1-1.4 1.4l-6-6a1 1 0 0 1 0-1.4l6-6a1 1 0 0 1 1.4 0Z"/></svg>
+      </button>
+      <div class="chat__id">
+        <h2 class="chat__title" id="chatTitle">뭉치</h2>
+        <div class="chat__meta" id="chatMeta">
+          <span class="members-mini" id="membersMini"></span>
+          <span id="chatSub">1:1 채팅</span>
+        </div>
+      </div>
+      <div class="chat__actions">
+        <button class="iconbtn" id="inviteBtn" type="button" aria-label="친구 초대" title="친구 초대">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 12.2a3.7 3.7 0 1 0 0-7.4 3.7 3.7 0 0 0 0 7.4Zm-8.2.3a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Zm8.2 1.5c-2.6 0-5.4 1.2-5.4 3v1.4c0 .5.4.9.9.9h9c.5 0 .9-.4.9-.9V17c0-1.8-2.8-3-5.4-3Zm-8.2.4c-2.2 0-4.6 1-4.6 2.6v1.1c0 .5.4.9.9.9h4.2v-1.9c0-.9.5-1.8 1.4-2.5-.7-.1-1.3-.2-1.9-.2Z"/></svg>
+        </button>
+        <button class="iconbtn" id="membersBtn" type="button" aria-label="멤버 관리" title="멤버 관리">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16a1 1 0 0 0 0-2H4a1 1 0 0 0 0 2Zm0 6.5h16a1 1 0 0 0 0-2H4a1 1 0 0 0 0 2Zm0 6.5h16a1 1 0 0 0 0-2H4a1 1 0 0 0 0 2Z"/></svg>
+        </button>
+        <button class="iconbtn" id="roomMenuBtn" type="button" aria-label="방 메뉴" title="방 메뉴">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+        </button>
+      </div>
+      <div class="chat__typing-bar" id="typingBar" hidden>
+        <span class="typing-bar__dots"><i></i><i></i><i></i></span>
+        <span id="typingBarText">뭉치 님이 입력 중…</span>
+      </div>
+    </header>
+
+    <div class="chat__body" id="chatBody" tabindex="0">
+      <div class="chat__scroller" id="chatScroller"></div>
+      <button class="scrollbtn" id="scrollBtn" type="button" aria-label="맨 아래로">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a1 1 0 0 1-.7-.3l-5-5a1 1 0 0 1 1.4-1.4L12 13.1l4.3-4.3a1 1 0 1 1 1.4 1.4l-5 5a1 1 0 0 1-.7.3Z"/></svg>
+        <b id="scrollBadge" hidden>0</b>
+      </button>
+    </div>
+
+    <div class="composer" id="composer">
+      <button class="composer__plus" id="plusBtn" type="button" aria-label="더보기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a1 1 0 0 1 1 1v6h6a1 1 0 0 1 0 2h-6v6a1 1 0 0 1-2 0v-6H5a1 1 0 0 1 0-2h6V5a1 1 0 0 1 1-1Z"/></svg>
+      </button>
+      <div class="composer__field">
+        <div class="mention-pop" id="mentionPop" hidden></div>
+        <textarea id="composerInput" rows="1" placeholder="메시지를 입력하세요" autocomplete="off" spellcheck="false"></textarea>
+        <div class="composer__tools">
+          <button class="iconbtn iconbtn--sm" id="emojiBtn" type="button" aria-label="이모티콘" title="이모티콘">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 2a7 7 0 1 1 0 14 7 7 0 0 1 0-14Zm-3.1 5.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6Zm6.2 0a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6ZM8.2 14a1 1 0 0 0-.2 1.4A4.7 4.7 0 0 0 12 17.5a4.7 4.7 0 0 0 4-2.1 1 1 0 1 0-1.7-1A2.7 2.7 0 0 1 12 15.5a2.7 2.7 0 0 1-2.3-1.3A1 1 0 0 0 8.2 14Z"/></svg>
+          </button>
+          <button class="iconbtn iconbtn--sm" id="mentionBtn" type="button" aria-label="멘션" title="@ 멘션">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 4.5 15.7 1 1 0 0 0-1.1-1.7A6.5 6.5 0 1 1 18.5 12v.9a1.4 1.4 0 0 1-2.8 0V12a3.7 3.7 0 1 0-1.5 3 3.3 3.3 0 0 0 6.3-1.1V12A8.5 8.5 0 0 0 12 3.5Zm0 10.2a1.7 1.7 0 1 1 0-3.4 1.7 1.7 0 0 1 0 3.4Z"/></svg>
+          </button>
+        </div>
+      </div>
+      <button class="composer__send" id="sendBtn" type="button" aria-label="전송">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.2 11.1 19 4.6c.9-.4 1.7.4 1.3 1.3l-6.5 14.8c-.4.9-1.7.8-1.9-.2l-1.2-5.2-5.2-1.2c-1-.2-1.1-1.5-.3-1.9Z"/></svg>
+      </button>
+    </div>
+
+    <div class="empty chat__empty" id="chatEmpty">
+      <div class="empty__art">🫧</div>
+      <p>왼쪽에서 친구를 선택해<br>대화를 시작해 보세요.</p>
+    </div>
+  </main>
+</div>
+
+<!-- emoji picker -->
+<div class="emoji-pop" id="emojiPop" hidden>
+  <div class="emoji-pop__head">
+    <div class="emoji-tabs" id="emojiTabs"></div>
+    <button class="iconbtn iconbtn--sm" id="emojiClose" type="button" aria-label="닫기">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 6.2a1 1 0 0 1 1.4 0L12 10.6l4.4-4.4a1 1 0 1 1 1.4 1.4L13.4 12l4.4 4.4a1 1 0 0 1-1.4 1.4L12 13.4l-4.4 4.4a1 1 0 0 1-1.4-1.4L10.6 12 6.2 7.6a1 1 0 0 1 0-1.4Z"/></svg>
+    </button>
+  </div>
+  <div class="emoji-pop__search">
+    <input id="emojiSearch" type="search" placeholder="이모티콘 검색 (예: 웃음, 하트, 뭉치)" autocomplete="off">
+  </div>
+  <div class="emoji-pop__grid" id="emojiGrid"></div>
+  <div class="emoji-pop__foot"><span id="emojiCount">0</span>개 · 클릭하면 바로 전송</div>
+</div>
+
+<!-- modal / drawer / toast roots -->
+<div class="modal-root" id="modalRoot"></div>
+<div class="drawer-root" id="drawerRoot"></div>
+<div class="toast-root" id="toastRoot"></div>
+<div class="ctx" id="ctxMenu" hidden></div>
+
+<script src="assets/stickers.js" defer></script>
+<script src="assets/connector.js" defer></script>
+<script src="assets/app.js" defer></script>
+</body>
+</html>
