@@ -124,11 +124,12 @@ def build(art_dir: Path | None, out: Path, dpi: int | None = None) -> Path:
         cx += 56
     m1, m3 = covers[1].metrics(), covers[3].metrics()
     m2 = covers[2].metrics()
-    rule1 = (f"그릴 3요소 — ① 전폭 잉크 간판(8.5 × 2.68in / 2.60in, 아래 아치 꼬리 0.28in)  "
+    rule1 = (f"그릴 3요소 — ① 전폭 잉크 간판(8.5 × {bc.PLATE_IN:g}in — 3권 공통, 아래 아치 꼬리 0.28in)  "
              f"② 도련까지 차는 삽화(면적 {m1.art_area_pct:g}% / {m3.art_area_pct:g}%)  "
              f"③ 하단 띠 0.42in + 채운 원 1~3개")
     rule2 = (f"지배어 {m1.title_pt:g} / {m2.title_pt:g} / {m3.title_pt:g}pt → 120px에서 "
              f"{m1.title_px_at_120:.1f} / {m2.title_px_at_120:.1f} / {m3.title_px_at_120:.1f}px · "
+             f"부제 {m2.subtitle_pt:g}pt SemiBold · 키커 {m2.kicker_pt:g}pt · "
              f"띠 {m1.band_pct:g}% / {m3.band_pct:g}% · 책등 0.198 / 0.243in")
     d.text((cx + 12, fy + 10), rule1, font=kr(11), fill=BODY)
     d.text((cx + 12, fy + 34), rule2, font=kr(11), fill=BODY)
