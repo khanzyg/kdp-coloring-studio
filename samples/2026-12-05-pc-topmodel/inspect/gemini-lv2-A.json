@@ -1,0 +1,53 @@
+[
+  {
+    "file": "gemini-lv2-A.png",
+    "path": "/workspace/work/imgcmp/upscaled/gemini-lv2-A.png",
+    "level": "Lv.2",
+    "book": "The Weekend Workshop",
+    "size_px": [
+      2250,
+      3075
+    ],
+    "eff_ppi": 300.0,
+    "ppi_required": 300,
+    "aspect": 0.7317,
+    "aspect_target": 0.7317,
+    "otsu_T": 0,
+    "regions": 92,
+    "regions_Tm8": 92,
+    "regions_Tp8": 92,
+    "regions_below_min": 26,
+    "regions_target": [
+      99,
+      121
+    ],
+    "stability_pct": 0.0,
+    "min_region_mm2": 0.22,
+    "median_region_mm2": 101.75,
+    "region_min_required": 24.0,
+    "white_p5_mm": 1.02,
+    "white_p25_mm": 1.86,
+    "white_median_mm": 4.06,
+    "white_min_required": 4.0,
+    "stroke_pt": 1.63,
+    "stroke_target_pt": [
+      2.0,
+      1.5
+    ],
+    "density_mm_cm2": 11.65,
+    "density_max": 26.0,
+    "color_ratio": 0.0,
+    "midtone_ratio": 0.0,
+    "light_gray_ratio": 0.0,
+    "border_ink": 1.0,
+    "ink_ratio": 0.067,
+    "verdict": "FAIL",
+    "fails": [
+      "P11:region_min",
+      "P12:white_gap",
+      "P13:regions",
+      "frame"
+    ],
+    "warns": []
+  }
+]

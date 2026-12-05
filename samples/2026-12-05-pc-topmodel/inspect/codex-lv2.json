@@ -1,0 +1,56 @@
+[
+  {
+    "file": "lv2-001.png",
+    "path": "/workspace/work/imgcmp/pc/codex/lv2-001.png",
+    "level": "Lv.2",
+    "book": "The Weekend Workshop",
+    "size_px": [
+      724,
+      2173
+    ],
+    "eff_ppi": 96.5,
+    "ppi_required": 300,
+    "aspect": 0.3332,
+    "aspect_target": 0.7317,
+    "otsu_T": 135,
+    "regions": 182,
+    "regions_Tm8": 181,
+    "regions_Tp8": 184,
+    "regions_below_min": 60,
+    "regions_target": [
+      99,
+      121
+    ],
+    "stability_pct": 1.1,
+    "min_region_mm2": 0.07,
+    "median_region_mm2": 120.53,
+    "region_min_required": 24.0,
+    "white_p5_mm": 0.7,
+    "white_p25_mm": 3.16,
+    "white_median_mm": 5.26,
+    "white_min_required": 4.0,
+    "stroke_pt": 4.27,
+    "stroke_target_pt": [
+      2.0,
+      1.5
+    ],
+    "density_mm_cm2": 10.33,
+    "density_max": 26.0,
+    "color_ratio": 0.0,
+    "midtone_ratio": 0.00074,
+    "light_gray_ratio": 0.00074,
+    "border_ink": 0.0945,
+    "ink_ratio": 0.1558,
+    "verdict": "FAIL",
+    "fails": [
+      "P05:ppi",
+      "P11:region_min",
+      "P12:white_gap",
+      "P13:regions",
+      "aspect"
+    ],
+    "warns": [
+      "P07:stroke"
+    ]
+  }
+]

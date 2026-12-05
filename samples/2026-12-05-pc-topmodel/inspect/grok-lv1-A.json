@@ -1,0 +1,52 @@
+[
+  {
+    "file": "grok-lv1-A.png",
+    "path": "/workspace/work/imgcmp/upscaled/grok-lv1-A.png",
+    "level": "Lv.1",
+    "book": "Rooms in Little Things",
+    "size_px": [
+      2250,
+      2325
+    ],
+    "eff_ppi": 300.0,
+    "ppi_required": 300,
+    "aspect": 0.9677,
+    "aspect_target": 0.9677,
+    "otsu_T": 0,
+    "regions": 119,
+    "regions_Tm8": 119,
+    "regions_Tp8": 119,
+    "regions_below_min": 85,
+    "regions_target": [
+      40,
+      50
+    ],
+    "stability_pct": 0.0,
+    "min_region_mm2": 0.01,
+    "median_region_mm2": 14.57,
+    "region_min_required": 36.0,
+    "white_p5_mm": 0.85,
+    "white_p25_mm": 1.41,
+    "white_median_mm": 3.39,
+    "white_min_required": 5.0,
+    "stroke_pt": 2.44,
+    "stroke_target_pt": [
+      3.5,
+      2.5
+    ],
+    "density_mm_cm2": 9.89,
+    "density_max": 16.0,
+    "color_ratio": 0.0,
+    "midtone_ratio": 0.0,
+    "light_gray_ratio": 0.0,
+    "border_ink": 0.033,
+    "ink_ratio": 0.0851,
+    "verdict": "FAIL",
+    "fails": [
+      "P11:region_min",
+      "P12:white_gap",
+      "P13:regions"
+    ],
+    "warns": []
+  }
+]

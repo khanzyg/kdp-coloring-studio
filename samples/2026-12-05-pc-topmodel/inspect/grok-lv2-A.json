@@ -1,0 +1,52 @@
+[
+  {
+    "file": "grok-lv2-A.png",
+    "path": "/workspace/work/imgcmp/upscaled/grok-lv2-A.png",
+    "level": "Lv.2",
+    "book": "The Weekend Workshop",
+    "size_px": [
+      2250,
+      3075
+    ],
+    "eff_ppi": 300.0,
+    "ppi_required": 300,
+    "aspect": 0.7317,
+    "aspect_target": 0.7317,
+    "otsu_T": 0,
+    "regions": 78,
+    "regions_Tm8": 78,
+    "regions_Tp8": 78,
+    "regions_below_min": 25,
+    "regions_target": [
+      99,
+      121
+    ],
+    "stability_pct": 0.0,
+    "min_region_mm2": 0.09,
+    "median_region_mm2": 41.33,
+    "region_min_required": 24.0,
+    "white_p5_mm": 0.9,
+    "white_p25_mm": 1.69,
+    "white_median_mm": 2.88,
+    "white_min_required": 4.0,
+    "stroke_pt": 1.67,
+    "stroke_target_pt": [
+      2.0,
+      1.5
+    ],
+    "density_mm_cm2": 9.0,
+    "density_max": 26.0,
+    "color_ratio": 0.0,
+    "midtone_ratio": 0.0,
+    "light_gray_ratio": 0.0,
+    "border_ink": 0.052,
+    "ink_ratio": 0.0529,
+    "verdict": "FAIL",
+    "fails": [
+      "P11:region_min",
+      "P12:white_gap",
+      "P13:regions"
+    ],
+    "warns": []
+  }
+]

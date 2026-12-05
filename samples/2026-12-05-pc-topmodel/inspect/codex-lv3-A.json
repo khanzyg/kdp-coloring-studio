@@ -1,0 +1,53 @@
+[
+  {
+    "file": "codex-lv3-A.png",
+    "path": "/workspace/work/imgcmp/upscaled/codex-lv3-A.png",
+    "level": "Lv.3",
+    "book": "Fine Line Sanctuary",
+    "size_px": [
+      4500,
+      6150
+    ],
+    "eff_ppi": 600.0,
+    "ppi_required": 600,
+    "aspect": 0.7317,
+    "aspect_target": 0.7317,
+    "otsu_T": 0,
+    "regions": 251,
+    "regions_Tm8": 251,
+    "regions_Tp8": 251,
+    "regions_below_min": 26,
+    "regions_target": [
+      198,
+      242
+    ],
+    "stability_pct": 0.0,
+    "min_region_mm2": 0.46,
+    "median_region_mm2": 55.54,
+    "region_min_required": 9.0,
+    "white_p5_mm": 1.35,
+    "white_p25_mm": 2.29,
+    "white_median_mm": 2.6,
+    "white_min_required": 2.3,
+    "stroke_pt": 1.15,
+    "stroke_target_pt": [
+      1.2,
+      0.9
+    ],
+    "density_mm_cm2": 19.67,
+    "density_max": 40.0,
+    "color_ratio": 0.0,
+    "midtone_ratio": 0.0,
+    "light_gray_ratio": 0.0,
+    "border_ink": 0.6499,
+    "ink_ratio": 0.0796,
+    "verdict": "FAIL",
+    "fails": [
+      "P11:region_min",
+      "P12:white_gap",
+      "P13:regions",
+      "frame"
+    ],
+    "warns": []
+  }
+]

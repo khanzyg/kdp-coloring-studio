@@ -1,0 +1,56 @@
+[
+  {
+    "file": "lv1-001.png",
+    "path": "/workspace/work/imgcmp/pc/codex/lv1-001.png",
+    "level": "Lv.1",
+    "book": "Rooms in Little Things",
+    "size_px": [
+      832,
+      1889
+    ],
+    "eff_ppi": 110.9,
+    "ppi_required": 300,
+    "aspect": 0.4404,
+    "aspect_target": 0.9677,
+    "otsu_T": 132,
+    "regions": 47,
+    "regions_Tm8": 47,
+    "regions_Tp8": 48,
+    "regions_below_min": 3,
+    "regions_target": [
+      40,
+      50
+    ],
+    "stability_pct": 2.13,
+    "min_region_mm2": 0.31,
+    "median_region_mm2": 376.36,
+    "region_min_required": 36.0,
+    "white_p5_mm": 2.75,
+    "white_p25_mm": 5.34,
+    "white_median_mm": 8.7,
+    "white_min_required": 5.0,
+    "stroke_pt": 6.31,
+    "stroke_target_pt": [
+      3.5,
+      2.5
+    ],
+    "density_mm_cm2": 6.21,
+    "density_max": 16.0,
+    "color_ratio": 0.0,
+    "midtone_ratio": 0.0,
+    "light_gray_ratio": 0.0,
+    "border_ink": 0.189,
+    "ink_ratio": 0.1382,
+    "verdict": "FAIL",
+    "fails": [
+      "P05:ppi",
+      "P11:region_min",
+      "P12:white_gap",
+      "P22:stability",
+      "aspect"
+    ],
+    "warns": [
+      "P07:stroke"
+    ]
+  }
+]

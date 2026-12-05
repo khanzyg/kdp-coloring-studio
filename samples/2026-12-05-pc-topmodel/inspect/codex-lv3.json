@@ -1,0 +1,56 @@
+[
+  {
+    "file": "lv3-001.png",
+    "path": "/workspace/work/imgcmp/pc/codex/lv3-001.png",
+    "level": "Lv.3",
+    "book": "Fine Line Sanctuary",
+    "size_px": [
+      1073,
+      1466
+    ],
+    "eff_ppi": 143.1,
+    "ppi_required": 600,
+    "aspect": 0.7319,
+    "aspect_target": 0.7317,
+    "otsu_T": 137,
+    "regions": 303,
+    "regions_Tm8": 301,
+    "regions_Tp8": 308,
+    "regions_below_min": 68,
+    "regions_target": [
+      198,
+      242
+    ],
+    "stability_pct": 1.65,
+    "min_region_mm2": 0.03,
+    "median_region_mm2": 37.67,
+    "region_min_required": 9.0,
+    "white_p5_mm": 1.07,
+    "white_p25_mm": 1.78,
+    "white_median_mm": 2.37,
+    "white_min_required": 2.3,
+    "stroke_pt": 2.39,
+    "stroke_target_pt": [
+      1.2,
+      0.9
+    ],
+    "density_mm_cm2": 19.66,
+    "density_max": 40.0,
+    "color_ratio": 0.0,
+    "midtone_ratio": 0.0,
+    "light_gray_ratio": 0.0,
+    "border_ink": 0.6664,
+    "ink_ratio": 0.1661,
+    "verdict": "FAIL",
+    "fails": [
+      "P05:ppi",
+      "P11:region_min",
+      "P12:white_gap",
+      "P13:regions",
+      "frame"
+    ],
+    "warns": [
+      "P07:stroke"
+    ]
+  }
+]
