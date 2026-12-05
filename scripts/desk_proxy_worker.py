@@ -116,7 +116,9 @@ def load_config(root: Optional[Path] = None,
     if not key:
         key = DEFAULT_RELAY_KEY
     enabled = data.get("enabled", True) is not False
-    return {"relay_url": url, "relay_key": key, "enabled": enabled, "path": str(path)}
+    saved_key = normalize_relay_key(data.get("relay_key") or data.get("key") or "")
+    return {"relay_url": url, "relay_key": key, "enabled": enabled, "path": str(path),
+            "has_saved_key": bool(saved_key)}
 
 
 def save_config(root: Optional[Path], relay_url: Any, relay_key: Any = "",
