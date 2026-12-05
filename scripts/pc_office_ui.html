@@ -65,6 +65,18 @@
   #conn-pop .conn-row button{font-size:10px;padding:5px 0;text-align:center}
   #conn-pop .conn-note{margin:10px 0 0;font-size:9.5px;line-height:1.5;color:#7d9ab9}
   #conn-pop .conn-note b{color:#a9c6e6;font-weight:700}
+  /* ⚡ 피클 데스크 대리 초안 — 릴레이 URL·키 (PC 로컬 전용) */
+  #conn-pop .proxy-box{margin-top:12px;padding-top:11px;border-top:1px solid rgba(148,163,184,.18)}
+  #conn-pop .proxy-box input{display:block;width:100%;margin-top:6px;padding:7px 9px;border-radius:9px;
+    font:inherit;font-size:11px;border:1px solid rgba(148,163,184,.32);background:rgba(255,255,255,.05);
+    color:#eaf4ff;outline:none}
+  #conn-pop .proxy-box input:focus{border-color:rgba(94,231,255,.6)}
+  #conn-pop .proxy-box .prow{display:flex;align-items:center;gap:8px;margin-top:8px}
+  #conn-pop .proxy-box .pstate{font-size:9.5px;line-height:1.45;color:#7d9ab9}
+  #conn-pop .proxy-box button.save{margin-left:auto;flex:none;font-size:10.5px;font-weight:800;padding:6px 12px;
+    border-radius:9px;border:1px solid rgba(94,231,255,.4);background:rgba(94,231,255,.16);color:#d7f7ff;cursor:pointer}
+  #conn-pop .proxy-box button.save:hover{background:rgba(94,231,255,.28);transform:none}
+  #conn-pop .proxy-box button.save:disabled{opacity:.6;cursor:progress}
 
   /* ---- 자체 업데이트 (V2 2단계) ---- */
   #self-update{border:1px solid rgba(198,255,94,.34);background:rgba(198,255,94,.12);color:#eaffc4;
@@ -3477,6 +3489,15 @@
         <div class="conn-row"><span class="cb-label">Token</span>
           <code id="token-val">••••••••</code><button data-copy="token">복사</button></div>
         <p class="conn-note">토큰은 PC에서 연 화면에만 표시됩니다. 외부 기기에서는 <b>?t=토큰</b>으로 한 번 열면 기억됩니다.</p>
+        <div class="proxy-box">
+          <div class="conn-head" style="margin-bottom:6px"><b>⚡ 피클 데스크 대리 초안</b><small id="proxy-state">확인 중</small></div>
+          <input id="proxy-url" type="text" placeholder="Apps Script 웹앱 URL (https://script.google.com/macros/s/…/exec)"
+                 autocomplete="off" spellcheck="false">
+          <input id="proxy-key" type="text" placeholder="릴레이 키 (기본 pickle-desk-0903)"
+                 autocomplete="off" spellcheck="false">
+          <div class="prow"><span class="pstate" id="proxy-msg">PC가 켜져 있을 때만 돕니다.</span>
+            <button class="save" id="proxy-save" type="button">저장</button></div>
+        </div>
       </div>
     </div>
     <div id="upd-panel" hidden>
@@ -6110,6 +6131,45 @@ function ogxTickTicker(){
     const connClose = $('#conn-close');
     if(connClose) connClose.addEventListener('click', e=>{ e.stopPropagation(); closeConn(); });
     connPop && connPop.addEventListener('click', e=>e.stopPropagation());
+
+    // ---- ⚡ 피클 데스크 대리 초안 릴레이 설정 (PC 로컬 전용 API) ----
+    async function loadProxyCfg(){
+      const st=$('#proxy-state'), msg=$('#proxy-msg'), urlEl=$('#proxy-url'), keyEl=$('#proxy-key');
+      if(!st || !urlEl) return;
+      try{
+        const d = await api('/api/desk-relay-config');
+        urlEl.value = d.relay_url || '';
+        keyEl.placeholder = d.relay_key_masked
+          ? ('릴레이 키 (' + d.relay_key_masked + ' 저장됨 · 바꿀 때만 입력)')
+          : '릴레이 키 (기본 pickle-desk-0903)';
+        keyEl.value = '';
+        st.textContent = d.enabled ? '켜짐' : '설정 없음';
+        st.style.color = d.enabled ? '#8affc8' : '#7d9ab9';
+        msg.textContent = d.enabled
+          ? 'PC를 다시 켜면 대리 워커가 10초마다 확인합니다.'
+          : 'URL·키를 저장하고 PC 오피스를 다시 켜세요.';
+      }catch(e){
+        st.textContent='저장 불가'; st.style.color='#fca5a5';
+        msg.textContent = 'PC 화면(127.0.0.1)에서만 저장됩니다.';
+      }
+    }
+    const proxySaveBtn=$('#proxy-save');
+    if(proxySaveBtn) proxySaveBtn.addEventListener('click', async (e)=>{
+      e.stopPropagation();
+      proxySaveBtn.disabled=true;
+      try{
+        await api('/api/desk-relay-config', {method:'POST', body:JSON.stringify({
+          relay_url: ($('#proxy-url').value||'').trim(),
+          relay_key: ($('#proxy-key').value||'').trim()
+        })});
+        toast('대리 초안 릴레이 저장 · PC 오피스를 다시 켜면 켜집니다');
+        await loadProxyCfg();
+      }catch(err){
+        toast('저장 실패: ' + (err && err.message || err));
+      }finally{ proxySaveBtn.disabled=false; }
+    });
+    if(CFG.local){ loadProxyCfg(); }
+    if(connBtn) connBtn.addEventListener('click', ()=>{ if(!connPop.hidden) loadProxyCfg(); });
 
     // ---- 이미지 첨부 ----
     $('#attach-btn').addEventListener('click', ()=>$('#attach-input').click());
