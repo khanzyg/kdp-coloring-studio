@@ -1,0 +1,55 @@
+[
+  {
+    "file": "lv3-001.jpg",
+    "path": "/workspace/work/imgcmp/pc/grok/lv3-001.jpg",
+    "level": "Lv.3",
+    "book": "Fine Line Sanctuary",
+    "size_px": [
+      864,
+      1152
+    ],
+    "eff_ppi": 115.2,
+    "ppi_required": 600,
+    "aspect": 0.75,
+    "aspect_target": 0.7317,
+    "otsu_T": 146,
+    "regions": 203,
+    "regions_Tm8": 205,
+    "regions_Tp8": 205,
+    "regions_below_min": 74,
+    "regions_target": [
+      198,
+      242
+    ],
+    "stability_pct": 0.99,
+    "min_region_mm2": 0.05,
+    "median_region_mm2": 23.53,
+    "region_min_required": 9.0,
+    "white_p5_mm": 0.88,
+    "white_p25_mm": 2.2,
+    "white_median_mm": 3.53,
+    "white_min_required": 2.3,
+    "stroke_pt": 1.66,
+    "stroke_target_pt": [
+      1.2,
+      0.9
+    ],
+    "density_mm_cm2": 17.53,
+    "density_max": 40.0,
+    "color_ratio": 0.0,
+    "midtone_ratio": 0.0,
+    "light_gray_ratio": 0.0,
+    "border_ink": 0.0583,
+    "ink_ratio": 0.1024,
+    "verdict": "FAIL",
+    "fails": [
+      "P05:ppi",
+      "P11:region_min",
+      "P12:white_gap",
+      "aspect"
+    ],
+    "warns": [
+      "P07:stroke"
+    ]
+  }
+]

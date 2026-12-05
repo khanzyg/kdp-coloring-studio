@@ -1,0 +1,58 @@
+[
+  {
+    "file": "lv3-001.png",
+    "path": "/workspace/work/imgcmp/pc/gemini/lv3-001.png",
+    "level": "Lv.3",
+    "book": "Fine Line Sanctuary",
+    "size_px": [
+      896,
+      1200
+    ],
+    "eff_ppi": 119.5,
+    "ppi_required": 600,
+    "aspect": 0.7467,
+    "aspect_target": 0.7317,
+    "otsu_T": 142,
+    "regions": 807,
+    "regions_Tm8": 763,
+    "regions_Tp8": 826,
+    "regions_below_min": 488,
+    "regions_target": [
+      198,
+      242
+    ],
+    "stability_pct": 5.45,
+    "min_region_mm2": 0.05,
+    "median_region_mm2": 5.11,
+    "region_min_required": 9.0,
+    "white_p5_mm": 0.85,
+    "white_p25_mm": 1.28,
+    "white_median_mm": 1.7,
+    "white_min_required": 2.3,
+    "stroke_pt": 1.75,
+    "stroke_target_pt": [
+      1.2,
+      0.9
+    ],
+    "density_mm_cm2": 25.8,
+    "density_max": 40.0,
+    "color_ratio": 0.0,
+    "midtone_ratio": 0.0,
+    "light_gray_ratio": 0.0,
+    "border_ink": 0.4556,
+    "ink_ratio": 0.1596,
+    "verdict": "FAIL",
+    "fails": [
+      "P05:ppi",
+      "P11:region_min",
+      "P12:white_gap",
+      "P13:regions",
+      "P22:stability",
+      "frame",
+      "aspect"
+    ],
+    "warns": [
+      "P07:stroke"
+    ]
+  }
+]

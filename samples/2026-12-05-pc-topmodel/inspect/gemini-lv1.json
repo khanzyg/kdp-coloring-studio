@@ -1,0 +1,54 @@
+[
+  {
+    "file": "lv1-001.png",
+    "path": "/workspace/work/imgcmp/pc/gemini/lv1-001.png",
+    "level": "Lv.1",
+    "book": "Rooms in Little Things",
+    "size_px": [
+      1024,
+      1024
+    ],
+    "eff_ppi": 136.5,
+    "ppi_required": 300,
+    "aspect": 1.0,
+    "aspect_target": 0.9677,
+    "otsu_T": 139,
+    "regions": 63,
+    "regions_Tm8": 63,
+    "regions_Tp8": 62,
+    "regions_below_min": 25,
+    "regions_target": [
+      40,
+      50
+    ],
+    "stability_pct": 1.59,
+    "min_region_mm2": 0.03,
+    "median_region_mm2": 53.75,
+    "region_min_required": 36.0,
+    "white_p5_mm": 0.74,
+    "white_p25_mm": 1.49,
+    "white_median_mm": 3.35,
+    "white_min_required": 5.0,
+    "stroke_pt": 1.89,
+    "stroke_target_pt": [
+      3.5,
+      2.5
+    ],
+    "density_mm_cm2": 7.58,
+    "density_max": 16.0,
+    "color_ratio": 0.0,
+    "midtone_ratio": 0.0,
+    "light_gray_ratio": 0.0,
+    "border_ink": 0.013,
+    "ink_ratio": 0.0506,
+    "verdict": "FAIL",
+    "fails": [
+      "P05:ppi",
+      "P11:region_min",
+      "P12:white_gap",
+      "P13:regions",
+      "aspect"
+    ],
+    "warns": []
+  }
+]
