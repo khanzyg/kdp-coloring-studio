@@ -1,11 +1,13 @@
 /**
- * 피클 데스크 단톡방 — Google Apps Script 릴레이
+ * 피클 데스크 단톡방 — Google Apps Script 릴레이  (v1.1.0)
  * ------------------------------------------------------------------
  * 하는 일
  *  1) 앱이 보낸 메시지를 시트 'Tasks' 탭에 pending 으로 쌓는다 (뭉치가 5분마다 확인)
  *  2) 뭉치가 적어 둔 답장(status=done)을 앱에 돌려준다
  *  3) PC Office Bridge(코덱스·클로드·제미나이·그록)를 대신 호출한다
  *     → 브리지 토큰이 브라우저에 남지 않고, CORS·ngrok 경고도 여기서 해결된다
+ *  4) 'MobileFeed' 탭 — 모바일 뭉치 방 (뭉치가 폰에서 남긴 말·명령어)
+ *  5) 'Notes' 탭   — 폰·PC 공용 메모장
  *
  * 설치 (3분)
  *  ① 시트 열기 → 확장 프로그램 → Apps Script
@@ -15,6 +17,9 @@
  *     · 액세스: 모든 사용자
  *  ④ 나온 웹 앱 URL(.../exec)을 피클 데스크 ⚙ 설정에 붙여넣기
  *
+ * 이미 배포한 적이 있으면: 배포 → 배포 관리 → 연필(수정) → 버전 '새 버전' → 배포.
+ * (기존 URL 그대로 쓸 수 있습니다. 저장만 하면 반영되지 않습니다.)
+ *
  * 선택: 브리지 토큰을 스크립트 속성에 보관하려면
  *  프로젝트 설정 → 스크립트 속성에 BRIDGE_URL, BRIDGE_TOKEN 추가.
  * ------------------------------------------------------------------
@@ -23,6 +28,10 @@
 const KEY = 'pickle-desk-0903';                 // 앱 설정의 '릴레이 키'와 같아야 합니다
 const SHEET_NAME = 'Tasks';
 const HEADERS = ['id', 'created_at', 'room_id', 'room_name', 'sender', 'text', 'status', 'reply', 'replied_at'];
+const FEED_SHEET = 'MobileFeed';
+const FEED_HEADERS = ['id', 'created_at', 'sender', 'text', 'tag'];
+const NOTES_SHEET = 'Notes';
+const NOTES_HEADERS = ['id', 'updated_at', 'title', 'content', 'pinned'];
 const TZ = 'Asia/Seoul';
 
 const PROP_BRIDGE_URL = 'BRIDGE_URL';
@@ -60,6 +69,11 @@ function handle(p, method) {
       case 'job': return jobStatus(p);
       case 'bridge': return bridgeHealth();
       case 'rooms': return listRooms();
+      case 'feed': return feedList(p);
+      case 'feed_post': return feedPost(p);
+      case 'notes_list': return notesList(p);
+      case 'notes_save': return notesSave(p);
+      case 'notes_delete': return notesDelete(p);
       default:
         return json({ ok: false, error: 'unknown_action', detail: action });
     }
@@ -75,11 +89,13 @@ function ping() {
   return json({
     ok: true,
     service: 'pickle-desk-relay',
-    version: '1.0.0',
+    version: '1.1.0',
     sheet: sh.getParent().getName(),
     sheet_id: sh.getParent().getId(),
     time: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'),
-    bridge: !!bridgeUrl_()
+    bridge: !!bridgeUrl_(),
+    feed: true,
+    notes: true
   });
 }
 
@@ -161,6 +177,148 @@ function listRooms() {
   return json({ ok: true, rooms: Object.keys(map).map(function (k) { return map[k]; }) });
 }
 
+/* ------------------------------------------------------------------ 📱 모바일 피드 */
+/**
+ * MobileFeed 탭을 돌려준다.
+ *  - since_id : 이 id 다음 줄부터 (앱이 마지막으로 본 id)
+ *  - after_row: 이 행 번호 다음부터 (호환용)
+ *  - 둘 다 없으면 최근 50줄
+ */
+function feedList(p) {
+  const sh = sheetOf_(FEED_SHEET, FEED_HEADERS);
+  const last = sh.getLastRow();
+  if (last < 2) return json({ ok: true, rows: [], last_id: '', count: 0 });
+
+  const values = sh.getRange(2, 1, last - 1, FEED_HEADERS.length).getValues();
+  let startIdx = Math.max(0, values.length - 50);
+  const sinceId = String(p.since_id || '');
+  const afterRow = Number(p.after_row || 0) || 0;
+  if (sinceId) {
+    for (let i = values.length - 1; i >= 0; i--) {
+      if (String(values[i][0]) === sinceId) { startIdx = i + 1; break; }
+    }
+  } else if (afterRow > 1) {
+    startIdx = Math.max(0, Math.min(values.length, afterRow - 1));
+  }
+
+  const rows = [];
+  for (let i = startIdx; i < values.length; i++) {
+    const r = values[i];
+    if (!String(r[0] || '') && !String(r[3] || '')) continue;
+    rows.push({
+      row: i + 2,
+      id: String(r[0] || ''),
+      created_at: String(r[1] || ''),
+      sender: String(r[2] || ''),
+      text: String(r[3] || ''),
+      tag: String(r[4] || '')
+    });
+    if (rows.length >= 200) break;
+  }
+  const lastId = rows.length ? rows[rows.length - 1].id : (sinceId || '');
+  return json({ ok: true, rows: rows, last_id: lastId, count: rows.length });
+}
+
+/** 앱(PC 단톡방)에서 쓴 말을 MobileFeed 에도 남긴다 → 폰에서 같이 보인다 */
+function feedPost(p) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = sheetOf_(FEED_SHEET, FEED_HEADERS);
+    const text = String(p.text || '');
+    if (!text) return json({ ok: false, error: 'empty_text' });
+    const id = nextId_(sh, 'FEED-');
+    const row = [
+      id,
+      Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'),
+      String(p.sender || '용민'),
+      text,
+      String(p.tag || '')
+    ];
+    sh.appendRow(row);
+    return json({ ok: true, id: id, row: sh.getLastRow() });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ------------------------------------------------------------------ 📝 공용 메모장 */
+function notesList(p) {
+  const sh = sheetOf_(NOTES_SHEET, NOTES_HEADERS);
+  const last = sh.getLastRow();
+  if (last < 2) return json({ ok: true, notes: [] });
+  const values = sh.getRange(2, 1, last - 1, NOTES_HEADERS.length).getValues();
+  const notes = [];
+  values.forEach(function (r, i) {
+    const id = String(r[0] || '');
+    if (!id) return;
+    notes.push({
+      row: i + 2,
+      id: id,
+      updated_at: String(r[1] || ''),
+      title: String(r[2] || ''),
+      content: String(r[3] || ''),
+      pinned: isTrue_(r[4])
+    });
+  });
+  return json({ ok: true, notes: notes, count: notes.length });
+}
+
+/** id 가 있으면 그 줄을 고치고, 없으면 새로 추가한다 */
+function notesSave(p) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = sheetOf_(NOTES_SHEET, NOTES_HEADERS);
+    const id = String(p.id || '');
+    const now = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss');
+    const title = String(p.title || '');
+    const content = String(p.content || '');
+    const pinned = isTrue_(p.pinned);
+    if (!title && !content) return json({ ok: false, error: 'empty_note' });
+
+    const last = sh.getLastRow();
+    if (id && last >= 2) {
+      const ids = sh.getRange(2, 1, last - 1, 1).getValues();
+      for (let i = 0; i < ids.length; i++) {
+        if (String(ids[i][0]) === id) {
+          const rowNo = i + 2;
+          sh.getRange(rowNo, 1, 1, NOTES_HEADERS.length)
+            .setValues([[id, now, title, content, pinned]]);
+          return json({ ok: true, id: id, row: rowNo, updated_at: now, created: false });
+        }
+      }
+    }
+    const nid = id || nextId_(sh, 'NOTE-');
+    sh.appendRow([nid, now, title, content, pinned]);
+    return json({ ok: true, id: nid, row: sh.getLastRow(), updated_at: now, created: true });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function notesDelete(p) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = sheetOf_(NOTES_SHEET, NOTES_HEADERS);
+    const id = String(p.id || '');
+    if (!id) return json({ ok: false, error: 'no_id' });
+    const last = sh.getLastRow();
+    if (last < 2) return json({ ok: false, error: 'not_found', detail: id });
+    const ids = sh.getRange(2, 1, last - 1, 1).getValues();
+    for (let i = 0; i < ids.length; i++) {
+      if (String(ids[i][0]) === id) {
+        sh.deleteRow(i + 2);
+        return json({ ok: true, id: id, deleted: true });
+      }
+    }
+    return json({ ok: false, error: 'not_found', detail: id });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 /* ------------------------------------------------------------------ PC 브리지 */
 function runAI(p) {
   const url = bridgeUrl_();
@@ -240,7 +398,7 @@ function fetchBridge_(path, method, payload) {
       'Authorization': 'Bearer ' + token,
       'ngrok-skip-browser-warning': '1',
       'Content-Type': 'application/json',
-      'User-Agent': 'PickleDeskRelay/1.0'
+      'User-Agent': 'PickleDeskRelay/1.1'
     }
   };
   if (payload) opts.payload = JSON.stringify(payload);
@@ -292,6 +450,48 @@ function ensureHeaders_(sh) {
     sh.setColumnWidth(6, 420);
     sh.setColumnWidth(8, 420);
   }
+}
+
+/** 이름으로 탭을 찾고, 없으면 만들고, 머리글이 비었으면 채운다 */
+function sheetOf_(name, headers) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(name);
+  if (!sh) sh = ss.insertSheet(name);
+  const first = sh.getRange(1, 1, 1, headers.length).getValues()[0];
+  const empty = first.every(function (v) { return v === '' || v === null; });
+  if (empty) {
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sh.getRange(1, 1, 1, headers.length)
+      .setFontWeight('bold')
+      .setBackground('#FEE500')
+      .setHorizontalAlignment('center');
+    sh.setFrozenRows(1);
+    sh.setColumnWidth(1, 110);
+    if (name === FEED_SHEET) sh.setColumnWidth(4, 620);
+    if (name === NOTES_SHEET) { sh.setColumnWidth(3, 220); sh.setColumnWidth(4, 560); }
+  }
+  return sh;
+}
+
+/** FEED-7 → FEED-8 처럼 다음 번호를 만든다 */
+function nextId_(sh, prefix) {
+  const last = sh.getLastRow();
+  let max = 0;
+  if (last >= 2) {
+    const ids = sh.getRange(2, 1, last - 1, 1).getValues();
+    ids.forEach(function (r) {
+      const s = String(r[0] || '');
+      if (s.indexOf(prefix) === 0) {
+        const n = Number(s.slice(prefix.length));
+        if (!isNaN(n) && n > max) max = n;
+      }
+    });
+  }
+  return prefix + (max + 1);
+}
+
+function isTrue_(v) {
+  return v === true || v === 'TRUE' || v === 'true' || v === 1 || v === '1';
 }
 
 function bridgeUrl_() {

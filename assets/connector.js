@@ -191,6 +191,47 @@
       return { rows: d.rows || [], lastRow: d.last_row || afterRow || 0 };
     },
 
+    /* ---------------- 📱 MobileFeed (모바일 뭉치 방) ---------------- */
+    /** sinceId 다음의 피드 줄을 가져온다. sinceId 가 없으면 최근 50줄 */
+    async feed(sinceId) {
+      if (!hasRelay()) return { rows: [], lastId: sinceId || '' };
+      const d = await relay({ action: 'feed', since_id: sinceId || '' }, 25000);
+      return { rows: d.rows || [], lastId: d.last_id || sinceId || '' };
+    },
+
+    /** PC 단톡방에서 쓴 말을 MobileFeed 에 남긴다(폰에서도 보이게) */
+    async feedPost(text, opt) {
+      if (!hasRelay()) return null;
+      const o = opt || {};
+      const d = await relay({ action: 'feed_post', text, sender: o.sender || '용민', tag: o.tag || 'desk' }, 25000);
+      return { id: d.id, row: d.row };
+    },
+
+    /* ---------------- 📝 공용 메모장 ---------------- */
+    async notesList() {
+      if (!hasRelay()) throw new Err('no_relay', '시트 연결이 아직 없어요');
+      const d = await relay({ action: 'notes_list' }, 25000);
+      return d.notes || [];
+    },
+
+    async notesSave(note) {
+      if (!hasRelay()) throw new Err('no_relay', '시트 연결이 아직 없어요');
+      const d = await relay({
+        action: 'notes_save',
+        id: note.id || '',
+        title: note.title || '',
+        content: note.content || '',
+        pinned: !!note.pinned
+      }, 30000);
+      return d;
+    },
+
+    async notesDelete(id) {
+      if (!hasRelay()) throw new Err('no_relay', '시트 연결이 아직 없어요');
+      const d = await relay({ action: 'notes_delete', id }, 25000);
+      return d;
+    },
+
     /** 연결 테스트: 실제로 한 번 호출해 본다 */
     async testBridge() {
       if (hasRelay() && !load().direct) {
