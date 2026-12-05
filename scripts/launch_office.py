@@ -65,16 +65,18 @@ if __package__:
 else:
     from office_permissions import restrict_to_owner
 
-LAUNCHER_VERSION = "1.4.0"
+LAUNCHER_VERSION = "1.5.0"
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
 SERVER_SCRIPT = SCRIPTS_DIR / "pc_office_server.py"
+PROXY_SCRIPT = SCRIPTS_DIR / "desk_proxy_worker.py"
 
 TOKEN_FILE = REPO_ROOT / ".office_bridge.token"
 TUNNEL_FILE = REPO_ROOT / ".office_bridge.tunnel"
 SERVER_LOG = REPO_ROOT / ".office_bridge_server.log"
 TUNNEL_LOG = REPO_ROOT / ".office_bridge_tunnel.log"
+PROXY_LOG = REPO_ROOT / ".office_desk_proxy_worker.log"
 NGROK_CONFIG_NAME = ".office_ngrok.json"      # ngrok 고정 도메인·authtoken (0600, gitignore)
 NGROK_CONFIG_FILE = REPO_ROOT / NGROK_CONFIG_NAME
 
@@ -731,14 +733,16 @@ def cleanup_everything(
     server_proc: Optional[subprocess.Popen],
     token: str,
     tunnel_url: Optional[str],
+    proxy_proc: Optional[subprocess.Popen] = None,
 ) -> None:
-    """터널·서버를 끄고 내가 만든 토큰/터널 파일만 지운다(여러 번 불러도 한 번만 실행)."""
+    """터널·서버·대리 워커를 끄고 내가 만든 토큰/터널 파일만 지운다(여러 번 불러도 한 번만)."""
     global _CLEANED
     with _CLEANUP_LOCK:
         if _CLEANED:
             return
         _CLEANED = True
     stop_process(tunnel_proc)
+    stop_process(proxy_proc)
     stop_process(server_proc)
     remove_own_token_file(token)
     remove_own_tunnel_file(tunnel_url)
@@ -801,6 +805,33 @@ def start_server(port: int) -> subprocess.Popen:
         log_handle.close()
 
 
+def start_proxy_worker() -> Optional[subprocess.Popen]:
+    """대리 초안 워커를 백그라운드로 띄운다.
+
+    릴레이 설정(.office_desk_relay.json)이 없으면 워커는 스스로 "꺼 둠"을 남기고 끝난다.
+    브리지·터널이 죽어도 이 프로세스는 시트만 보므로 계속 돈다(터널과 독립).
+    """
+    if not PROXY_SCRIPT.is_file():
+        return None
+    log_handle = PROXY_LOG.open("ab")
+    env = dict(os.environ)
+    env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    cmd = [sys.executable, str(PROXY_SCRIPT), "--quiet"]
+    try:
+        return subprocess.Popen(  # noqa: S603
+            cmd,
+            cwd=str(REPO_ROOT),
+            stdin=subprocess.DEVNULL,
+            stdout=log_handle,
+            stderr=subprocess.STDOUT,
+            env=env,
+            **child_popen_kwargs(),
+        )
+    finally:
+        log_handle.close()
+
+
 def stop_process(proc: Optional[subprocess.Popen]) -> None:
     """프로세스(와 그 자식들)를 정리한다."""
     if proc is None:
@@ -847,8 +878,9 @@ def open_dashboard(port: int) -> None:
 
 
 def print_banner(port: int, token: str, tunnel_url: Optional[str], tunnel_state: str,
-                 tunnel_method: str = "") -> None:
-    """tunnel_state: ok / failed / off · tunnel_method: ngrok / cloudflared / ssh / """
+                 tunnel_method: str = "", proxy_state: str = "off") -> None:
+    """tunnel_state: ok / failed / off · tunnel_method: ngrok / cloudflared / ssh ·
+    proxy_state: on / off / unset"""
     emit()
     emit(LINE)
     emit("   준비 완료! 뭉치에게 아래 두 줄만 붙여넣으세요")
@@ -865,6 +897,13 @@ def print_banner(port: int, token: str, tunnel_url: Optional[str], tunnel_state:
     else:
         emit("   주소 : (터널 끔 - PC 안에서만 사용 가능)")
     emit(f"   토큰 : {token}")
+    if proxy_state == "on":
+        emit("   대리 초안 : 켜짐 — 코덱스 read-only · 10초마다 시트 확인 (「뭉치 대리·초안」)")
+    elif proxy_state == "off":
+        emit("   대리 초안 : 꺼짐 (--no-proxy)")
+    else:
+        emit("   대리 초안 : 설정 없음 — PC 오피스 ⚙ 연결 정보에서 릴레이 URL·키 저장")
+        emit(f"                 (로그: {PROXY_LOG})")
     emit()
     emit(THIN)
     emit(f"   PC 대시보드 : http://localhost:{port}/")
@@ -899,7 +938,7 @@ def remove_own_tunnel_file(url: Optional[str]) -> None:
 
 
 def run(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool,
-        auto_update_enabled: bool = True) -> int:
+        auto_update_enabled: bool = True, start_proxy: bool = True) -> int:
     # All launcher ports share token/tunnel files in this checkout.
     lock_path = REPO_ROOT / ".office_bridge.lock"
     with lock_path.open("a+b") as lock:
@@ -960,11 +999,14 @@ def _run_office(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool
     emit(f"[2/4] 브리지 서버를 켜는 중... (포트 {port})")
     server_proc: Optional[subprocess.Popen] = None
     tunnel_proc: Optional[subprocess.Popen] = None
+    proxy_proc: Optional[subprocess.Popen] = None
     token = ""
     tunnel_url: Optional[str] = None
+    proxy_state = "off"
     try:
         server_proc = start_server(port)
-        install_close_handler(lambda: cleanup_everything(tunnel_proc, server_proc, token, tunnel_url))
+        install_close_handler(lambda: cleanup_everything(tunnel_proc, server_proc, token,
+                                                         tunnel_url, proxy_proc))
         if not wait_until(lambda: bool(read_token()), SERVER_WAIT_SECONDS, (server_proc,)):
             emit("[X] 서버가 뜨지 않았습니다. 아래 로그를 확인해 주세요.")
             emit(f"    {SERVER_LOG}")
@@ -977,6 +1019,23 @@ def _run_office(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool
         token = read_token()
         emit("      서버 OK - 토큰을 받았습니다.")
         emit(f"      대시보드: http://localhost:{port}/")
+
+        # ---- 대리 초안 워커 (피클 데스크) ----
+        if start_proxy:
+            try:
+                import desk_proxy_worker
+                relay = desk_proxy_worker.load_config(REPO_ROOT)
+            except Exception:  # noqa: BLE001  (설정을 못 읽어도 서버는 뜬다)
+                relay = {}
+            if relay.get("relay_url") and relay.get("enabled", True):
+                proxy_proc = start_proxy_worker()
+                proxy_state = "on" if proxy_proc else "unset"
+                emit("      대리 초안 워커: 켜짐 (코덱스 read-only)")
+            else:
+                proxy_state = "unset"
+                emit("      대리 초안 워커: 설정 없음 — PC 오피스 ⚙ 연결 정보에서 릴레이 URL 저장")
+        else:
+            emit("      대리 초안 워커: 꺼짐 (--no-proxy)")
 
         # ---- 터널 ----
         tunnel_state = "off"
@@ -1001,7 +1060,7 @@ def _run_office(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool
         else:
             emit("[4/4] 브라우저 자동 열기 끔 (--no-open)")
 
-        print_banner(port, token, tunnel_url, tunnel_state, tunnel_method)
+        print_banner(port, token, tunnel_url, tunnel_state, tunnel_method, proxy_state)
 
         if smoke_test:
             ok = True
@@ -1043,7 +1102,7 @@ def _run_office(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool
         pause()
         return 1
     finally:
-        cleanup_everything(tunnel_proc, server_proc, token, tunnel_url)
+        cleanup_everything(tunnel_proc, server_proc, token, tunnel_url, proxy_proc)
         if not smoke_test:
             emit("종료했습니다. 창을 닫아 주세요.")
 
@@ -1066,6 +1125,8 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
     parser.add_argument("--smoke-test", action="store_true", help="개발용: 배너까지 찍고 자동 종료/검사한다")
     parser.add_argument("--no-update", action="store_true",
                         help="시작할 때 git pull --ff-only 자동 업데이트를 하지 않는다")
+    parser.add_argument("--no-proxy", action="store_true",
+                        help="피클 데스크 대리 초안 워커(코덱스 read-only)를 띄우지 않는다")
     parser.add_argument("--version", action="version", version=f"%(prog)s {LAUNCHER_VERSION}")
     args = parser.parse_args(argv)
 
@@ -1087,7 +1148,7 @@ def main(argv: Optional[list] = None) -> int:
     setup_console()
     args = parse_args(argv)
     return run(args.port, not args.no_tunnel, not args.no_open, args.smoke_test,
-               auto_update_enabled=not args.no_update)
+               auto_update_enabled=not args.no_update, start_proxy=not args.no_proxy)
 
 
 if __name__ == "__main__":

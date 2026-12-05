@@ -31,6 +31,11 @@ V2 3단계 (2026-12-04)
     런처가 다음 실행에서 이 파일을 읽어 cloudflared 보다 ngrok 을 먼저 쓴다.
     (cloudflared 가 `invalid UUID length: 0` 로 죽으면 `ssh -R` localhost.run 으로 자동 폴백)
 
+2026-12-05 · 피클 데스크 대리 초안
+  · POST/GET /api/desk-relay-config (PC 로컬 전용) — Apps Script 릴레이 주소·키를
+    `.office_desk_relay.json`(0600, gitignore)에 저장한다. 키 값은 마스킹해서만 돌려준다.
+    런처가 이 설정을 보고 `desk_proxy_worker.py`(코덱스 read-only 대리 초안)를 함께 띄운다.
+
 2026-12-05 · 작업 중단
   · POST /jobs/<job_id>/cancel (별집 POST /api/local-cancel) — 실행 중인 4대장/단건 작업을
     즉시 멈춘다. job 마다 cancel_event 를 두고, 실행 중인 자식 프로세스 핸들을 job_id 로 모아
@@ -91,6 +96,7 @@ KST = timezone(timedelta(hours=9))
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import desk_proxy_worker  # noqa: E402  (피클 데스크 대리 초안 — 릴레이 설정 공용)
 import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
 from office_permissions import restrict_to_owner
 
@@ -1847,6 +1853,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     })
                 elif path == "/api/ngrok-config":
                     self._handle_ngrok_config_get()
+                elif path == "/api/desk-relay-config":
+                    self._handle_desk_relay_config_get()
                 elif path.startswith("/api/projects/") and path.endswith("/context"):
                     self._send_project_context(path[len("/api/projects/"):-len("/context")], query)
                 elif path == "/api/inbox":
@@ -1881,6 +1889,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self._handle_local_cancel()
                 elif path == "/api/ngrok-config":
                     self._handle_ngrok_config()
+                elif path == "/api/desk-relay-config":
+                    self._handle_desk_relay_config()
                 else:
                     self._not_found()
         except OfficeStorageError as exc:
@@ -2123,6 +2133,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "POST /api/self-update": "저장소 자체 업데이트(PC 로컬 전용, git pull --ff-only)",
                 "POST /api/ngrok-config": "ngrok 고정 도메인·authtoken 저장(PC 로컬 전용)",
                 "GET /api/ngrok-config": "ngrok 설정 확인(토큰 제외, PC 로컬 전용)",
+                "POST /api/desk-relay-config": "대리 초안 릴레이 주소·키 저장(PC 로컬 전용)",
+                "GET /api/desk-relay-config": "대리 초안 릴레이 설정 확인(키 마스킹, PC 로컬 전용)",
             },
             "agents": AGENT_ORDER,
         }
@@ -2553,6 +2565,55 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self.server.add_timeline("system", f"ngrok 고정 도메인 저장 · {result.get('domain')}", agent="mungchi")
         emit(f"[{clock_kst()}] ngrok 설정 저장 · {result.get('domain')} "
              f"(authtoken {'있음' if result.get('has_authtoken') else '없음'})")
+        self._send_json(HTTPStatus.CREATED, result)
+
+    # -- 피클 데스크 대리 초안 릴레이 설정 ---------------------------------
+    def _handle_desk_relay_config_get(self) -> None:
+        """GET /api/desk-relay-config — 대리 초안 릴레이 설정(키는 마스킹, PC 로컬 전용)."""
+        if not self._is_local_request():
+            self.close_connection = True
+            self._send_json(HTTPStatus.FORBIDDEN,
+                            {"ok": False, "error": "local_only",
+                             "detail": "대리 초안 설정은 PC 화면(127.0.0.1/localhost)에서만 볼 수 있습니다."})
+            return
+        cfg = desk_proxy_worker.load_config(REPO_ROOT)
+        worker_log = REPO_ROOT / desk_proxy_worker.PROXY_LOG_FILE_NAME
+        self._send_json(HTTPStatus.OK, {
+            "ok": True,
+            "path": cfg.get("path", ""),
+            "relay_url": cfg.get("relay_url", ""),
+            "relay_key_masked": desk_proxy_worker.mask_key(cfg.get("relay_key", "")),
+            "enabled": bool(cfg.get("enabled", True)) and bool(cfg.get("relay_url")),
+            "log_path": str(worker_log),
+            "log_exists": worker_log.is_file(),
+            "hint": "릴레이 URL·키를 저장한 뒤 PC 오피스를 다시 켜면 「뭉치 대리·초안」이 켜집니다.",
+        })
+
+    def _handle_desk_relay_config(self) -> None:
+        """POST /api/desk-relay-config — {"relay_url", "relay_key", "enabled"} 저장.
+
+        `_handle_ngrok_config` 와 같은 규칙: PC 로컬 요청만(터널로 들어온 요청은 토큰이 있어도 403).
+        키는 응답에 원문을 돌려주지 않는다.
+        """
+        if not self._is_local_request():
+            self.close_connection = True
+            self._send_json(HTTPStatus.FORBIDDEN,
+                            {"ok": False, "error": "local_only",
+                             "detail": "대리 초안 설정은 PC 화면(127.0.0.1/localhost)에서만 저장됩니다."})
+            return
+        data = self._read_json()
+        if data is None:
+            return
+        relay_url = data.get("relay_url") or data.get("url") or ""
+        relay_key = data.get("relay_key") or data.get("key") or ""
+        enabled = data.get("enabled", True) is not False
+        result = desk_proxy_worker.save_config(REPO_ROOT, relay_url, relay_key, enabled=enabled)
+        if not result.get("ok"):
+            self._send_json(HTTPStatus.BAD_REQUEST, result)
+            return
+        self.server.add_timeline("system", "피클 데스크 대리 초안 릴레이 저장", agent="mungchi")
+        emit(f"[{clock_kst()}] 대리 초안 릴레이 저장 · {result.get('relay_url')} "
+             f"(키 {result.get('relay_key_masked')})")
         self._send_json(HTTPStatus.CREATED, result)
 
     # -- 프로젝트 ---------------------------------------------------------
