@@ -23,7 +23,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import build_cover as bc  # noqa: E402  (scripts/ 를 경로에 넣은 뒤에만 import 된다)
@@ -138,6 +138,38 @@ class FrontPanelTest(unittest.TestCase):
         region = self.front.crop((self.px(1.0), self.px(0.6), self.px(7.5), self.px(2.2)))
         colors = region.getcolors(maxcolors=1 << 20) or []
         self.assertIn(bc.CREAM, [c for _, c in colors])
+
+
+class ArtCropTest(unittest.TestCase):
+    """생성 삽화의 빈 위 여백이 간판 뒤로 들어가야 한다(2026-12-05 Lv.2 크림 틈)."""
+
+    def _art_with_cream_top(self, path: Path, cream_frac: float = 0.30) -> Path:
+        w, h = 900, 1200
+        img = Image.new("RGB", (w, h), bc.CREAM)
+        ImageDraw.Draw(img).rectangle([0, int(h * cream_frac), w, h], fill=(30, 90, 140))
+        img.save(path)
+        return path
+
+    def test_blank_edges_finds_the_cream_band(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._art_with_cream_top(Path(tmp) / "a.png")
+            with Image.open(p) as img:
+                top, bottom, left, right = bc._blank_edges(img.convert("RGB"))
+            self.assertAlmostEqual(top / 1200, 0.30, delta=0.02)
+            self.assertEqual((bottom, left, right), (0, 0, 0))
+
+    def test_art_without_blank_margin_keeps_default_focus(self):
+        self.assertAlmostEqual(bc._crop_focus(Image.new("RGB", (900, 1200), (30, 90, 140)),
+                                              (860, 1070), 0.25), 0.35)
+
+    def test_cream_band_is_hidden_behind_the_plate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._art_with_cream_top(Path(tmp) / "a.png")
+            cover = bc.FamilyLookCover(bc.BOOKS[2], dpi=FAST_DPI, art=p)
+            front = cover.render_front()
+            y = cover.p(cover.bleed + bc.PLATE_IN + 0.04)
+            # 간판 바로 아래는 그림이어야 한다(크림 틈이 없어야 한다)
+            self.assertEqual(front.getpixel((front.width // 2, y)), (30, 90, 140))
 
 
 class TypographyTest(unittest.TestCase):

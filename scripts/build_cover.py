@@ -280,6 +280,68 @@ def _plate_mask(size: tuple[int, int], radius_px: int, bulge_px: int) -> Image.I
     return mask.resize((w, h), Image.LANCZOS)
 
 
+def _blank_edges(img: Image.Image, tol: int = 0, ratio: float = 0.97,
+                 cap: float = 0.40) -> tuple[int, int, int, int]:
+    """생성 삽화 가장자리의 빈 크림 여백 두께(px) — (위, 아래, 왼, 오른).
+
+    2026-12-05: `art-lv2.png` 는 위 29%가 빈 크림면이었다. 간판이 덮지 못한 그 띠가
+    Lv.2에만 창과 간판 사이 0.25in 크림 틈을 만들었고, 1·3권은 틈이 0.02in였다
+    (목업에서 2번 간판만 떠 보인 두 번째 원인). 완전히 빈 행·열만(97% 이상 크림)
+    잘라낸다 — 실제 그림 속 크림색 면은 잘리지 않는다.
+    """
+    del tol
+    small = img.copy()
+    small.thumbnail((360, 360), Image.BILINEAR)
+    w, h = small.size
+    px = small.load()
+
+    def is_cream(p) -> bool:
+        return min(p) >= 224 and (max(p) - min(p)) <= 22
+
+    def row_blank(y: int) -> bool:
+        return sum(1 for x in range(w) if is_cream(px[x, y])) / w >= ratio
+
+    def col_blank(x: int) -> bool:
+        return sum(1 for y in range(h) if is_cream(px[x, y])) / h >= ratio
+
+    top = 0
+    while top < int(h * cap) and row_blank(top):
+        top += 1
+    bottom = 0
+    while bottom < int(h * cap) and row_blank(h - 1 - bottom):
+        bottom += 1
+    left = 0
+    while left < int(w * cap) and col_blank(left):
+        left += 1
+    right = 0
+    while right < int(w * cap) and col_blank(w - 1 - right):
+        right += 1
+    sx, sy = img.width / w, img.height / h
+    return int(top * sy), int(bottom * sy), int(left * sx), int(right * sx)
+
+
+def _crop_focus(img: Image.Image, size: tuple[int, int], hidden_frac: float,
+                default: float = 0.35) -> float:
+    """세로 크롭 초점 — 빈 위 여백이 **간판 뒤로** 들어가 창이 그림에서 시작하게 만든다.
+
+    2026-12-05: `art-lv2.png`는 위 29%가 빈 크림면이었다. 기본 초점(0.35)으로는 그 띠의
+    0.25in가 간판 아래로 남아 Lv.2만 창과 간판 사이에 크림 틈이 생겼다(1·3권 0.02in).
+    그림을 확대하거나 좌우를 잘라내지 않고, 초점만 옮겨 빈 띠를 간판 뒤로 밀어 넣는다.
+    """
+    tw, th = size
+    ar_t = tw / th
+    if img.width / img.height >= ar_t or img.height <= 1:
+        return default                      # 가로 크롭 — 세로 초점이 없다
+    slack = img.height - int(img.width / ar_t)
+    if slack <= 1:
+        return default
+    top = _blank_edges(img)[0]
+    if top <= 0:
+        return default
+    want = (top - int(img.width / ar_t) * hidden_frac) / slack
+    return min(1.0, max(0.0, want))
+
+
 def _fill_crop(img: Image.Image, size: tuple[int, int], focus: float = 0.35) -> Image.Image:
     """비율을 맞춰 가운데를 채운다(도련까지 차게)."""
     tw, th = size
@@ -522,7 +584,8 @@ class FamilyLookCover:
         size = (img.width, self.p(self.bleed + self.trim_h - BAND_IN))
         if self.art_path:
             art = Image.open(self.art_path).convert("RGB")
-            art = _fill_crop(art, size)
+            hidden = self.plate / (self.bleed + self.trim_h - BAND_IN)   # 간판이 가리는 비율
+            art = _fill_crop(art, size, focus=_crop_focus(art, size, hidden))
         else:
             art = _placeholder_art(size, (self.accent, INK, CREAM))
         img.paste(art, (0, 0))
