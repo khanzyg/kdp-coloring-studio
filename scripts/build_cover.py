@@ -1265,11 +1265,13 @@ class QuarterBoundCover:
                 break
             pt -= 1
         f = self.fonts.px(CORMORANT_LIGHT, pt, self.dpi)
-        draw.text((w / 2, h * 0.30), self.book.full_title, font=f, fill=QUARTER_DARK, anchor="ms")
+        title_y = h * 0.30
+        draw.text((w / 2, title_y), self.book.full_title, font=f, fill=QUARTER_DARK, anchor="ms")
+        tbox = _ink_box(scratch, self.book.full_title, f)
         sub_f = self.fonts.px(INTER_SEMIBOLD, 9.0, self.dpi)
-        draw_baseline_tracked(draw, self.copy["subtitle"], sub_f, (90, 98, 96), 0,
-                              h * 0.30 + 34 + _ink_box(scratch, self.copy["subtitle"], sub_f, 0.15)[3],
-                              0.15, center_x=w / 2)
+        # 부제는 제목 잉크 바닥(디센더 포함) 아래 0.18in에 놓는다 — 겹치지 않게
+        draw_ink_top(draw, self.copy["subtitle"], sub_f, (90, 98, 96),
+                     title_y + tbox[3] + 0.18 * self.dpi, center_x=w / 2, tracking_em=0.15)
         sym = _symbol(SYMBOL_DIR / SYMBOL_DARK, self.p(0.60))
         base0 = self.p(self.trim_h - 0.90)
         wm_f = self.fonts.px(MONTSERRAT_SEMIBOLD, 10.0, self.dpi)
