@@ -1,128 +1,168 @@
 ---
 date: 2026-12-05
 agent: mungchi
-topic: 시범 3권 앞표지 삽화 생성 프롬프트 — 패밀리룩 v2 간판·풀블리드 제약 3줄 포함
-status: decided
+topic: 시범 3권 앞표지 삽화 생성 프롬프트 v3 — 배경 일체형 미채색(한 덩어리 18%) 규격 포함
+status: proposed   # 회장 확인 대기 — 삽화 3장 생성 전에 승인 필요
+supersedes:
+  - 이 문서의 2026-12-05 v2 (중앙 주인공만 순백 선화 1개 · 상단 0.4in 어두운 색 금지)
 sources:
-  - docs/04-decisions/2026-12-05-warm-page-press-family-look-v2.md §4·§5 (권별 장면·팔레트·금지색)
-  - scripts/build_cover.py (삽화가 들어가는 창의 비율·여백)
+  - docs/01-meeting-notes/2026-12-05-mungchi-cover-uncolored-council.md (4대장 회의 job_4eae5497e583, 4/4, 446.2초)
+  - docs/04-decisions/2026-12-05-warm-page-press-family-look-v2.md §2·§4·§5 (간판·창·띠·팔레트·금지색)
+  - scripts/build_cover.py (삽화가 들어가는 창·크롭), scripts/inspect_cover_art.py (검수 게이트)
 ---
 
-## 결론 (3줄 이내)
+## 결론 (3줄)
 
-1. 앞표지 삽화는 **`scripts/build_cover.py --art` 에 그대로 들어가는 그림**이다. 창은 앞표지 위 도련부터 하단 띠 위까지(8.5×11에서 **8.625 × 7.98in**, 비율 약 **1.08:1**)이고, 위쪽 **2.60in는 잉크 간판이 덮는다**.
-2. 그래서 삽화 프롬프트에는 도안 프롬프트에 없는 **3줄 제약**이 반드시 들어간다 — ① **하단 0.9in 금지색**(레벨 띠와 붙는 구간) ② **최상단 0.4in 어두운 색 금지**(간판과 경계가 사라짐) ③ **중앙 주인공은 순백 선화 1개**.
-3. 팔레트는 권별 3색으로 묶고 **채도를 낮춘다** — 아마존 상위 28권 120px 채도 중앙값이 0.324인데, 우리 v1 삽화를 그대로 쓴 목업은 0.50~0.58이었다(§8의 미해결 항목).
+1. 미채색은 **정확히 한 덩어리** — 주인공 + 그것이 놓인 **받침면** (+ 닿는 소품 1개). 가시 장면의 **18% ±2**, 짧은 변 **≥1.2in**.
+2. 경계는 **장면의 실제 모서리**에서만 끊고, 선 굵기는 채색부와 **1:1**. 접지 그림자 + 전경 1~2개 겹침으로 '스티커' 인상을 막는다. 다른 흰 것(창틀·컵·타일·유리)은 **#EAE0CC로 반드시 틴트**.
+3. 파일은 **3:4 세로**로 뽑는다 — 위 1/4은 인쇄 간판이 덮으니 비운다(이전 v2의 "상단 0.4in"은 2.70in로 정정).
 
-## 공통 규칙 (3권 모두)
+> **상태: proposed.** 회장 지시(2026-12-05 14:35 "배경 자체에서 몇 부분을 색칠안한걸로 보이게 하던가")를 4대장 회의로 구체화한 안이다. 표지에 색 안 칠한 면이 18% 생기는 변화라 **삽화 3장 생성 전에 회장 확인**을 받는다.
+
+## 0. 120px에서 무엇이 보이는가 (설계 근거)
+
+| 항목 | 값 | 뜻 |
+| --- | --- | --- |
+| 앞표지 8.5in → 120px | **14.12 px/in** | 1pt = **0.196px** |
+| 선 굵기 3.5 / 2.0 / 1.2pt | **0.69 / 0.39 / 0.24px** | 120px에서 선은 회색으로 뭉개져 '형태'로 안 읽힌다 |
+| 보이는 삽화 | Lv.1 8.5×5.40in(120×76px) · Lv.2·3 8.5×7.98in(120×113px) | 간판 2.60/2.68in + 띠 0.42in를 뺀 값 |
+| 미채색 18% | Lv.1 8.26in²(41×41px) · Lv.2·3 12.2in²(49×49px) | 120px에서 형태가 남는 크기 |
+| 미채색 짧은 변 1.2in | 17px | 이 아래로 가면 '얼룩'으로 보인다 |
+
+**그래서 120px의 신호는 선이 아니라 미채색 면의 명도·채도 차이다.** 4대장 중 3명이 같은 계산을 확인했고, 경쟁 표지 28권 실측(26권 전체 채색)에서 장르 인지는 제목·부제·선화풍이 진다는 데도 4/4가 동의했다.
+
+## 1. 공통 규칙 (3권 모두)
 
 | # | 규칙 | 수치 | 왜 |
 | --- | --- | --- | --- |
-| 1 | **하단 0.9in 금지색** | Lv.1 색상 5~25°·채도 0.45 초과 / Lv.2 색상 195~225° / Lv.3 색상 90~140°(진한 엽록). 하단은 권별 지정 색(아래 표)만 | 삽화가 띠까지 이어져 띠 색과 붙으면 120px에서 띠가 사라진다 |
-| 2 | **최상단 0.4in 어두운 색 금지** | 명도(L) 35 미만 금지 — 크림·중간 톤만 | 그 구간은 잉크 간판이 덮는다. 어두우면 간판과 삽화 경계가 없다 |
-| 3 | **중앙 주인공 = 순백 선화 1개** | 미채색 흰 선화, 권별 선 굵기(3.5 / 2.0 / 1.2pt). 다른 흰 오브제 금지 | 120px에서 "무엇을 칠하는 책인지"를 말하는 유일한 요소 |
-| 4 | 비율 | 8.625 × 7.98in(≈1.08:1) 크롭에 견디게 — **주인공은 가운데 60% 안에** | `build_cover.py` 가 채워 자른다(위 35% 기준) |
-| 5 | 팔레트 | 권별 3색 + 크림. **채도는 0.23~0.38** | 상위 28권 코지 계열 범위 |
-| 6 | 금지 | 글자·로고·테두리·액자·사진 같은 사실감·과한 패턴 | 표지 위에 조판 글자가 올라간다 |
+| 1 | **미채색은 한 덩어리** | 연결 성분 **1개**, 가시 장면의 **18%(허용 15~30)** | 흩어진 흰 소품 = 120px 잡음 + 스티커 재발(4/4) |
+| 2 | **받침면까지 포함** | 주인공 + 놓인 면(+닿는 소품 1개), 짧은 변 **≥1.2in** | 경계가 사물 외곽뿐이면 접지선·겹침을 만들 자리가 없다(클로드) |
+| 3 | **선 굵기 1:1** | 채색부 = 미채색부 (3.5/2.0/1.2pt) | 같은 그림을 덜 칠한 상태로 보이게 |
+| 4 | **경계 = 실제 모서리** | 직선·대각선·붓·페이드 **금지** | 칼로 자른 경계가 '스티커' 인상의 원인 |
+| 5 | **일체화 3종** | 접지 그림자 + 전경 1~2개 겹침 + 같은 선 굵기 | v1 반려 사유의 직접 처방 |
+| 6 | **다른 흰 것 금지** | 창틀·컵·타일·유리·하이라이트 = **#EAE0CC** 또는 팔레트 색 | 흰 오브제 다수 → 주인공 오인 |
+| 7 | **종이색은 크림 화이트** | 미채색 면 `#F8F5EE`(순백 아님) | 순백은 인쇄에서 표지 밖으로 떠 보인다 |
+| 8 | **채도** | 전체 **0.23~0.36** (게이트 0.38) | v2 삽화 실측 0.50~0.58 → 상위 28권 0.324 |
+| 9 | **구도** | 3:4 세로 · 가로 중앙 60% · **아래 띠에서 1.1in 위** | `build_cover`가 위 1/4을 간판으로 덮는다 |
+| 10 | **금지** | 글자·로고·테두리·액자·사진 사실감·과한 패턴 | 표지 위에 조판 글자가 올라간다 |
+
+| 권 | 하단 0.9in 금지색 (띠가 깔린다) |
+| --- | --- |
+| Lv.1 | 색상 5~25° · 채도 0.45 초과 (테라코타 `#AE5134`) |
+| Lv.2 | 색상 195~225° (인디고 `#31536F`) |
+| Lv.3 | 색상 90~140° 진한 엽록 (세이지 `#53734A`) |
 
 ---
 
 ## Lv.1 《Rooms in Little Things》
 
-- **장면**: 반쯤 열린 나무 찻통 서랍의 단면 속 작은 방 — 창, 러그, 책장, 찻잔. 서랍이 화면 2/3를 차지한다.
-- **주인공(순백 선화)**: 중앙의 **돌하우스 단면**, 3.5pt 선.
+- **장면**: 반쯤 열린 나무 찻통 서랍 단면 속 작은 방 — 아치 창, 둥근 러그, 책 3권 꽂힌 낮은 책장, 받침 위 찻잔. 서랍이 화면 2/3.
+- **미채색 한 덩어리**: 중앙 **돌하우스 단면 + 그것이 놓인 서랍 안 바닥판**, 3.5pt, 안쪽 12~18구역.
+- **채색**: 서랍 나무·러그·책장·찻잔·아치 창틀(틴트).
 - **팔레트**: `#D9A86C` `#C98B7A` `#9FB3A0` + 크림 `#F7F0E4`
-- **하단 0.9in**: 따뜻한 나무·크림만. **테라코타 계열(색상 5~25°·채도 0.45 초과) 금지** — 띠가 `#AE5134`다.
 
 ```text
-Illustrated book cover art, warm muted watercolor and colored-pencil texture, one scene filling the frame, no text.
+Illustrated book cover art, warm muted watercolour over one even ink line drawing on cream paper, a single scene filling the frame, no text.
 
-SCENE — the inside of a half-open wooden tea-caddy drawer, turned into a tiny room: a small arched window, a round braided rug, a low bookshelf with three books, a teacup on a saucer. The drawer box fills two thirds of the frame, seen at a three-quarter angle from slightly above.
+SCENE — the inside of a half-open wooden tea-caddy drawer turned into a tiny room: a small arched window, a round braided rug, a low bookshelf with three books, a teacup on a saucer. The drawer box fills two thirds of the frame, seen at a three-quarter angle from slightly above.
 
-HERO — in the centre, one unpainted pure-white line drawing of a dollhouse cross-section (3.5 pt outlines, no color inside). It is the only pure-white object; nothing else in the picture is white line art.
+PALETTE — warm muted #D9A86C, dusty rose #C98B7A, sage #9FB3A0 and cream #F7F0E4. Keep overall saturation low (0.23-0.36), soft hand-painted feel with visible paper grain.
 
-PALETTE — warm muted #D9A86C, dusty rose #C98B7A, sage #9FB3A0 and cream #F7F0E4. Keep saturation low (0.23–0.38). Soft, cozy, hand-painted feel with visible paper grain.
+UNPAINTED ISLAND — exactly one connected area is left unpainted: the dollhouse cross-section in the centre together with the drawer's inner floor board it stands on (about 18% of the visible scene, short side at least 1.2 in). Inside it the same ink lines continue at the same weight and the cream paper shows through, as if the artist has not reached it yet. Nothing else in the picture is left unpainted.
 
-BOTTOM 0.9 INCH — only warm wood and cream there. No terracotta, no rust, no orange or brick red in the bottom 0.9 inch of the image (hue 5–25° above 0.45 saturation is forbidden); a colored band is printed over that strip later.
+BELONGS TO THE ROOM — the unpainted island reads as part of the same drawing, only not yet coloured: same line weight as everything around it, a soft grey contact shadow where it meets the painted floor, and the painted edge of the rug overlapping its outline once. No white halo, no heavier outline, no cut-out or sticker edge, no drop shadow around it.
 
-TOP 0.4 INCH — keep it light: nothing darker than L=35 in the top 0.4 inch, only cream and mid tones, because a dark band is printed over it later.
+BOUNDARY — colour stops only at real edges and silhouettes in the scene. No straight or diagonal split, no brush edge, no fading or airbrushed transition.
 
-COMPOSITION — the hero object sits inside the middle 60% of the frame; leave the outer edges simple so the picture can be cropped by 8% on every side.
+NEVER WHITE ELSEWHERE — paint every other window frame, cup, tile and highlight in warm parchment #EAE0CC or a palette tone. Cream-white appears only in the unpainted island.
 
-No text, no lettering, no logo, no border, no frame, no collage, no photorealism, no harsh black shadows, no neon colors, no dense repeating pattern.
+FRAME — portrait about 3:4. The top quarter is covered by a printed signboard: keep it plain and light, nothing darker than L 35, and put no detail there. In the bottom 0.9 inch only warm wood and cream — no terracotta, rust, orange or brick red above 0.45 saturation (hue 5-25°).
+
+No text, no lettering, no logo, no border, no frame, no collage, no photorealism, no harsh black shadows, no neon colours, no dense repeating pattern.
 ```
 
 ---
 
 ## Lv.2 《The Weekend Workshop》
 
-- **장면**: 햇살 드는 목조 차고 — 왼쪽 클래식 로드스터 앞부분, 오른쪽 바이스·페그보드 작업대.
-- **주인공(순백 선화)**: 작업대 위 **공구 상자**, 2.0pt 선.
+- **장면**: 햇살 드는 목조 차고 — 왼쪽 클래식 로드스터 앞부분, 오른쪽 바이스·페그보드 작업대. 사람 없음.
+- **미채색 한 덩어리**: 작업대 위 **공구가 들어 있는** 열린 공구 상자 + 작업대 상판 띠, 2.0pt, 공구선 6~10개(빈 상자 금지).
+- **채색**: 로드스터·바이스·페그보드·목재·호스.
 - **팔레트**: `#8A5A3B` `#C9A23F` `#7A7B4E` + 크림 `#F7F0E4`
-- **하단 0.9in**: 나무·황동만. **색상 195~225°(청회색·슬레이트) 금지** — 띠가 `#31536F`다.
 
 ```text
-Illustrated book cover art, warm muted watercolor and colored-pencil texture, one scene filling the frame, no text.
+Illustrated book cover art, warm muted watercolour over one even ink line drawing on cream paper, a single scene filling the frame, no text.
 
-SCENE — a sunlit wooden garage: on the left the front half of a classic roadster (round headlight, chrome bumper, curved fender), on the right a workbench with a bench vise and a pegboard of hand tools, sawdust and warm light on the boards. People are not shown.
+SCENE — a sunlit wooden garage: on the left the front half of a classic roadster (round headlight, chrome bumper, curved fender), on the right a workbench with a bench vise and a pegboard of hand tools, sawdust and warm light on the boards. No people.
 
-HERO — on the workbench, one unpainted pure-white line drawing of an open metal tool box (2.0 pt outlines, empty interior). It is the only pure-white object; nothing else is white line art.
+PALETTE — walnut #8A5A3B, brass #C9A23F, olive #7A7B4E and cream #F7F0E4. Keep overall saturation low (0.23-0.36), warm afternoon light, soft hand-painted feel with paper grain.
 
-PALETTE — walnut #8A5A3B, brass #C9A23F, olive #7A7B4E and cream #F7F0E4. Keep saturation low (0.23–0.38). Warm afternoon light, soft hand-painted feel with paper grain.
+UNPAINTED ISLAND — exactly one connected area is left unpainted: an open metal tool box on the workbench, with six to ten hand tools drawn inside it in the same line, together with the strip of bench top it rests on (about 18% of the visible scene, short side at least 1.2 in). Inside it the same ink lines continue at the same weight and the cream paper shows through. Nothing else in the picture is left unpainted; the box is not empty.
 
-BOTTOM 0.9 INCH — only wood, brass and cream there. No blue-grey or slate (hue 195–225° is forbidden) in the bottom 0.9 inch of the image; a colored band is printed over that strip later.
+BELONGS TO THE ROOM — same line weight as everything around it, a soft grey contact shadow where it meets the painted bench, and one painted tool or bench edge overlapping its outline. No white halo, no heavier outline, no cut-out or sticker edge, no drop shadow around it.
 
-TOP 0.4 INCH — keep it light: nothing darker than L=35 in the top 0.4 inch, only cream and mid tones, because a dark band is printed over it later.
+BOUNDARY — colour stops only at real edges and silhouettes in the scene. No straight or diagonal split, no brush edge, no fading or airbrushed transition.
 
-COMPOSITION — the hero object sits inside the middle 60% of the frame; keep the outer edges simple so the picture can be cropped by 8% on every side.
+NEVER WHITE ELSEWHERE — paint every other glass, metal highlight, cup, board and shelf in warm parchment #EAE0CC or a palette tone. Cream-white appears only in the unpainted island.
 
-No text, no lettering, no logo, no border, no frame, no collage, no photorealism, no harsh black shadows, no neon colors, no dense repeating pattern.
+FRAME — portrait about 3:4. The top quarter is covered by a printed signboard: keep it plain and light, nothing darker than L 35, and put no detail there. In the bottom 0.9 inch only wood, brass and cream — no blue-grey or slate (hue 195-225°).
+
+No text, no lettering, no logo, no border, no frame, no collage, no photorealism, no harsh black shadows, no neon colours, no dense repeating pattern.
 ```
 
 ---
 
 ## Lv.3 《Fine Line Sanctuary》 · 부제 《Sunlit Greenhouse》
 
-- **장면**: 아치형 빅토리안 유리온실의 분갈이대 — 유리창살, 덩굴, 물뿌리개, 바닥은 돌타일 `#C9B79C`.
-- **주인공(순백 선화)**: 중앙의 **유리 테라리움**, 1.2pt 선.
+- **장면**: 아치형 빅토리안 유리온실의 분갈이대 — 철제 유리창살, 덩굴, 물뿌리개와 토분, 바닥은 `#C9B79C` 돌타일.
+- **미채색 한 덩어리**: 분갈이대 위 **유리 테라리움 + 상판 띠 + 맞닿은 토분 1개**, 1.2pt 연속선, 안쪽 24~32구역.
+- **채색**: 유리창살(필수)·덩굴·물뿌리개·돌타일.
 - **팔레트**: `#F2D98A` `#8DB27A` `#C9B79C` + 크림 `#F7F0E4`
-- **하단 0.9in**: **색상 90~140°(진한 엽록) 금지** — 띠가 `#53734A`다. 바닥을 `#C9B79C` 돌타일로 고정해 띠와 분리한다.
 
 ```text
-Illustrated book cover art, warm muted watercolor and colored-pencil texture, one scene filling the frame, no text.
+Illustrated book cover art, warm muted watercolour over one even ink line drawing on cream paper, a single scene filling the frame, no text.
 
-SCENE — a repotting bench inside a Victorian arched glasshouse: iron glazing bars, climbing vines, watering can and clay pots on the bench, sunlight falling in panes across a stone-tiled floor in #C9B79C. People are not shown.
+SCENE — a repotting bench inside a Victorian arched glasshouse: fine iron glazing bars, climbing vines, a watering can and clay pots on the bench, sunlight falling in panes across a stone-tiled floor in #C9B79C. No people.
 
-HERO — in the centre of the bench, one unpainted pure-white line drawing of a glass terrarium (1.2 pt outlines, fine but continuous). It is the only pure-white object; nothing else is white line art.
+PALETTE — soft gold #F2D98A, leaf green #8DB27A, warm stone #C9B79C and cream #F7F0E4. Keep overall saturation low (0.23-0.36), airy and luminous, soft hand-painted feel with paper grain.
 
-PALETTE — soft gold #F2D98A, leaf green #8DB27A, warm stone #C9B79C and cream #F7F0E4. Keep saturation low (0.23–0.38). Airy, luminous, hand-painted feel with paper grain.
+UNPAINTED ISLAND — exactly one connected area is left unpainted: the glass terrarium in the centre, the strip of bench top it sits on and one clay pot touching it, drawn with the same fine continuous line (about 18% of the visible scene, short side at least 1.2 in). Inside it the same ink lines continue at the same weight and the cream paper shows through. Nothing else in the picture is left unpainted.
 
-BOTTOM 0.9 INCH — only warm stone, soft gold and cream there. No deep chlorophyll green (hue 90–140° is forbidden) in the bottom 0.9 inch of the image; a colored band is printed over that strip later.
+BELONGS TO THE ROOM — the terrarium's outline must stay the same weight as the glazing bars and the vines: no heavier line, no white halo, no cut-out or sticker edge, no drop shadow. Ground it with a soft grey contact shadow on the bench and let one painted vine cross its rim.
 
-TOP 0.4 INCH — keep it light: nothing darker than L=35 in the top 0.4 inch, only cream and mid tones, because a dark band is printed over it later.
+BOUNDARY — colour stops only at real edges and silhouettes in the scene. No straight or diagonal split, no brush edge, no fading or airbrushed transition.
 
-COMPOSITION — the hero object sits inside the middle 60% of the frame; keep the outer edges simple so the picture can be cropped by 8% on every side.
+NEVER WHITE ELSEWHERE — paint every glazing bar, pot, watering can, tile and highlight in warm parchment #EAE0CC or a palette tone; the glass roof is painted, not white. Cream-white appears only in the unpainted island.
 
-No text, no lettering, no logo, no border, no frame, no collage, no photorealism, no harsh black shadows, no neon colors, no dense repeating pattern.
+FRAME — portrait about 3:4. The top quarter is covered by a printed signboard: keep it plain and light, nothing darker than L 35, and put no detail there. In the bottom 0.9 inch only warm stone, soft gold and cream — no deep chlorophyll green (hue 90-140°).
+
+No text, no lettering, no logo, no border, no frame, no collage, no photorealism, no harsh black shadows, no neon colours, no dense repeating pattern.
 ```
 
 ---
 
-## 뽑은 뒤에 할 일
+## 뽑은 뒤에 할 일 (게이트 → 표지 렌더)
 
 ```bash
-# 1) 세 장을 art-lv1.png · art-lv2.png · art-lv3.png 로 저장한 뒤
+# 1) 게이트 — 미채색 한 덩어리·18%·짧은 변·채도·금지색을 자동 검사 (통과해야 다음으로)
+python3 scripts/inspect_cover_art.py --level 1 --art art-lv1.png --thumb out/lv1-120.png
+python3 scripts/inspect_cover_art.py --level 2 --art art-lv2.png --thumb out/lv2-120.png
+python3 scripts/inspect_cover_art.py --level 3 --art art-lv3.png --thumb out/lv3-120.png
+
+# 2) 통과한 삽화로 실제 표지 (300dpi PDF + PNG)
 python3 scripts/build_cover.py --level 3 --art art-lv3.png --out output/cover-lv3.pdf --png output/cover-lv3.png
-# 2) 3권 목업 시트
-python3 scripts/build_mockup_sheet.py --art-dir <폴더> --out samples/2026-12-05-family-look-v2/family-look-3books-v2-final.png
+
+# 3) 3권 목업 시트
+python3 scripts/build_mockup_sheet.py --art-dir <폴더> --out samples/2026-12-05-family-look-v2/family-look-3books-v3.png
 ```
 
-- 120px 썸네일에서 다시 재는 항목: **채도 0.23~0.38** · 지배어 14.9px(코드가 보장) · 하단 띠 3.8/4.9%.
-- 삽화가 간판에 덮이는 위 2.60in(11in 기준)에 중요한 요소를 두지 않았는지 눈으로 확인한다 — 프롬프트의 규칙 2가 이걸 막는다.
+게이트 항목과 기준은 `scripts/inspect_cover_art.py` 상단 주석과 §1 표에 있다. 실패하면 **프롬프트를 고치지 말고 그 문장을 그대로 둔 채 재생성**한다(모델이 문장을 안 따른 것인지, 문장이 틀린 것인지는 3회 뒤에 판단 — 클로드 전환 조건).
 
 ## 확인한 것 / 확인 필요
 
-- `[확인]` 창의 비율(8.625 × 7.98in)은 `build_cover.py` 의 8.5×11 · 띠 0.42in · 도련 0.125in에서 계산한 값이다.
-- `[확인]` 권별 팔레트 hex·금지 색상 범위·주인공 선 굵기는 패밀리룩 v2 §4·§5 표 그대로다.
-- `확인 필요` 생성 모델이 hex와 색상각(hue) 조건을 실제로 따르는지 — 첫 생성 뒤 `work/family-look-v2/analyze_covers.py` 의 채도 계측으로 확인한다.
-- `확인 필요` 순백 선화 주인공이 다른 흰 요소와 섞이지 않는지 — v1 삽화에서 흰 창틀이 이 문제를 일으켰다.
+- `[확인]` 보이는 삽화 높이 = `trim_h − 간판 − 띠` (Lv.1 5.40in · Lv.2·3 7.98in). `build_cover.py` 의 `metrics()` 값과 같다.
+- `[확인]` 미채색 18%의 120px 크기(41×41 / 49×49px), 1pt = 0.196px 계산.
+- `[확인]` 28권 실측에서 액자형 0권·전체 채색 26권(육안 판독, `2026-12-05-mungchi-amazon-cover-120px-measurement.md`).
+- `확인 필요` 생성기가 "18%"·"한 덩어리"를 실제로 지키는지 — 첫 생성 뒤 `inspect_cover_art.py` 수치로만 판정한다. 4대장 모두 "실측 전 추정"이라고 밝혔다.
+- `확인 필요` 회장 승인 — 색 안 칠한 면이 표지의 18%(앞표지 전체로는 Lv.1 11.4%·Lv.2·3 13.0%) 생긴다.
+- `확인 필요` 그록 지적: 세 제목·부제에 `Coloring` 단어가 없다(KDP 문자열이라 이번 회의에서 손대지 않음).
