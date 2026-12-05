@@ -146,6 +146,15 @@ AGENT_ORDER = [k for k in local_council.ORDER if k in local_council.CLI_PRESETS]
 LOCAL_HOSTNAMES = {"localhost", "127.0.0.1", "::1", "0.0.0.0", "localhost.localdomain"}
 PROXY_HEADERS = ("CF-Connecting-IP", "CF-Ray", "CDN-Loop", "X-Forwarded-For", "X-Real-IP")
 
+# CORS — https://khanzyg.github.io 의 피클 데스크 단톡방·로컬 대시보드가 브라우저에서
+# /health·/api/live·/exec·/jobs/<id> 를 직접 부를 수 있게 한다(인증은 Bearer 토큰).
+#   · 원본은 * 로 열어도 된다: 쿠키 자격증명을 쓰지 않고 Authorization 헤더로만 인증한다.
+#   · ngrok-skip-browser-warning 은 무료 터널의 안내 HTML 을 건너뛰는 헤더다.
+CORS_ALLOW_ORIGIN = "*"
+CORS_ALLOW_METHODS = "GET, POST, OPTIONS"
+CORS_ALLOW_HEADERS = "Authorization, Content-Type, ngrok-skip-browser-warning"
+CORS_MAX_AGE = "86400"
+
 
 # --------------------------------------------------------------------- 공용 유틸
 
@@ -1573,8 +1582,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self._dispatch("POST")
 
     def do_OPTIONS(self) -> None:  # noqa: N802
+        # 브라우저 preflight — 인증 검사보다 먼저 CORS 헤더만 내려준다.
         self.send_response(HTTPStatus.NO_CONTENT)
-        self.send_header("Allow", "GET, POST, OPTIONS")
+        self.send_header("Allow", CORS_ALLOW_METHODS)
+        self._send_cors_headers()
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -1665,6 +1676,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
                              "detail": "서버 내부 오류가 났습니다. 콘솔 로그를 확인하세요."})
 
     # -- 응답 -------------------------------------------------------------
+    def _send_cors_headers(self) -> None:
+        """모든 응답(JSON·HTML·이미지·에러)에 붙는 CORS 헤더."""
+        self.send_header("Access-Control-Allow-Origin", CORS_ALLOW_ORIGIN)
+        self.send_header("Access-Control-Allow-Methods", CORS_ALLOW_METHODS)
+        self.send_header("Access-Control-Allow-Headers", CORS_ALLOW_HEADERS)
+        self.send_header("Access-Control-Max-Age", CORS_MAX_AGE)
+
     def _send_json(self, code: int, payload: Dict[str, Any],
                    extra: Optional[Dict[str, str]] = None) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -1673,6 +1691,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self._send_cors_headers()
         if self.close_connection:
             self.send_header("Connection", "close")
         for key, value in (extra or {}).items():
@@ -1686,6 +1705,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
     def _send_empty(self, code: int) -> None:
         self.send_response(int(code))
         self.send_header("Content-Length", "0")
+        self._send_cors_headers()
         self.end_headers()
 
     def _not_found(self) -> None:
@@ -1918,6 +1938,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self._send_cors_headers()
         self.end_headers()
         try:
             self.wfile.write(body)
@@ -2296,6 +2317,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "private, max-age=300")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Disposition", f'inline; filename="{name}"')
+        self._send_cors_headers()
         self.end_headers()
         try:
             self.wfile.write(data)
