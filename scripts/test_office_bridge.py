@@ -27,6 +27,7 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -677,6 +678,81 @@ class CorsHeaderTests(unittest.TestCase):
         favicon = self._request("GET", "/favicon.ico", {"Origin": self.ORIGIN})
         self.assertEqual(favicon.status, 204)
         self._assert_cors_headers(favicon)
+
+
+class DeskRelayConfigTests(unittest.TestCase):
+    """POST/GET /api/desk-relay-config — 피클 데스크 대리 초안 릴레이 설정(PC 로컬 전용)."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="mungchi-desk-relay-"))
+        self.patch = mock.patch.object(pc_office_server, "REPO_ROOT", self.tmp)
+        self.patch.start()
+        self.server = pc_office_server.OfficeBridgeServer(
+            ("127.0.0.1", 0), pc_office_server.BridgeHandler, token="relay-test-token",
+            presets={}, token_file=None, tunnel_file=None, state_file=None,
+            save_minutes_enabled=False,
+            projects=pc_office_server.ProjectRegistry(None, None),
+            inbox_dir=self.tmp / "inbox")
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever,
+                                       kwargs={"poll_interval": 0.05}, daemon=True)
+        self.thread.start()
+        self.addCleanup(self._stop)
+
+    def _stop(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+        self.patch.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _call(self, method: str, path: str, body=None, host: str = "127.0.0.1"):
+        headers = {"Host": host, "Authorization": "Bearer relay-test-token"}
+        raw = None
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            raw = json.dumps(body)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.request(method, path, body=raw, headers=headers)
+            response = conn.getresponse()
+            payload = json.loads(response.read().decode("utf-8") or "{}")
+            return response.status, payload
+        finally:
+            conn.close()
+
+    def test_saves_masked_and_loads(self) -> None:
+        url = "https://script.google.com/macros/s/AAA/exec"
+        status, saved = self._call("POST", "/api/desk-relay-config",
+                                   {"relay_url": url, "relay_key": "pickle-desk-0903"})
+        self.assertEqual(status, 201, saved)
+        self.assertTrue(saved.get("ok"))
+        self.assertEqual(saved.get("relay_url"), url)
+        self.assertNotIn("pickle-desk-0903", json.dumps(saved, ensure_ascii=False))
+        conf = self.tmp / ".office_desk_relay.json"
+        self.assertTrue(conf.is_file())
+        data = json.loads(conf.read_text(encoding="utf-8"))
+        self.assertEqual(data["relay_key"], "pickle-desk-0903")
+
+        status, got = self._call("GET", "/api/desk-relay-config")
+        self.assertEqual(status, 200, got)
+        self.assertEqual(got.get("relay_url"), url)
+        self.assertTrue(got.get("enabled"))
+        self.assertNotIn("pickle-desk-0903", json.dumps(got, ensure_ascii=False))
+        self.assertIn("relay_key_masked", got)
+
+    def test_rejects_bad_url(self) -> None:
+        status, out = self._call("POST", "/api/desk-relay-config", {"relay_url": "nope"})
+        self.assertEqual(status, 400, out)
+        self.assertEqual(out.get("error"), "relay_url_required")
+
+    def test_tunnel_requests_cannot_write(self) -> None:
+        status, out = self._call("POST", "/api/desk-relay-config",
+                                 {"relay_url": "https://script.google.com/macros/s/B/exec"},
+                                 host="bridge.example.com")
+        self.assertEqual(status, 403, out)
+        self.assertEqual(out.get("error"), "local_only")
+        self.assertFalse((self.tmp / ".office_desk_relay.json").exists())
 
 
 if __name__ == "__main__":
