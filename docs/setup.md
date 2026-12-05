@@ -10,8 +10,8 @@
 뭉치는 채팅에 바로 붙어 있지 않고 **작업함 시트**를 5분마다 확인합니다.
 그래서 답장은 최대 5분쯤 걸릴 수 있어요. (시트에 쌓이므로 기록도 남습니다.)
 
-1. 시트 열기: **Pickle Desk 작업함**
-   https://docs.google.com/spreadsheets/d/1M-2OYaC9GvuK7tinjlmJ9MEP81k4zcSLS0gYZI0zar8/edit
+1. 시트 열기: 드라이브의 **Pickle Desk 작업함**
+   (시트 주소는 이 저장소에 남기지 않습니다. 뭉치가 보내 드린 링크를 쓰거나, 드라이브에서 이름으로 찾으세요.)
 2. `확장 프로그램 → Apps Script`
 3. 편집기의 기본 코드를 지우고 `apps-script/Code.gs` 내용을 붙여넣기
    (앱 `설정 → 시트 연결 3분 설정 → 코드 복사` 버튼으로 복사할 수 있어요)

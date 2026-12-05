@@ -3,8 +3,8 @@
 카카오톡 PC 버전을 그대로 닮은 **AI 단톡방**. 김용민 님 혼자 쓰는 1:1/단톡방에
 **뭉치(Pickle)** 와 PC의 **코덱스 · 클로드 · 제미나이 · 그록**이 들어와 대화합니다.
 
-- 앱: **https://khanzyg.github.io/pickle-desk-chat/** (PIN `0903`)
-- 이모티콘 갤러리: **https://khanzyg.github.io/pickle-desk-chat/stickers.html**
+- 앱: **https://khanzyg.github.io/building-merge-toss/desk/** (PIN `0903`)
+- 이모티콘 갤러리: **https://khanzyg.github.io/building-merge-toss/desk/stickers.html**
 - 작업함 시트: `Pickle Desk 작업함` (드라이브 비공개)
 - 뭉치 확인 주기: 5분 (`scheduled-actions/📬-피클데스크-시트-확인`)
 

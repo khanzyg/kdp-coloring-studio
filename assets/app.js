@@ -249,6 +249,7 @@
     const a = AI[m.from];
     return `<span class="who">${esc(a ? a.name : m.from)}:</span> ${m.sticker ? '이모티콘' : esc(short(m.text, 40))}`;
   }
+  function shortUrl(u) { return u.replace('https://docs.google.com/spreadsheets/d/', '…/d/').slice(0, 48); }
   function short(t, n) { t = String(t || '').replace(/\n+/g, ' '); return t.length > n ? t.slice(0, n) + '…' : t; }
 
   function renderChats() {
@@ -323,9 +324,9 @@
     }
     $('#chatEmpty').hidden = true;
     $('#composer').style.display = '';
-    $('#chatTitle').innerHTML = `${room.members.length > 1 ? '<span class="chat__title-ico">👥</span>' : ''}${esc(roomTitle(room))}`;
+    $('#chatTitle').innerHTML = esc(roomTitle(room));
     $('#chatSub').textContent = roomKindLabel(room);
-    $('#membersMini').innerHTML = room.members.slice(0, 4).map((m) => avatarHTML(m, 22)).join('');
+    $('#membersMini').innerHTML = room.members.slice(0, 3).map((m) => avatarHTML(m, 22)).join('');
     chatEl.classList.toggle('is-group', room.members.length > 1);
 
     const list = Store.msgs[room.id] || [];
@@ -1052,11 +1053,19 @@
   }
 
   /* ---------------------------------------------------------------- 설정 */
-  const SHEET_URL = 'https://docs.google.com/spreadsheets/d/1M-2OYaC9GvuK7tinjlmJ9MEP81k4zcSLS0gYZI0zar8/edit';
+  // 시트 주소는 저장소에 남기지 않는다. #sheet=... 로 한 번 열면 localStorage에 저장되고 주소창에서 지운다.
+  function sheetUrlFromHash() {
+    const m = location.hash.match(/[#&]sheet=([^&]+)/);
+    if (!m) return '';
+    const url = decodeURIComponent(m[1]);
+    Connector.save({ sheetUrl: url });
+    history.replaceState(null, '', location.pathname + location.search);
+    return url;
+  }
 
   function openSettings(tab) {
     const cfg = Connector.cfg();
-    const sheetUrl = cfg.sheetUrl || SHEET_URL;
+    const sheetUrl = cfg.sheetUrl || '';
     const body = `
       <div class="set-row">
         <div class="set-row__body">
@@ -1067,9 +1076,10 @@
       </div>
       <div style="padding:0 10px 10px">
         <div class="copybox">
-          <code>${esc(sheetUrl)}</code>
-          <button class="btn btn--ghost btn--sm" data-open-sheet type="button">열기</button>
+          <code>${sheetUrl ? esc(shortUrl(sheetUrl)) : '시트 URL을 붙여넣어 주세요'}</code>
+          <button class="btn btn--ghost btn--sm" data-open-sheet type="button" ${sheetUrl ? '' : 'disabled'}>열기</button>
         </div>
+        <input class="field" id="cfgSheet" style="margin-top:8px" placeholder="Pickle Desk 작업함 URL (https://docs.google.com/spreadsheets/d/…)" value="${esc(sheetUrl)}">
         <input class="field" id="cfgRelay" style="margin-top:8px" placeholder="Apps Script 웹앱 URL (https://script.google.com/macros/s/…/exec)" value="${esc(cfg.relayUrl)}">
         <input class="field" id="cfgKey" placeholder="릴레이 키 (Code.gs 의 KEY)" value="${esc(cfg.relayKey)}">
       </div>
@@ -1152,7 +1162,7 @@
             relayKey: get('#cfgKey').value.trim() || 'pickle-desk-0903',
             bridgeUrl: get('#cfgBridge').value.trim(),
             bridgeToken: get('#cfgToken').value.trim(),
-            sheetUrl: sheetUrl,
+            sheetUrl: get('#cfgSheet').value.trim(),
             direct: swDirect.classList.contains('is-on'),
             autoAll: swAuto.classList.contains('is-on')
           });
@@ -1165,7 +1175,7 @@
             relayKey: get('#cfgKey').value.trim() || 'pickle-desk-0903',
             bridgeUrl: get('#cfgBridge').value.trim(),
             bridgeToken: get('#cfgToken').value.trim(),
-            sheetUrl: sheetUrl,
+            sheetUrl: get('#cfgSheet').value.trim(),
             direct: swDirect.classList.contains('is-on')
           });
           box.innerHTML = '확인 중…';
@@ -1430,6 +1440,7 @@
   function boot() {
     if (booted) { renderAll(); return; }
     booted = true;
+    sheetUrlFromHash();
     Store.load();
     startMungchiPoll();
     renderAll();
