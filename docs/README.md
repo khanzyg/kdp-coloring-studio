@@ -17,6 +17,13 @@
 | [`04-decisions/`](04-decisions/) | **회장(용민 님)이 내린 결정**, 승인본, 아직 결정 안 된 항목의 결정 요청 표 | `2026-11-28-president-book01-approval.md` |
 | [`05-reviews/`](05-reviews/) | 반박, 교차 검증, 숫자 재검산, 출판 전 안전 검수(저작권·상표·KDP AI 정책) | `2026-11-28-mungchi-rebuttal.md` |
 
+### docs/ 밖에 있는 두 폴더
+
+| 폴더 | 무엇을 두나 | 왜 여기인가 |
+| --- | --- | --- |
+| `../tests/` | `scripts/` 의 단위 테스트(현재 `test_build_cover.py`) — `python3 -m unittest discover -s tests -p 'test_*.py'` | 표지 빌더처럼 **출력물의 물리 규격(도련·책등·바코드 자리)** 을 검증하는 테스트는 스크립트 폴더의 `test_*.py` 관례와 달리 인쇄 자산과 같이 묶여야 추적된다. 2026-12-05 회장 지시(패밀리룩 v2 확정 → 표지 빌더·테스트)로 생겼다 |
+| `../assets/fonts/` | 표지 빌더가 쓰는 OFL 서체 4개( DM Serif Display · DM Sans 500/600/700) | 인쇄 PDF에 임베드할 서체를 저장소 안에 고정해야 렌더가 기계마다 같아진다. 라이선스는 `assets/fonts/README.md` |
+
 ---
 
 ## 파일명 규칙

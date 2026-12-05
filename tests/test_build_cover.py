@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""scripts/build_cover.py — 패밀리룩 v2 표지 빌더 단위 테스트.
+
+검증하는 것 (KDP 불변 제약 + v2 확정 스펙)
+  1. 책등 폭 = 쪽수 × 0.002252in (홀수는 다음 짝수), 표지 전체 크기 산식
+  2. 300dpi 캔버스 픽셀 수
+  3. 도련 0.125in — 간판·삽화·띠가 파일 모서리까지 닿는다
+  4. 전폭 잉크 간판 + 아래 아치 꼬리 0.28in
+  5. 하단 띠 0.42in + 레벨 채운 원 개수
+  6. 뒷표지 바코드 자리 2.25 × 1.45in 가 비어 있다
+  7. 제목 120px 가독성(≥12px)·삽화 면적·띠 비율
+  8. Lv.3 제목/부제 분리 문자열(표지·판권면·KDP 등록값 3곳 일치)
+  9. CLI(--json) 동작과 PDF 저장
+"""
+from __future__ import annotations
+
+import io
+import json
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import build_cover as bc  # noqa: E402  (scripts/ 를 경로에 넣은 뒤에만 import 된다)
+
+FAST_DPI = 100
+
+
+def solid_art(path: Path, color=(30, 90, 140), size=(600, 800)) -> Path:
+    Image.new("RGB", size, color).save(path)
+    return path
+
+
+class SpineAndCanvasTest(unittest.TestCase):
+    def test_spine_is_pages_times_0_002252(self):
+        self.assertAlmostEqual(bc.spine_in(108), 0.243216, places=6)
+        self.assertAlmostEqual(bc.spine_in(88), 0.198176, places=6)
+
+    def test_odd_page_count_counts_as_next_even(self):
+        self.assertEqual(bc.kdp_pages(107), 108)
+        self.assertAlmostEqual(bc.spine_in(107), bc.spine_in(108), places=6)
+
+    def test_cream_paper_is_thicker(self):
+        self.assertAlmostEqual(bc.spine_in(108, "cream"), 0.27, places=6)
+
+    def test_unknown_paper_raises(self):
+        with self.assertRaises(ValueError):
+            bc.spine_in(100, "papyrus")
+
+    def test_cover_size_formula(self):
+        w, h = bc.cover_size_in(8.5, 11.0, 108)
+        self.assertAlmostEqual(w, 0.125 + 8.5 + 0.243216 + 8.5 + 0.125, places=6)
+        self.assertAlmostEqual(h, 11.25, places=6)
+
+    def test_cover_pixels_at_300dpi(self):
+        cover = bc.FamilyLookCover(bc.BOOKS[3], dpi=300)
+        m = cover.metrics()
+        self.assertEqual(m.cover_px, (round(17.493216 * 300), round(11.25 * 300)))
+
+
+class FrontPanelTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.art = solid_art(self.dir / "art.png")
+        self.cover = bc.FamilyLookCover(bc.BOOKS[3], dpi=FAST_DPI, art=self.art)
+        self.front = self.cover.render_front()
+        self.px = self.cover.p
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def at(self, x_in: float, y_in: float):
+        """앞표지 그림의 (파일 기준 in) 픽셀. x=0은 접힘선, y=0은 위 도련 모서리."""
+        return self.front.getpixel((min(self.front.width - 1, self.px(x_in)),
+                                    min(self.front.height - 1, self.px(y_in))))
+
+    def test_front_panel_size_includes_bleed(self):
+        self.assertEqual(self.front.width, self.px(8.5 + bc.BLEED_IN))
+        self.assertEqual(self.front.height, self.px(11.0 + 2 * bc.BLEED_IN))
+
+    def test_plate_reaches_top_bleed_and_is_ink(self):
+        self.assertEqual(self.at(0.01, 0.01), bc.INK)
+        self.assertEqual(self.at(8.4, 0.10), bc.INK)
+
+    def test_plate_bottom_is_2_60in_plus_bleed_at_center(self):
+        # 중앙: 판 아래 모서리가 재단선 2.60in → 파일 y = 2.725in
+        self.assertEqual(self.at(4.25, 0.125 + 2.60 - 0.02), bc.INK)
+        # 그 아래는 삽화(단색)여야 한다
+        self.assertEqual(self.at(4.25, 0.125 + 2.60 + 0.02), (30, 90, 140))
+
+    def test_arch_tail_raises_the_corners_by_0_28in(self):
+        # 가장자리는 아치 때문에 0.28in 올라가 있어 같은 높이에서 잉크가 아니고 삽화가 보인다
+        self.assertEqual(self.at(0.005, 0.125 + 2.60 - 0.10), (30, 90, 140))
+        self.assertEqual(self.at(4.25, 0.125 + 2.60 - 0.10), bc.INK)
+
+    def test_art_reaches_side_and_top_bleed(self):
+        self.assertEqual(self.at(8.49, 0.125 + 3.5), (30, 90, 140))
+        self.assertEqual(self.at(0.01, 0.125 + 3.5), (30, 90, 140))
+
+    def test_band_height_and_color(self):
+        band_top = 0.125 + 11.0 - 0.42
+        self.assertEqual(self.at(4.25, band_top + 0.05), bc.ACCENT[3])
+        self.assertEqual(self.at(4.25, band_top - 0.05), (30, 90, 140))
+        self.assertEqual(self.at(4.25, 0.125 + 11.0 + 0.10), bc.ACCENT[3])  # 아래 도련까지
+
+    def test_band_label_and_dots_inside_safe_area(self):
+        band_top = 0.125 + 11.0 - 0.42
+        y = self.cover.band_mid_px() / FAST_DPI
+        # 레벨 3 → 원 3개가 채워져 있다
+        left, dia, gap, _ = self.cover.dot_geometry(self.front.width)
+        for i in range(3):
+            cx = (left + i * (dia + gap) + dia / 2) / FAST_DPI
+            self.assertEqual(self.at(cx, y), bc.CREAM, f"dot {i}")
+
+    def test_dots_stay_0_42in_inside_the_trim_edge(self):
+        _, _, _, right_px = self.cover.dot_geometry(self.front.width)
+        right_in = right_px / FAST_DPI   # 앞표지 x=0 이 접힘선(= 재단선 왼쪽 끝)
+        self.assertAlmostEqual(8.5 - right_in, bc.DOT_RIGHT_IN, delta=0.03)
+
+    def test_level_2_leaves_third_dot_hollow(self):
+        cover = bc.FamilyLookCover(bc.BOOKS[2], dpi=FAST_DPI, art=self.art)
+        front = cover.render_front()
+        band_top = 0.125 + 11.0 - 0.42
+        y = int(cover.band_mid_px())
+        left, dia, gap, _ = cover.dot_geometry(front.width)
+        third_center = int(left + 2 * (dia + gap) + dia / 2)
+        self.assertEqual(front.getpixel((third_center, y)), bc.ACCENT[2])
+        self.assertNotEqual(front.getpixel((third_center, y)), bc.CREAM)
+
+    def test_title_is_painted_in_cream_on_the_plate(self):
+        # 판 안 제목 영역에 크림 픽셀이 존재한다
+        region = self.front.crop((self.px(1.0), self.px(0.6), self.px(7.5), self.px(2.2)))
+        colors = region.getcolors(maxcolors=1 << 20) or []
+        self.assertIn(bc.CREAM, [c for _, c in colors])
+
+
+class TypographyTest(unittest.TestCase):
+    def test_all_three_books_read_at_120px(self):
+        for level in (1, 2, 3):
+            m = bc.FamilyLookCover(bc.BOOKS[level]).metrics()
+            self.assertGreaterEqual(m.title_px_at_120, 12.0, f"Lv.{level} {m.title_pt}pt")
+
+    def test_art_area_and_band_ratio(self):
+        m2 = bc.FamilyLookCover(bc.BOOKS[2]).metrics()
+        self.assertAlmostEqual(m2.art_area_pct, 72.5, places=1)
+        self.assertAlmostEqual(m2.band_pct, 3.8, places=1)
+        m1 = bc.FamilyLookCover(bc.BOOKS[1]).metrics()
+        self.assertAlmostEqual(m1.art_area_pct, 63.5, places=1)
+        self.assertAlmostEqual(m1.band_pct, 4.9, places=1)
+
+    def test_all_checks_pass(self):
+        for level in (1, 2, 3):
+            self.assertTrue(all(bc.FamilyLookCover(bc.BOOKS[level]).metrics().checks.values()))
+
+    def test_title_fits_the_print_area(self):
+        cover = bc.FamilyLookCover(bc.BOOKS[3], dpi=FAST_DPI)
+        _, title_pt, _ = cover.solve_type()
+        from PIL import ImageDraw
+        draw = ImageDraw.Draw(Image.new("RGB", (8, 8)))
+        width = draw.textlength(bc.BOOKS[3].title, font=cover.fonts.px(bc.SERIF, title_pt, FAST_DPI))
+        self.assertLessEqual(width, (8.5 - 2 * bc.PAD_X_IN) * FAST_DPI)
+
+    def test_plate_heights(self):
+        self.assertAlmostEqual(bc.plate_in(8.5, 8.5), 2.68)
+        self.assertAlmostEqual(bc.plate_in(8.5, 11.0), 2.60)
+
+
+class BookStringsTest(unittest.TestCase):
+    def test_level_3_split_is_locked(self):
+        b = bc.BOOKS[3]
+        self.assertEqual(b.full_title, "Fine Line Sanctuary")
+        self.assertEqual(b.subtitle, "Sunlit Greenhouse")
+        self.assertEqual(b.kicker, "FINE LINE")
+        self.assertEqual(b.title, "Sanctuary")
+
+    def test_level_1_and_2_strings(self):
+        self.assertEqual(bc.BOOKS[1].full_title, "Rooms In Little Things")
+        self.assertEqual(bc.BOOKS[2].full_title, "The Weekend Workshop")
+        self.assertEqual(bc.BOOKS[1].subtitle, "Bold & Easy Miniature Rooms & Dollhouse Corners")
+
+    def test_band_labels(self):
+        self.assertEqual(bc.BOOKS[3].band, "LEVEL 3 · 100–180 MIN")
+        self.assertNotIn("LEVEL", bc.BOOKS[3].title)
+
+
+class WrapTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.art = solid_art(self.dir / "art.png")
+        self.cover = bc.FamilyLookCover(bc.BOOKS[3], dpi=FAST_DPI, art=self.art)
+        self.wrap = self.cover.render_wrap()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_wrap_size(self):
+        self.assertEqual(self.wrap.width, self.cover.p(self.cover.cover_w))
+        self.assertEqual(self.wrap.height, self.cover.p(self.cover.cover_h))
+
+    def test_barcode_area_is_clear(self):
+        c = self.cover
+        bx1 = c.p(c.bleed + c.trim_w - bc.BARCODE_MARGIN_IN)
+        by1 = c.p(c.bleed + c.trim_h - bc.BARCODE_MARGIN_IN)
+        bx0 = bx1 - c.p(bc.BARCODE_W_IN)
+        by0 = by1 - c.p(bc.BARCODE_H_IN)
+        corner = [
+            (bx0 + 2, by0 + 2), (bx1 - 3, by0 + 2),
+            (bx0 + 2, by1 - 3), (bx1 - 3, by1 - 3), ((bx0 + bx1) // 2, (by0 + by1) // 2),
+        ]
+        for point in corner:
+            self.assertEqual(self.wrap.getpixel(point), (255, 255, 255), point)
+        # 바로 바깥(띠)은 액센트 색이어야 한다 — 상자 크기가 정확하다는 뜻
+        self.assertEqual(self.wrap.getpixel((bx0 - 3, by1 - 3)), bc.ACCENT[3])
+
+    def test_barcode_stays_inside_back_panel(self):
+        c = self.cover
+        self.assertLess(c.bleed + c.trim_w - bc.BARCODE_MARGIN_IN - bc.BARCODE_W_IN, c.bleed + c.trim_w)
+        self.assertGreater(c.bleed + c.trim_h - bc.BARCODE_MARGIN_IN - bc.BARCODE_H_IN, c.bleed)
+
+    def test_spine_band_matches_front_band(self):
+        c = self.cover
+        spine_x = c.p(c.bleed + c.trim_w) + max(1, c.p(c.spine)) // 2
+        y = c.p(c.bleed + c.trim_h - 0.10)
+        self.assertEqual(self.wrap.getpixel((spine_x, y)), bc.ACCENT[3])
+        self.assertEqual(self.wrap.getpixel((spine_x, c.p(1.2))), bc.CREAM)
+
+    def test_back_cover_shares_plate_and_band(self):
+        c = self.cover
+        self.assertEqual(self.wrap.getpixel((c.p(0.4), 2)), bc.INK)
+        self.assertEqual(self.wrap.getpixel((c.p(0.4), c.p(c.bleed + c.trim_h - 0.10))), bc.ACCENT[3])
+
+
+class CliTest(unittest.TestCase):
+    def test_json_only(self):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = bc.main(["--level", "3", "--json"])
+        self.assertEqual(code, 0)
+        data = json.loads(buf.getvalue())
+        self.assertEqual(data["full_title"], "Fine Line Sanctuary")
+        self.assertAlmostEqual(data["title_px_at_120"], 14.9, places=1)  # 76pt 상한 = 120px에서 14.9px
+
+    def test_writes_png_and_pdf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            png = Path(tmp) / "cover.png"
+            pdf = Path(tmp) / "cover.pdf"
+            with redirect_stdout(io.StringIO()):
+                code = bc.main(["--level", "1", "--dpi", "72", "--png", str(png), "--out", str(pdf)])
+            self.assertEqual(code, 0)
+            self.assertTrue(png.is_file())
+            self.assertTrue(pdf.is_file())
+            with Image.open(png) as img:
+                self.assertEqual(img.size[0], round(17.448176 * 72))
+            self.assertEqual(pdf.read_bytes()[:5], b"%PDF-")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

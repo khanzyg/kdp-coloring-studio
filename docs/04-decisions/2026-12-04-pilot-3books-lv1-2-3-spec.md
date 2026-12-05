@@ -41,9 +41,9 @@ sources:
 
 ## 2. 확정 사양 (3권)
 
-| 항목 | **Lv.1 《Cozy Little Corners》** | **Lv.2 《Secret Terrariums》** | **Lv.3 《Fine Line Sanctuary》** |
+| 항목 | **Lv.1 《Rooms in Little Things》** | **Lv.2 《The Weekend Workshop》** | **Lv.3 《Fine Line Sanctuary》** |
 | --- | --- | --- | --- |
-| 부제(1권) | Cafés & Reading Nooks | Secret Terrariums | Botanical Conservatory |
+| 부제(KDP 등록 문자열) | Bold & Easy Miniature Rooms & Dollhouse Corners | Classic Cars, Tool Sheds, Fishing & Cabin Scenes for Men | **Sunlit Greenhouse** |
 | book_id | `WPP-L1-01` | `WPP-L2-01` | `WPP-L3-01` |
 | 판형 (Trim) | **8.5 × 8.5 in (정사각)** | **8.5 × 11 in** | **8.5 × 11 in** |
 | 도련 (Bleed) | **No Bleed** | No Bleed | No Bleed |
@@ -62,11 +62,14 @@ sources:
 | 선밀도 상한 | 16 mm/cm² | 26 mm/cm² | 40 mm/cm² |
 | 요소 수 상한 | 12 | 25 | 45 |
 | 도구 · 장당 시간 | 3mm 수성 마커 · 15–30분 | 마커+색연필 · 60–90분 | 1.5mm 색연필 · 100–180분 |
-| 뱃지 | `LEVEL 1 · BOLD & EASY` | `LEVEL 2 · COZY DETAIL` | `LEVEL 3 · DETAILED` |
+| 뱃지(내지) | `LEVEL 1 · BOLD & EASY` | `LEVEL 2 · COZY DETAIL` | `LEVEL 3 · DETAILED` |
+| 표지 띠 라벨 | `LEVEL 1 · 15–30 MIN` | `LEVEL 2 · 60–90 MIN` | `LEVEL 3 · 100–180 MIN` |
 | 정가 | $9.99 고정 | $9.99 → (검증 후) $10.99 | $9.99 → (검증 후) $11.99 |
 
 **판형 주의** — Lv.1은 **8.5×8.5in 정사각**이다(2026-12-04 4대장 회의 확정안 · 회장 승인). 1판이 세 권을 8.5×11in로 통일했지만, 정사각형은 "무릎 고정용" 포지셔닝과 상품설명(`8.5-inch square · 40 single-sided designs`)의 판매 논리를 그대로 유지해야 해서 2판에서 **8.5×8.5in로 복원**했다. Lv.2·Lv.3는 8.5×11in(1·2권과 같은 표지 템플릿·같은 인쇄 라인) 그대로다.
 도안 상자는 Lv.1도 7.5×7.75in(30:31)을 그대로 쓰므로 판형을 바꿔도 캔버스 px(2250×2325)은 변하지 않는다. 8.5×8.5의 여백은 안(단) 0.625in · 밖·위·아래 0.375in이고 도안 상자가 세로 7.75in를 채우므로, `Try your colors` 스와치 줄과 쪽번호 자리는 §7-1 목업에서 정한다. KDP 인쇄비는 8.5×8.5도 대형 판형(폭 6.12in 초과)으로 24~110쪽 **$2.84 정액**이라 Lv.1 88쪽도 §4-3의 $3.15 계산이 그대로 선다.
+
+**제목 주의** — 제목·부제는 2026-12-05 확정본이다(블루오션 교체안 + Lv.3 제목/부제 분리). 표지·판권면·KDP 등록값 **3곳 모두 같은 문자열**을 쓴다 → `docs/04-decisions/2026-12-05-warm-page-press-family-look-v2.md` §3. 표지 하단 띠는 시간 라벨을 쓰고, 내지 뱃지는 위 표의 문구를 유지한다.
 
 ## 3. 근거 문서
 
@@ -156,3 +159,14 @@ sources:
 | 4 | 미결 5 — 검수기 구역 범위 불일치 | **완료** | 위 3과 같은 커밋 |
 
 **남는 미결** — §7의 1~4번은 그대로다(Lv.1 세로 여백 배분 목업, Lv.3 600dpi 네이티브 엔진, 정가 인상 시점, 표지 3종 시안).
+
+## 10. 개정 기록 — 3판 (2026-12-05 14:17 KST · 회장 승인)
+
+| # | 2판 | 3판(이 문서) | 왜 |
+| --- | --- | --- | --- |
+| 1 | Lv.1 《Cozy Little Corners》 / 부제 Cafés & Reading Nooks | **《Rooms in Little Things》** / 부제 `Bold & Easy Miniature Rooms & Dollhouse Corners` | 블루오션 실측 + 교체안 승인. 《Little Corner》(Coco Wyo)와 이름·주제가 정면 충돌하던 것을 피한다 |
+| 2 | Lv.2 《Secret Terrariums》 / 부제 Secret Terrariums | **《The Weekend Workshop》** / 부제 `Classic Cars, Tool Sheds, Fishing & Cabin Scenes for Men` | 테라리움 병 단독은 실패 사례만 있음(《Joy Jar》 BSR #401k). 차고·공구·클래식카 결합형으로 바꿈 |
+| 3 | Lv.3 《Fine Line Sanctuary》 / 부제 Botanical Conservatory | **제목 《Fine Line Sanctuary》 + 부제 《Sunlit Greenhouse》** | 제목과 부제를 나누면 지배어가 76pt(120px 14.9px)까지 올라간다. KDP 등록값·판권면·표지 3곳 동일 문자열 |
+| 4 | 뱃지 한 줄 | **뱃지(내지)와 표지 띠 라벨을 분리** — 표지는 `LEVEL n · 시간` | 아마존 상위 28권에 `LEVEL n` 표기 0건 · 띠에는 시간이 정보가 있다(패밀리룩 v2 §3) |
+
+**같이 바뀐 것** — `scripts/inspect_samples.py` LEVELS의 `book` 이름, `AGENTS.md` §5-1의 Lv.1 호칭, `docs/03-plans/2026-12-04-mungchi-pilot-9-prompts.md`의 권 이름·프롬프트.
