@@ -100,6 +100,13 @@ CLI를 비대화형(headless) 모드로 **동시에** 호출하고, 네 답변�
   `auth.json` 이 없으면(Windows 자격 증명 관리자 등 다른 저장소를 쓰는 경우) 실패시키지 않고
   예전처럼 기본 `GROK_HOME` 으로 진행한다.
 
+작업 중단(cancel)
+  run_one(cancel_event=…, on_spawn=…, on_exit=…) 으로 실행하면 자식 프로세스 핸들을
+  밖으로 넘겨 준다. 브리지 서버(`pc_office_server.py`)는 이 핸들을 job_id 별로 보관하다가
+  `POST /jobs/<id>/cancel` 이 오면 kill_process_tree() 로 프로세스 트리를 즉시 죽이고
+  상태를 canceled 로 남긴다. Windows 는 `taskkill /F /T /PID`(자식 .cmd·.EXE 까지),
+  POSIX 는 start_new_session 으로 띄운 자식의 프로세스 그룹에 SIGTERM → SIGKILL 이다.
+
 의존성: 표준 라이브러리만. (외부 패키지 없음)
 """
 
@@ -112,6 +119,7 @@ import os
 import queue
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -240,6 +248,9 @@ _AUTH_PATTERNS = (
     "no credentials", "credentials not found", "missing credentials", "not logged in",
     "xai_api_key", "grok login",
 )
+# 사용자가 '작업 중단'을 눌렀을 때 남기는 문구 — 화면·회의록·테스트가 같은 값을 쓴다.
+CANCEL_REASON = "사용자 요청으로 중단됨"
+
 AGY_AUTH_HINT = ("제미나이(Antigravity) 인증이 없습니다 — PC 터미널에서 `agy`를 한 번 실행해 "
                  "구글 로그인을 마친 뒤 다시 시도하세요(헤드리스는 캐시된 자격증명을 씁니다).")
 GEMINI_AUTH_HINT = ("제미나이 인증이 없습니다 — PC 터미널에서 `gemini`를 한 번 실행해 "
@@ -279,6 +290,111 @@ def build_stdin_text(spec: dict, prompt: str) -> str | None:
     if spec.get("prompt_stdin"):
         return prompt
     return None
+
+
+def _spawn_kwargs() -> dict:
+    """자식 프로세스를 우리 프로세스 그룹에서 떼어 놓는 인자(POSIX 전용).
+
+    start_new_session=False 면 자식 pgid 가 서버와 같아져 killpg 가 서버까지 죽인다.
+    Windows 는 taskkill /T 가 트리를 처리하므로 별도 플래그가 필요 없다.
+    """
+    return {"start_new_session": True} if os.name != "nt" else {}
+
+
+def kill_process_tree(proc, grace: float = 3.0) -> bool:
+    """자식 프로세스와 그 자식들(.cmd/.EXE 셔틀 포함)을 즉시 종료한다.
+
+    Windows: `taskkill /F /T /PID <pid>` 먼저 → 안 되면 proc.kill().
+    POSIX  : start_new_session 으로 띄운 프로세스 그룹에 SIGTERM → 안 죽으면 SIGKILL.
+    이미 끝난 프로세스면 False. 절대 예외를 밖으로 던지지 않는다.
+    """
+    if proc is None:
+        return False
+    try:
+        if proc.poll() is not None:
+            return False
+    except (OSError, ValueError):
+        pass
+    pid = getattr(proc, "pid", None)
+    if os.name == "nt":
+        if pid:
+            try:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)],
+                               capture_output=True, timeout=15, stdin=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        try:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=grace)
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            pass
+        return True
+
+    # POSIX — 자식이 세션 리더(pgid == pid)일 때만 그룹을 건드린다.
+    pgid = None
+    if pid:
+        try:
+            candidate = os.getpgid(pid)
+            if candidate == pid:
+                pgid = candidate
+        except (OSError, ProcessLookupError):
+            pgid = None
+    send = signal.SIGTERM
+    try:
+        if pgid is not None:
+            os.killpg(pgid, send)
+        else:
+            proc.terminate()
+        proc.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        try:
+            if pgid is not None:
+                os.killpg(pgid, signal.SIGKILL)
+            else:
+                proc.kill()
+        except (OSError, ProcessLookupError):
+            pass
+    except (OSError, ProcessLookupError, ValueError):
+        pass
+    return True
+
+
+def _run_capture(argv: list[str], stdin_text: str | None, timeout: int,
+                 work_dir: Path | str, env: dict | None, *,
+                 cancel_event=None, on_spawn=None, on_exit=None):
+    """CLI 한 개를 띄워 (종료코드, 표준출력, 표준오류) 를 돌려준다.
+
+    subprocess.run 대신 Popen 을 쓰는 이유: 실행 중인 자식 프로세스 핸들을 밖으로 넘겨
+    사용자가 '작업 중단'을 누를 때 프로세스 트리를 즉시 죽일 수 있어야 하기 때문이다.
+    on_spawn(proc) 으로 핸들을 등록하고, 프로세스가 끝나면 on_exit(proc) 로 뺀다.
+    타임아웃은 예전과 동일하게 subprocess.TimeoutExpired 로 올리고 자식을 죽인다.
+    """
+    proc = subprocess.Popen(
+        argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, encoding="utf-8", errors="replace",
+        cwd=str(work_dir), env=env, **_spawn_kwargs())
+    if on_spawn is not None:
+        try:
+            on_spawn(proc)
+        except Exception:  # noqa: BLE001 - 등록 실패로 실행을 막지 않는다
+            pass
+    try:
+        stdout, stderr = proc.communicate(input=stdin_text, timeout=timeout)
+        return proc.returncode, stdout or "", stderr or ""
+    except subprocess.TimeoutExpired:
+        kill_process_tree(proc)
+        try:
+            proc.communicate(timeout=5)
+        except (subprocess.TimeoutExpired, OSError, ValueError):
+            pass
+        raise
+    finally:
+        if on_exit is not None:
+            try:
+                on_exit(proc)
+            except Exception:  # noqa: BLE001
+                pass
 
 
 def _text_of(value) -> str:
@@ -408,10 +524,12 @@ def auth_hint(binary: str, text: str) -> str:
 class AcpError(RuntimeError):
     """ACP 대화가 멈춘 단계(step)를 담는 오류."""
 
-    def __init__(self, step: str, message: str, *, timeout: bool = False):
+    def __init__(self, step: str, message: str, *, timeout: bool = False,
+                 canceled: bool = False):
         self.step = step
         self.detail = message
         self.timeout = timeout
+        self.canceled = canceled
         super().__init__(f"step={step} · {message}")
 
 
@@ -441,14 +559,22 @@ class _AcpProcess:
     stderr 는 따로 읽어 마지막 줄들을 보관한다 — 타임아웃·오류 때 그대로 보여 주기 위해서다.
     """
 
-    def __init__(self, argv: list[str], work_dir: Path | str, env: dict | None):
+    def __init__(self, argv: list[str], work_dir: Path | str, env: dict | None,
+                 cancel_event=None, on_spawn=None, on_exit=None):
         self.work_dir = Path(work_dir)
+        self.cancel_event = cancel_event
+        self._on_exit = on_exit
         self.stderr_tail: deque[str] = deque(maxlen=20)
         self.stdout_noise: deque[str] = deque(maxlen=10)
         self.proc = subprocess.Popen(
             argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8", errors="replace", bufsize=1,
-            cwd=str(self.work_dir), env=env)
+            cwd=str(self.work_dir), env=env, **_spawn_kwargs())
+        if on_spawn is not None:
+            try:
+                on_spawn(self.proc)
+            except Exception:  # noqa: BLE001 - 등록 실패로 회의를 막지 않는다
+                pass
         self._messages: "queue.Queue" = queue.Queue()
         self._next_id = 0
         self._stdout_thread = threading.Thread(target=self._pump_stdout, daemon=True)
@@ -524,6 +650,11 @@ class _AcpProcess:
             if remaining <= 0:
                 raise AcpError(step, f"{method} 응답을 기다리다 시간이 끝났습니다"
                                      f"{self.tail_note()}", timeout=True)
+            if self.cancel_event is not None:
+                # 사용자가 중단을 누르면 다음 조각을 기다리지 않고 바로 빠져나간다.
+                if self.cancel_event.is_set():
+                    raise AcpError("canceled", CANCEL_REASON, canceled=True)
+                remaining = min(remaining, 0.25)
             try:
                 msg = self._messages.get(timeout=remaining)
             except queue.Empty:
@@ -611,7 +742,12 @@ class _AcpProcess:
 
     # ------------------------------------------------------------ 정리
     def close(self) -> None:
-        """좀비 프로세스를 남기지 않는다: stdin 닫기 → 기다리기 → terminate → kill."""
+        """좀비 프로세스를 남기지 않는다: stdin 닫기 → 기다리기 → terminate → kill.
+
+        사용자 중단(cancel_event)으로 닫는 경우에는 기다리지 않고 바로 프로세스 트리를 죽인다.
+        """
+        if self.cancel_event is not None and self.cancel_event.is_set():
+            kill_process_tree(self.proc, grace=1.0)
         try:
             if self.proc.stdin is not None and not self.proc.stdin.closed:
                 self.proc.stdin.close()
@@ -640,17 +776,24 @@ class _AcpProcess:
                         stream.close()
                 except (OSError, ValueError):
                     pass
+            if self._on_exit is not None:
+                try:
+                    self._on_exit(self.proc)
+                except Exception:  # noqa: BLE001
+                    pass
 
 
 def acp_stdio_converse(argv: list[str], prompt: str, work_dir: Path | str, timeout: int,
-                       env: dict | None) -> tuple[str, str]:
+                       env: dict | None, cancel_event=None,
+                       on_spawn=None, on_exit=None) -> tuple[str, str]:
     """그록 ACP 4단계를 돌려 (답변 텍스트, stderr 마지막 줄) 을 돌려준다.
 
     단계마다 마감 시각을 두고, 멈추면 AcpError(step=…) 로 알린다.
     """
     start = time.monotonic()
     hard_deadline = start + max(1, int(timeout))
-    client = _AcpProcess(argv, work_dir, env)
+    client = _AcpProcess(argv, work_dir, env, cancel_event=cancel_event,
+                         on_spawn=on_spawn, on_exit=on_exit)
     chunks: list[str] = []
     try:
         init = client.request(
@@ -949,7 +1092,14 @@ def version_of(spec: dict) -> tuple[str, str]:
 
 
 def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
-            cwd: Path | str | None = None) -> dict:
+            cwd: Path | str | None = None, *, cancel_event=None,
+            on_spawn=None, on_exit=None) -> dict:
+    """CLI 한 개를 돌린다.
+
+    cancel_event 가 set 되면(사용자 '작업 중단') 실행 중인 자식 프로세스를 죽이고
+    status="canceled" 로 돌아간다. on_spawn/on_exit 는 자식 Popen 핸들을 브리지 서버의
+    job_id 별 목록에 넣고 빼는 용도다.
+    """
     t0 = time.time()
     work_dir = Path(cwd) if cwd else REPO_ROOT
     res = {"key": key, "label": spec.get("label", key), "status": "ok", "output": "",
@@ -969,6 +1119,11 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
         res.update(status="missing", error=message)
         return res
     stdin_text = build_stdin_text(eff, prompt)
+    if cancel_event is not None and cancel_event.is_set():
+        # 프로세스를 띄우기 전에 이미 중단된 경우 — 바로 canceled
+        res.update(status="canceled", error=CANCEL_REASON)
+        res["seconds"] = round(time.time() - t0, 1)
+        return res
     try:
         if eff.get("protocol") == ACP_STDIO:
             # 그록은 MCP·플러그인·훅이 없는 격리 홈(auth.json 만)에서 띄운다.
@@ -976,21 +1131,25 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
             if eff.get("isolated_home"):
                 with grok_isolated_home(preset_env(eff)) as (env, home):
                     res["grok_home"] = {k: home[k] for k in ("isolated", "reason")}
-                    text, tail = acp_stdio_converse(argv, prompt, work_dir, timeout, env)
+                    text, tail = acp_stdio_converse(argv, prompt, work_dir, timeout, env,
+                                                    cancel_event=cancel_event,
+                                                    on_spawn=on_spawn, on_exit=on_exit)
             else:
                 text, tail = acp_stdio_converse(argv, prompt, work_dir, timeout,
-                                                grok_subscription_env(preset_env(eff)))
+                                                grok_subscription_env(preset_env(eff)),
+                                                cancel_event=cancel_event,
+                                                on_spawn=on_spawn, on_exit=on_exit)
             res["output"] = text
             if not text:
                 res["status"] = "empty"
                 res["error"] = (tail[-600:] if tail
                                 else "ACP session/prompt 에서 답변 텍스트가 오지 않았습니다.")
         else:
-            proc = subprocess.run(argv, input=stdin_text, capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace", timeout=timeout,
-                                  cwd=str(work_dir), env=preset_env(eff))
-            raw = (proc.stdout or "").strip()
-            tail = (proc.stderr or "").strip()
+            returncode, stdout, stderr = _run_capture(
+                argv, stdin_text, timeout, work_dir, preset_env(eff),
+                cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit)
+            raw = (stdout or "").strip()
+            tail = (stderr or "").strip()
             if eff.get("output_format") == STREAM_JSON:
                 text, event_status, _ = parse_stream_json(raw)
                 res["output"] = text
@@ -1001,9 +1160,9 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
             bad_status = event_status.lower() in _BAD_STATUS
             event_error = stream_result_error(raw) if eff.get("output_format") == STREAM_JSON else ""
             detail = event_error or (f"status={event_status}" if bad_status else "")
-            if proc.returncode != 0:
+            if returncode != 0:
                 res["status"] = "error"
-                message = detail or f"exit {proc.returncode}"
+                message = detail or f"exit {returncode}"
                 if tail:
                     message += f" · {tail[-500:]}"
                 res["error"] = message[-700:]
@@ -1014,15 +1173,19 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
                 res["status"] = "empty"
                 res["error"] = tail[-600:] or "표준출력이 비어 있습니다."
     except AcpError as exc:
-        res["status"] = "timeout" if exc.timeout else "error"
+        res["status"] = "canceled" if exc.canceled else ("timeout" if exc.timeout else "error")
         res["acp_step"] = exc.step
-        res["error"] = str(exc)[-1200:]
+        res["error"] = CANCEL_REASON if exc.canceled else str(exc)[-1200:]
     except subprocess.TimeoutExpired:
         res["status"] = "timeout"
         res["error"] = f"{timeout}초 안에 끝나지 않았습니다(--timeout 으로 늘릴 수 있음)."
     except Exception as exc:  # noqa: BLE001 - 어떤 실패든 회의록에 남긴다
         res["status"] = "error"
         res["error"] = f"{type(exc).__name__}: {exc}"
+    if cancel_event is not None and cancel_event.is_set() and res["status"] != "ok":
+        # 자식이 죽어 exit code 가 와도, 원인은 사용자 중단이다.
+        res["status"] = "canceled"
+        res["error"] = CANCEL_REASON
     if res["status"] in ("error", "empty"):
         hint = auth_hint(hint_name, " ".join([res["output"], res["error"]]))
         if hint and hint not in res["error"]:

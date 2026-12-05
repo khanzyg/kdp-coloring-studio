@@ -31,6 +31,13 @@ V2 3단계 (2026-12-04)
     런처가 다음 실행에서 이 파일을 읽어 cloudflared 보다 ngrok 을 먼저 쓴다.
     (cloudflared 가 `invalid UUID length: 0` 로 죽으면 `ssh -R` localhost.run 으로 자동 폴백)
 
+2026-12-05 · 작업 중단
+  · POST /jobs/<job_id>/cancel (별집 POST /api/local-cancel) — 실행 중인 4대장/단건 작업을
+    즉시 멈춘다. job 마다 cancel_event 를 두고, 실행 중인 자식 프로세스 핸들을 job_id 로 모아
+    두었다가 프로세스 트리째 종료한다(Windows `taskkill /F /T`, POSIX SIGTERM→SIGKILL).
+    아직 끝나지 않은 에이전트는 status=error·canceled=True·사유 "사용자 요청으로 중단됨" 으로
+    남기고, 이미 끝난 답변은 보존한다. job.status="canceled", studio.on_air=False 즉시 반영.
+
 실행
   python scripts/pc_office_server.py                 # 기본 포트 8765
   python scripts/pc_office_server.py --port 9000 --open
@@ -87,7 +94,7 @@ import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
 from office_permissions import restrict_to_owner
 
 SERVICE_NAME = "mungchi-pc-office-bridge"
-SERVICE_VERSION = "2.3.0"
+SERVICE_VERSION = "2.4.0"
 
 DEFAULT_PORT = 8765
 DEFAULT_TIMEOUT = 180
@@ -849,11 +856,17 @@ def decode_image_payload(item: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]]
 
 
 class JobStore:
-    """진행 중·완료된 작업을 메모리에 보관한다(최근 MAX_JOBS_KEPT 개)."""
+    """진행 중·완료된 작업을 메모리에 보관한다(최근 MAX_JOBS_KEPT 개).
+
+    사용자 '작업 중단' 을 위해 job 마다 cancel_event(threading.Event) 를 두고,
+    실행 중인 자식 프로세스(Popen) 핸들을 job_id 별로 모아 둔다. `cancel()` 이
+    event 를 켜고 핸들을 프로세스 트리째 죽이며, 늦게 도착한 결과는 덮어쓰지 않는다.
+    """
 
     def __init__(self, max_kept: int = MAX_JOBS_KEPT, max_active: int = MAX_ACTIVE_JOBS) -> None:
         self._lock = threading.Lock()
         self._jobs: Dict[str, Dict[str, Any]] = {}
+        self._procs: Dict[str, List[Any]] = {}      # job_id → 살아 있는 Popen 핸들
         self._max_kept = max_kept
         self._max_active = max_active
         self._active = 0
@@ -895,6 +908,8 @@ class JobStore:
                 "answers": {},
                 "errors": {},
                 "minutes": {"status": "pending", "path": "", "markdown": ""},
+                "cancel_event": threading.Event(),
+                "canceled_at": None,
             }
             self._active += 1
             self._total += 1
@@ -920,6 +935,13 @@ class JobStore:
             agent = job["agents"].get(key)
             if not agent:
                 return
+            if job["status"] == "canceled" and agent.get("canceled"):
+                # 중단으로 이미 정리한 자리다 — 늦게 죽은 프로세스 결과로 덮지 않는다.
+                return
+            if status == "canceled":
+                status = "error"
+                agent["canceled"] = True
+                error = error or local_council.CANCEL_REASON
             text = output or ""
             if len(text) > MAX_OUTPUT_CHARS:
                 text = text[:MAX_OUTPUT_CHARS] + f"\n\n…(이하 생략, 원문 {len(output):,}자)"
@@ -940,15 +962,108 @@ class JobStore:
             self._active = max(0, self._active - 1)
             job = self._jobs.get(job_id)
             if job:
-                job["status"] = "done"
-                job["finished_at"] = time.time()
+                if job["status"] == "canceled":
+                    # cancel() 이 이미 canceled·finished_at 을 남겼다 — 'done' 으로 덮지 않는다.
+                    job["canceled_finished"] = True
+                else:
+                    job["status"] = "done"
+                    job["finished_at"] = time.time()
                 self._prune_locked()
+
+    # -- 사용자 중단 -------------------------------------------------------
+    def cancel_event(self, job_id: str) -> Optional[threading.Event]:
+        """이 작업의 취소 신호(없는 작업이면 None)."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            event = job.get("cancel_event") if job else None
+            return event if isinstance(event, threading.Event) else None
+
+    def register_process(self, job_id: str, proc: Any) -> bool:
+        """자식 프로세스를 job 에 등록한다. 이미 중단된 작업이면 즉시 죽이고 False."""
+        kill_now = False
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                kill_now = True
+            else:
+                self._procs.setdefault(job_id, []).append(proc)
+                event = job.get("cancel_event")
+                kill_now = isinstance(event, threading.Event) and event.is_set()
+        if kill_now:
+            local_council.kill_process_tree(proc)
+            return False
+        return True
+
+    def unregister_process(self, job_id: str, proc: Any) -> None:
+        with self._lock:
+            procs = self._procs.get(job_id)
+            if not procs:
+                return
+            try:
+                procs.remove(proc)
+            except ValueError:
+                pass
+            if not procs:
+                self._procs.pop(job_id, None)
+
+    def active_id(self) -> str:
+        """지금 돌고 있는 작업(가장 최근에 시작한 running) job_id — 없으면 빈 문자열."""
+        with self._lock:
+            running = [j for j in self._jobs.values() if j["status"] == "running"]
+            if not running:
+                return ""
+            return max(running, key=lambda j: j["created_at"])["job_id"]
+
+    def cancel(self, job_id: str) -> Tuple[str, Optional[Dict[str, Any]]]:
+        """실행 중인 작업을 즉시 중단한다.
+
+        돌려주는 것: (결과 상태, 스냅숏). 결과 상태는
+          not_found(그런 작업 없음) / canceled(이번에 중단) /
+          already_canceled·already_finished(이미 끝난 작업 — 멱등 처리).
+        아직 끝나지 않은(pending·running) 에이전트는 status="error" + canceled=True +
+        사유 "사용자 요청으로 중단됨" 으로 남기고, 이미 끝난 에이전트의 답변은 건드리지 않는다.
+        """
+        job_id = (job_id or "").strip()
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                return "not_found", None
+            status = job["status"]
+            if status == "canceled":
+                return "already_canceled", self._snapshot_locked(job)
+            if status in ("done", "error"):
+                return "already_finished", self._snapshot_locked(job)
+            event = job.get("cancel_event")
+            if isinstance(event, threading.Event):
+                event.set()
+            now = time.time()
+            job["status"] = "canceled"
+            job["canceled_at"] = now
+            job["finished_at"] = now
+            blocked: List[str] = []
+            for key, agent in job["agents"].items():
+                if agent.get("status") in ("pending", "running"):
+                    agent["status"] = "error"
+                    agent["canceled"] = True
+                    agent["error"] = local_council.CANCEL_REASON
+                    if agent.get("seconds") is None:
+                        agent["seconds"] = round(max(0.0, now - job["started_at"]), 1)
+                    job["errors"][key] = local_council.CANCEL_REASON
+                    blocked.append(key)
+            job["canceled_keys"] = blocked
+            job["minutes"] = {"status": "canceled", "path": "", "markdown": ""}
+            procs = list(self._procs.get(job_id, []))
+            snapshot = self._snapshot_locked(job)
+        # 프로세스 죽이기는 lock 밖에서 (taskkill·wait 가 오래 걸릴 수 있다).
+        for proc in procs:
+            local_council.kill_process_tree(proc)
+        return "canceled", snapshot
 
     def _prune_locked(self) -> None:
         if len(self._jobs) <= self._max_kept:
             return
         done = sorted(
-            (j for j in self._jobs.values() if j["status"] == "done"),
+            (j for j in self._jobs.values() if j["status"] in ("done", "canceled")),
             key=lambda j: j["created_at"],
         )
         overflow = len(self._jobs) - self._max_kept
@@ -991,6 +1106,8 @@ class JobStore:
             "job_id": job["job_id"],
             "kind": job["kind"],
             "status": job["status"],
+            "canceled": job["status"] == "canceled",
+            "canceled_at": iso_kst(job.get("canceled_at")),
             "kind_label": KIND_LABELS.get(job["kind"], job["kind"]),
             "topic": job["topic"],
             "created_at": iso_kst(job["created_at"]),
@@ -1021,6 +1138,7 @@ class JobStore:
                     "kind": job["kind"],
                     "kind_label": KIND_LABELS.get(job["kind"], job["kind"]),
                     "status": job["status"],
+                    "canceled": job["status"] == "canceled",
                     "topic": job["topic"][:120],
                     "created_at": iso_kst(job["created_at"]),
                     "elapsed": round(max(0.0, end - job["started_at"]), 1),
@@ -1040,14 +1158,23 @@ class JobStore:
 
 def run_agent(job_store: JobStore, job_id: str, key: str, spec: Dict[str, Any],
               prompt: str, timeout: int, cwd: str = "") -> None:
-    """CLI 한 개를 비대화형으로 실행하고 결과를 작업에 기록한다."""
+    """CLI 한 개를 비대화형으로 실행하고 결과를 작업에 기록한다.
+
+    자식 프로세스 핸들을 job_id 목록에 등록해 두었다가 뺀다 — 사용자 '작업 중단' 이
+    오면 JobStore.cancel() 이 그 핸들로 프로세스 트리를 죽인다.
+    """
     tmp_path = ""
     work_dir = Path(cwd) if cwd and Path(cwd).is_dir() else REPO_ROOT
     try:
         with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as fh:
             fh.write(prompt)
             tmp_path = fh.name
-        result = local_council.run_one(key, spec, prompt, tmp_path, timeout, cwd=work_dir)
+        result = local_council.run_one(
+            key, spec, prompt, tmp_path, timeout, cwd=work_dir,
+            cancel_event=job_store.cancel_event(job_id),
+            on_spawn=lambda proc: job_store.register_process(job_id, proc),
+            on_exit=lambda proc: job_store.unregister_process(job_id, proc),
+        )
     except Exception as exc:  # noqa: BLE001 - 어떤 실패든 상태로 남긴다
         job_store.finish_agent(job_id, key, "error", "", f"{type(exc).__name__}: {exc}", 0.0)
         return
@@ -1059,7 +1186,7 @@ def run_agent(job_store: JobStore, job_id: str, key: str, spec: Dict[str, Any],
                 pass
 
     raw_status = str(result.get("status", "error"))
-    status = {"ok": "ok", "timeout": "timeout"}.get(raw_status, "error")
+    status = {"ok": "ok", "timeout": "timeout", "canceled": "canceled"}.get(raw_status, "error")
     output = result.get("output", "") or ""
     error = result.get("error", "") or ""
     if status != "ok" and not error:
@@ -1138,14 +1265,23 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
             if status == "ok":
                 server.add_timeline("agent", f"{label} 답변 도착 · {agent.get('seconds')}초 · "
                                              f"{agent.get('chars'):,}자", agent=key)
+            elif agent.get("canceled"):
+                server.add_timeline("agent", f"{label} 중단됨 · 사용자 요청", agent=key)
             else:
                 server.add_timeline("agent", f"{label} {status} · {agent.get('error', '')[:100]}",
                                     agent=key)
-        server.add_timeline("done", f"회의 종료 · 성공 {ok_count}/{len(agents)} · "
-                                    f"{snap.get('elapsed', 0)}초", agent="mungchi")
-        finalize_minutes(server, job_id)
+        if snap.get("status") == "canceled":
+            # 중단된 회의는 회의록을 새로 쓰지 않는다 — 이미 끝난 답변은 스냅숏에 그대로 남아 있다.
+            server.jobs.set_minutes(job_id, "canceled")
+            server.add_timeline("done", f"⏹️ 사용자 요청으로 작업 중단 · {snap.get('elapsed', 0)}초",
+                                agent="mungchi")
+            emit(f"[{clock_kst()}] {job_id} 중단 · {snap.get('elapsed', 0)}s")
+        else:
+            server.add_timeline("done", f"회의 종료 · 성공 {ok_count}/{len(agents)} · "
+                                        f"{snap.get('elapsed', 0)}초", agent="mungchi")
+            finalize_minutes(server, job_id)
+            emit(f"[{clock_kst()}] {job_id} 완료 · 성공 {ok_count}/{len(agents)} · {snap.get('elapsed', 0)}s")
         server.jobs.finish_job(job_id)
-        emit(f"[{clock_kst()}] {job_id} 완료 · 성공 {ok_count}/{len(agents)} · {snap.get('elapsed', 0)}s")
 
 
 # --------------------------------------------------------------------- 서버
@@ -1497,7 +1633,7 @@ def build_studio(job: Optional[Dict[str, Any]], *, now_ts: float,
     job_id = job.get("job_id") if job else None
 
     expired = False
-    if job and job.get("status") == "done" and job.get("finished_at"):
+    if job and job.get("status") in ("done", "canceled") and job.get("finished_at"):
         expired = (now_ts - _parse_iso(str(job["finished_at"]))) >= done_hold_seconds
 
     if job and not expired:
@@ -1663,6 +1799,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self._handle_reply()
                 elif path == "/api/self-update":
                     self._handle_self_update()
+                elif path.startswith("/jobs/") and path.endswith("/cancel"):
+                    self._handle_cancel(path[len("/jobs/"):-len("/cancel")].strip("/"))
+                elif path == "/api/local-cancel":
+                    self._handle_local_cancel()
                 elif path == "/api/ngrok-config":
                     self._handle_ngrok_config()
                 else:
@@ -1883,6 +2023,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "GET /": "PC 대시보드 (로컬 브라우저용)",
                 "POST /run": "4대장 회의 시작 → 202 + job_id",
                 "GET /jobs/<job_id>": "진행 상태·답변",
+                "POST /jobs/<job_id>/cancel": "실행 중인 작업 즉시 중단(프로세스 트리 종료)",
+                "POST /api/local-cancel": "같은 중단 기능의 로컬 UI 별칭(job_id 생략 시 실행 중 작업)",
                 "GET /jobs": "최근 작업 목록",
                 "POST /exec": "특정 CLI 1명에게 단일 프롬프트",
                 "GET /api/live": "대시보드용 실시간 상태",
@@ -1908,6 +2050,96 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             {"ok": False, "error": "job_not_found", "job_id": job_id})
             return
         self._send_json(HTTPStatus.OK, {"ok": True, **snapshot})
+
+    # -- 사용자 중단 (POST /jobs/<id>/cancel · POST /api/local-cancel) ----------
+    def _discard_body(self, max_bytes: int = 65536) -> bool:
+        """본문을 읽지 않고 비우는 POST 의 연결 꼴짐을 막는다(Content-Length 만큼 버린다)."""
+        if self._body_read:
+            return True
+        raw = self.headers.get("Content-Length")
+        try:
+            length = int(raw or 0)
+        except ValueError:
+            length = 0
+        if length <= 0:
+            self._body_read = True
+            return True
+        if length > max_bytes:
+            self.close_connection = True
+            self._body_read = True
+            return False
+        try:
+            self.rfile.read(length)
+        except OSError:
+            self.close_connection = True
+            return False
+        self._body_read = True
+        return True
+
+    def _cancel_and_reply(self, job_id: str) -> None:
+        """중단을 실행하고 결과 스냅숏을 돌려준다(없으면 404, 이미 끝났으면 200 멱등)."""
+        state, snapshot = self.server.jobs.cancel(job_id)
+        if state == "not_found" or snapshot is None:
+            self._send_json(HTTPStatus.NOT_FOUND,
+                            {"ok": False, "error": "job_not_found", "job_id": job_id,
+                             "detail": "그런 작업이 없거나 이미 메모리에서 지워졌습니다."})
+            return
+        if state == "canceled":
+            where = f" · {snapshot.get('project_label')}" if snapshot.get("project_label") else ""
+            self.server.add_timeline(
+                "done", f"⏹️ 작업 중단(사용자 요청){where} · {(snapshot.get('topic') or '')[:60]}",
+                agent="mungchi")
+            emit(f"[{clock_kst()}] {job_id} 사용자 요청으로 중단 · 자식 프로세스 종료")
+        self._send_json(HTTPStatus.OK, {
+            "ok": True,
+            "job_id": job_id,
+            "canceled": state == "canceled",
+            "already_finished": state in ("already_finished", "already_canceled"),
+            "status": snapshot.get("status"),
+            "job": snapshot,
+        })
+
+    def _handle_cancel(self, job_id: str) -> None:
+        self._discard_body()
+        if not job_id:
+            self._bad_request("job_id_required", "/jobs/<job_id>/cancel 형태로 보내 주세요.")
+            return
+        self._cancel_and_reply(job_id)
+
+    def _handle_local_cancel(self) -> None:
+        """로컬 UI 버튼용 별집 — 본문 job_id 가 없으면 지금 돌고 있는 작업을 중단한다."""
+        if not self._is_local_request() and not self._bearer_ok():
+            self.close_connection = True
+            self._send_json(HTTPStatus.FORBIDDEN,
+                            {"ok": False, "error": "local_only",
+                             "detail": "이 버튼은 PC(127.0.0.1/localhost)에서 연 화면에서만 동작합니다."})
+            return
+        data: Dict[str, Any] = {}
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length > 0:
+            body = self._read_body(MAX_BODY_BYTES)
+            if body is None:
+                return
+            if body.strip():
+                try:
+                    parsed = json.loads(body.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError):
+                    self._bad_request("bad_json", "본문이 올바른 JSON 이 아닙니다.")
+                    return
+                if not isinstance(parsed, dict):
+                    self._bad_request("bad_json", "JSON 객체를 보내 주세요.")
+                    return
+                data = parsed
+        job_id = str(data.get("job_id") or "").strip() or self.server.jobs.active_id()
+        if not job_id:
+            self._send_json(HTTPStatus.NOT_FOUND,
+                            {"ok": False, "error": "job_not_found", "job_id": "",
+                             "detail": "지금 실행 중인 작업이 없습니다."})
+            return
+        self._cancel_and_reply(job_id)
 
     # -- 대시보드 ---------------------------------------------------------
     def _serve_ui(self) -> None:
