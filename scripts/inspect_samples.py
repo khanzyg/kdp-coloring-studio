@@ -56,10 +56,10 @@ PT_PER_MM = 72.0 / 25.4
 LEVELS: dict[str, dict] = {
     # Lv.1 구역 범위는 40–50 이다. 8.5×8.5 정사각 88쪽 · 도안 40장 결정서 §2와
     # 장면표(001·003 = 40, 최대 50)에 맞춘 값 — 41–49 로 두면 001·003 이 P13 에서 바로 FAIL 이 된다.
-    "Lv.1": dict(book="Cozy Little Corners", art_w=7.5, art_h=7.75, ppi=300,
+    "Lv.1": dict(book="Rooms in Little Things", art_w=7.5, art_h=7.75, ppi=300,
                  region_min=36.0, region_count=(40, 50), white_min=5.0,
                  density_max=16.0, stroke=(3.5, 2.5)),
-    "Lv.2": dict(book="Secret Terrariums", art_w=7.5, art_h=10.25, ppi=300,
+    "Lv.2": dict(book="The Weekend Workshop", art_w=7.5, art_h=10.25, ppi=300,
                  region_min=24.0, region_count=(99, 121), white_min=4.0,
                  density_max=26.0, stroke=(2.0, 1.5)),
     "Lv.3": dict(book="Fine Line Sanctuary", art_w=7.5, art_h=10.25, ppi=600,

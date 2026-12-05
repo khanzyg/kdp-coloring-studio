@@ -2,12 +2,13 @@
 date: 2026-12-05
 agent: mungchi
 topic: "회장 결정 요청 — 시범 3권 주제 교체(2건)와 Warm Page Press 페이지 규격 v1(Scene Walk) 채택"
-status: awaiting-president
+status: decided
+kind: decision-request
 decides:
-  - Lv.1 《Cozy Little Corners》 → 《Rooms in Little Things》(미니어처 방) 교체 여부
-  - Lv.2 《Secret Terrariums》 → 《The Weekend Workshop》(차고·공구·낚시·캠핑) 교체 여부
-  - Lv.3 《Fine Line Sanctuary》 주제 유지 + 부제를 온실 장면으로 보강
-  - Warm Page Press 페이지 규격 v1(Scene Walk: 색인·번호·이면 카드·0.75in 거터) 채택
+  - Lv.1 《Cozy Little Corners》 → 《Rooms in Little Things》(미니어처 방) 교체 여부 — **승인**
+  - Lv.2 《Secret Terrariums》 → 《The Weekend Workshop》(차고·공구·낚시·캠핑) 교체 여부 — **승인**
+  - Lv.3 《Fine Line Sanctuary》 주제 유지 + 부제를 온실 장면으로 보강 — **승인(제목/부제 분리형으로 확정)**
+  - Warm Page Press 페이지 규격 v1(Scene Walk: 색인·번호·이면 카드·0.75in 거터) 채택 — 보류(패밀리룩 v2만 확정)
 sources:
   - docs/02-market-research/2026-12-05-mungchi-kdp-blue-ocean-market-research.md
   - docs/01-meeting-notes/2026-12-05-mungchi-blue-ocean-council.md
@@ -15,6 +16,19 @@ sources:
 ---
 
 # 회장 결정 요청 — 블루오션 3권 · Scene Walk 규격
+
+## 0-1. 결정 결과 (2026-12-05 14:17 KST)
+
+회장이 "패밀리룩 v2 확정(Lv.3 제목/부제 분리)"를 선택했다.
+
+| 요청 | 결과 | 확정 문자열 |
+| --- | --- | --- |
+| 1 — Lv.1 교체 | **승인** | 《Rooms in Little Things》 / 부제 `Bold & Easy Miniature Rooms & Dollhouse Corners` |
+| 2 — Lv.2 교체 | **승인** | 《The Weekend Workshop》 / 부제 `Classic Cars, Tool Sheds, Fishing & Cabin Scenes for Men` |
+| 3 — Lv.3 보강 | **승인, 단 제목과 부제를 나눔** | 제목 《Fine Line Sanctuary》 / 부제 `Sunlit Greenhouse` (§3의 `: Sunlit Greenhouse` 한 덩어리 안은 채택하지 않았다 — 붙여 두면 지배어가 66pt에서 막힌다) |
+| 4 — Scene Walk | **보류** | 이번에 확정한 것은 표지 규격(패밀리룩 v2)뿐이다 |
+
+근거·실행: `docs/04-decisions/2026-12-05-warm-page-press-family-look-v2.md`(decided) · `docs/04-decisions/2026-12-04-pilot-3books-lv1-2-3-spec.md` §2(3판).
 
 ## 0. 왜 회장 결정이 필요한가
 
