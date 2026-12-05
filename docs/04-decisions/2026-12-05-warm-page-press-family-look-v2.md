@@ -2,21 +2,24 @@
 date: 2026-12-05
 agent: mungchi
 topic: "Warm Page Press 패밀리룩 v2 「간판이 창 위에 걸린다」 — v1 액자 폐기·풀블리드 전환과 시범 3권 표지 조판 확정안"
-status: proposed
+status: decided
 kind: decision
-proposes:
-  - v1 「The Shop Window System」의 액자 3요소(좌우 여백·아치 창·두꺼운 하단 띠)를 폐기하고 전폭 잉크 간판 + 풀블리드 창 + 0.42in 띠로 바꾸는 v2 규격
-  - 시범 3권 표지의 제목 pt·줄바꿈·부제 문자열·띠 문구·삽화 지시문
+decides:
+  - v1 「The Shop Window System」의 액자 3요소(좌우 여백·아치 창·두꺼운 하단 띠)를 폐기하고 전폭 잉크 간판 + 풀블리드 창 + 0.42in 띠로 바꾸는 v2 규격 전체
+  - 시범 3권 표지의 제목·부제·띠 문구·삽화 지시문 (Lv.3는 제목 `Fine Line Sanctuary` + 부제 `Sunlit Greenhouse`로 분리)
   - Scene Walk 표지 표현을 '레벨 띠의 채운 원 1~3개'로 확정
-requires:
-  - 회장 승인 (status: proposed → decided)
-  - 3권 최종 제목·부제 확정 (2026-12-05-president-blue-ocean-decision-request.md)
+  - 표지 재현 생성기 `scripts/build_cover.py` 를 규격의 실행 정의로 삼는다
+approval:
+  - 2026-12-05 14:17 KST — 회장 선택: "✅ 패밀리룩 v2 확정 (Lv.3 제목/부제 분리) → 표지 빌더·프롬프트 단순화 착수"
+  - 3권 최종 제목·부제 — 이 문서 §3의 문자열로 확정 (2026-12-05-president-blue-ocean-decision-request.md §0-1)
 supersedes:
   - docs/04-decisions/2026-12-05-warm-page-press-family-look-v1.md §1~§4 (§5 책등·§6 뒷표지·§7 내지는 유지)
+  - docs/04-decisions/2026-12-04-pilot-3books-lv1-2-3-spec.md §2의 Lv.1~3 제목·부제 행 (3판에서 이 문서 문자열로 교체)
 sources:
   - 4대장 PC 협업 사무실 회의 job_14d329f4461b (2026-12-05 14:06~14:17 KST, 665.3초, 4/4 응답 — codex 181.6s · claude 185.7s · gemini 416.3s · grok 665.2s)
   - docs/02-market-research/2026-12-05-mungchi-amazon-cover-120px-measurement.md (표지 28장 120px 실측)
-  - work/family-look-v2/ (목업 생성기·표지 PNG·120px 계측 결과)
+  - work/family-look-v2/ (목업 생성기·표지 PNG·120px 계측 결과) — 목업 원본은 레포 밖 작업 폴더에 있다
+  - scripts/build_cover.py · scripts/build_mockup_sheet.py (확정 규격의 실행 코드·목업 렌더)
   - docs/04-decisions/2026-12-04-pilot-3books-lv1-2-3-spec.md (판형·쪽수·선 굵기)
 ---
 
@@ -25,10 +28,10 @@ sources:
 ## 결론 (3줄)
 
 1. **이름은 그대로 「The Shop Window System」, 구조만 바꾼다.** v1의 액자(좌우 0.51in 여백 + 아치 창 + 2.21in 간판 판 + 0.72in 띠)를 버리고, **전폭 잉크 간판 판**이 표지 위쪽을 덮고 그 아래로 삽화가 **좌우·아래 도련까지** 차는 구조로 간다. 간판 판의 아래 모서리는 **0.28in 볼록 아치(차양 꼬리)** 로 남겨, "간판이 창 위에 걸린" 인상을 유지한다.
-2. **바뀌는 숫자는 세 개다** — 삽화 면적 **49.2→63.5%(Lv.1) · 58.0→72.5%(Lv.2·3)**, 120px 제목 **7.8→13.5/12.2/12.9px**, 하단 띠 **0.72→0.42in**. 액자형은 아마존 상위 28권에 **0권**이고, 상단 종이띠가 17%를 넘는 책도 4권뿐이다.
-3. **제목은 '키커 1줄 + 지배어 1줄'로 조판한다** — `ROOMS IN` / **Little Things**, `THE WEEKEND` / **Workshop**, `FINE LINE SANCTUARY` / **Sunlit Greenhouse**. 두 줄을 같은 크기로 쌓던 v1은 큰 글자를 만들 수 없다(폭 제한). 부제는 그대로 KDP 부제 문자열을 쓰고, `LEVEL n`은 하단 띠 안 11pt로만 남긴다(상위 28권에 `LEVEL n` 표기 0건).
+2. **바뀌는 숫자는 세 개다** — 삽화 면적 **49.2→63.5%(Lv.1) · 58.0→72.5%(Lv.2·3)**, 120px 제목 **7.8→14.9px**, 하단 띠 **0.72→0.42in**. 액자형은 아마존 상위 28권에 **0권**이고, 상단 종이띠가 17%를 넘는 책도 4권뿐이다.
+3. **제목은 '키커 1줄 + 지배어 1줄'로 조판한다** — `ROOMS IN` / **Little Things**, `THE WEEKEND` / **Workshop**, `FINE LINE` / **Sanctuary**(부제 `Sunlit Greenhouse`). 두 줄을 같은 크기로 쌓던 v1은 큰 글자를 만들 수 없다(폭 제한). 부제는 그대로 KDP 부제 문자열을 쓰고, `LEVEL n`은 하단 띠 안 11pt로만 남긴다(상위 28권에 `LEVEL n` 표기 0건).
 
-> 이 문서는 **제안(proposed)**이다. 회장 승인 전에는 3권 표지 최종 렌더·KDP 등록에 쓰지 않는다. 심사 중인 1·2권 파일은 건드리지 않는다(§9).
+> **확정(2026-12-05 14:17 KST).** 회장이 "패밀리룩 v2 확정(Lv.3 제목/부제 분리)"를 선택했다. 이 문서의 §2~§5가 시범 3권 표지의 확정 규격이고, 실행 코드는 `scripts/build_cover.py`다. 심사 중인 1·2권 파일은 건드리지 않는다(§9).
 
 ---
 
@@ -63,7 +66,7 @@ v1 문서의 `frame` 계측값(테두리 ΔL 101~107)이 액자형의 증거다.
 | v1 현행 | 58.0% / 49.2% | 7.8px | 0줄 | 반려 |
 | A안: 순수 풀블리드 + 제목 오버레이(판 없음) | 약 95% | 12.5~13.3px | 1줄 | 보류 — 삽화 밝기에 따라 제목이 죽고, 브랜드 식별 장치가 사라진다(코덱스·그록 지지) |
 | B안: 액자 축소(여백 0.30·판 1.70·창을 띠까지) | 71.0~73.9% | 판 1.7in에 2줄이면 최대 ~50pt(9.8px) | 0줄 | 보류 — 제목이 10px를 못 넘고 부제 자리도 없다(클로드·제미나이 계산) |
-| **C안(채택): 전폭 간판 + 풀블리드 + 0.42in 띠** | **72.5% / 63.5%** | **12.2~13.5px** | 부제 1줄 | **채택** |
+| **C안(채택): 전폭 간판 + 풀블리드 + 0.42in 띠** | **72.5% / 63.5%** | **14.9px** | 부제 1줄 | **채택** |
 
 ---
 
@@ -88,20 +91,20 @@ v1 문서의 `frame` 계측값(테두리 ΔL 101~107)이 액자형의 증거다.
 | 위계 | 서체 | 크기 | 위치·한도 |
 | --- | --- | --- | --- |
 | 키커 | **DM Sans 600** | **15pt / 16 / 13** (+0.20em, ALL CAPS) | 판 안 최상단, 크림 96% |
-| 지배어(제목) | **DM Serif Display 400** | **69pt / 62 / 66** | 판 안, 최대 폭 7.50in |
-| 부제 | DM Sans 500 | **11pt** (+0.015em) | 지배어 아래 0.11in, 최대 폭 7.50in |
+| 지배어(제목) | **DM Serif Display 400** | **76pt 상한**(폭·높이에 맞춰 줄임, 3권 모두 76pt) | 판 안, 최대 폭 7.50in |
+| 부제 | DM Sans 500 | **11pt** (+0.015em) | 지배어 내림(descender) 아래 0.11in, 최대 폭 7.50in |
 | 띠 라벨 | DM Sans 700 | 11pt (+0.15em, ALL CAPS) | 띠 좌측 0.42in |
 | 워드마크 | DM Sans 700 | 7.5pt (+0.20em) | 띠 우측(원 3개 왼쪽) |
-| 컬렉션 번호 | DM Sans 600 | 8.5pt (+0.22em) | 판 우하단, 아치 꼬리 위 |
+| 컬렉션 번호 | DM Sans 600 | 8.5pt (+0.22em) | 판 **우상단**(키커 줄), 오른쪽 0.50in 안쪽 |
 
-| 권 | 키커 | 지배어 | 지배어 120px | 부제(=KDP 등록 문자열) |
+| 권 | 키커(표지) | 지배어(표지에서 가장 큰 줄) | 지배어 120px | KDP 제목 / 부제(=등록 문자열, 3곳 동일) |
 | --- | --- | --- | ---: | --- |
-| Lv.1 | `ROOMS IN` | **Little Things** | **13.5px** | `Bold & Easy Miniature Rooms & Dollhouse Corners` |
-| Lv.2 | `THE WEEKEND` | **Workshop** | **12.2px** | `Classic Cars, Tool Sheds, Fishing & Cabin Scenes for Men` |
-| Lv.3 | `FINE LINE SANCTUARY` | **Sunlit Greenhouse** | **12.9px** | `Lived-in Greenhouse & Conservatory Scenes` |
+| Lv.1 | `ROOMS IN` | **Little Things** | **14.9px** | 《Rooms in Little Things》 / `Bold & Easy Miniature Rooms & Dollhouse Corners` |
+| Lv.2 | `THE WEEKEND` | **Workshop** | **14.9px** | 《The Weekend Workshop》 / `Classic Cars, Tool Sheds, Fishing & Cabin Scenes for Men` |
+| Lv.3 | `FINE LINE` | **Sanctuary** | **14.9px** | 《Fine Line Sanctuary》 / `Sunlit Greenhouse` |
 
-- **왜 두 줄을 같은 크기로 쌓지 않나** — `Fine Line Sanctuary:`(20자)를 7.5in 안에 넣으려면 55pt가 한계다(같은 크기 2줄 = 7.5px). 키커로 내리면 지배어 `Sunlit Greenhouse`가 66pt(12.9px)까지 커진다. 상위권 문법(작은 줄 + 큰 단어)과도 맞는다.
-- **부제 = KDP 부제와 글자까지 같게.** 표지·판권면·등록값 3곳 동일(v1부터 이어진 규칙).
+- **왜 키커 + 지배어인가** — 두 줄을 같은 크기로 쌓으면(`Fine Line Sanctuary:`) 7.5in 안에서 55pt가 한계다. 키커로 첫 낱말을 내리면 지배어가 76pt까지 올라가고, 표지 위에서 읽는 제목은 그대로 《Fine Line Sanctuary》가 된다(키커 `FINE LINE` + 지배어 `Sanctuary`).
+- **Lv.3 제목/부제 분리(2026-12-05 확정)** — KDP 제목 `Fine Line Sanctuary` · 부제 `Sunlit Greenhouse` · 표지 키커+지배어가 같은 문자열이다. 한 덩어리였을 때는 지배어가 `Sunlit Greenhouse`(66pt·12.9px)에서 막혔고, 지금은 `Sanctuary`가 76pt(14.9px)로 올라간다. 부제의 `Sunlit Greenhouse`는 11pt로 그 아래에 선다.
 - **띠 라벨**: `LEVEL 1 · 15–30 MIN` / `LEVEL 2 · 60–90 MIN` / `LEVEL 3 · 100–180 MIN`. `BOLD & EASY`는 부제가 이미 말하므로 띠가 반복하지 않는다.
 
 ---
@@ -124,13 +127,13 @@ v1 문서의 `frame` 계측값(테두리 ΔL 101~107)이 액자형의 증거다.
 
 ## 5. 3권 표지 디테일 (권별 확정안)
 
-| | Lv.1 《Rooms in Little Things》 | Lv.2 《The Weekend Workshop》 | Lv.3 《Fine Line Sanctuary: Sunlit Greenhouse》 |
+| | Lv.1 《Rooms in Little Things》 | Lv.2 《The Weekend Workshop》 | Lv.3 《Fine Line Sanctuary》 / 부제 《Sunlit Greenhouse》 |
 | --- | --- | --- | --- |
 | 장면 | 반쯤 열린 나무 찻통 서랍의 단면 속 작은 방(창·러그·책장·찻잔). 서랍이 화면 2/3를 차지 | 햇살 드는 목조 차고 — 왼쪽 클래식 로드스터 앞부분, 오른쪽 바이스·페그보드 작업대 | 아치형 빅토리안 유리온실 분갈이대 — 유리창살·덩굴·물뿌리개, 바닥은 돌타일 |
 | 순백 주인공 | 중앙의 **돌하우스 단면**(3.5pt 선) | 작업대 위 **공구 상자**(2.0pt) | 중앙의 **유리 테라리움**(1.2pt) |
 | 삽화 팔레트 3색 | `#D9A86C` `#C98B7A` `#9FB3A0` | `#8A5A3B` `#C9A23F` `#7A7B4E` | `#F2D98A` `#8DB27A` `#C9B79C` |
 | 액센트 충돌 | 낮음 — 따뜻한 톤이 테라코타와 이웃하므로 **하단 0.9in에서만** 테라코타 계열 금지 | 중간 — 차고의 청회색이 인디고와 겹침. 하단은 나무·황동만 | **높음** — 온실은 본래 녹색. 바닥을 `#C9B79C` 돌타일로 고정해 띠와 분리 |
-| 가장 큰 글자 | `Little Things` | `Workshop` | `Sunlit Greenhouse` |
+| 가장 큰 글자 | `Little Things` | `Workshop` | `Sanctuary` (부제 `Sunlit Greenhouse`는 11pt) |
 | 공통 | 삽화 맨 위 0.4in(간판에 가리는 구간)에는 명도 35 미만 어두운 색을 쓰지 않는다 — 간판과 경계가 사라진다 | | |
 
 ---
@@ -180,18 +183,20 @@ v1 문서의 `frame` 계측값(테두리 ΔL 101~107)이 액자형의 증거다.
 
 ## 8. 목업·검증
 
-- 생성기: `work/family-look-v2/build_mockup_v2.py` (Pillow. `v1`/`v2a`/`v2b` 세 스펙을 같은 코드로 렌더 → 공정 비교).
-- 목업: `samples/2026-12-05-family-look-v2/family-look-3books-v2.png` (3권 + 책등, 120px·88px 스트립, 팔레트).
-- 표지 단품: 같은 폴더 `lv1.png`·`lv2.png`·`lv3.png`.
+- 생성기(확정): `scripts/build_cover.py` — §2~§5 규격을 코드로 고정한 인쇄용 표지 빌더(300dpi PDF + PNG). 단위 테스트 `tests/test_build_cover.py` 31건.
+- 목업 렌더: `scripts/build_mockup_sheet.py` (build_cover.py로 세 권을 같은 코드로 그린다).
+- 목업: `samples/2026-12-05-family-look-v2/family-look-3books-v2-final.png` (3권 + 책등, 120px·88px 스트립, 팔레트). 비교용 이전 렌더 `family-look-3books-v2.png`·`lv1~3.png`는 그대로 둔다.
 
 | 검증 항목 (4대장 ⑤) | 목표 | 실측 | 판정 |
 | --- | --- | --- | --- |
-| 120px 제목(지배어) | ≥12px | 13.5 / 12.2 / 12.9px | ✅ |
+| 120px 제목(지배어) | ≥12px | **14.9 / 14.9 / 14.9px** (76pt 상한) | ✅ |
 | 삽화 면적 | 11in ≥72%, 8.5² ≥63% | 72.5% / 63.5% | ✅ |
 | 하단 띠 | 높이의 5.5% 이하 | 3.8% / 4.9% | ✅ |
 | 3권 정렬 | 간판 상단·띠 높이 오차 ≤0.05in | 0 / 0 (같은 상수) | ✅ |
 | 120px 채도 | 0.23~0.38 | 0.50~0.58 | ⚠️ 높음 — 삽화 원본이 v1과 같고 면적만 늘어서다. 실제 삽화를 새로 그릴 때 채도를 낮춰 다시 잰다 |
 | 띠·간판 대비 | 4.5:1 이상 | 4.60 / 7.14 / 4.73 | ✅ |
+| 책등 폭(108p · 흰종이) | 108×0.002252in | **0.243in** (88p 0.198in) | ✅ |
+| 바코드 자리 | 2.25×1.45in 비움 | 뒷표지 우하단(책등 쪽) 0.25in 안쪽, 흰색 | ✅ |
 
 **아직 검증 못 한 것**
 - 인쇄 교정본에서 `#F7F0E4`·액센트 3색의 CMYK 재현(v1과 같은 미확인 항목).
@@ -210,6 +215,20 @@ v1 문서의 `frame` 계측값(테두리 ΔL 101~107)이 액자형의 증거다.
 
 ## 10. 다음 할 일
 
-1. **표지 빌더를 코드로 커밋** — `scripts/build_cover.py`에 §2~§5 규격을 인자로 넣는다(지금은 목업 생성기만 있다).
-2. **회장 승인 요청** — 이 문서 + 목업 PNG. 함께 물을 것: ① v2 채택 여부 ② Lv.3 제목을 `Fine Line Sanctuary` + 부제 `Sunlit Greenhouse`로 나눌지(현재는 한 덩어리) ③ 1·2권 2판 소급 시점.
-3. **삽화 프롬프트에 3줄 추가** — 하단 0.9in 금지색(§4) · 최상단 0.4in 어두운 색 금지(§5) · 중앙 주인공은 순백 선화 1개.
+1. ~~표지 빌더를 코드로 커밋~~ — ✅ `scripts/build_cover.py` (2026-12-05). CLI: `--level 3 --art <삽화> --out cover.pdf --png cover.png`.
+2. ~~회장 승인 요청~~ — ✅ 2026-12-05 14:17 KST 승인. v2 채택 · Lv.3 제목/부제 분리 · (1·2권 2판 소급 시점은 계속 보류, §9).
+3. ~~삽화 프롬프트에 3줄 추가~~ — ✅ `docs/03-plans/2026-12-05-mungchi-cover-illustration-prompts.md` (하단 0.9in 금지색 · 최상단 0.4in 어두은 색 금지 · 중앙 주인공은 순백 선화 1개).
+4. **남은 일** — ① 새 표지 삽화 3장을 이 프롬프트로 생성해 `build_cover.py --art`로 실제 표지 렌더 ② 인쇄 교정본에서 색 재현 확인 ③ 1·2권 2판 소급 시점 결정 ④ 판권면·KDP 등록값을 §3 표 문자열로 채우기.
+
+---
+
+## 11. 확정 기록 (2026-12-05 14:17 KST)
+
+| # | 항목 | 결정 | 실행 |
+| --- | --- | --- | --- |
+| 1 | v2 규격 채택 | proposed → **decided** | 이 문서 |
+| 2 | Lv.3 제목/부제 분리 | KDP 《Fine Line Sanctuary》 + 부제 `Sunlit Greenhouse`. 표지 키커 `FINE LINE` + 지배어 `Sanctuary` | §3·§5, `build_cover.py` BOOKS[3] |
+| 3 | 표지 실행 정의 | 목업 코드 → **`scripts/build_cover.py`** + 테스트 31건 | PR (2026-12-05) |
+| 4 | 지배어 크기 재산정 | 69/62/66pt(em 기준 추정) → **76pt 상한**(내림까지 계산) = 120px **14.9px** | §3 표 갱신 |
+| 5 | 컬렉션 번호 위치 | 판 우하단 → **판 우상단(키커 줄)** — Lv.1 긴 부제와 겹쳤다 | `build_cover.py` |
+| 6 | 1·2권 2판 소급 | **보류 유지** (두 권 KDP In review, 파일 무수정) | §9 |
