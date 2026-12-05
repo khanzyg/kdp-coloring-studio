@@ -878,6 +878,11 @@
       if (document.hidden) return;
       pollFeed();
     }, FEED_EVERY);
+    // 다른 탭에 있다 돌아오면 바로 한 번 맞춘다
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) pollFeed();
+    });
+    window.addEventListener('focus', () => pollFeed());
   }
 
   /* ---------------------------------------------------------------- 📋 복사 */
