@@ -48,10 +48,25 @@ BRIDGE_PX = 2            # 연결 성분을 셀 때 잇는 선 폭의 절반(600
 FORBIDDEN_HUE = {1: (5, 25), 2: (195, 225), 3: (90, 140)}
 
 
-def paste_art(art_path: Path, book: bc.Book, dpi: int = 300) -> tuple[Image.Image, Image.Image, Image.Image]:
-    """삽화를 표지와 같은 자리·같은 크롭으로 앉혀 (전체 붙임, 보이는 구간, 간판에 덮이는 위 구간)을 돌려준다."""
+def paste_art(art_path: Path, book: bc.Book, dpi: int = 300,
+              arch: str = "shop-window", art_start: float | None = None
+              ) -> tuple[Image.Image, Image.Image, Image.Image]:
+    """삽화를 표지와 같은 자리·같은 크롭으로 앉혀 (전체 붙임, 보이는 구간, 덮이는 구간)을 돌려준다.
+
+    shop-window(v2)는 상단 간판 2.70in을 덮이는 구간으로 본다.
+    quarter-bound(D안)는 상단 제목 여백(삽화가 시작하는 높이)을 덮이는 구간으로 보고,
+    왼쪽 0.85in 포목 띠도 보이는 면적에서 뺀다(띠에 가려지는 그림은 세지 않는다).
+    """
     px = lambda inches: max(1, round(inches * dpi))  # noqa: E731
     w = px(bc.BLEED_IN + book.trim_w)
+    if arch == "quarter-bound":
+        h_all = px(bc.BLEED_IN + book.trim_h)
+        art = bc._fill_crop(Image.open(art_path).convert("RGB"), (w, h_all), focus=0.0)
+        cover = bc.QuarterBoundCover(book, dpi=dpi, art=str(art_path), art_top_in=art_start)
+        y_top = px(cover.art_top_in() * book.trim_h + bc.BLEED_IN)
+        x_band = px(bc.QUARTER_BAND_IN)
+        box = (x_band, y_top, w, h_all)
+        return art, art.crop(box), art.crop((0, 0, w, y_top))
     h_all = px(bc.BLEED_IN + book.trim_h - bc.BAND_IN)
     art = bc._fill_crop(Image.open(art_path).convert("RGB"), (w, h_all), focus=0.35)
     y_top = px(bc.BLEED_IN + bc.plate_in(book.trim_w, book.trim_h))
@@ -143,13 +158,31 @@ def _components(mask: list[bool], w: int, h: int, min_px: int) -> list[dict]:
                         seen[j] = 1
                         stack.append(j)
         if n >= min_px:
-            out.append({"px": n, "bbox": (x1 - x0 + 1, y1 - y0 + 1)})
+            out.append({"px": n, "bbox": (x1 - x0 + 1, y1 - y0 + 1),
+                        "origin": (x0, y0), "top": y0})
     out.sort(key=lambda c: -c["px"])
     return out
 
 
-def measure(visible: Image.Image, covered: Image.Image, book: bc.Book) -> dict:
-    vis_w_in = bc.BLEED_IN + book.trim_w
+def measure(visible: Image.Image, covered: Image.Image, book: bc.Book,
+            vis_w_in: float | None = None, arch: str = "shop-window") -> dict:
+    if vis_w_in is None:
+        vis_w_in = bc.BLEED_IN + book.trim_w
+    if arch == "quarter-bound":
+        # 제목 여백 끝과 첫 오브제 사이에 남은 빈 종이 띠는 삽화 면적으로 세지 않는다.
+        vis = visible.convert("RGB")
+        probe = vis.resize((200, max(2, round(vis.height * 200 / vis.width))), Image.BILINEAR)
+        pl, ps, _ = _lab_hsv(probe)
+        pw, ph = probe.size
+        cut = 0
+        for y in range(int(ph * 0.15)):
+            cream_row = sum(1 for x in range(pw)
+                            if pl[y * pw + x] >= PAPER_L and ps[y * pw + x] / 255.0 <= PAPER_S)
+            if cream_row < pw * 0.97:
+                break
+            cut = y + 1
+        if cut:
+            visible = vis.crop((0, int(cut * vis.height / ph), vis.width, vis.height))
     small = visible.resize((MEASURE_W, max(1, round(visible.height * MEASURE_W / visible.width))), Image.LANCZOS)
     w, h = small.size
     px_in = w / vis_w_in
@@ -191,9 +224,13 @@ def measure(visible: Image.Image, covered: Image.Image, book: bc.Book) -> dict:
         "short_side_ge_1.0in": short_in >= 1.0,
         "core_survives_120px": short_px_120 >= 8.0,
         "saturation_0.23_0.38": 0.23 <= sat_mean <= 0.38,
-        "bottom_forbidden_le_2pct": forb_pct <= 2.0,
         "covered_top_dark_le_5pct": dark_pct <= 5.0,
     }
+    if arch == "shop-window":
+        # 하단 금지색은 v2의 하단 레벨 띠 바로 위 삽화가 띠 색과 부딪히지 않는지 보는
+        # 게이트다. D안(쿼터바운드)에는 하단 띠가 없고 삽화가 아래 도련까지 가므로
+        # 이 게이트는 적용하지 않는다(측정값은 그대로 보고한다).
+        gates["bottom_forbidden_le_2pct"] = forb_pct <= 2.0
     return {
         "level": book.level,
         "title": book.full_title,
@@ -207,6 +244,7 @@ def measure(visible: Image.Image, covered: Image.Image, book: bc.Book) -> dict:
         "largest_short_px_at_120": round(short_px_120, 1),
         "saturation_mean": round(sat_mean, 3),
         "bottom_forbidden_pct": round(forb_pct, 2),
+        "bottom_band_gate": "applied" if arch == "shop-window" else "n/a (D안은 하단 띠 없음)",
         "covered_top_dark_pct": round(dark_pct, 2),
         "gates": gates,
         "pass": all(gates.values()),
@@ -217,18 +255,26 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="표지 삽화 검수기 (패밀리룩 v2 창 기준)")
     ap.add_argument("--level", type=int, required=True, choices=sorted(bc.BOOKS))
     ap.add_argument("--art", required=True, help="생성한 삽화 PNG/JPG")
+    ap.add_argument("--arch", choices=("shop-window", "quarter-bound"), default="shop-window",
+                    help="표지 아키텍처 — quarter-bound(D안)는 좌 0.85in 띠와 상단 제목 여백을 뺀다")
+    ap.add_argument("--art-start", type=float,
+                    help="[D안] 삽화가 시작하는 높이(in, 재단선 기준). 기본은 자동 감지")
     ap.add_argument("--json", help="계측 결과 JSON(여러 장이면 덧붙인다)")
     ap.add_argument("--thumb", help="앞표지 120px 썸네일 PNG 저장(서체 필요)")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args(argv)
 
     book = bc.BOOKS[a.level]
-    _, visible, covered = paste_art(Path(a.art), book)
-    res = measure(visible, covered, book)
+    _, visible, covered = paste_art(Path(a.art), book, arch=a.arch, art_start=a.art_start)
+    vis_w_in = (bc.BLEED_IN + book.trim_w - bc.QUARTER_BAND_IN
+                if a.arch == "quarter-bound" else None)
+    res = measure(visible, covered, book, vis_w_in, arch=a.arch)
 
     if a.thumb:
         try:
-            front = bc.FamilyLookCover(book, dpi=300, art=a.art).render_front()
+            front = ((bc.QuarterBoundCover(book, dpi=300, art=a.art, art_top_in=a.art_start)
+                      .render_front()) if a.arch == "quarter-bound"
+                     else bc.FamilyLookCover(book, dpi=300, art=a.art).render_front())
             t = front.resize((THUMB_W, round(front.height * THUMB_W / front.width)), Image.LANCZOS)
             Path(a.thumb).parent.mkdir(parents=True, exist_ok=True)
             t.save(a.thumb)
@@ -243,7 +289,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  가장 큰 성분  짧은 변 {res['largest_short_in']}in · 긴 변 {res['largest_long_in']}in  (≥1.0in)")
         print(f"  120px 코어    {res['largest_short_px_at_120']}px  (≥8px)")
         print(f"  채도 평균     {res['saturation_mean']}  (0.23~0.38)")
-        print(f"  하단 금지색   {res['bottom_forbidden_pct']}%  (≤2%)")
+        _band = "≤2%" if a.arch == "shop-window" else "D안 면제 — 하단 띠 없음"
+        print(f"  하단 금지색   {res['bottom_forbidden_pct']}%  ({_band})")
         print(f"  덮이는 상단 어두움 {res['covered_top_dark_pct']}%  (≤5%)")
         bad = [k for k, v in res["gates"].items() if not v]
         print("  판정  " + ("✅ 통과" if res["pass"] else "❌ 실패 — " + ", ".join(bad)))
