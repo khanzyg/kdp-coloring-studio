@@ -13,7 +13,7 @@
 - 가장 큰 성분의 짧은 변(in)                ≥ 1.0in (120px에서 14px)
 - 120px에서 살아남는 코어(in)               ≥ 0.6in (보조)
 - 채도 평균(HSV S)                          0.23~0.38
-- 하단 0.9in 권별 금지색 비율               ≤ 2%
+- 하단 0.9in 권별 금지색 비율               ≤ 2%  (Lv.1은 채도 0.45 초과만 센다)
 - 간판이 덮는 위 구간의 어두운 픽셀(L*<35)  ≤ 5%
 
 쓰는 법
@@ -58,10 +58,19 @@ def paste_art(art_path: Path, book: bc.Book, dpi: int = 300) -> tuple[Image.Imag
 
 
 def _lab_hsv(img: Image.Image):
-    """(L 0~255, HSV S 0~255, HSV H 0~255) 세 배열 — Pillow 버전에 상관없이 split+tobytes 로 읽는다."""
+    """(L 0~255, HSV S 0~255, HSV H 0~255) 세 배열 — Pillow 버전에 상관없이 split+tobytes 로 읽는다.
+
+    H는 HSV 채널 중 0번이다. 1번은 S, 2번은 V라서 2번을 색상으로 읽으면 게이트가
+    "명도가 195~225° 구간"을 금지색으로 보게 된다(2026-12-05 수정).
+    """
     lab_l = img.convert("LAB").split()[0].tobytes()
     hsv = img.convert("HSV").split()
-    return list(lab_l), list(hsv[1].tobytes()), list(hsv[2].tobytes())
+    return list(lab_l), list(hsv[1].tobytes()), list(hsv[0].tobytes())
+
+
+# 권별 금지색 채도 하한 — Lv.1은 "채도 0.45 초과 테라코타"만 금지한다(결정서 §4).
+# Lv.2·3은 청회색·진한 엽록을 막는 것이므로 0.25에서 센다.
+FORBIDDEN_SAT = {1: 0.45, 2: 0.25, 3: 0.25}
 
 
 def _components(mask: list[bool], w: int, h: int, min_px: int) -> list[dict]:
@@ -130,13 +139,14 @@ def measure(visible: Image.Image, covered: Image.Image, book: bc.Book) -> dict:
 
     y_cut = max(1, int(round(0.9 * px_in)))
     lo, hi = FORBIDDEN_HUE[book.level]
+    s_min = FORBIDDEN_SAT[book.level]
     forb = forb_tot = 0
     for y in range(max(0, h - y_cut), h):
         base = y * w
         for x in range(w):
             i = base + x
             forb_tot += 1
-            if s[i] >= 0.25 and lo <= hue[i] <= hi:
+            if s[i] >= s_min and lo <= hue[i] <= hi:
                 forb += 1
     forb_pct = forb / max(1, forb_tot) * 100
 
