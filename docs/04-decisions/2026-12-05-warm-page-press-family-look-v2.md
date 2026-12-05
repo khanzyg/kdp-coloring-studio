@@ -220,7 +220,7 @@ v1 문서의 `frame` 계측값(테두리 ΔL 101~107)이 액자형의 증거다.
 1. ~~표지 빌더를 코드로 커밋~~ — ✅ `scripts/build_cover.py` (2026-12-05). CLI: `--level 3 --art <삽화> --out cover.pdf --png cover.png`.
 2. ~~회장 승인 요청~~ — ✅ 2026-12-05 14:17 KST 승인. v2 채택 · Lv.3 제목/부제 분리 · (1·2권 2판 소급 시점은 계속 보류, §9).
 3. ~~삽화 프롬프트에 3줄 추가~~ — ✅ `docs/03-plans/2026-12-05-mungchi-cover-illustration-prompts.md` (하단 0.9in 금지색 · 최상단 0.4in 어두은 색 금지 · 중앙 주인공은 순백 선화 1개).
-4. **남은 일** — ① 새 표지 삽화 3장을 이 프롬프트로 생성해 `build_cover.py --art`로 실제 표지 렌더 ② 인쇄 교정본에서 색 재현 확인 ③ 1·2권 2판 소급 시점 결정 ④ 판권면·KDP 등록값을 §3 표 문자열로 채우기.
+4. **남은 일** — ✅ ① 새 표지 삽화 3장을 이 프롬프트로 생성해 `build_cover.py --art`로 실제 표지 렌더(2026-12-05 15:20 완료 — `docs/03-plans/2026-12-05-mungchi-cover-illustration-prompts.md` 생성 기록, 검수 3/3 통과) ② 인쇄 교정본에서 색 재현 확인 ③ 1·2권 2판 소급 시점 결정 ④ 판권면·KDP 등록값을 §3 표 문자열로 채우기.
 5. **2026-12-05 14:46 갱신** — 회장 지시("배경 자체에서 몇 부분을 색칠안한걸로 보이게 하던가")로 4대장 회의를 열어, §5의 '순백 주인공 1개'를 **주인공+받침면 한 덩어리(가시 장면의 18%)**로 바꾸는 프롬프트 **v3**를 올렸다(`docs/03-plans/2026-12-05-mungchi-cover-illustration-prompts.md`, status: proposed). 회의록 `docs/01-meeting-notes/2026-12-05-mungchi-cover-uncolored-council.md`. **회장 확인 전에는 삽화를 생성하지 않는다.**
 
 ---
