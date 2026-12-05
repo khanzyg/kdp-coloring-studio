@@ -2582,7 +2582,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "ok": True,
             "path": cfg.get("path", ""),
             "relay_url": cfg.get("relay_url", ""),
-            "relay_key_masked": desk_proxy_worker.mask_key(cfg.get("relay_key", "")),
+            "relay_key_masked": (desk_proxy_worker.mask_key(cfg.get("relay_key", ""))
+                                 if cfg.get("has_saved_key") else ""),
             "enabled": bool(cfg.get("enabled", True)) and bool(cfg.get("relay_url")),
             "log_path": str(worker_log),
             "log_exists": worker_log.is_file(),
