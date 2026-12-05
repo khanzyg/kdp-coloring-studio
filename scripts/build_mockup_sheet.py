@@ -57,7 +57,11 @@ def _fit_dpi(books) -> int:
     return max(24, int(avail / sum(widths_in)))
 
 
-def build(art_dir: Path | None, out: Path, dpi: int | None = None) -> Path:
+def build(art_dir: Path | None, out: Path, dpi: int | None = None,
+          label: str = "The Shop Window System — v2 「간판이 창 위에 걸린다」 (확정)",
+          footer: str | None = None,
+          surface: str = "그릴 3요소 — ① 전폭 잉크 간판(2.70in — 3권 공통, 아래 아치 꼬리 0.28in)",
+          luxury: bool = True) -> Path:
     books = [bc.BOOKS[lv] for lv in (1, 2, 3)]
     dpi = dpi or _fit_dpi(books)
     arts = {}
@@ -67,15 +71,16 @@ def build(art_dir: Path | None, out: Path, dpi: int | None = None) -> Path:
 
     covers, fulls = {}, {}
     for book in books:
-        cover = bc.FamilyLookCover(book, dpi=dpi, art=arts[book.level])
+        cover = bc.FamilyLookCover(book, dpi=dpi, art=arts[book.level], luxury=luxury)
         covers[book.level] = cover
         fulls[book.level] = cover.render_front(with_spine=True)
 
     page = Image.new("RGB", (W, H), PAGE_BG)
     d = ImageDraw.Draw(page)
-    d.text((MARGIN, 36), "WARM PAGE PRESS · FAMILY LOOK v2", font=kr(12), fill=BODY)
+    d.text((MARGIN, 36), "WARM PAGE PRESS · FAMILY LOOK v3" if luxury else "WARM PAGE PRESS · FAMILY LOOK v2",
+           font=kr(12), fill=BODY)
     d.text((MARGIN, 54), "One press, one window.", font=font(SERIF, 36), fill=bc.INK)
-    d.text((MARGIN, 106), "The Shop Window System — v2 「간판이 창 위에 걸린다」 (확정)", font=kr(22), fill=bc.INK)
+    d.text((MARGIN, 106), label, font=kr(22), fill=bc.INK)
     d.text((W - MARGIN, 46),
            "3 books · 2 trims · 1 brand\nLv.1 8.5×8.5in 88p · Lv.2·3 8.5×11in 108p\n2026-12-05 · build_cover.py 렌더",
            font=kr(11), fill=BODY, anchor="ra", align="right", spacing=6)
@@ -127,6 +132,11 @@ def build(art_dir: Path | None, out: Path, dpi: int | None = None) -> Path:
     rule1 = (f"그릴 3요소 — ① 전폭 잉크 간판(8.5 × {bc.PLATE_IN:g}in — 3권 공통, 아래 아치 꼬리 0.28in)  "
              f"② 도련까지 차는 삽화(면적 {m1.art_area_pct:g}% / {m3.art_area_pct:g}%)  "
              f"③ 하단 띠 0.42in + 채운 원 1~3개")
+    if luxury:
+        rule1 = (f"표면 4층 — ① 간판·띠 종이결(Lv 표준편차 1.7) + 위→아래 명도 램프 +6→0  "
+                 f"② 재단선 안쪽 0.16in 0.72pt 헤어라인(아치 추종)  "
+                 f"③ 아치 접촉 그림자 11px 블러·20% (미채색 위는 45% 감쇠)  "
+                 f"④ 삽화 채색부만 암부 −22 L (미채색 #F8F5EE 바이트 보존)")
     rule2 = (f"지배어 {m1.title_pt:g} / {m2.title_pt:g} / {m3.title_pt:g}pt → 120px에서 "
              f"{m1.title_px_at_120:.1f} / {m2.title_px_at_120:.1f} / {m3.title_px_at_120:.1f}px · "
              f"부제 {m2.subtitle_pt:g}pt SemiBold · 키커 {m2.kicker_pt:g}pt · "
@@ -134,7 +144,7 @@ def build(art_dir: Path | None, out: Path, dpi: int | None = None) -> Path:
     d.text((cx + 12, fy + 10), rule1, font=kr(11), fill=BODY)
     d.text((cx + 12, fy + 34), rule2, font=kr(11), fill=BODY)
     d.text((MARGIN, H - 30),
-           "Lv.3 《Fine Line Sanctuary》 + 부제 《Sunlit Greenhouse Coloring Book》 — 3권 부제에 `Coloring Book` 반영 (KDP 등록값·판권면·표지 동일 문자열)",
+           footer or "Lv.3 《Fine Line Sanctuary》 + 부제 《Sunlit Greenhouse Coloring Book》 — 3권 부제에 `Coloring Book` 반영 (KDP 등록값·판권면·표지 동일 문자열)",
            font=kr(10), fill=MUTED)
 
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -147,8 +157,15 @@ def main(argv=None) -> int:
     ap.add_argument("--art-dir", help="art-lv1.png · art-lv2.png · art-lv3.png 가 있는 폴더")
     ap.add_argument("--out", default=str(REPO / "samples/2026-12-05-family-look-v2/family-look-3books-v2-final.png"))
     ap.add_argument("--dpi", type=int, help="책을 그릴 dpi(기본: 시트 폭에 맞춰 자동)")
+    ap.add_argument("--label", help="시트 부제(기본: v2 확정 문구)")
+    ap.add_argument("--footer", help="시트 맨 아래 한 줄")
+    ap.add_argument("--no-luxury", action="store_true", help="v2 표면(단색·그림자 없음)으로 그린다")
     args = ap.parse_args(argv)
-    path = build(Path(args.art_dir) if args.art_dir else None, Path(args.out), args.dpi)
+    kw = {}
+    if args.label:
+        kw["label"] = args.label
+    path = build(Path(args.art_dir) if args.art_dir else None, Path(args.out), args.dpi,
+                 footer=args.footer, luxury=not args.no_luxury, **kw)
     print(path)
     return 0
 
