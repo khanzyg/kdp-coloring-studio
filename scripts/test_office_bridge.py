@@ -355,6 +355,39 @@ class OfficeUiContractTests(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertIn(token, self.html)
 
+    def test_four_captain_autonomous_themes(self) -> None:
+        """2026-12-05 — 4대장이 스스로 설계한 테마 4벌 + 6개 테마 드롭다운 + 상단 바 정돈."""
+        # 헤더는 필을 늘어놓지 않고 드롭다운 하나로: 6개 항목.
+        self.assertIn('id="theme-btn"', self.html)
+        self.assertIn('id="theme-menu"', self.html)
+        for target in ('night-studio', 'org-command', 'codex', 'claude', 'gemini', 'grok'):
+            with self.subTest(target=target):
+                self.assertIn(f'data-theme-target="{target}"', self.html)
+        # 테마마다 자기 스코프(data-office-theme)와 무대를 갖는다.
+        self.assertIn("const THEME_IDS = ['codex','claude','gemini','grok']", self.html)
+        for key in ('codex', 'claude', 'gemini', 'grok'):
+            with self.subTest(key=key):
+                self.assertIn(f'data-theme-stage="{key}"', self.html)
+                self.assertIn(f'#app[data-office-theme="{key}"]', self.html)
+                self.assertIn(f"'{key}': {{brand:", self.html)
+        # 슬롯 렌더러·훅 계약
+        for token in ('function themeModel(d)', 'function fillThemeSlots(root, m)',
+                      'function renderThemeStage(d)', "window['renderTheme_'+id]"):
+            with self.subTest(token=token):
+                self.assertIn(token, self.html)
+        # 무대는 /api/live 값으로만 채운다 — 슬롯 계약이 살아 있어야 한다.
+        for token in ('data-slot="topic"', 'data-count="running"', 'data-feed', 'data-meter'):
+            with self.subTest(token=token):
+                self.assertIn(token, self.html)
+        # 상단 바 정돈 — 터널·토큰은 ⚙️ 팝오버로 내려간다.
+        self.assertIn('id="conn-btn"', self.html)
+        self.assertIn('id="conn-pop"', self.html)
+        self.assertIn('id="tunnel-url"', self.html)
+        self.assertIn('id="token-val"', self.html)
+        # 외부 리소스(폰트·이미지) 없이 CSS·인라인 SVG 로만 그린다.
+        self.assertNotIn('url(http', self.html)
+        self.assertNotIn('@import', self.html)
+
 
 class LivePayloadStudioTests(unittest.TestCase):
     """실서버 /api/live 가 studio 블록을 함께 내려주는지(하위 호환 포함)."""
