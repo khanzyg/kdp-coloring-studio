@@ -128,8 +128,20 @@ def save_config(root: Optional[Path], relay_url: Any, relay_key: Any = "",
     if not url:
         return {"ok": False, "error": "relay_url_required",
                 "detail": "Apps Script 웹앱 주소(https://script.google.com/macros/s/…/exec)를 넣어 주세요."}
-    key = normalize_relay_key(relay_key) or DEFAULT_RELAY_KEY
     path = relay_config_path(root)
+    # 키를비워 두면 저장된 키를 유지한다 — URL 만 고치려다 키를 기본값으로 되돌리지 않게.
+    kept_existing_key = False
+    key = normalize_relay_key(relay_key)
+    if not key:
+        try:
+            existing = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(existing, dict):
+                key = normalize_relay_key(existing.get("relay_key") or existing.get("key") or "")
+        except (OSError, ValueError):
+            key = ""
+        kept_existing_key = bool(key)
+    if not key:
+        key = DEFAULT_RELAY_KEY
     payload = {"relay_url": url, "relay_key": key, "enabled": bool(enabled)}
     tmp = None
     try:
@@ -153,7 +165,8 @@ def save_config(root: Optional[Path], relay_url: Any, relay_key: Any = "",
             except OSError:
                 pass
     return {"ok": True, "path": str(path), "relay_url": url,
-            "relay_key_masked": mask_key(key), "enabled": bool(enabled),
+            "relay_key_masked": mask_key(key), "kept_existing_key": kept_existing_key,
+            "enabled": bool(enabled),
             "message": "저장 완료. 대리 워커는 PC 오피스를 다시 켜면 이 주소로 확인합니다."}
 
 
