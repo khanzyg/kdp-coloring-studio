@@ -83,6 +83,23 @@ class Measure(unittest.TestCase):
         self.assertFalse(res["gates"]["one_component"])
         self.assertFalse(res["pass"])
 
+    def test_fine_lines_inside_one_island_stay_one_component(self):
+        """미채색 섬 안쪽에 같은 굵기의 먹선(칸)이 있어도 한 덩어리다 (Lv.3 1.2pt·24~32구역)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            book = bc.BOOKS[3]
+            p = _art(Path(tmp) / "cells.png", [(400, 600, 800, 1200)])
+            im = Image.open(p)
+            d = ImageDraw.Draw(im)
+            for x in range(450, 800, 50):                      # 세로 칸선
+                d.line([(x, 600), (x, 1200)], fill=(120, 120, 120), width=3)
+            for y in range(650, 1200, 60):                     # 가로 칸선
+                d.line([(400, y), (800, y)], fill=(120, 120, 120), width=3)
+            im.save(p)
+            _, vis, cov = ica.paste_art(p, book)
+            res = ica.measure(vis, cov, book)
+            self.assertEqual(res["components_ge_5pct"], 1)
+            self.assertTrue(res["gates"]["one_component"])
+
     def test_tiny_island_fails_area(self):
         res = self._res([(500, 800, 700, 1000)])  # 200×200 = 3.6%
         self.assertLess(res["uncolored_pct"], 15.0)
@@ -148,8 +165,8 @@ class Components(unittest.TestCase):
 
     def test_min_px_filters_specks(self):
         mask = [False] * 100
-        mask[0] = True
-        mask[55] = mask[56] = mask[57] = True
+        mask[0] = True                                    # (0,0) 낱개 — min_px 에 걸러진다
+        mask[77] = mask[78] = mask[79] = True             # (7,7)~(7,9) 이웃 3px — 남는다
         comps = ica._components(mask, 10, 10, 2)
         self.assertEqual(len(comps), 1)
         self.assertEqual(comps[0]["px"], 3)

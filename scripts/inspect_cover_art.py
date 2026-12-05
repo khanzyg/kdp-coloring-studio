@@ -42,6 +42,7 @@ MIN_COMPONENT_IN2 = 0.4  # 이보다 작은 흰 얼룩은 성분으로 세지 �
 BIG_COMPONENT_PCT = 5.0  # '의미 있는 미채색 덩어리' 하한(가시 면적 대비)
 PAPER_L = 224            # L* 88 (0~255) — 종이 흰 면 하한
 PAPER_S = 0.12           # 채도 상한 — 크림 #F7F0E4 는 L 241·S 0.07 로 들어온다
+BRIDGE_PX = 2            # 연결 성분을 셀 때 잇는 선 폭의 절반(600px 폭에서 약 2.1pt 선까지)
 
 # 권별 하단 0.9in 금지 색상 범위(도)
 FORBIDDEN_HUE = {1: (5, 25), 2: (195, 225), 3: (90, 140)}
@@ -73,12 +74,42 @@ def _lab_hsv(img: Image.Image):
 FORBIDDEN_SAT = {1: 0.45, 2: 0.25, 3: 0.25}
 
 
+def _dilate(mask: list[bool], w: int, h: int, radius: int) -> list[bool]:
+    """종이 마스크를 radius 만큼 부풀린다(사각 커널, 순수 파이썬)."""
+    if radius <= 0:
+        return mask
+    horiz = [False] * (w * h)
+    for y in range(h):
+        base = y * w
+        for x in range(w):
+            if mask[base + x]:
+                lo, hi = max(0, x - radius), min(w - 1, x + radius)
+                for k in range(lo, hi + 1):
+                    horiz[base + k] = True
+    out = [False] * (w * h)
+    for y in range(h):
+        base = y * w
+        for x in range(w):
+            if horiz[base + x]:
+                lo, hi = max(0, y - radius), min(h - 1, y + radius)
+                for k in range(lo, hi + 1):
+                    out[k * w + x] = True
+    return out
+
+
 def _components(mask: list[bool], w: int, h: int, min_px: int) -> list[dict]:
-    """8-이웃 연결 성분(순수 파이썬). min_px 이상만 돌려준다."""
+    """8-이웃 연결 성분(순수 파이썬). min_px 이상만 돌려준다.
+
+    마스크를 BRIDGE_PX 만큼 닫아(부풀려) 센다. 미채색 섬 **안쪽의 먹선**은 디자인상
+    같은 선 굵기로 계속되므로(1.2~3.5pt), 그대로 세면 섬 하나가 칸 수만큼 쪼개져
+    "한 덩어리" 게이트가 표현 불가능해진다. 부풀리기는 4~5px 폭 선까지 잇고,
+    실제로 떨어진 흰 오브제(간격 0.5in 이상)은 그대로 별개로 남긴다.
+    """
+    bridged = _dilate(mask, w, h, BRIDGE_PX)
     seen = bytearray(w * h)
     out: list[dict] = []
     for start in range(w * h):
-        if seen[start] or not mask[start]:
+        if seen[start] or not bridged[start]:
             continue
         seen[start] = 1
         stack = [start]
@@ -87,7 +118,8 @@ def _components(mask: list[bool], w: int, h: int, min_px: int) -> list[dict]:
         y0 = y1 = start // w
         while stack:
             i = stack.pop()
-            n += 1
+            if mask[i]:
+                n += 1
             x, y = i % w, i // w
             if x < x0:
                 x0 = x
@@ -107,7 +139,7 @@ def _components(mask: list[bool], w: int, h: int, min_px: int) -> list[dict]:
                     if nx < 0 or nx >= w:
                         continue
                     j = base + nx
-                    if not seen[j] and mask[j]:
+                    if not seen[j] and bridged[j]:
                         seen[j] = 1
                         stack.append(j)
         if n >= min_px:
