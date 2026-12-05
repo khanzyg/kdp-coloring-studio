@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""scripts/inspect_cover_art.py — 표지 삽화 검수기 단위 테스트.
+
+검증하는 것
+  1. 삽화를 build_cover 와 같은 자리·크롭으로 앉히는가 (보이는 구간 = trim_h − 간판 − 띠)
+  2. 미채색 면적·연결 성분·짧은 변·채도·금지색·덮이는 상단을 재는가
+  3. 한 덩어리 18% 삽화는 통과, 흩어진 흰 면은 실패하는가
+  4. CLI 종료 코드(통과 0 / 실패 1)와 --json 적재
+"""
+from __future__ import annotations
+
+import io
+import json
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import build_cover as bc  # noqa: E402
+import inspect_cover_art as ica  # noqa: E402
+
+BROWN = (150, 125, 100)     # S 0.333 · 미채색 18%와 섞여도 평균 0.28 — 채도 게이트 안
+PAPER = (248, 245, 238)     # L* 96 · S 0.04 — 종이 흰 면
+
+
+def _art(path: Path, rects: list[tuple[int, int, int, int]], size=(1200, 1490)) -> Path:
+    """단색 장면 + 지정한 사각형만 종이색으로 남긴 삽화를 만든다."""
+    im = Image.new("RGB", size, BROWN)
+    d = ImageDraw.Draw(im)
+    for box in rects:
+        d.rectangle(box, fill=PAPER)
+    im.save(path)
+    return path
+
+
+class PasteGeometry(unittest.TestCase):
+    def test_visible_band_matches_grid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = _art(Path(tmp) / "a.png", [])
+            for level in (1, 2, 3):
+                book = bc.BOOKS[level]
+                art, vis, cov = ica.paste_art(p, book)
+                exp_h = round((book.trim_h - bc.plate_in(book.trim_w, book.trim_h) - bc.BAND_IN) * 300)
+                self.assertAlmostEqual(vis.height, exp_h, delta=2, msg=f"Lv.{level} 보이는 구간 높이")
+                self.assertAlmostEqual(vis.height + cov.height, art.height, delta=2)
+                self.assertAlmostEqual(art.width, round((bc.BLEED_IN + book.trim_w) * 300), delta=2)
+
+    def test_visible_height_ratio(self):
+        """Lv.1 63.5% · Lv.2·3 72.5% — build_cover.metrics() 와 같은 값."""
+        with tempfile.TemporaryDirectory() as tmp:
+            p = _art(Path(tmp) / "a.png", [])
+            for level, want in ((1, 63.5), (2, 72.5), (3, 72.5)):
+                book = bc.BOOKS[level]
+                _, vis, _ = ica.paste_art(p, book)
+                got = vis.height / (book.trim_h * 300) * 100
+                self.assertAlmostEqual(got, want, delta=0.6, msg=f"Lv.{level}")
+
+
+class Measure(unittest.TestCase):
+    def _res(self, rects, level=3, size=(1200, 1490)):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = bc.BOOKS[level]
+            p = _art(Path(tmp) / "a.png", rects, size)
+            _, vis, cov = ica.paste_art(p, book)
+            return ica.measure(vis, cov, book)
+
+    def test_one_island_eighteen_percent_passes(self):
+        # 보이는 구간(1200 × 1111)의 18% = 240,000px → 400 × 600
+        res = self._res([(400, 600, 800, 1200)])
+        self.assertAlmostEqual(res["uncolored_pct"], 18.0, delta=1.5)
+        self.assertEqual(res["components_ge_5pct"], 1)
+        self.assertGreaterEqual(res["largest_short_in"], 1.0)
+        self.assertTrue(res["pass"], msg=f"실패 게이트: {[k for k, v in res['gates'].items() if not v]}")
+
+    def test_two_islands_fail_one_component(self):
+        res = self._res([(150, 600, 500, 1000), (700, 600, 1050, 1000)])
+        self.assertEqual(res["components_ge_5pct"], 2)
+        self.assertFalse(res["gates"]["one_component"])
+        self.assertFalse(res["pass"])
+
+    def test_tiny_island_fails_area(self):
+        res = self._res([(500, 800, 700, 1000)])  # 200×200 = 3.6%
+        self.assertLess(res["uncolored_pct"], 15.0)
+        self.assertFalse(res["gates"]["uncolored_15_30pct"])
+
+    def test_saturated_scene_fails_saturation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = bc.BOOKS[3]
+            p = Path(tmp) / "s.png"
+            Image.new("RGB", (1200, 1490), (200, 60, 40)).save(p)  # S 0.80
+            _, vis, cov = ica.paste_art(p, book)
+            res = ica.measure(vis, cov, book)
+            self.assertGreater(res["saturation_mean"], 0.38)
+            self.assertFalse(res["gates"]["saturation_0.23_0.38"])
+
+    def test_forbidden_bottom_colour_counts(self):
+        # Lv.2 금지색 195~225°(청회색)를 하단에 깔면 걸린다
+        with tempfile.TemporaryDirectory() as tmp:
+            book = bc.BOOKS[2]
+            p = _art(Path(tmp) / "b.png", [(400, 600, 800, 1200)])
+            im = Image.open(p)
+            d = ImageDraw.Draw(im)
+            d.rectangle((0, im.height - 140, im.width, im.height), fill=(70, 100, 140))  # hue ≈ 213°
+            im.save(p)
+            _, vis, cov = ica.paste_art(p, book)
+            res = ica.measure(vis, cov, book)
+            self.assertGreater(res["bottom_forbidden_pct"], 2.0)
+            self.assertFalse(res["gates"]["bottom_forbidden_le_2pct"])
+
+
+class Components(unittest.TestCase):
+    def test_eight_connected_diagonal_counts_once(self):
+        mask = [False] * 100
+        mask[11] = True
+        mask[22] = True          # 대각선으로 이웃 (1,1)-(2,2)
+        comps = ica._components(mask, 10, 10, 1)
+        self.assertEqual(len(comps), 1)
+        self.assertEqual(comps[0]["px"], 2)
+
+    def test_min_px_filters_specks(self):
+        mask = [False] * 100
+        mask[0] = True
+        mask[55] = mask[56] = mask[57] = True
+        comps = ica._components(mask, 10, 10, 2)
+        self.assertEqual(len(comps), 1)
+        self.assertEqual(comps[0]["px"], 3)
+
+
+class Cli(unittest.TestCase):
+    def test_exit_codes_and_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good = _art(Path(tmp) / "good.png", [(400, 600, 800, 1200)])
+            bad = _art(Path(tmp) / "bad.png", [(150, 600, 500, 1000), (700, 600, 1050, 1000)])
+            out = Path(tmp) / "res.json"
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(ica.main(["--level", "3", "--art", str(good), "--json", str(out)]), 0)
+                self.assertEqual(ica.main(["--level", "3", "--art", str(bad), "--json", str(out)]), 1)
+            rows = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(len(rows), 2)
+            self.assertTrue(rows[0]["pass"])
+            self.assertFalse(rows[1]["pass"])
+
+
+if __name__ == "__main__":
+    unittest.main()
