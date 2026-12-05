@@ -135,6 +135,17 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(cfg["relay_url"], "")
             self.assertEqual(cfg["relay_key"], w.DEFAULT_RELAY_KEY)
 
+    def test_blank_key_keeps_saved_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            w.save_config(root, "https://script.google.com/macros/s/a/exec", "my-own-key")
+            again = w.save_config(root, "https://script.google.com/macros/s/b/exec", "")
+            self.assertTrue(again["ok"], again)
+            self.assertTrue(again["kept_existing_key"], again)
+            cfg = w.load_config(root, env={})
+            self.assertEqual(cfg["relay_key"], "my-own-key")
+            self.assertIn("/b/exec", cfg["relay_url"])
+
     def test_bad_url_rejected(self):
         out = w.save_config(Path(tempfile.gettempdir()), "not-a-url", "k")
         self.assertFalse(out["ok"])
