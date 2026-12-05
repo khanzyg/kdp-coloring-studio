@@ -28,14 +28,15 @@
   .brand{display:flex;align-items:center;gap:10px;min-width:290px}
   .brand .logo{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;font-size:18px;
     background:linear-gradient(145deg,#1b3358,#0e1b30);box-shadow:0 0 0 1px rgba(94,231,255,.4),0 6px 18px rgba(94,231,255,.25)}
-  .brand b{display:block;font-size:14.5px;letter-spacing:.2px}
-  .brand small{display:block;font-size:10.5px;color:#8fb3d9;letter-spacing:.4px}
+  .brand b{display:block;font-size:14.5px;letter-spacing:.2px;line-height:1.3}
+  .brand small{display:block;font-size:10.5px;color:#8fb3d9;letter-spacing:.4px;line-height:1.3}
+  #brand-title,#brand-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px}
   .health{display:flex;align-items:center;gap:7px;font-size:11.5px;color:#a9c6e6;padding:6px 12px;border-radius:999px;
     background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);white-space:nowrap}
   .health .dot{width:8px;height:8px;border-radius:50%;background:#f59e0b;box-shadow:0 0 10px currentColor;color:#f59e0b}
   .health.ok .dot{background:#4ade80;color:#4ade80}
   .health.bad .dot{background:#f87171;color:#f87171}
-  .copybar{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:11.5px}
+  .copybar{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11.5px;position:relative;flex:0 0 auto}
   .cb-label{color:#7fa4cd;letter-spacing:.6px;font-size:10px;text-transform:uppercase}
   .copybar code{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
     background:rgba(255,255,255,.07);border:1px solid rgba(94,231,255,.22);color:#d9f6ff;
@@ -44,6 +45,26 @@
     padding:6px 10px;border-radius:9px;font-size:11px;cursor:pointer;font-weight:600;transition:.15s}
   .copybar button:hover,#mute:hover{background:rgba(94,231,255,.26);transform:translateY(-1px)}
   #mute{font-size:14px;padding:5px 9px}
+  #conn-btn{font-size:13px;padding:5px 9px;line-height:1;background:rgba(148,163,184,.12);
+    border-color:rgba(148,163,184,.3);color:#dbeafe}
+  #conn-btn[aria-expanded="true"]{background:rgba(94,231,255,.24);border-color:rgba(94,231,255,.55)}
+  /* 연결 정보 팝오버 — 터널·토큰은 상단 바에서 빼고 여기에 모은다 */
+  #conn-pop{position:absolute;right:0;top:42px;width:376px;z-index:130;padding:14px 15px 12px;
+    border-radius:16px;background:rgba(9,16,30,.985);border:1px solid rgba(94,231,255,.26);
+    box-shadow:0 26px 64px rgba(2,8,20,.72),inset 0 1px 0 rgba(255,255,255,.07);color:#dbeafe}
+  #conn-pop[hidden]{display:none}
+  #conn-pop .conn-head{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
+  #conn-pop .conn-head b{font-size:12.5px;font-weight:800;color:#eaf9ff}
+  #conn-pop .conn-head small{font-size:9.5px;color:#7d9ab9}
+  #conn-pop .conn-head button{margin-left:auto;border:0;background:transparent;color:#8fa9c6;font-size:12px;
+    cursor:pointer;padding:2px 4px;border-radius:6px}
+  #conn-pop .conn-head button:hover{background:rgba(148,163,184,.16);color:#fff;transform:none}
+  #conn-pop .conn-row{display:grid;grid-template-columns:52px minmax(0,1fr) 42px;align-items:center;gap:8px;
+    margin:7px 0}
+  #conn-pop .conn-row code{max-width:100%;font-size:10.5px;padding:5px 8px}
+  #conn-pop .conn-row button{font-size:10px;padding:5px 0;text-align:center}
+  #conn-pop .conn-note{margin:10px 0 0;font-size:9.5px;line-height:1.5;color:#7d9ab9}
+  #conn-pop .conn-note b{color:#a9c6e6;font-weight:700}
 
   /* ---- 자체 업데이트 (V2 2단계) ---- */
   #self-update{border:1px solid rgba(198,255,94,.34);background:rgba(198,255,94,.12);color:#eaffc4;
@@ -516,7 +537,7 @@
   .meet-actions button{border:1px solid rgba(94,231,255,.35);background:rgba(94,231,255,.14);color:#c9f2ff;
     padding:6px 10px;border-radius:9px;font-size:11px;font-weight:700;cursor:pointer;transition:.15s}
   .meet-actions button:hover{background:rgba(94,231,255,.3)}
-  .save-badge{margin-left:auto;font-size:10px;color:#94a3b8;max-width:180px;overflow:hidden;
+  .save-badge{margin-left:auto;font-size:9.6px;color:#94a3b8;max-width:210px;overflow:hidden;
     text-overflow:ellipsis;white-space:nowrap}
   .save-badge.ok{color:#86efac}
   .save-badge.err{color:#fca5a5}
@@ -527,7 +548,9 @@
   .seg button.on{background:rgba(94,231,255,.18);color:#d7f7ff;box-shadow:inset 0 0 0 1px rgba(94,231,255,.35)}
 
   /* 가운데(답변·타임라인)만 늘고 줄어든다 — 사진을 여러 장 붙여도 하단 버튼은 제자리. */
-  .pane{flex:1 1 auto;min-height:0;overflow-y:auto;padding-right:4px;font-size:11.5px;line-height:1.5}
+  .pane{flex:1 1 auto;min-height:0;overflow-y:auto;padding-right:4px;font-size:11.5px;line-height:1.5;
+    -webkit-mask-image:linear-gradient(#000 calc(100% - 14px),transparent);
+    mask-image:linear-gradient(#000 calc(100% - 14px),transparent)}
   .pane::-webkit-scrollbar,.chat-log::-webkit-scrollbar{width:6px}
   .pane::-webkit-scrollbar-thumb,.chat-log::-webkit-scrollbar-thumb{background:rgba(148,163,184,.35);border-radius:3px}
   .ans{border:1px solid rgba(148,163,184,.18);border-radius:12px;margin-bottom:7px;overflow:hidden;
@@ -592,6 +615,44 @@
     background:linear-gradient(160deg,#8ff0ff,#36c8f5);color:#04202e;box-shadow:0 8px 20px rgba(56,189,248,.35);transition:.15s}
   #send:hover{transform:translateY(-1px);filter:brightness(1.05)}
   #send[disabled]{opacity:.5;cursor:not-allowed;transform:none}
+
+  /* ---- 우측 패널 정돈 (2026-12-05) — 간격·위계·테두리를 한 벌로 ---- */
+  #panel{padding:15px;gap:10px;border-radius:22px}
+  .p-head{padding-bottom:3px}
+  .p-title{font-size:14.5px;letter-spacing:.1px}
+  .p-title span{font-size:9.5px;letter-spacing:1.4px;color:#7391b1;font-weight:800}
+  .pill{font-size:9.8px;letter-spacing:1.2px;padding:4px 10px}
+  .meet-card{padding:12px 13px;border-radius:15px}
+  .meet-topic{font-size:12.2px;line-height:1.45}
+  .meet-meta{gap:6px;margin-top:8px}
+  .meet-meta .tag{font-size:9.6px;padding:2px 7px;background:rgba(255,255,255,.055);border-color:rgba(255,255,255,.07);color:#a8c2dc}
+  .meet-actions{margin-top:10px}
+  .meet-progress{height:5px;margin-top:9px}
+  .tag-select.job-select{appearance:none;-webkit-appearance:none;width:100%;margin-top:8px;padding:6px 26px 6px 9px;
+    border-radius:8px;border:1px solid rgba(148,163,184,.22);background-color:rgba(255,255,255,.04);
+    background-image:linear-gradient(45deg,transparent 50%,#8fb3d9 50%),linear-gradient(135deg,#8fb3d9 50%,transparent 50%);
+    background-position:calc(100% - 13px) 52%,calc(100% - 9px) 52%;background-size:4px 4px,4px 4px;
+    background-repeat:no-repeat;color:#c2d6ea;font:inherit;font-size:10.3px;cursor:pointer;outline:none}
+  .tag-select.job-select:hover{border-color:rgba(94,231,255,.38);color:#e6f6ff}
+  .tag-select.job-select:focus-visible{border-color:rgba(94,231,255,.6);box-shadow:0 0 0 3px rgba(94,231,255,.12)}
+  .tag-select.job-select option{background:#0d1826;color:#dbeafe}
+  .seg{border:1px solid rgba(148,163,184,.14);background:rgba(255,255,255,.035)}
+  .ans{border-radius:12px;border-color:rgba(148,163,184,.16);background:rgba(255,255,255,.028);transition:border-color .16s}
+  .ans:hover{border-color:rgba(94,231,255,.28)}
+  .ans summary{padding:8px 11px;gap:8px;font-size:11.3px}
+  .ans .body{padding:0 11px 10px;font-size:11.2px;line-height:1.55}
+  .tl{padding:6px 2px}
+  .ctx-card{border-radius:15px;border-color:rgba(148,163,184,.16);background:rgba(255,255,255,.028)}
+  .chat-log{height:78px;padding:6px 7px;border-radius:11px;background:rgba(255,255,255,.022);
+    border:1px solid rgba(148,163,184,.12)}
+  .ans-hint{margin-top:8px;padding:12px 10px;border:1px dashed rgba(148,163,184,.2);border-radius:12px;
+    text-align:center;font-size:10.3px;line-height:1.5;color:#7f9ab8}
+  .ans-hint b{color:#a8c2dc;font-weight:700}
+  .ans-hint i{display:inline-block;width:5px;height:5px;border-radius:50%;background:#5ee7ff;
+    margin:0 2px;animation:dotPulse 1.1s infinite}
+  .msg.sys{font-size:9.8px;line-height:1.45;padding:5px 9px}
+  .chips{gap:5px}
+  .composer textarea{font-size:11.6px}
 
   .toast{position:fixed;left:50%;bottom:34px;transform:translate(-50%,20px);opacity:0;z-index:200;
     background:rgba(8,18,32,.94);color:#d9f6ff;border:1px solid rgba(94,231,255,.35);padding:11px 18px;
@@ -871,17 +932,39 @@
      - org 슬롯: 배경(z1~3) · KPI(z40) · 링크 SVG(z20) · 허브·노드(z30) · 티커(z40)
      - 숫자는 전부 /api/live 에서 온다(하드코딩 금지).
      =================================================================== */
-  /* ---- 헤더: 테마 전환 필 ---- */
-  #theme-switch{display:flex;align-items:center;gap:2px;padding:3px;border-radius:999px;flex:0 0 auto;
-    background:rgba(255,255,255,.05);border:1px solid rgba(148,163,184,.28)}
-  #theme-switch button{display:flex;align-items:center;gap:4px;border:0;background:transparent;color:#9db4ce;
-    font:inherit;font-size:10.5px;font-weight:800;letter-spacing:.2px;padding:5px 10px;border-radius:999px;
-    cursor:pointer;white-space:nowrap;transition:.16s}
-  #theme-switch button:hover{color:#e6f6ff;background:rgba(148,163,184,.14)}
-  #theme-switch button[aria-pressed="true"]{color:#04121c;
-    background:linear-gradient(160deg,#9be8ff,#5ee7ff);box-shadow:0 4px 14px rgba(94,231,255,.35)}
-  #app.theme-org #theme-switch button[aria-pressed="true"]{color:#0b0518;
-    background:linear-gradient(160deg,#c4b5fd,#8b5cf6);box-shadow:0 4px 16px rgba(167,139,250,.45)}
+  /* ---- 헤더: 테마 선택 드롭다운 (필을 옆으로 늘어놓지 않는다) ---- */
+  #theme-switch{position:relative;display:flex;align-items:center;flex:0 0 auto;z-index:96}
+  #theme-btn{display:flex;align-items:center;gap:7px;border:1px solid rgba(148,163,184,.26);
+    background:rgba(255,255,255,.05);color:#dbeafe;font:inherit;font-size:11px;font-weight:800;
+    letter-spacing:.2px;padding:7px 11px;border-radius:999px;cursor:pointer;white-space:nowrap;transition:.16s}
+  #theme-btn:hover{background:rgba(148,163,184,.16);border-color:rgba(148,163,184,.42)}
+  #theme-btn .t-ic{font-size:13px;line-height:1}
+  #theme-btn .t-lb{max-width:132px;overflow:hidden;text-overflow:ellipsis}
+  #theme-btn .caret{font-size:9px;opacity:.65;transition:transform .16s}
+  #theme-btn[aria-expanded="true"] .caret{transform:rotate(180deg)}
+  #theme-menu{position:absolute;right:0;top:40px;width:300px;padding:7px;border-radius:16px;z-index:130;
+    background:rgba(9,16,30,.985);border:1px solid rgba(94,231,255,.26);
+    box-shadow:0 26px 64px rgba(2,8,20,.72),inset 0 1px 0 rgba(255,255,255,.07);color:#dbeafe}
+  #theme-menu[hidden]{display:none}
+  #theme-menu .tm-head{display:flex;align-items:center;justify-content:space-between;padding:5px 8px 7px;
+    font-size:9.5px;letter-spacing:1.8px;color:#6f8fb3;font-weight:800;text-transform:uppercase}
+  #theme-menu .tm-head i{font-style:normal;letter-spacing:0;color:#4d6684}
+  #theme-menu button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;
+    background:transparent;color:#c6d5e8;padding:7px 9px;border-radius:11px;cursor:pointer;font:inherit;
+    transition:background .14s,color .14s}
+  #theme-menu button:hover{background:rgba(94,231,255,.11);color:#eaf9ff}
+  #theme-menu button[aria-pressed="true"]{color:#f2fcff;
+    background:linear-gradient(160deg,rgba(94,231,255,.17),rgba(167,139,250,.13));
+    box-shadow:inset 0 0 0 1px rgba(94,231,255,.32)}
+  #theme-menu button em{font-style:normal;font-size:17px;width:26px;text-align:center;flex:0 0 auto}
+  #theme-menu button .tm-txt{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 auto}
+  #theme-menu button b{font-size:12px;font-weight:800;white-space:nowrap}
+  #theme-menu button small{font-size:9.5px;color:#7d9ab9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #theme-menu button[aria-pressed="true"] small{color:#9fd8ec}
+  #theme-menu button .tm-chk{font-size:10px;color:#5ee7ff;opacity:0;flex:0 0 auto}
+  #theme-menu button[aria-pressed="true"] .tm-chk{opacity:1}
+  #app.theme-org #theme-menu{border-color:rgba(167,139,250,.34)}
+  #app.theme-org #theme-menu button[aria-pressed="true"]{box-shadow:inset 0 0 0 1px rgba(167,139,250,.4)}
 
   /* ---- org-command 무대 ---- */
   #org-stage{display:none}
@@ -1679,6 +1762,1652 @@
     .ogx-rail::before{animation:none!important}
   }
 
+  /* ===================================================================
+     4대장 자율 테마 배틀 (2026-12-05)
+     - 각 테마는 data-office-theme="<id>" 로만 스코프된다(id = codex|claude|gemini|grok).
+     - 무대는 .theme-stage[data-theme-stage="<id>"] 안에 들어가고, 켜진 것만 보인다.
+     - 기본 야간 무대 소품은 테마가 켜지면 숨긴다(조직도와 같은 방식).
+     =================================================================== */
+  .theme-stage{position:absolute;inset:0;z-index:4;display:none;overflow:hidden;pointer-events:none}
+  .theme-stage > *{pointer-events:auto}
+  #app[data-office-theme="codex"] .theme-stage[data-theme-stage="codex"],
+  #app[data-office-theme="claude"] .theme-stage[data-theme-stage="claude"],
+  #app[data-office-theme="gemini"] .theme-stage[data-theme-stage="gemini"],
+  #app[data-office-theme="grok"] .theme-stage[data-theme-stage="grok"]{display:block}
+  #app[data-office-theme="codex"] .wall,#app[data-office-theme="codex"] .floor,
+  #app[data-office-theme="codex"] .floor-lines,#app[data-office-theme="codex"] .booths,
+  #app[data-office-theme="codex"] .chars,#app[data-office-theme="codex"] .night-set,
+  #app[data-office-theme="codex"] #studio-sign,#app[data-office-theme="codex"] #onair,
+  #app[data-office-theme="codex"] #status-console,#app[data-office-theme="codex"] #party,
+  #app[data-office-theme="codex"] .lounge,
+  #app[data-office-theme="claude"] .wall,#app[data-office-theme="claude"] .floor,
+  #app[data-office-theme="claude"] .floor-lines,#app[data-office-theme="claude"] .booths,
+  #app[data-office-theme="claude"] .chars,#app[data-office-theme="claude"] .night-set,
+  #app[data-office-theme="claude"] #studio-sign,#app[data-office-theme="claude"] #onair,
+  #app[data-office-theme="claude"] #status-console,#app[data-office-theme="claude"] #party,
+  #app[data-office-theme="claude"] .lounge,
+  #app[data-office-theme="gemini"] .wall,#app[data-office-theme="gemini"] .floor,
+  #app[data-office-theme="gemini"] .floor-lines,#app[data-office-theme="gemini"] .booths,
+  #app[data-office-theme="gemini"] .chars,#app[data-office-theme="gemini"] .night-set,
+  #app[data-office-theme="gemini"] #studio-sign,#app[data-office-theme="gemini"] #onair,
+  #app[data-office-theme="gemini"] #status-console,#app[data-office-theme="gemini"] #party,
+  #app[data-office-theme="gemini"] .lounge,
+  #app[data-office-theme="grok"] .wall,#app[data-office-theme="grok"] .floor,
+  #app[data-office-theme="grok"] .floor-lines,#app[data-office-theme="grok"] .booths,
+  #app[data-office-theme="grok"] .chars,#app[data-office-theme="grok"] .night-set,
+  #app[data-office-theme="grok"] #studio-sign,#app[data-office-theme="grok"] #onair,
+  #app[data-office-theme="grok"] #status-console,#app[data-office-theme="grok"] #party,
+  #app[data-office-theme="grok"] .lounge{display:none}
+  /* 테마 배경 기본값(테마 CSS가 더 구체적으로 덮어쓴다) */
+  #app[data-office-theme="codex"],#app[data-office-theme="claude"],
+  #app[data-office-theme="gemini"],#app[data-office-theme="grok"]{background:#080b12}
+
+  /* ---- codex · 🧵 무늬직조소 ---- */
+  #app[data-office-theme="codex"]{
+    --codex-ink:#302f3c;
+    --codex-muted:#635c59;
+    --codex-stock:#fffaf0;
+    --codex-rule:#c6b9a4;
+    --codex-red:#993645;
+  }
+  #app[data-office-theme="codex"] #stage{
+    background-color:#ece3d1;
+    background-image:repeating-linear-gradient(0deg,transparent 0 3px,#8577550c 3px 4px),repeating-linear-gradient(90deg,transparent 0 3px,#fffaf135 3px 4px);
+  }
+  #app[data-office-theme="codex"] .codex-room{
+    position:absolute;left:0;top:0;width:1034px;height:848px;overflow:hidden;isolation:isolate;
+    color:var(--codex-ink);
+    font:400 14px/1.4 Pretendard,"Apple SD Gothic Neo","Malgun Gothic",-apple-system,sans-serif;
+    font-variant-numeric:tabular-nums;text-align:left;letter-spacing:normal;
+  }
+  #app[data-office-theme="codex"] .codex-room *,
+  #app[data-office-theme="codex"] .codex-room *::before,
+  #app[data-office-theme="codex"] .codex-room *::after{box-sizing:border-box}
+  #app[data-office-theme="codex"] .codex-room :is(h1,h2,h3,p){margin:0;color:inherit;font-family:inherit}
+  #app[data-office-theme="codex"] .codex-room h2{font-size:19px;font-weight:800;letter-spacing:-.055em;line-height:26px}
+  #app[data-office-theme="codex"] .codex-brief{
+    position:absolute;left:22px;top:18px;width:990px;height:208px;
+    display:grid;grid-template-columns:minmax(0,1fr) 330px;
+    overflow:hidden;background:var(--codex-stock);border:1px solid #756b62;box-shadow:0 3px 0 #68573c22;
+  }
+  #app[data-office-theme="codex"] .codex-order{
+    display:grid;grid-template-rows:25px minmax(0,1fr) 34px;gap:7px;min-width:0;padding:15px 22px 12px;
+  }
+  #app[data-office-theme="codex"] .codex-dateline{display:flex;align-items:center;gap:12px;min-width:0}
+  #app[data-office-theme="codex"] .codex-tab{
+    flex:none;padding:3px 9px 4px;background:var(--codex-red);color:#fff9e9;font-size:12px;font-weight:750;
+  }
+  #app[data-office-theme="codex"] .codex-project{
+    min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--codex-muted);font-size:13px;font-weight:650;
+  }
+  #app[data-office-theme="codex"] .codex-dateline time{flex:none;margin-left:auto;font-size:14px;font-weight:750;letter-spacing:.055em}
+  #app[data-office-theme="codex"] .codex-order h1{
+    align-self:center;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+    font-size:35px;font-weight:850;line-height:1.18;letter-spacing:-.065em;word-break:keep-all;overflow-wrap:anywhere;
+  }
+  #app[data-office-theme="codex"] .codex-orderfoot{
+    display:flex;align-items:center;gap:14px;border-top:1px solid var(--codex-rule);padding-top:9px;font-size:12px;
+  }
+  #app[data-office-theme="codex"] .codex-elapsed{display:flex;align-items:baseline;gap:8px;white-space:nowrap;color:var(--codex-muted)}
+  #app[data-office-theme="codex"] .codex-elapsed b{color:var(--codex-ink);font-size:16px}
+  #app[data-office-theme="codex"] .codex-globaltrack{
+    display:block;flex:1;height:6px;background:repeating-linear-gradient(90deg,#ddd3bd 0 3px,transparent 3px 5px);overflow:hidden;
+  }
+  #app[data-office-theme="codex"] .codex-room [data-meter]{display:block;width:var(--p,0%);max-width:100%;height:100%;background:var(--codex-red)}
+  #app[data-office-theme="codex"] .codex-orderfoot strong{flex:none;font-weight:800}
+  #app[data-office-theme="codex"] .codex-machine{
+    display:grid;grid-template-rows:minmax(0,1fr) 39px;min-width:0;border-left:1px solid #756b62;
+    background-color:#e9bd70;background-image:repeating-linear-gradient(0deg,transparent 0 5px,#986b3720 5px 6px);
+  }
+  #app[data-office-theme="codex"] .codex-loom{display:block;width:100%;height:100%}
+  #app[data-office-theme="codex"] .codex-conductor{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 16px;border-top:1px solid #9d783e;background:#f4d498;color:#3c3033;
+  }
+  #app[data-office-theme="codex"] .codex-conductor strong{font-size:17px;letter-spacing:-.045em}
+  #app[data-office-theme="codex"] .codex-conductor small{font-size:11px;font-weight:600;margin-left:4px}
+  #app[data-office-theme="codex"] .codex-conductor [data-slot="mcstate"]{font-size:12px;font-weight:800}
+  #app[data-office-theme="codex"] .codex-room[data-weaving] .codex-shuttle{animation:codex-throw 2.3s ease-in-out infinite}
+  #app[data-office-theme="codex"] .codex-room[data-weaving] .codex-reed{animation:codex-beat 1.15s ease-in-out infinite}
+  #app[data-office-theme="codex"] .codex-roster{position:absolute;left:22px;top:244px;width:990px;height:321px;display:grid;grid-template-rows:30px minmax(0,1fr);gap:10px}
+  #app[data-office-theme="codex"] .codex-rosterhead{display:flex;align-items:center;gap:15px}
+  #app[data-office-theme="codex"] .codex-stitch{flex:1;height:3px;border-top:1px dashed #9a8d77;border-bottom:1px solid #f7f1e4}
+  #app[data-office-theme="codex"] .codex-signal{display:inline-flex;align-items:center;gap:7px;color:#595450;font-size:11px;font-weight:800;letter-spacing:.08em}
+  #app[data-office-theme="codex"] .codex-signal::before{content:"";width:9px;height:9px;border:1.5px solid currentColor;border-radius:50%}
+  #app[data-office-theme="codex"] .codex-signal.on{color:#8e2d40}
+  #app[data-office-theme="codex"] .codex-signal.on::before{background:currentColor}
+  #app[data-office-theme="codex"] .codex-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;min-height:0}
+  #app[data-office-theme="codex"] .codex-card{
+    --codex-yarn:#993645;
+    min-width:0;min-height:0;overflow:hidden;display:grid;grid-template-rows:78px minmax(0,1fr) 40px 5px;
+    border:1px solid #b3a690;background:var(--codex-stock);box-shadow:0 2px 0 #796c501c;
+  }
+  #app[data-office-theme="codex"] .codex-card[data-agent="claude"]{--codex-yarn:#325675}
+  #app[data-office-theme="codex"] .codex-card[data-agent="gemini"]{--codex-yarn:#32634e}
+  #app[data-office-theme="codex"] .codex-card[data-agent="grok"]{--codex-yarn:#88591c}
+  #app[data-office-theme="codex"] .codex-swatch{position:relative;min-width:0;overflow:hidden}
+  #app[data-office-theme="codex"] .codex-swatch svg{display:block;width:100%;height:100%}
+  #app[data-office-theme="codex"] .codex-tag{
+    position:absolute;top:10px;left:11px;max-width:calc(100% - 22px);padding:2px 8px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px dashed #9e8d74;outline:2px solid #fff2d6;
+    background:#fff2d6;color:#3e373c;font-size:10px;font-weight:850;line-height:15px;letter-spacing:.12em;
+  }
+  #app[data-office-theme="codex"] .codex-copy{min-width:0;min-height:0;padding:13px 13px 5px}
+  #app[data-office-theme="codex"] .codex-byline{display:flex;align-items:center;justify-content:space-between;gap:5px}
+  #app[data-office-theme="codex"] .codex-byline h3{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:23px;font-weight:820;letter-spacing:-.065em;line-height:30px}
+  #app[data-office-theme="codex"] .codex-state{
+    display:inline-flex;flex:none;align-items:center;gap:5px;min-height:22px;padding:2px 7px;
+    background:#eee9df;color:#514c4c;border:1px solid #bdb4a6;font-size:11px;font-weight:800;line-height:16px;
+  }
+  #app[data-office-theme="codex"] .codex-state::before{content:"";display:block;width:7px;height:7px;border:1px solid currentColor;border-radius:50%}
+  #app[data-office-theme="codex"] .codex-card[data-state="running"] .codex-state{background:#343443;border-color:#343443;color:#fff7e5}
+  #app[data-office-theme="codex"] .codex-card[data-state="running"] .codex-state::before{
+    width:9px;height:5px;border:0;border-radius:50%;background:#ffce75;animation:codex-bobbin 1.15s ease-in-out infinite;
+  }
+  #app[data-office-theme="codex"] .codex-card[data-state="done"] .codex-state{background:#deedda;color:#29523f;border-color:#91ac90}
+  #app[data-office-theme="codex"] .codex-card[data-state="done"] .codex-state::before{width:8px;height:5px;border:0;border-left:2px solid;border-bottom:2px solid;border-radius:0;transform:rotate(-45deg)}
+  #app[data-office-theme="codex"] .codex-card[data-state="blocked"]{border-color:#ad5961}
+  #app[data-office-theme="codex"] .codex-card[data-state="blocked"] .codex-state{background:#f9deda;color:#822c3b;border-color:#c77b80}
+  #app[data-office-theme="codex"] .codex-card[data-state="blocked"] .codex-state::before{height:8px;width:6px;border:0;border-left:2px solid;border-right:2px solid;border-radius:0}
+  #app[data-office-theme="codex"] .codex-role{margin-top:2px;color:var(--codex-muted);font-size:12px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #app[data-office-theme="codex"] .codex-room .codex-task{
+    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin-top:10px;
+    font-size:14px;line-height:20px;letter-spacing:-.025em;word-break:keep-all;overflow-wrap:anywhere;
+  }
+  #app[data-office-theme="codex"] .codex-card[data-state="blocked"] .codex-task{color:#842e3c}
+  #app[data-office-theme="codex"] .codex-measures{
+    display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:7px;min-width:0;margin:0 13px;
+    border-top:1px dotted #b6aa95;color:var(--codex-muted);font-size:11px;
+  }
+  #app[data-office-theme="codex"] .codex-measures span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  #app[data-office-theme="codex"] .codex-measures span:last-child{text-align:right}
+  #app[data-office-theme="codex"] .codex-measures b{padding-left:3px;color:var(--codex-ink);font-size:13px}
+  #app[data-office-theme="codex"] .codex-measures [data-slot="chars"]:empty::after{content:"—";color:#766b61}
+  #app[data-office-theme="codex"] .codex-track{overflow:hidden;background:#e3d9c6}
+  #app[data-office-theme="codex"] .codex-track [data-meter]{background:var(--codex-yarn)}
+  #app[data-office-theme="codex"] .codex-lower{position:absolute;left:22px;top:584px;width:990px;height:246px;display:grid;grid-template-columns:610px 368px;gap:12px}
+  #app[data-office-theme="codex"] .codex-log{
+    min-width:0;overflow:hidden;padding:13px 16px;background:var(--codex-stock);border:1px solid var(--codex-rule);
+  }
+  #app[data-office-theme="codex"] .codex-loghead{display:flex;align-items:center;justify-content:space-between;height:32px;padding-bottom:6px;border-bottom:2px solid #5b5253}
+  #app[data-office-theme="codex"] .codex-loghead>span{font-size:12px;color:var(--codex-muted)}
+  #app[data-office-theme="codex"] .codex-loghead b{color:var(--codex-red);padding-left:5px}
+  #app[data-office-theme="codex"] .codex-feed{display:grid;grid-auto-rows:29px;align-content:start;min-width:0;height:180px;padding-top:4px;overflow:hidden}
+  #app[data-office-theme="codex"] .codex-feed:empty::before{content:"아직 작업 기록이 없습니다";align-self:center;color:var(--codex-muted);font-size:13px}
+  #app[data-office-theme="codex"] .codex-feed .feed-row{
+    display:grid;grid-template-columns:65px 45px minmax(0,1fr);align-items:center;gap:9px;min-width:0;margin:0;padding:0;
+    background:transparent;border:0;border-bottom:1px dotted #c8bca7;border-radius:0;color:var(--codex-ink);font-size:13px;line-height:19px;
+  }
+  #app[data-office-theme="codex"] .codex-feed .feed-row time{color:#625a55;font-size:12px;letter-spacing:.025em}
+  #app[data-office-theme="codex"] .codex-feed .feed-row b{min-width:0;color:#514559;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app[data-office-theme="codex"] .codex-feed .feed-row[data-kind="job"] b{color:#913346}
+  #app[data-office-theme="codex"] .codex-feed .feed-row[data-kind="reply"] b{color:#345b74}
+  #app[data-office-theme="codex"] .codex-feed .feed-row[data-kind="done"] b{color:#356044}
+  #app[data-office-theme="codex"] .codex-feed .feed-row span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app[data-office-theme="codex"] .codex-ticket{
+    min-width:0;overflow:hidden;padding:13px 15px 12px 20px;border:1px solid #ae956b;
+    background-color:#f2dbad;background-image:radial-gradient(ellipse at center,#827052 0 2px,transparent 2.5px);
+    background-size:8px 16px;background-position:3px 2px;background-repeat:repeat-y;
+    clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,0 100%);
+  }
+  #app[data-office-theme="codex"] .codex-ticket h2{height:32px;border-bottom:2px solid #6d5944}
+  #app[data-office-theme="codex"] .codex-ticket table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center;color:#463a38}
+  #app[data-office-theme="codex"] .codex-ticket th,
+  #app[data-office-theme="codex"] .codex-ticket td{padding:0 2px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;vertical-align:middle}
+  #app[data-office-theme="codex"] .codex-ticket thead th{height:31px;border-bottom:1px solid #ab9472;font-size:11px;font-weight:750}
+  #app[data-office-theme="codex"] .codex-ticket th:first-child{width:40px;text-align:left}
+  #app[data-office-theme="codex"] .codex-ticket thead th:last-child{width:26px}
+  #app[data-office-theme="codex"] .codex-ticket tbody tr{height:36px;border-bottom:1px dashed #bda782}
+  #app[data-office-theme="codex"] .codex-ticket tbody th{font-size:13px;font-weight:700}
+  #app[data-office-theme="codex"] .codex-ticket [data-count]{font-size:16px;font-weight:850}
+  #app[data-office-theme="codex"] .codex-ticket td:not([data-count])::before{
+    content:"";display:inline-block;width:15px;height:9px;border:1px solid #aa926d;vertical-align:middle;
+  }
+  #app[data-office-theme="codex"] .codex-ticket td[data-punched]::before{
+    background:#443c41;border-color:#443c41;box-shadow:inset 0 2px 0 #29242c,0 1px 0 #fff1d1;animation:codex-punch .24s ease-out;
+  }
+  #app[data-office-theme="codex"] .codex-ticket [data-weft="blocked"] td[data-punched]::before{background:#943a45;border-color:#83333c}
+  @keyframes codex-throw{
+    0%,12%,100%{transform:translateX(0)}
+    41%,62%{transform:translateX(116px)}
+    91%{transform:translateX(0)}
+  }
+  @keyframes codex-beat{
+    0%,60%,100%{transform:translateY(0)}
+    78%{transform:translateY(6px)}
+  }
+  @keyframes codex-bobbin{
+    0%,100%{transform:scaleX(.62)}
+    50%{transform:scaleX(1.12)}
+  }
+  @keyframes codex-punch{
+    from{transform:scaleY(.18)}
+    to{transform:scaleY(1)}
+  }
+  @media (prefers-reduced-motion:reduce){
+    #app[data-office-theme="codex"] .codex-room *,
+    #app[data-office-theme="codex"] .codex-room *::before,
+    #app[data-office-theme="codex"] .codex-room *::after{animation:none!important;transition:none!important}
+  }
+  /* ---- claude · 🗞️ 활판 협업일보 ---- */
+  #app[data-office-theme="claude"]{--cp-paper:#f3ecdc;--cp-sheet:#fbf7ec;--cp-ink:#1d1b18;--cp-mute:#5b554b;--cp-red:#c0321d;--cp-idle:#b9b0a0;--cp-serif:"Nanum Myeongjo","AppleMyungjo","Noto Serif KR","Batang",serif;--cp-mono:"D2Coding","Consolas","SF Mono",ui-monospace,monospace}
+  #app[data-office-theme="claude"] #panel{box-shadow:6px 6px 0 rgba(29,27,24,.9)}
+  #app[data-office-theme="claude"] .claude-root{position:absolute;left:0;top:0;width:1440px;height:848px;overflow:hidden;color:var(--cp-ink);font-family:Pretendard,"Apple SD Gothic Neo","Malgun Gothic",-apple-system,sans-serif;background:radial-gradient(rgba(29,27,24,.07) .8px,transparent 1.1px) 0 0/7px 7px,repeating-linear-gradient(97deg,rgba(120,96,60,.035) 0 2px,transparent 2px 9px),radial-gradient(120% 90% at 30% 20%,#f7f1e3 0%,#efe5cf 70%,#e6d9bd 100%)}
+  #app[data-office-theme="claude"] .claude-root *{box-sizing:border-box}
+  #app[data-office-theme="claude"] .claude-num{font-family:var(--cp-mono);font-variant-numeric:tabular-nums}
+  #app[data-office-theme="claude"] .claude-reg{position:absolute;width:16px;height:16px;fill:none;stroke:var(--cp-ink);stroke-width:1;opacity:.55}
+  #app[data-office-theme="claude"] .claude-reg-a{left:4px;top:2px}
+  #app[data-office-theme="claude"] .claude-reg-b{left:1014px;top:2px}
+  #app[data-office-theme="claude"] .claude-reg-c{left:4px;top:828px}
+  #app[data-office-theme="claude"] .claude-cbar{position:absolute;left:24px;top:838px;width:986px;height:6px;background:linear-gradient(90deg,#1f5fbf 0 16.6%,#c2410c 16.6% 33.3%,#0f7a54 33.3% 50%,#a12a72 50% 66.6%,#e8b21c 66.6% 83.3%,#1d1b18 83.3% 100%)}
+  #app[data-office-theme="claude"] .claude-mast{position:absolute;left:24px;top:16px;width:986px;height:132px;border-top:3px solid var(--cp-ink);border-bottom:1px solid var(--cp-ink)}
+  #app[data-office-theme="claude"] .claude-mast::after{content:"";position:absolute;left:0;right:0;bottom:-5px;border-bottom:1px solid var(--cp-ink)}
+  #app[data-office-theme="claude"] .claude-mast-top{position:absolute;left:0;top:4px;width:100%;height:22px;display:flex;align-items:center;gap:18px;font-size:11.5px;letter-spacing:.05em;color:var(--cp-mute);white-space:nowrap}
+  #app[data-office-theme="claude"] .claude-mast-top b{color:var(--cp-ink);font-weight:700}
+  #app[data-office-theme="claude"] .claude-kicker{font-weight:800;color:var(--cp-ink);letter-spacing:.1em}
+  #app[data-office-theme="claude"] .claude-proj{max-width:320px;overflow:hidden;text-overflow:ellipsis}
+  #app[data-office-theme="claude"] .claude-onair{margin-left:auto;display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 10px 0 8px;border:1.5px solid var(--cp-ink);background:var(--cp-sheet);color:var(--cp-ink);font-weight:800;font-size:11px;letter-spacing:.14em}
+  #app[data-office-theme="claude"] .claude-onair::before{content:"";width:8px;height:8px;border-radius:50%;background:#9b9486}
+  #app[data-office-theme="claude"] .claude-onair.on{background:var(--cp-red);border-color:var(--cp-red);color:#fff}
+  #app[data-office-theme="claude"] .claude-onair.on::before{background:#fff;animation:claude-blink 1s steps(2,start) infinite}
+  #app[data-office-theme="claude"] .claude-title{position:absolute;left:0;top:26px;width:100%;height:74px;margin:0;padding:0 184px;overflow:hidden;white-space:nowrap;text-align:center;font-family:var(--cp-serif);font-weight:900;font-size:60px;line-height:74px;letter-spacing:.14em;color:var(--cp-ink);text-shadow:1px 1px 0 rgba(31,95,191,.25),-1px 0 0 rgba(192,50,29,.25)}
+  #app[data-office-theme="claude"] .claude-root[data-phase="print"] .claude-title{animation:claude-misreg 2.6s steps(1,end) infinite}
+  #app[data-office-theme="claude"] .claude-ear{position:absolute;top:32px;width:168px;height:64px;padding:6px 10px;border:1.5px solid var(--cp-ink);background:var(--cp-sheet);display:flex;flex-direction:column;justify-content:center;gap:3px;overflow:hidden}
+  #app[data-office-theme="claude"] .claude-ear-l{left:0}
+  #app[data-office-theme="claude"] .claude-ear-r{right:0;text-align:right}
+  #app[data-office-theme="claude"] .claude-ear small{font-size:10.5px;font-weight:700;letter-spacing:.12em;color:var(--cp-mute)}
+  #app[data-office-theme="claude"] .claude-ear b{display:block;font-family:var(--cp-serif);font-weight:900;font-size:21px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app[data-office-theme="claude"] .claude-ear-r b{font-family:var(--cp-mono);font-size:26px;font-weight:800}
+  #app[data-office-theme="claude"] .claude-mast-bot{position:absolute;left:0;top:104px;width:100%;height:24px;display:flex;align-items:center;gap:16px;border-top:1px solid var(--cp-ink);font-size:12.5px}
+  #app[data-office-theme="claude"] .claude-edition{flex:1;min-width:0;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app[data-office-theme="claude"] .claude-root[data-phase="jam"] .claude-edition{color:var(--cp-red)}
+  #app[data-office-theme="claude"] .claude-root[data-phase="jam"] .claude-edition::before{content:"■ ";animation:claude-blink 1s steps(2,start) infinite}
+  #app[data-office-theme="claude"] .claude-colophon{color:var(--cp-mute);white-space:nowrap;font-size:11.5px;letter-spacing:.04em}
+  #app[data-office-theme="claude"] .claude-head{position:absolute;left:24px;top:160px;width:986px;height:92px;display:grid;grid-template-columns:104px 1fr;gap:18px;align-items:center}
+  #app[data-office-theme="claude"] .claude-head-tag{height:92px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--cp-red);color:#fff;font-family:var(--cp-serif);font-weight:900;font-size:22px;line-height:1.2;box-shadow:4px 4px 0 var(--cp-ink)}
+  #app[data-office-theme="claude"] .claude-topic{margin:0;min-width:0;font-family:var(--cp-serif);font-weight:900;font-size:30px;line-height:1.24;letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:keep-all}
+  #app[data-office-theme="claude"] .claude-cols{position:absolute;left:24px;top:268px;width:986px;height:360px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+  #app[data-office-theme="claude"] .claude-col{--cp-c:var(--cp-ink);position:relative;min-width:0;height:352px;display:flex;flex-direction:column;gap:8px;padding:0 14px 12px;background:var(--cp-sheet);border:1.5px solid var(--cp-ink);border-top:8px solid var(--cp-c);box-shadow:4px 4px 0 var(--cp-ink);overflow:hidden;transition:box-shadow .35s ease,transform .35s ease}
+  #app[data-office-theme="claude"] .claude-col[data-agent="codex"]{--cp-c:#1f5fbf}
+  #app[data-office-theme="claude"] .claude-col[data-agent="claude"]{--cp-c:#c2410c}
+  #app[data-office-theme="claude"] .claude-col[data-agent="gemini"]{--cp-c:#0f7a54}
+  #app[data-office-theme="claude"] .claude-col[data-agent="grok"]{--cp-c:#a12a72}
+  #app[data-office-theme="claude"] .claude-byline{flex:none;height:56px;padding-top:8px;border-bottom:1px solid var(--cp-ink);display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:26px 18px;column-gap:8px}
+  #app[data-office-theme="claude"] .claude-byline h2{margin:0;font-family:var(--cp-serif);font-weight:900;font-size:22px;line-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app[data-office-theme="claude"] .claude-byline em{font-style:normal;align-self:center;font-family:var(--cp-mono);font-weight:700;font-size:10px;letter-spacing:.14em;color:var(--cp-ink);border-bottom:2px solid var(--cp-c)}
+  #app[data-office-theme="claude"] .claude-byline p{grid-column:1/-1;margin:0;font-size:11.5px;line-height:18px;color:var(--cp-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app[data-office-theme="claude"] .claude-press{flex:none;height:92px}
+  #app[data-office-theme="claude"] .claude-svg{display:block;width:100%;height:92px;overflow:visible}
+  #app[data-office-theme="claude"] .claude-bed{fill:var(--cp-ink)}
+  #app[data-office-theme="claude"] .claude-roller{transform-box:fill-box;transform-origin:center}
+  #app[data-office-theme="claude"] .claude-roller circle{fill:var(--cp-c)}
+  #app[data-office-theme="claude"] .claude-roller path{fill:none;stroke:rgba(255,255,255,.6);stroke-width:3;stroke-linecap:round}
+  #app[data-office-theme="claude"] .claude-hub{fill:var(--cp-ink)}
+  #app[data-office-theme="claude"] .claude-sheet{transform-box:fill-box;transform-origin:left bottom;transition:transform .4s ease}
+  #app[data-office-theme="claude"] .claude-paper{fill:#fffdf6;stroke:var(--cp-ink);stroke-width:1.5}
+  #app[data-office-theme="claude"] .claude-ln{fill:var(--cp-ink);opacity:.16;transform-box:fill-box;transform-origin:left center}
+  #app[data-office-theme="claude"] .claude-jam{display:none;fill:none;stroke:var(--cp-red);stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
+  #app[data-office-theme="claude"] .claude-staterow{flex:none;height:32px;display:flex;align-items:center;gap:8px;min-width:0}
+  #app[data-office-theme="claude"] .claude-stateword{font-family:var(--cp-serif);font-weight:900;font-size:20px;line-height:1;white-space:nowrap}
+  #app[data-office-theme="claude"] .claude-stateline{padding:2px 5px;border:1px solid var(--cp-ink);font-family:var(--cp-mono);font-size:9.5px;font-weight:700;letter-spacing:.1em;white-space:nowrap}
+  #app[data-office-theme="claude"] .claude-clock{margin-left:auto;font-family:var(--cp-mono);font-weight:800;font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  #app[data-office-theme="claude"] .claude-task{flex:none;margin:0;height:57px;font-size:13px;line-height:19px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;word-break:keep-all}
+  #app[data-office-theme="claude"] .claude-foot{margin-top:auto;display:flex;align-items:center;gap:8px}
+  #app[data-office-theme="claude"] .claude-track{flex:1;height:10px;border:1px solid var(--cp-ink);background:#fffdf6;overflow:hidden}
+  #app[data-office-theme="claude"] .claude-bar{display:block;height:100%;width:0;background:var(--cp-c);transition:width .8s cubic-bezier(.2,.8,.2,1)}
+  #app[data-office-theme="claude"] .claude-chars{min-width:46px;text-align:right;font-family:var(--cp-mono);font-size:11px;color:var(--cp-mute);white-space:nowrap}
+  #app[data-office-theme="claude"] .claude-stamp{position:absolute;right:8px;top:70px;z-index:2;pointer-events:none}
+  #app[data-office-theme="claude"] .claude-stamp b{display:none;align-items:center;justify-content:center;font-family:var(--cp-serif);font-weight:900;color:var(--cp-red);mix-blend-mode:multiply}
+  #app[data-office-theme="claude"] .claude-stamp-done{width:76px;height:76px;border:4px double var(--cp-red);border-radius:50%;font-size:22px;letter-spacing:.06em;background:radial-gradient(circle,rgba(192,50,29,.08),transparent 70%);transform:rotate(-14deg);opacity:.9}
+  #app[data-office-theme="claude"] .claude-stamp-block{margin-top:18px;padding:4px 12px;border:3px solid var(--cp-red);font-size:22px;letter-spacing:.1em;background:rgba(255,253,246,.85);transform:rotate(8deg);opacity:.95}
+  #app[data-office-theme="claude"] .claude-col[data-state="idle"]{border-top-color:var(--cp-idle);border-style:solid dashed dashed;box-shadow:2px 2px 0 rgba(29,27,24,.4)}
+  #app[data-office-theme="claude"] .claude-col[data-state="idle"] .claude-svg{filter:grayscale(1);opacity:.45}
+  #app[data-office-theme="claude"] .claude-col[data-state="idle"] .claude-stateword{color:var(--cp-mute)}
+  #app[data-office-theme="claude"] .claude-col[data-state="idle"] .claude-bar{background:var(--cp-idle)}
+  #app[data-office-theme="claude"] .claude-col[data-state="idle"] .claude-task{color:var(--cp-mute)}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"]{box-shadow:6px 6px 0 var(--cp-c);transform:translate(-2px,-2px)}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"] .claude-roller{animation:claude-roll 1.4s linear infinite}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"] .claude-sheet{animation:claude-feed 2.8s ease-in-out infinite}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"] .claude-ln{fill:var(--cp-c);opacity:1;animation:claude-type 2.8s steps(12,end) var(--d,0s) infinite both}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"] .claude-stateword{color:var(--cp-c)}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"] .claude-stateline{background:var(--cp-c);border-color:var(--cp-c);color:#fff}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"] .claude-stateword::after{content:"▍";margin-left:2px;font-family:var(--cp-mono);font-size:16px;animation:claude-blink .9s steps(2,start) infinite}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"] .claude-bar{background:repeating-linear-gradient(90deg,rgba(255,255,255,.42) 0 4px,transparent 4px 10px) 0 0/20px 100% repeat-x,var(--cp-c);animation:claude-ink 1s linear infinite}
+  #app[data-office-theme="claude"] .claude-col[data-state="done"] .claude-ln{opacity:1;fill:var(--cp-ink)}
+  #app[data-office-theme="claude"] .claude-col[data-state="done"] .claude-bar{background:var(--cp-ink)}
+  #app[data-office-theme="claude"] .claude-col[data-state="done"] .claude-stateline{background:var(--cp-ink);color:#fff}
+  #app[data-office-theme="claude"] .claude-col[data-state="done"] .claude-stamp-done{display:flex;animation:claude-stamp .5s cubic-bezier(.2,1.6,.4,1) both}
+  #app[data-office-theme="claude"] .claude-col[data-state="blocked"]{border-color:var(--cp-red);border-top-color:var(--cp-red);box-shadow:4px 4px 0 var(--cp-red);background:repeating-linear-gradient(-45deg,rgba(192,50,29,.07) 0 8px,transparent 8px 16px),var(--cp-sheet);animation:claude-shake .5s ease-in-out 2}
+  #app[data-office-theme="claude"] .claude-col[data-state="blocked"] .claude-sheet{transform:rotate(-5deg)}
+  #app[data-office-theme="claude"] .claude-col[data-state="blocked"] .claude-ln{fill:var(--cp-red);opacity:.55}
+  #app[data-office-theme="claude"] .claude-col[data-state="blocked"] .claude-jam{display:block}
+  #app[data-office-theme="claude"] .claude-col[data-state="blocked"] .claude-stateword{color:var(--cp-red)}
+  #app[data-office-theme="claude"] .claude-col[data-state="blocked"] .claude-stateline{background:var(--cp-red);border-color:var(--cp-red);color:#fff}
+  #app[data-office-theme="claude"] .claude-col[data-state="blocked"] .claude-bar{background:var(--cp-red)}
+  #app[data-office-theme="claude"] .claude-col[data-state="blocked"] .claude-stamp-block{display:flex;animation:claude-stamp .45s cubic-bezier(.2,1.6,.4,1) both,claude-warn 1.6s ease-in-out .5s infinite}
+  #app[data-office-theme="claude"] .claude-proof,#app[data-office-theme="claude"] .claude-tally{position:absolute;top:644px;height:188px;padding:8px 14px;background:var(--cp-sheet);border:1.5px solid var(--cp-ink);box-shadow:4px 4px 0 var(--cp-ink);overflow:hidden}
+  #app[data-office-theme="claude"] .claude-proof{left:24px;width:640px}
+  #app[data-office-theme="claude"] .claude-tally{left:680px;width:330px}
+  #app[data-office-theme="claude"] .claude-boxhead{margin:0 0 4px;height:26px;display:flex;align-items:baseline;gap:10px;border-bottom:2px solid var(--cp-ink);font-family:var(--cp-serif);font-weight:900;font-size:17px;white-space:nowrap;overflow:hidden}
+  #app[data-office-theme="claude"] .claude-boxhead small{margin-left:auto;font-family:Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-weight:700;font-size:11.5px;color:var(--cp-mute);letter-spacing:.04em}
+  #app[data-office-theme="claude"] .claude-feed{height:132px;overflow:hidden}
+  #app[data-office-theme="claude"] .claude-feed:empty::before{content:"아직 들어온 교정쇄가 없습니다 — 다음 지시를 기다리는 중";display:block;padding-top:50px;text-align:center;font-size:13px;color:var(--cp-mute)}
+  #app[data-office-theme="claude"] .feed-row{display:grid;grid-template-columns:62px 46px minmax(0,1fr);gap:8px;align-items:center;height:22px;border-bottom:1px dotted rgba(29,27,24,.3);font-size:12.5px}
+  #app[data-office-theme="claude"] .feed-row time{font-family:var(--cp-mono);font-size:11px;color:var(--cp-mute);font-variant-numeric:tabular-nums}
+  #app[data-office-theme="claude"] .feed-row b{display:block;padding:1px 0;border:1px solid currentColor;text-align:center;font-size:10.5px;font-weight:800;line-height:14px;color:var(--cp-mute);white-space:nowrap;overflow:hidden}
+  #app[data-office-theme="claude"] .feed-row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app[data-office-theme="claude"] .feed-row[data-kind="job"] b{color:#1f5fbf}
+  #app[data-office-theme="claude"] .feed-row[data-kind="reply"] b{color:#0f7a54}
+  #app[data-office-theme="claude"] .feed-row[data-kind="inbox"] b{color:#5b3f9a}
+  #app[data-office-theme="claude"] .feed-row[data-kind="done"] b{background:var(--cp-ink);border-color:var(--cp-ink);color:#fff}
+  #app[data-office-theme="claude"] .feed-row[data-kind="system"] b{border-style:dashed}
+  #app[data-office-theme="claude"] .feed-row[data-kind="system"] span{color:var(--cp-mute)}
+  #app[data-office-theme="claude"] .claude-counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px}
+  #app[data-office-theme="claude"] .claude-cnt{height:66px;display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px solid var(--cp-ink);border-top-width:5px;background:#fffdf6}
+  #app[data-office-theme="claude"] .claude-cnt b{font-family:var(--cp-mono);font-size:28px;font-weight:800;line-height:34px;font-variant-numeric:tabular-nums}
+  #app[data-office-theme="claude"] .claude-cnt span{font-size:11px;font-weight:700;color:var(--cp-mute)}
+  #app[data-office-theme="claude"] .claude-cnt-run{border-top-color:#1f5fbf}
+  #app[data-office-theme="claude"] .claude-cnt-done{border-top-color:var(--cp-ink)}
+  #app[data-office-theme="claude"] .claude-cnt-idle{border-top-color:var(--cp-idle)}
+  #app[data-office-theme="claude"] .claude-cnt-block{border-top-color:var(--cp-red)}
+  #app[data-office-theme="claude"] .claude-root[data-blocked="1"] .claude-cnt-block{background:var(--cp-red);border-color:var(--cp-red)}
+  #app[data-office-theme="claude"] .claude-root[data-blocked="1"] .claude-cnt-block b,#app[data-office-theme="claude"] .claude-root[data-blocked="1"] .claude-cnt-block span{color:#fff}
+  #app[data-office-theme="claude"] .claude-gm-track{margin-top:10px;height:12px;border:1px solid var(--cp-ink);background:#fffdf6;overflow:hidden}
+  #app[data-office-theme="claude"] .claude-gm-bar{display:block;height:100%;width:0;background:repeating-linear-gradient(90deg,var(--cp-ink) 0 6px,transparent 6px 8px);transition:width .8s cubic-bezier(.2,.8,.2,1)}
+  #app[data-office-theme="claude"] .claude-memo{margin:8px 0 0;font-size:12.5px;color:var(--cp-mute);white-space:nowrap}
+  #app[data-office-theme="claude"] .claude-memo b{font-family:var(--cp-mono);font-size:15px;color:var(--cp-ink)}
+  @keyframes claude-roll{to{transform:rotate(360deg)}}
+  @keyframes claude-type{0%{transform:scaleX(0);opacity:1}45%,85%{transform:scaleX(1);opacity:1}100%{transform:scaleX(1);opacity:0}}
+  @keyframes claude-feed{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+  @keyframes claude-ink{from{background-position:0 0,0 0}to{background-position:20px 0,0 0}}
+  @keyframes claude-blink{0%{opacity:1}50%{opacity:0}100%{opacity:1}}
+  @keyframes claude-misreg{0%{text-shadow:2px 1px 0 rgba(31,95,191,.5),-2px -1px 0 rgba(192,50,29,.5)}33%{text-shadow:-1px 2px 0 rgba(31,95,191,.5),2px 0 0 rgba(192,50,29,.5)}66%{text-shadow:1px -1px 0 rgba(31,95,191,.5),-1px 1px 0 rgba(192,50,29,.5)}}
+  @keyframes claude-stamp{0%{opacity:0;transform:scale(2.2) rotate(-30deg)}100%{opacity:.9}}
+  @keyframes claude-warn{0%,100%{opacity:.95}50%{opacity:.55}}
+  @keyframes claude-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-3px) rotate(-.4deg)}40%{transform:translateX(3px)}60%{transform:translateX(-2px)}80%{transform:translateX(1px)}}
+  @media (prefers-reduced-motion: reduce){
+  #app[data-office-theme="claude"] .claude-root *,#app[data-office-theme="claude"] .claude-root *::before,#app[data-office-theme="claude"] .claude-root *::after{animation:none!important;transition:none!important}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"] .claude-ln{transform:none;opacity:1}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"]{transform:none}
+  }
+  /* ---- gemini · 🧭 황동 천문 공방 ---- */
+  #app[data-office-theme="gemini"] {
+    --ga-paper: #F5EFE3;
+    --ga-paper-deep: #EAE0CC;
+    --ga-card: #FCF8F0;
+    --ga-well: #F2EADB;
+    --ga-ink: #1D1712;
+    --ga-ink-2: #57493B;
+    --ga-ink-3: #766552;
+    --ga-line: #D4C5AA;
+    --ga-brass: #A6762A;
+    --ga-brass-hi: #CC9A45;
+    --ga-vermilion: #B33222;
+    --ga-jade: #1A634D;
+    --ga-amber: #9E6210;
+    --ga-codex: #1A4A73;
+    --ga-claude: #A63D1F;
+    --ga-gemini: #176351;
+    --ga-grok: #612C63;
+    --ga-shadow: 0 10px 26px rgba(56, 39, 18, 0.08), 0 1px 2px rgba(56, 39, 18, 0.06);
+    background: var(--ga-paper);
+    color: var(--ga-ink);
+    font-family: Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", -apple-system, sans-serif;
+  }
+
+  #app[data-office-theme="gemini"] #stage {
+    background:
+      radial-gradient(circle at 36% 47%, rgba(218, 173, 96, 0.18) 0%, rgba(245, 239, 227, 0) 58%),
+      linear-gradient(135deg, #F8F3E8 0%, #EFE6D4 55%, #E8DCC4 100%);
+    overflow: hidden;
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root {
+    position: absolute;
+    inset: 0;
+    width: 1440px;
+    height: 848px;
+    color: var(--ga-ink);
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root *,
+  #app[data-office-theme="gemini"] .gemini-root *::before,
+  #app[data-office-theme="gemini"] .gemini-root *::after {
+    box-sizing: border-box;
+  }
+
+  #app[data-office-theme="gemini"] .ga-sunbeam {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      linear-gradient(118deg, rgba(255, 250, 235, 0.52) 0%, rgba(255, 248, 230, 0.14) 32%, rgba(255, 248, 230, 0) 62%),
+      radial-gradient(ellipse at 82% 16%, rgba(196, 152, 74, 0.12), transparent 52%);
+  }
+
+  #app[data-office-theme="gemini"] .ga-paper-grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.42;
+    background-image:
+      linear-gradient(to right, rgba(145, 118, 79, 0.1) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(145, 118, 79, 0.1) 1px, transparent 1px);
+    background-size: 44px 44px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-svg {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1034px;
+    height: 848px;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  #app[data-office-theme="gemini"] .ga-outer-rotor {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: gemini-spin 64s linear infinite;
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-onair="1"] .ga-outer-rotor {
+    animation-duration: 18s;
+  }
+
+  #app[data-office-theme="gemini"] .ga-conduit-base {
+    fill: none;
+    stroke: #C9B596;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+
+  #app[data-office-theme="gemini"] .ga-conduit-flow {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 2.8;
+    stroke-linecap: round;
+    transition: stroke 0.3s ease;
+  }
+
+  #app[data-office-theme="gemini"] .ga-pin {
+    fill: #FBF7EE;
+    stroke: #A6762A;
+    stroke-width: 1.8;
+  }
+
+  #app[data-office-theme="gemini"] .ga-conduit-codex[data-agent-state="running"] .ga-conduit-flow { stroke: var(--ga-codex); stroke-dasharray: 10 10; animation: gemini-flow 1.1s linear infinite; }
+  #app[data-office-theme="gemini"] .ga-conduit-claude[data-agent-state="running"] .ga-conduit-flow { stroke: var(--ga-claude); stroke-dasharray: 10 10; animation: gemini-flow 1.1s linear infinite; }
+  #app[data-office-theme="gemini"] .ga-conduit-gemini[data-agent-state="running"] .ga-conduit-flow { stroke: var(--ga-gemini); stroke-dasharray: 10 10; animation: gemini-flow 1.1s linear infinite; }
+  #app[data-office-theme="gemini"] .ga-conduit-grok[data-agent-state="running"] .ga-conduit-flow { stroke: var(--ga-grok); stroke-dasharray: 10 10; animation: gemini-flow 1.1s linear infinite; }
+
+  #app[data-office-theme="gemini"] .ga-conduit[data-agent-state="done"] .ga-conduit-flow {
+    stroke: var(--ga-jade);
+    stroke-width: 2.4;
+    stroke-dasharray: none;
+  }
+
+  #app[data-office-theme="gemini"] .ga-conduit[data-agent-state="blocked"] .ga-conduit-flow {
+    stroke: var(--ga-vermilion);
+    stroke-width: 2.6;
+    stroke-dasharray: 5 5;
+    animation: gemini-alert 0.9s ease-in-out infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-conduit[data-agent-state="running"] .ga-pin {
+    fill: var(--ga-brass-hi);
+  }
+
+  #app[data-office-theme="gemini"] .ga-conduit[data-agent-state="done"] .ga-pin {
+    fill: var(--ga-jade);
+    stroke: var(--ga-jade);
+  }
+
+  #app[data-office-theme="gemini"] .ga-conduit[data-agent-state="blocked"] .ga-pin {
+    fill: var(--ga-vermilion);
+    stroke: var(--ga-vermilion);
+  }
+
+  /* Header Ribbon: x 24..1010, y 18..106 (986x88) */
+  #app[data-office-theme="gemini"] .ga-header {
+    position: absolute;
+    left: 24px;
+    top: 18px;
+    width: 986px;
+    height: 88px;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 20px 18px 20px;
+    background: var(--ga-card);
+    border: 1px solid var(--ga-line);
+    border-top: 2px solid var(--ga-brass);
+    border-radius: 6px;
+    box-shadow: var(--ga-shadow);
+    overflow: hidden;
+  }
+
+  #app[data-office-theme="gemini"] .ga-header-main {
+    width: 560px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  #app[data-office-theme="gemini"] .ga-folio-tag {
+    flex: none;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: var(--ga-brass);
+    padding: 2px 6px;
+    border: 1px solid rgba(166, 118, 42, 0.45);
+    border-radius: 3px;
+    background: rgba(204, 154, 69, 0.1);
+  }
+
+  #app[data-office-theme="gemini"] .ga-project {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ga-ink-2);
+    letter-spacing: 0.02em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #app[data-office-theme="gemini"] .ga-wax-seal {
+    position: relative;
+    flex: none;
+    margin-left: 4px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.11em;
+    color: var(--ga-ink-2);
+    background: var(--ga-well);
+    border: 1px solid var(--ga-line);
+  }
+
+  #app[data-office-theme="gemini"] .ga-wax-seal.on {
+    color: #FFFBF4;
+    background: var(--ga-vermilion);
+    border-color: #8E2316;
+    box-shadow: 0 0 0 0 rgba(179, 50, 34, 0.45);
+    animation: gemini-ripple 1.8s ease-out infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-topic {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 800;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    color: var(--ga-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #app[data-office-theme="gemini"] .ga-telemetry {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    flex: none;
+    border-left: 1px solid var(--ga-line);
+    padding-left: 14px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-tel-cell {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 14px;
+    border-right: 1px solid rgba(212, 197, 170, 0.7);
+    min-width: 106px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-tel-cell:last-child {
+    border-right: none;
+    padding-right: 2px;
+    min-width: 142px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-tel-k {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ga-ink-3);
+    white-space: nowrap;
+  }
+
+  #app[data-office-theme="gemini"] .ga-tel-v {
+    margin-top: 2px;
+    font-size: 18px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: var(--ga-ink);
+    white-space: nowrap;
+  }
+
+  #app[data-office-theme="gemini"] .ga-pending {
+    font-style: normal;
+    display: inline-block;
+    margin-left: 3px;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 800;
+    color: #FFFBF4;
+    background: var(--ga-brass);
+    font-variant-numeric: tabular-nums;
+  }
+
+  #app[data-office-theme="gemini"] .ga-ruler {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 6px;
+    background:
+      repeating-linear-gradient(to right, rgba(166, 118, 42, 0.25) 0 1px, transparent 1px 16px),
+      var(--ga-paper-deep);
+  }
+
+  #app[data-office-theme="gemini"] .ga-ruler-fill {
+    height: 100%;
+    width: var(--p, 0%);
+    background: linear-gradient(90deg, var(--ga-brass) 0%, var(--ga-brass-hi) 60%, var(--ga-jade) 100%);
+    transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Center-Top 4-Count Tally Deck: x 388..646, y 132..206 (258x74) */
+  #app[data-office-theme="gemini"] .ga-tally {
+    position: absolute;
+    left: 388px;
+    top: 132px;
+    width: 258px;
+    height: 74px;
+    z-index: 4;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    background: var(--ga-card);
+    border: 1px solid var(--ga-line);
+    border-radius: 6px;
+    box-shadow: var(--ga-shadow);
+    overflow: hidden;
+  }
+
+  #app[data-office-theme="gemini"] .ga-tally-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    border-right: 1px solid rgba(212, 197, 170, 0.65);
+  }
+
+  #app[data-office-theme="gemini"] .ga-tally-item:last-child {
+    border-right: none;
+  }
+
+  #app[data-office-theme="gemini"] .ga-tally-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+
+  #app[data-office-theme="gemini"] .ga-tally-running .ga-tally-dot { background: var(--ga-amber); }
+  #app[data-office-theme="gemini"] .ga-tally-done .ga-tally-dot { background: var(--ga-jade); }
+  #app[data-office-theme="gemini"] .ga-tally-idle .ga-tally-dot { background: #A99B88; }
+  #app[data-office-theme="gemini"] .ga-tally-blocked .ga-tally-dot { background: var(--ga-vermilion); }
+
+  #app[data-office-theme="gemini"] .ga-tally-k {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ga-ink-2);
+  }
+
+  #app[data-office-theme="gemini"] .ga-tally-v {
+    font-size: 18px;
+    font-weight: 800;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--ga-ink);
+  }
+
+  /* Central MC Astrolabe Core: x 403..631, y 284..512 (228x228) */
+  #app[data-office-theme="gemini"] .ga-mc-core {
+    position: absolute;
+    left: 403px;
+    top: 284px;
+    width: 228px;
+    height: 228px;
+    z-index: 5;
+  }
+
+  #app[data-office-theme="gemini"] .ga-mc-bezel {
+    position: relative;
+    width: 228px;
+    height: 228px;
+    border-radius: 50%;
+    box-shadow:
+      0 16px 36px rgba(62, 42, 16, 0.16),
+      0 0 0 6px rgba(252, 248, 240, 0.72),
+      0 0 0 7px rgba(166, 118, 42, 0.35);
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-onair="1"] .ga-mc-bezel {
+    box-shadow:
+      0 16px 38px rgba(166, 118, 42, 0.28),
+      0 0 0 6px rgba(252, 248, 240, 0.85),
+      0 0 0 8px rgba(179, 50, 34, 0.35);
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-mc-state="blocked"] .ga-mc-bezel {
+    animation: gemini-alert 1.2s ease-in-out infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-mc-svg {
+    display: block;
+    width: 228px;
+    height: 228px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-mc-gear {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: gemini-spin-rev 42s linear infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-mc-hand-ring {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: gemini-spin 36s linear infinite;
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-onair="1"] .ga-mc-gear {
+    animation-duration: 12s;
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-onair="1"] .ga-mc-hand-ring {
+    animation-duration: 8s;
+  }
+
+  #app[data-office-theme="gemini"] .ga-mc-face {
+    position: absolute;
+    inset: 42px;
+    border-radius: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 3px;
+    pointer-events: none;
+  }
+
+  #app[data-office-theme="gemini"] .ga-mc-eyebrow {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    color: var(--ga-brass);
+  }
+
+  #app[data-office-theme="gemini"] .ga-mc-name {
+    font-size: 24px;
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    color: var(--ga-ink);
+    line-height: 1.1;
+  }
+
+  #app[data-office-theme="gemini"] .ga-mc-state {
+    margin-top: 4px;
+    padding: 3px 11px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--ga-ink-2);
+    background: var(--ga-well);
+    border: 1px solid var(--ga-line);
+    max-width: 126px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-mc-state="running"] .ga-mc-state {
+    color: #FFFBF4;
+    background: var(--ga-amber);
+    border-color: #7D4B09;
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-mc-state="done"] .ga-mc-state {
+    color: #FFFBF4;
+    background: var(--ga-jade);
+    border-color: #134C3A;
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-mc-state="blocked"] .ga-mc-state {
+    color: #FFFBF4;
+    background: var(--ga-vermilion);
+    border-color: #881F13;
+  }
+
+  /* Center-Bottom Telemetry Plaque: x 388..646, y 586..662 (258x76) */
+  #app[data-office-theme="gemini"] .ga-plaque {
+    position: absolute;
+    left: 388px;
+    top: 586px;
+    width: 258px;
+    height: 76px;
+    z-index: 4;
+    padding: 11px 14px;
+    background: var(--ga-card);
+    border: 1px solid var(--ga-line);
+    border-bottom: 2px solid var(--ga-brass);
+    border-radius: 6px;
+    box-shadow: var(--ga-shadow);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  #app[data-office-theme="gemini"] .ga-plaque-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  #app[data-office-theme="gemini"] .ga-plaque-k {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: var(--ga-brass);
+  }
+
+  #app[data-office-theme="gemini"] .ga-reeds {
+    display: flex;
+    align-items: flex-end;
+    gap: 5px;
+    height: 16px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-reed {
+    width: 6px;
+    height: 6px;
+    border-radius: 2px;
+    background: #C9B9A1;
+    transition: height 0.3s ease, background 0.3s ease;
+  }
+
+  #app[data-office-theme="gemini"] .ga-reed-codex[data-reed-state="running"] { background: var(--ga-codex); height: 15px; animation: gemini-pendulum 1.0s ease-in-out infinite; }
+  #app[data-office-theme="gemini"] .ga-reed-claude[data-reed-state="running"] { background: var(--ga-claude); height: 15px; animation: gemini-pendulum 1.2s ease-in-out infinite 0.15s; }
+  #app[data-office-theme="gemini"] .ga-reed-gemini[data-reed-state="running"] { background: var(--ga-gemini); height: 15px; animation: gemini-pendulum 1.1s ease-in-out infinite 0.3s; }
+  #app[data-office-theme="gemini"] .ga-reed-grok[data-reed-state="running"] { background: var(--ga-grok); height: 15px; animation: gemini-pendulum 1.3s ease-in-out infinite 0.45s; }
+
+  #app[data-office-theme="gemini"] .ga-reed[data-reed-state="done"] {
+    background: var(--ga-jade);
+    height: 12px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-reed[data-reed-state="blocked"] {
+    background: var(--ga-vermilion);
+    height: 16px;
+    animation: gemini-alert 0.85s ease-in-out infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-plaque-line {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ga-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* 4 Agent Archival Plates (344x254 each, exact non-overlapping coords) */
+  #app[data-office-theme="gemini"] .ga-card {
+    position: absolute;
+    width: 344px;
+    height: 254px;
+    z-index: 4;
+    padding: 14px 16px;
+    background: var(--ga-card);
+    border: 1px solid var(--ga-line);
+    border-radius: 6px;
+    box-shadow: var(--ga-shadow);
+    display: flex;
+    flex-direction: column;
+    transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
+    --ga-accent: var(--ga-brass);
+  }
+
+  #app[data-office-theme="gemini"] .ga-card-codex { left: 24px; top: 126px; --ga-accent: var(--ga-codex); }
+  #app[data-office-theme="gemini"] .ga-card-claude { left: 666px; top: 126px; --ga-accent: var(--ga-claude); }
+  #app[data-office-theme="gemini"] .ga-card-gemini { left: 24px; top: 416px; --ga-accent: var(--ga-gemini); }
+  #app[data-office-theme="gemini"] .ga-card-grok { left: 666px; top: 416px; --ga-accent: var(--ga-grok); }
+
+  #app[data-office-theme="gemini"] .ga-card::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    height: 3px;
+    border-radius: 6px 6px 0 0;
+    background: var(--ga-accent);
+    opacity: 0.45;
+    transition: opacity 0.25s ease;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="running"] {
+    border-color: var(--ga-accent);
+    box-shadow: 0 12px 28px rgba(56, 39, 18, 0.13), 0 0 0 1px rgba(166, 118, 42, 0.25);
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="running"]::before {
+    opacity: 1;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="done"] {
+    border-color: rgba(26, 99, 77, 0.55);
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="done"]::before {
+    background: var(--ga-jade);
+    opacity: 0.95;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="blocked"] {
+    border-color: var(--ga-vermilion);
+    box-shadow: 0 10px 26px rgba(179, 50, 34, 0.15);
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="blocked"]::before {
+    background: var(--ga-vermilion);
+    opacity: 1;
+  }
+
+  #app[data-office-theme="gemini"] .ga-rivet {
+    position: absolute;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #D5C2A1;
+    border: 1px solid #AE9468;
+  }
+
+  #app[data-office-theme="gemini"] .ga-r-tl { left: 6px; top: 8px; }
+  #app[data-office-theme="gemini"] .ga-r-tr { right: 6px; top: 8px; }
+  #app[data-office-theme="gemini"] .ga-r-bl { left: 6px; bottom: 6px; }
+  #app[data-office-theme="gemini"] .ga-r-br { right: 6px; bottom: 6px; }
+
+  #app[data-office-theme="gemini"] .ga-card-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 40px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-emblem {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ga-accent);
+    border-radius: 50%;
+    background: rgba(242, 234, 219, 0.85);
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="running"] .ga-emblem svg {
+    animation: gemini-spin 10s linear infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-id {
+    flex: 1;
+    min-width: 0;
+  }
+
+  #app[data-office-theme="gemini"] .ga-name-row {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  #app[data-office-theme="gemini"] .ga-name {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--ga-ink);
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+
+  #app[data-office-theme="gemini"] .ga-model {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    color: var(--ga-accent);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #app[data-office-theme="gemini"] .ga-role {
+    margin: 2px 0 0 0;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ga-ink-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #app[data-office-theme="gemini"] .ga-badge {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--ga-ink-2);
+    background: var(--ga-well);
+    border: 1px solid var(--ga-line);
+  }
+
+  #app[data-office-theme="gemini"] .ga-badge-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #A49581;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="running"] .ga-badge {
+    color: #FFFBF4;
+    background: var(--ga-accent);
+    border-color: transparent;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="running"] .ga-badge-dot {
+    background: #FFFBF4;
+    animation: gemini-alert 1s ease-in-out infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="done"] .ga-badge {
+    color: #FFFBF4;
+    background: var(--ga-jade);
+    border-color: transparent;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="done"] .ga-badge-dot {
+    background: #D9F7EA;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="blocked"] .ga-badge {
+    color: #FFFBF4;
+    background: var(--ga-vermilion);
+    border-color: transparent;
+    animation: gemini-alert 1s ease-in-out infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="blocked"] .ga-badge-dot {
+    background: #FFFBF4;
+  }
+
+  #app[data-office-theme="gemini"] .ga-subbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 8px;
+    height: 18px;
+    border-top: 1px dashed rgba(182, 158, 122, 0.55);
+    padding-top: 5px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-desk-no {
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: var(--ga-ink-3);
+  }
+
+  #app[data-office-theme="gemini"] .ga-stateline {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    color: var(--ga-ink-3);
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="running"] .ga-stateline { color: var(--ga-accent); }
+  #app[data-office-theme="gemini"] .ga-card[data-state="done"] .ga-stateline { color: var(--ga-jade); }
+  #app[data-office-theme="gemini"] .ga-card[data-state="blocked"] .ga-stateline { color: var(--ga-vermilion); }
+
+  #app[data-office-theme="gemini"] .ga-task-well {
+    margin-top: 8px;
+    height: 92px;
+    padding: 9px 11px;
+    background: var(--ga-well);
+    border: 1px solid rgba(204, 187, 158, 0.8);
+    border-left: 3px solid var(--ga-accent);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="done"] .ga-task-well { border-left-color: var(--ga-jade); }
+  #app[data-office-theme="gemini"] .ga-card[data-state="blocked"] .ga-task-well { border-left-color: var(--ga-vermilion); background: #FBF0ED; }
+
+  #app[data-office-theme="gemini"] .ga-task {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.48;
+    font-weight: 500;
+    color: var(--ga-ink);
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: keep-all;
+  }
+
+  #app[data-office-theme="gemini"] .ga-vernier {
+    margin-top: 10px;
+    height: 14px;
+    display: flex;
+    align-items: center;
+  }
+
+  #app[data-office-theme="gemini"] .ga-vernier-track {
+    position: relative;
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    overflow: hidden;
+    background:
+      repeating-linear-gradient(to right, rgba(130, 102, 62, 0.25) 0 1px, transparent 1px 12px),
+      #E6DBC7;
+    border: 1px solid rgba(186, 165, 132, 0.75);
+  }
+
+  #app[data-office-theme="gemini"] .ga-vernier-fill {
+    height: 100%;
+    width: var(--p, 0%);
+    border-radius: 999px;
+    background: var(--ga-accent);
+    transition: width 0.5s ease;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="running"] .ga-vernier-fill {
+    background-image: repeating-linear-gradient(
+      -55deg,
+      rgba(255, 251, 244, 0.32) 0 8px,
+      transparent 8px 16px
+    );
+    background-size: 28px 100%;
+    animation: gemini-shimmer 0.9s linear infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="done"] .ga-vernier-fill {
+    background: var(--ga-jade);
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="blocked"] .ga-vernier-fill {
+    background: var(--ga-vermilion);
+  }
+
+  #app[data-office-theme="gemini"] .ga-card-foot {
+    margin-top: 9px;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--ga-ink-2);
+  }
+
+  #app[data-office-theme="gemini"] .ga-foot-item strong {
+    margin-left: 4px;
+    font-size: 13px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: var(--ga-ink);
+  }
+
+  #app[data-office-theme="gemini"] .ga-chars:empty::after {
+    content: "—";
+    color: var(--ga-ink-3);
+  }
+
+  /* Bottom Chronicle Ledger: x 24..1010, y 686..830 (986x144) */
+  #app[data-office-theme="gemini"] .ga-chronicle {
+    position: absolute;
+    left: 24px;
+    top: 686px;
+    width: 986px;
+    height: 144px;
+    z-index: 4;
+    display: flex;
+    align-items: stretch;
+    background: var(--ga-card);
+    border: 1px solid var(--ga-line);
+    border-left: 4px solid var(--ga-brass);
+    border-radius: 6px;
+    box-shadow: var(--ga-shadow);
+    overflow: hidden;
+  }
+
+  #app[data-office-theme="gemini"] .ga-chronicle-head {
+    flex: none;
+    width: 112px;
+    padding: 14px 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 4px;
+    background: var(--ga-well);
+    border-right: 1px solid var(--ga-line);
+  }
+
+  #app[data-office-theme="gemini"] .ga-chronicle-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--ga-brass);
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-onair="1"] .ga-chronicle-dot {
+    background: var(--ga-vermilion);
+    animation: gemini-alert 1.2s ease-in-out infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-chronicle-title {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--ga-ink);
+  }
+
+  #app[data-office-theme="gemini"] .ga-chronicle-sub {
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: var(--ga-ink-3);
+  }
+
+  #app[data-office-theme="gemini"] .ga-feed {
+    flex: 1;
+    min-width: 0;
+    padding: 12px 16px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(3, 34px);
+    gap: 8px 16px;
+    overflow: hidden;
+  }
+
+  #app[data-office-theme="gemini"] .ga-feed .feed-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 10px;
+    background: var(--ga-well);
+    border: 1px solid rgba(208, 192, 165, 0.75);
+    border-radius: 4px;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  #app[data-office-theme="gemini"] .ga-feed .feed-row time {
+    flex: none;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--ga-ink-3);
+  }
+
+  #app[data-office-theme="gemini"] .ga-feed .feed-row b {
+    flex: none;
+    padding: 2px 7px;
+    border-radius: 3px;
+    font-size: 10.5px;
+    font-weight: 800;
+    color: #FFFBF4;
+    background: var(--ga-brass);
+  }
+
+  #app[data-office-theme="gemini"] .ga-feed .feed-row[data-kind="done"] b { background: var(--ga-jade); }
+  #app[data-office-theme="gemini"] .ga-feed .feed-row[data-kind="job"] b { background: var(--ga-vermilion); }
+  #app[data-office-theme="gemini"] .ga-feed .feed-row[data-kind="inbox"] b { background: var(--ga-codex); }
+  #app[data-office-theme="gemini"] .ga-feed .feed-row[data-kind="reply"] b { background: var(--ga-claude); }
+  #app[data-office-theme="gemini"] .ga-feed .feed-row[data-kind="agent"] b { background: var(--ga-grok); }
+
+  #app[data-office-theme="gemini"] .ga-feed .feed-row span {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ga-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Right Panel Harmonized as Espresso Leather & Brass Folio Ledger */
+  #app[data-office-theme="gemini"] #panel {
+    background: linear-gradient(180deg, #241D17 0%, #1C1611 100%);
+    border: 1px solid #6E5129;
+    box-shadow: -8px 12px 30px rgba(42, 29, 14, 0.22), inset 0 1px 0 rgba(212, 166, 86, 0.28);
+    color: #F5EFE3;
+  }
+
+  #app[data-office-theme="gemini"] #panel input,
+  #app[data-office-theme="gemini"] #panel textarea {
+    background: #17120E;
+    border-color: #5C4527;
+    color: #F8F3E8;
+  }
+
+  #app[data-office-theme="gemini"] #panel button {
+    border-color: #7A592C;
+  }
+
+  @keyframes gemini-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  @keyframes gemini-spin-rev {
+    from { transform: rotate(360deg); }
+    to { transform: rotate(0deg); }
+  }
+
+  @keyframes gemini-flow {
+    from { stroke-dashoffset: 40; }
+    to { stroke-dashoffset: 0; }
+  }
+
+  @keyframes gemini-ripple {
+    0% { box-shadow: 0 0 0 0 rgba(179, 50, 34, 0.45); }
+    70% { box-shadow: 0 0 0 9px rgba(179, 50, 34, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(179, 50, 34, 0); }
+  }
+
+  @keyframes gemini-shimmer {
+    from { background-position: 0 0; }
+    to { background-position: 28px 0; }
+  }
+
+  @keyframes gemini-alert {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.42; }
+  }
+
+  @keyframes gemini-pendulum {
+    0%, 100% { height: 7px; }
+    50% { height: 16px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #app[data-office-theme="gemini"] .ga-outer-rotor,
+    #app[data-office-theme="gemini"] .ga-mc-gear,
+    #app[data-office-theme="gemini"] .ga-mc-hand-ring,
+    #app[data-office-theme="gemini"] .ga-conduit-flow,
+    #app[data-office-theme="gemini"] .ga-wax-seal.on,
+    #app[data-office-theme="gemini"] .ga-mc-bezel,
+    #app[data-office-theme="gemini"] .ga-reed,
+    #app[data-office-theme="gemini"] .ga-card .ga-emblem svg,
+    #app[data-office-theme="gemini"] .ga-badge,
+    #app[data-office-theme="gemini"] .ga-badge-dot,
+    #app[data-office-theme="gemini"] .ga-vernier-fill,
+    #app[data-office-theme="gemini"] .ga-chronicle-dot {
+      animation: none !important;
+    }
+  }
+  /* ---- grok · 🌿 온실 교정지 ---- */
+  #app[data-office-theme="grok"]{
+    --gx-bg:#E4EDE3; --gx-paper:#FFF8EF; --gx-ink:#243028; --gx-green:#2F6F5E; --gx-pink:#D4537E;
+    --gx-line:#CDD9C9; --gx-idle:#8E9A8A; --gx-run:#E08A1E; --gx-done:#1F8A5A; --gx-block:#C4382D;
+    background:var(--gx-bg); color:var(--gx-ink);
+    font-family:Pretendard,"Apple SD Gothic Neo","Malgun Gothic",-apple-system,sans-serif;
+  }
+  #app[data-office-theme="grok"] #stage{
+    background:
+      radial-gradient(760px 420px at 16% -6%,rgba(255,255,255,.92),transparent 66%),
+      radial-gradient(520px 360px at 96% 4%,rgba(255,255,255,.55),transparent 70%),
+      linear-gradient(180deg,#EDF3EB 0%,#E4EDE3 54%,#DAE5D8 100%);
+  }
+  #app[data-office-theme="grok"] .gx-room{position:absolute;left:0;top:0;width:1034px;height:848px;
+    overflow:hidden;isolation:isolate;font-size:13px;line-height:1.45;color:var(--gx-ink);
+    font-variant-numeric:tabular-nums;text-align:left;letter-spacing:normal}
+  #app[data-office-theme="grok"] .gx-room *,
+  #app[data-office-theme="grok"] .gx-room *::before,
+  #app[data-office-theme="grok"] .gx-room *::after{box-sizing:border-box}
+  #app[data-office-theme="grok"] .gx-room :is(h1,p){margin:0}
+
+  /* ---- 유리 온실: 창살 + 아침 광선 + 잎 그림자 ---- */
+  #app[data-office-theme="grok"] .gx-glass{position:absolute;inset:0;pointer-events:none;z-index:0}
+  #app[data-office-theme="grok"] .gx-mullion{position:absolute;inset:-40px;
+    background-image:
+      repeating-linear-gradient(106deg,rgba(90,116,90,.16) 0 2px,transparent 2px 132px),
+      repeating-linear-gradient(16deg,rgba(90,116,90,.10) 0 2px,transparent 2px 168px);
+    -webkit-mask-image:radial-gradient(120% 90% at 50% 0%,#000 30%,rgba(0,0,0,.25) 78%,transparent 100%);
+    mask-image:radial-gradient(120% 90% at 50% 0%,#000 30%,rgba(0,0,0,.25) 78%,transparent 100%)}
+  #app[data-office-theme="grok"] .gx-beam{position:absolute;left:-14%;top:-40%;width:64%;height:150%;
+    background:linear-gradient(104deg,rgba(255,255,255,.62),rgba(255,255,255,.12) 46%,transparent 72%);
+    transform:rotate(6deg);filter:blur(1px);opacity:.8;
+    animation:gx-beam 18s ease-in-out infinite}
+  #app[data-office-theme="grok"] .gx-leafshade{position:absolute;right:-6%;top:-8%;width:430px;height:330px;opacity:.5;
+    background:
+      radial-gradient(60px 26px at 30% 40%,rgba(47,111,94,.16),transparent 70%),
+      radial-gradient(48px 22px at 62% 26%,rgba(47,111,94,.13),transparent 70%),
+      radial-gradient(70px 30px at 54% 62%,rgba(47,111,94,.12),transparent 72%),
+      radial-gradient(40px 18px at 80% 52%,rgba(47,111,94,.10),transparent 70%);
+    filter:blur(2px);animation:gx-leaves 9s ease-in-out infinite}
+  #app[data-office-theme="grok"] .gx-vine{position:absolute;left:-30px;bottom:-40px;width:240px;height:300px;opacity:.35;
+    background:radial-gradient(40px 26px at 40% 80%,rgba(47,111,94,.4),transparent 70%),
+               radial-gradient(34px 22px at 66% 58%,rgba(47,111,94,.32),transparent 70%);filter:blur(3px)}
+
+  /* ---- 상단: 교정 안건 용지 ---- */
+  #app[data-office-theme="grok"] .gx-brief{position:absolute;left:24px;top:16px;width:612px;height:170px;
+    padding:16px 20px 14px;border-radius:14px;background:var(--gx-paper);
+    border:1px solid #E3DCCE;box-shadow:0 10px 24px rgba(54,74,56,.10),0 1px 0 #fff inset;
+    background-image:none}
+  #app[data-office-theme="grok"] .gx-brief-top{display:flex;align-items:center;gap:10px;height:22px}
+  #app[data-office-theme="grok"] .gx-tab{font-size:10.5px;font-weight:800;letter-spacing:.6px;color:#fff;
+    background:var(--gx-pink);padding:3px 9px;border-radius:6px;transform:rotate(-1.2deg)}
+  #app[data-office-theme="grok"] .gx-brief-top b{font-size:11.5px;font-weight:700;color:var(--gx-green);
+    max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #app[data-office-theme="grok"] .gx-brief-top time{margin-left:auto;font-size:11px;color:#7C8B7B;letter-spacing:.4px}
+  #app[data-office-theme="grok"] .gx-brief h1{margin-top:10px;font-size:22px;line-height:1.34;font-weight:800;
+    letter-spacing:-.02em;color:var(--gx-ink);max-height:58px;overflow:hidden;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  #app[data-office-theme="grok"] .gx-brief-foot{display:flex;align-items:center;gap:12px;margin-top:14px;
+    font-size:11px;color:#66755F}
+  #app[data-office-theme="grok"] .gx-brief-foot b{color:var(--gx-ink);font-weight:800}
+  #app[data-office-theme="grok"] .gx-el{white-space:nowrap}
+  #app[data-office-theme="grok"] .gx-rule{flex:1 1 auto;height:4px;border-radius:999px;background:#E6E0D2;overflow:hidden}
+  #app[data-office-theme="grok"] .gx-rule i{display:block;height:100%;width:0;border-radius:999px;
+    background:linear-gradient(90deg,#7FB79E,#2F6F5E);transition:width .5s ease}
+  #app[data-office-theme="grok"] .gx-brief-foot strong{font-size:11px;color:var(--gx-green);white-space:nowrap}
+
+  /* ---- 상단 우측: 유리 선반 위의 뭉치 ---- */
+  #app[data-office-theme="grok"] .gx-shelf{position:absolute;left:664px;top:16px;width:346px;height:170px}
+  #app[data-office-theme="grok"] .gx-shelf-glass{position:absolute;left:0;right:0;bottom:34px;height:10px;border-radius:4px;
+    background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(206,224,208,.9));
+    border:1px solid rgba(47,111,94,.28);box-shadow:0 8px 18px rgba(54,74,56,.14),inset 0 1px 0 #fff}
+  #app[data-office-theme="grok"] .gx-shelf-glass::before,
+  #app[data-office-theme="grok"] .gx-shelf-glass::after{content:"";position:absolute;top:8px;width:2px;height:34px;
+    background:linear-gradient(180deg,rgba(47,111,94,.4),transparent)}
+  #app[data-office-theme="grok"] .gx-shelf-glass::before{left:26px}
+  #app[data-office-theme="grok"] .gx-shelf-glass::after{right:26px}
+  #app[data-office-theme="grok"] .gx-papers{position:absolute;left:96px;bottom:42px;width:150px;height:16px;border-radius:3px;
+    background:linear-gradient(180deg,#FFFDF7,#F1EADC);border:1px solid #E0D8C7;
+    box-shadow:0 2px 0 #EFE8DA,0 4px 0 #F6F1E6,0 6px 0 #E7DFCE,0 8px 10px rgba(54,74,56,.12)}
+  #app[data-office-theme="grok"] .gx-mc{position:absolute;left:118px;bottom:56px;width:106px;height:88px;
+    display:grid;place-items:end center;animation:gx-bob 4s ease-in-out infinite}
+  #app[data-office-theme="grok"] .gx-mc svg{width:96px;height:96px;display:block;
+    filter:drop-shadow(0 6px 8px rgba(54,74,56,.22))}
+  #app[data-office-theme="grok"] .gx-mc svg .sil{fill:#5E6E55;stroke:#F3F7F0;stroke-width:2;stroke-linejoin:round}
+  #app[data-office-theme="grok"] .gx-mc svg .sil-line{fill:none;stroke:#F3F7F0;stroke-width:3.2;stroke-linecap:round}
+  #app[data-office-theme="grok"] .gx-mc svg .accent{fill:#D4537E}
+  #app[data-office-theme="grok"] .gx-mc-id{position:absolute;left:0;bottom:6px;display:flex;align-items:center;gap:6px;
+    font-size:11px;color:#5F6F5E}
+  #app[data-office-theme="grok"] .gx-mc-id b{font-weight:800;color:var(--gx-ink)}
+  #app[data-office-theme="grok"] .gx-mc-id span{font-size:10px;font-weight:700;color:var(--gx-green);
+    background:rgba(47,111,94,.1);border:1px solid rgba(47,111,94,.24);padding:1px 7px;border-radius:999px}
+  #app[data-office-theme="grok"] .gx-shelf[data-state="running"] .gx-mc-id span{color:#9A5E0C;
+    background:rgba(224,138,30,.12);border-color:rgba(224,138,30,.34)}
+  #app[data-office-theme="grok"] .gx-pencil{position:absolute;right:58px;bottom:44px;width:74px;height:5px;border-radius:3px;
+    background:linear-gradient(90deg,#E7B84B 0 78%,#3A3A34 78% 88%,#F7D9A0 88%);transform:rotate(-24deg);
+    transform-origin:left center;box-shadow:0 2px 4px rgba(54,74,56,.2);opacity:.9}
+  #app[data-office-theme="grok"] .gx-shelf[data-state="running"] .gx-pencil{animation:gx-write 1.1s ease-in-out infinite}
+  #app[data-office-theme="grok"] .gx-lamp{position:absolute;right:6px;top:6px;font-size:9.5px;font-weight:800;letter-spacing:1.4px;
+    color:#7C8B7B;background:rgba(255,255,255,.72);border:1px solid #D8E2D6;padding:3px 8px;border-radius:999px}
+  #app[data-office-theme="grok"] .gx-lamp.on{color:#fff;background:var(--gx-pink);border-color:var(--gx-pink);
+    box-shadow:0 0 0 4px rgba(212,83,126,.14)}
+
+  /* ---- 교정 현황 4칸 ---- */
+  #app[data-office-theme="grok"] .gx-counts{position:absolute;left:24px;top:198px;width:986px;height:44px;
+    display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  #app[data-office-theme="grok"] .gx-count{display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:11px;
+    background:rgba(255,255,255,.72);border:1px solid #DCE6D9;color:#63745F}
+  #app[data-office-theme="grok"] .gx-count b{font-size:17px;font-weight:800;color:var(--gx-ink);letter-spacing:-.02em}
+  #app[data-office-theme="grok"] .gx-count span{font-size:11px;font-weight:700}
+  #app[data-office-theme="grok"] .gx-count[data-k="running"] b{color:var(--gx-run)}
+  #app[data-office-theme="grok"] .gx-count[data-k="done"] b{color:var(--gx-done)}
+  #app[data-office-theme="grok"] .gx-count[data-k="blocked"] b{color:var(--gx-block)}
+
+  /* ---- 교정자 카드 4장 ---- */
+  #app[data-office-theme="grok"] .gx-cards{position:absolute;left:24px;top:250px;width:986px;height:172px;
+    display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  #app[data-office-theme="grok"] .gx-card{position:relative;display:flex;flex-direction:column;padding:20px 14px 12px;
+    border-radius:14px;background:var(--gx-paper);border:1px solid #E3DCCE;
+    box-shadow:0 12px 24px rgba(54,74,56,.09),inset 0 1px 0 #fff;
+    transition:box-shadow .3s ease,border-color .3s ease,transform .3s ease;
+    animation:gx-breathe 4s ease-in-out infinite}
+  #app[data-office-theme="grok"] .gx-badge{position:absolute;left:14px;top:-9px;font-size:11px;font-weight:800;letter-spacing:.2px;
+    color:#fff;background:var(--gx-pink);padding:2px 10px;border-radius:6px;transform:rotate(-1.5deg);
+    box-shadow:0 4px 8px rgba(212,83,126,.28)}
+  #app[data-office-theme="grok"] .gx-head{display:flex;align-items:baseline;gap:6px;padding-bottom:8px;
+    border-bottom:1px solid #EFE7D9}
+  #app[data-office-theme="grok"] .gx-head b{font-size:15px;font-weight:800;letter-spacing:-.01em}
+  #app[data-office-theme="grok"] .gx-head em{font-style:normal;font-size:9.5px;font-weight:800;letter-spacing:1px;color:#A7B3A2}
+  #app[data-office-theme="grok"] .gx-st{margin-left:auto;font-size:10.5px;font-weight:800;color:var(--gx-idle)}
+  #app[data-office-theme="grok"] .gx-task{margin-top:10px;font-size:11.6px;line-height:1.55;color:#3B4A3D;flex:0 1 auto;
+    overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+  #app[data-office-theme="grok"] .gx-foot{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:10px;font-size:10.5px;color:#7E8C79}
+  #app[data-office-theme="grok"] .gx-foot span:last-child{margin-left:auto;color:var(--gx-green);font-weight:700}
+  #app[data-office-theme="grok"] .gx-ink{position:relative;display:block;margin-top:8px;height:3px;border-radius:999px;
+    background:#E6E0D2;overflow:hidden}
+  #app[data-office-theme="grok"] .gx-ink::after{content:"";position:absolute;left:0;top:0;bottom:0;width:100%;
+    background:linear-gradient(90deg,transparent,rgba(47,111,94,.55),transparent);opacity:0}
+  #app[data-office-theme="grok"] .gx-card[data-state="running"] .gx-ink{background:linear-gradient(90deg,#F6D9A6,#E08A1E)}
+  #app[data-office-theme="grok"] .gx-card[data-state="running"]{border-color:rgba(224,138,30,.45);
+    box-shadow:0 16px 30px rgba(224,138,30,.16),inset 0 1px 0 #fff;animation:none}
+  #app[data-office-theme="grok"] .gx-card[data-state="running"] .gx-st{color:var(--gx-run)}
+  #app[data-office-theme="grok"] .gx-card[data-state="running"] .gx-ink::after{opacity:1;animation:gx-sweep 1.6s linear infinite}
+  #app[data-office-theme="grok"] .gx-card[data-state="done"] .gx-st{color:var(--gx-done)}
+  #app[data-office-theme="grok"] .gx-card[data-state="done"] .gx-ink{background:linear-gradient(90deg,#7FB79E,#1F8A5A)}
+  #app[data-office-theme="grok"] .gx-card[data-state="done"] .gx-stamp{animation:gx-stamp .25s cubic-bezier(.2,1.7,.5,1) both}
+  #app[data-office-theme="grok"] .gx-card[data-state="blocked"]{border-color:rgba(196,56,45,.42);background:#FFF6F4}
+  #app[data-office-theme="grok"] .gx-card[data-state="blocked"] .gx-st{color:var(--gx-block)}
+  #app[data-office-theme="grok"] .gx-card[data-state="blocked"] .gx-task{color:#8C3A31}
+  #app[data-office-theme="grok"] .gx-card[data-state="blocked"] .gx-ink{background:repeating-linear-gradient(90deg,#E8B7B1 0 6px,transparent 6px 10px)}
+  #app[data-office-theme="grok"] .gx-stamp{position:absolute;right:12px;bottom:26px;width:34px;height:34px;border-radius:50%;
+    display:grid;place-items:center;font-size:17px;font-weight:900;font-style:normal;color:var(--gx-done);
+    border:2.5px solid var(--gx-done);opacity:0;transform:rotate(-14deg) scale(1.8);pointer-events:none}
+  #app[data-office-theme="grok"] .gx-card[data-state="done"] .gx-stamp{opacity:.92;transform:rotate(-14deg) scale(1)}
+
+  /* ---- 하단: 교정 기록 / 오늘의 교정본 ---- */
+  #app[data-office-theme="grok"] .gx-log{position:absolute;left:24px;top:440px;width:612px;height:396px;padding:12px 16px;
+    border-radius:14px;background:rgba(255,253,247,.94);border:1px solid #E0DACB;
+    box-shadow:0 10px 24px rgba(54,74,56,.08);overflow:hidden;
+    background-image:repeating-linear-gradient(180deg,transparent 0 31px,rgba(47,111,94,.10) 31px 32px)}
+  #app[data-office-theme="grok"] .gx-log-h{display:flex;align-items:center;gap:8px;font-size:11px;color:#6C7C68}
+  #app[data-office-theme="grok"] .gx-log-h b{font-size:12px;font-weight:800;color:var(--gx-ink);letter-spacing:.2px}
+  #app[data-office-theme="grok"] .gx-log-h span{margin-left:auto;font-size:9px;font-weight:800;letter-spacing:1.6px;color:var(--gx-pink)}
+  #app[data-office-theme="grok"] .gx-feed{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+  #app[data-office-theme="grok"] .feed-row{display:flex;align-items:baseline;gap:8px;font-size:11.4px;line-height:1.55;
+    color:#43523F;min-width:0}
+  #app[data-office-theme="grok"] .feed-row time{flex:0 0 52px;color:#93A08F;font-size:10px;letter-spacing:.2px}
+  #app[data-office-theme="grok"] .feed-row b{flex:0 0 auto;font-size:9.5px;font-weight:800;color:#fff;background:#9FB39B;
+    padding:1px 6px;border-radius:5px;letter-spacing:.2px}
+  #app[data-office-theme="grok"] .feed-row span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto}
+  #app[data-office-theme="grok"] .feed-row[data-kind="done"] b{background:var(--gx-done)}
+  #app[data-office-theme="grok"] .feed-row[data-kind="job"] b{background:var(--gx-pink)}
+  #app[data-office-theme="grok"] .feed-row[data-kind="reply"] b{background:var(--gx-green)}
+  #app[data-office-theme="grok"] .feed-row[data-kind="inbox"] b{background:var(--gx-run)}
+  #app[data-office-theme="grok"] .gx-side{position:absolute;left:664px;top:440px;width:346px;height:396px;padding:14px 16px;
+    border-radius:14px;background:linear-gradient(180deg,rgba(255,255,255,.82),rgba(255,248,239,.9));
+    border:1px solid #DCE6D9;box-shadow:0 10px 24px rgba(54,74,56,.08)}
+  #app[data-office-theme="grok"] .gx-side-h{display:flex;align-items:center;gap:8px;font-size:11px;color:#6C7C68}
+  #app[data-office-theme="grok"] .gx-side-h b{font-size:12px;font-weight:800;color:var(--gx-ink)}
+  #app[data-office-theme="grok"] .gx-side-h span{margin-left:auto;font-size:9px;font-weight:800;letter-spacing:1.4px;
+    color:#7C8B7B;border:1px solid #D8E2D6;padding:2px 7px;border-radius:999px;background:rgba(255,255,255,.7)}
+  #app[data-office-theme="grok"] .gx-side-h span.on{color:#fff;background:var(--gx-pink);border-color:var(--gx-pink)}
+  #app[data-office-theme="grok"] .gx-side-row{display:flex;align-items:center;justify-content:space-between;
+    padding:7px 0;font-size:11.5px;color:#5A6B57;border-bottom:1px dashed #DDE5D8}
+  #app[data-office-theme="grok"] .gx-side-row b{font-size:13px;font-weight:800;color:var(--gx-ink)}
+  #app[data-office-theme="grok"] .gx-side-bar{height:5px;border-radius:999px;background:#E6E0D2;margin-top:10px;overflow:hidden}
+  #app[data-office-theme="grok"] .gx-side-bar i{display:block;height:100%;width:0;border-radius:999px;
+    background:linear-gradient(90deg,#7FB79E,#2F6F5E);transition:width .5s ease}
+  #app[data-office-theme="grok"] .gx-note{margin-top:10px;font-size:11.5px;font-weight:700;color:var(--gx-green)}
+  #app[data-office-theme="grok"] .gx-note2{margin-top:4px;font-size:10.5px;color:#85937F;line-height:1.5}
+
+  @keyframes gx-breathe{0%,100%{box-shadow:0 12px 24px rgba(54,74,56,.09),inset 0 1px 0 #fff}
+    50%{box-shadow:0 16px 30px rgba(54,74,56,.13),inset 0 1px 0 #fff}}
+  @keyframes gx-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+  @keyframes gx-sweep{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+  @keyframes gx-stamp{0%{opacity:0;transform:rotate(-14deg) scale(1.8)}
+    60%{opacity:1;transform:rotate(-14deg) scale(.94)}100%{opacity:.92;transform:rotate(-14deg) scale(1)}}
+  @keyframes gx-write{0%,100%{transform:rotate(-24deg) translateX(0)}50%{transform:rotate(-17deg) translateX(5px)}}
+  @keyframes gx-beam{0%,100%{opacity:.68;transform:rotate(6deg) translateX(0)}
+    50%{opacity:.9;transform:rotate(6deg) translateX(16px)}}
+  @keyframes gx-leaves{0%,100%{transform:translate(0,0) rotate(0)}50%{transform:translate(6px,4px) rotate(1.5deg)}}
+  @media (prefers-reduced-motion:reduce){
+    #app[data-office-theme="grok"] .gx-room *,
+    #app[data-office-theme="grok"] .gx-room *::before,
+    #app[data-office-theme="grok"] .gx-room *::after{animation:none!important;transition:none!important}
+    #app[data-office-theme="grok"] .gx-card[data-state="done"] .gx-stamp{opacity:.92;transform:rotate(-14deg) scale(1)}
+  }
+
+  /* ---- 테마별 상단 크롬 틴트 — 4대장 테마의 색감에 앱 바를 맞춘다 ---- */
+  #app[data-office-theme="codex"] #topbar{background:linear-gradient(180deg,rgba(42,31,22,.97),rgba(31,23,17,.93));
+    border-bottom-color:rgba(153,54,69,.5)}
+  #app[data-office-theme="codex"] .brand .logo{background:linear-gradient(145deg,#5d3a2c,#3a2418);
+    box-shadow:0 0 0 1px rgba(200,160,110,.45),0 6px 18px rgba(120,70,40,.35)}
+  #app[data-office-theme="claude"] #topbar{background:linear-gradient(180deg,rgba(26,25,23,.97),rgba(18,17,16,.94));
+    border-bottom-color:rgba(178,60,50,.45)}
+  #app[data-office-theme="claude"] .brand .logo{background:linear-gradient(145deg,#3a3733,#211f1c);
+    box-shadow:0 0 0 1px rgba(200,190,170,.28),0 6px 18px rgba(0,0,0,.4)}
+  #app[data-office-theme="gemini"] #topbar{background:linear-gradient(180deg,rgba(38,30,20,.97),rgba(28,22,15,.94));
+    border-bottom-color:rgba(200,155,75,.42)}
+  #app[data-office-theme="gemini"] .brand .logo{background:linear-gradient(145deg,#5a4324,#332716);
+    box-shadow:0 0 0 1px rgba(215,164,78,.4),0 6px 18px rgba(120,90,40,.32)}
+  #app[data-office-theme="grok"] #topbar{background:linear-gradient(180deg,rgba(28,42,34,.97),rgba(20,31,25,.94));
+    border-bottom-color:rgba(47,111,94,.55)}
+  #app[data-office-theme="grok"] .brand .logo{background:linear-gradient(145deg,#3d5a48,#233429);
+    box-shadow:0 0 0 1px rgba(127,183,158,.42),0 6px 18px rgba(47,111,94,.34)}
+
 </style>
 </head>
 <body>
@@ -1701,20 +3430,41 @@
     </div>
     <div class="health" id="health"><span class="dot"></span><span id="health-text">연결 중…</span></div>
     <div id="theme-switch" role="group" aria-label="화면 테마 전환">
-      <button type="button" data-theme-target="night-studio" aria-pressed="true"
-        title="야간 방송국 테마 — 부스에서 일하는 4대장">🌙 야간 방송국</button>
-      <button type="button" data-theme-target="org-command" aria-pressed="false"
-        title="AI 조직도 테마 — 뭉치를 정점으로 한 지휘 계통">🕸️ AI 조직도</button>
+      <button type="button" id="theme-btn" aria-haspopup="menu" aria-expanded="false"
+        title="화면 테마 고르기 — 6가지 테마">
+        <span class="t-ic" id="theme-btn-ic">🌙</span>
+        <span class="t-lb" id="theme-btn-lb">야간 방송국</span>
+        <b class="caret">▾</b>
+      </button>
+      <div id="theme-menu" role="menu" hidden>
+        <div class="tm-head">THEME <i>6</i></div>
+        <button type="button" role="menuitemradio" data-theme-target="night-studio" aria-pressed="true">
+          <em>🌙</em><span class="tm-txt"><b>야간 방송국</b><small>부스에서 일하는 4대장</small></span><i class="tm-chk">✓</i></button>
+        <button type="button" role="menuitemradio" data-theme-target="org-command" aria-pressed="false">
+          <em>🕸️</em><span class="tm-txt"><b>AI 조직도</b><small>뭉치 정점 · 지휘 계통 HUD</small></span><i class="tm-chk">✓</i></button>
+        <button type="button" role="menuitemradio" data-theme-target="codex" aria-pressed="false">
+          <em>🤖</em><span class="tm-txt"><b>코덱스</b><small id="tm-sub-codex">코덱스가 설계한 테마</small></span><i class="tm-chk">✓</i></button>
+        <button type="button" role="menuitemradio" data-theme-target="claude" aria-pressed="false">
+          <em>🧡</em><span class="tm-txt"><b>클로드</b><small id="tm-sub-claude">클로드가 설계한 테마</small></span><i class="tm-chk">✓</i></button>
+        <button type="button" role="menuitemradio" data-theme-target="gemini" aria-pressed="false">
+          <em>💎</em><span class="tm-txt"><b>제미나이</b><small id="tm-sub-gemini">제미나이가 설계한 테마</small></span><i class="tm-chk">✓</i></button>
+        <button type="button" role="menuitemradio" data-theme-target="grok" aria-pressed="false">
+          <em>⚡</em><span class="tm-txt"><b>그록</b><small id="tm-sub-grok">그록이 설계한 테마</small></span><i class="tm-chk">✓</i></button>
+      </div>
     </div>
     <div class="copybar">
-      <span class="cb-label">Tunnel</span>
-      <code id="tunnel-url">대기 중…</code>
-      <button data-copy="tunnel">복사</button>
-      <span class="cb-label">Token</span>
-      <code id="token-val">••••••••</code>
-      <button data-copy="token">복사</button>
       <button id="self-update" title="이 PC의 저장소를 git pull --ff-only 로 최신으로 맞춥니다 (PC 로컬 전용)" hidden>🔄 업데이트</button>
       <button id="mute" title="소리 켜기/끄기">🔊</button>
+      <button id="conn-btn" title="연결 정보 — 터널 주소·토큰" aria-haspopup="dialog" aria-expanded="false">⚙️</button>
+      <div id="conn-pop" hidden>
+        <div class="conn-head"><b>연결 정보</b><small>PC·외부 기기에서 접속할 때</small>
+          <button id="conn-close" title="닫기">✕</button></div>
+        <div class="conn-row"><span class="cb-label">Tunnel</span>
+          <code id="tunnel-url">대기 중…</code><button data-copy="tunnel">복사</button></div>
+        <div class="conn-row"><span class="cb-label">Token</span>
+          <code id="token-val">••••••••</code><button data-copy="token">복사</button></div>
+        <p class="conn-note">토큰은 PC에서 연 화면에만 표시됩니다. 외부 기기에서는 <b>?t=토큰</b>으로 한 번 열면 기억됩니다.</p>
+      </div>
     </div>
     <div id="upd-panel" hidden>
       <div class="upd-head">
@@ -1850,6 +3600,672 @@
         <div class="og-tick-list" id="og-tick-list"><div class="og-empty">아직 기록이 없습니다.</div></div>
       </section>
     </div>
+    <!-- 4대장 자율 테마 무대 — 각 테마 번들이 여기에 들어간다 -->
+    <div class="theme-stage" data-theme-stage="codex"><div class="codex-room" lang="ko">
+  <section class="codex-brief" aria-label="현재 안건과 지휘 상황">
+    <div class="codex-order">
+      <div class="codex-dateline">
+        <span class="codex-tab">현재 안건</span>
+        <span class="codex-project" data-slot="project"></span>
+        <time data-slot="clock"></time>
+      </div>
+      <h1 data-slot="topic"></h1>
+      <div class="codex-orderfoot">
+        <span class="codex-elapsed">경과 <b data-slot="elapsed"></b></span>
+        <span class="codex-globaltrack"><i data-meter></i></span>
+        <strong data-slot="okof"></strong>
+      </div>
+    </div>
+
+    <div class="codex-machine">
+      <svg class="codex-loom" viewBox="0 0 330 157" aria-hidden="true" focusable="false">
+        <defs>
+          <pattern id="codex-linen" width="4" height="4" patternUnits="userSpaceOnUse">
+            <path d="M0 .5H4" stroke="#fff7d9" stroke-opacity=".24"/>
+            <path d="M.5 0V4" stroke="#20283a" stroke-opacity=".16"/>
+          </pattern>
+          <pattern id="codex-ruby" width="52" height="36" patternUnits="userSpaceOnUse">
+            <rect width="52" height="36" fill="#ac3444"/>
+            <path d="M26 1h5v4h6v4h5v5h6v8h-6v5h-5v4h-6v4H21v-4h-6v-4h-5v-5H4v-8h6V9h5V5h6V1z" fill="#ffe1b1"/>
+            <path d="M22 8h8v5h6v10h-6v5h-8v-5h-6V13h6z" fill="#bf4c49"/>
+            <path d="M23 15h6v6h-6zM0 0h5v4H0zm47 32h5v4h-5z" fill="#552b42"/>
+          </pattern>
+          <pattern id="codex-blue" width="46" height="36" patternUnits="userSpaceOnUse">
+            <rect width="46" height="36" fill="#284b69"/>
+            <path d="M-12 4H0v6h9v6h9v6h10v-6h9v-6h9V4h12M-12 22H0v6h9v6h9v6h10v-6h9v-6h9v-6h12" fill="none" stroke="#c7d9cc" stroke-width="4"/>
+            <path d="M18 4h10v4H18zm0 22h10v4H18z" fill="#eca759"/>
+          </pattern>
+          <pattern id="codex-leaf" width="42" height="44" patternUnits="userSpaceOnUse">
+            <rect width="42" height="44" fill="#305d50"/>
+            <path d="M19 0h4v44h-4zM7 4h6v4h6v8h-6v-4H7zM23 18h6v-4h6v8h-6v4h-6zM7 27h6v4h6v8h-6v-4H7z" fill="#dfe3ac"/>
+            <path d="M0 13h4v4H0zm35 22h4v4h-4zM25 3h4v4h-4z" fill="#e7a57e"/>
+          </pattern>
+          <pattern id="codex-gold" width="36" height="36" patternUnits="userSpaceOnUse">
+            <rect width="36" height="36" fill="#edbd56"/>
+            <path d="M0 0h18v6h6v6h6v6H18v12h-6v-6H6v-6H0z" fill="#563844"/>
+            <path d="M0 0h12v3H0zm18 18h12v3H18z" fill="#fff0c4"/>
+          </pattern>
+          <pattern id="codex-warp" width="4" height="4" patternUnits="userSpaceOnUse">
+            <rect width="4" height="4" fill="#c29d67"/>
+            <path d="M1 0v4" stroke="#fff2c8" stroke-width="1.7"/>
+          </pattern>
+          <pattern id="codex-teeth" width="5" height="8" patternUnits="userSpaceOnUse">
+            <path d="M1 0v8" stroke="#352e3d" stroke-width="1.4"/>
+          </pattern>
+          <pattern id="codex-hem" width="10" height="6" patternUnits="userSpaceOnUse">
+            <path d="M0 0l5 4 5-4v6H0z" fill="#fffaf0"/>
+          </pattern>
+          <g id="codex-finish">
+            <rect width="240" height="78" fill="url(#codex-linen)"/>
+            <path d="M0 65h240M0 69h240" stroke="#fff2cf" stroke-width="1.3" stroke-dasharray="5 2"/>
+            <rect y="72" width="240" height="6" fill="url(#codex-hem)"/>
+          </g>
+        </defs>
+
+        <ellipse cx="159" cy="132" rx="112" ry="10" fill="#a57b3e" opacity=".24"/>
+        <g stroke="#39313c" stroke-width="2" stroke-linejoin="round">
+          <path d="M82 29l9 1-2 48-8-1zm196 18 8 2-5 47-8-2zM33 106l9 1-1 30-8-2zm191 18 9 1-2 26-8-1z" fill="#92593e"/>
+          <g transform="matrix(1 .1 -.62 .9 99 17)">
+            <path d="M-15-4h10v110h-10zm194 0h10v110h-10z" fill="#db9b62"/>
+            <rect x="-22" y="-6" width="218" height="12" rx="4" fill="#a96c46"/>
+            <rect x="-17" y="-5" width="207" height="4" rx="2" fill="#edbd80" stroke="none"/>
+            <rect width="173" height="94" fill="url(#codex-warp)" stroke="none"/>
+            <g class="codex-reed">
+              <rect x="-9" y="21" width="191" height="16" rx="1" fill="url(#codex-teeth)" stroke="none"/>
+              <path d="M-10 21h194v4H-10zm0 13h194v4H-10z" fill="#694b43" stroke-width="1"/>
+            </g>
+            <g class="codex-shuttle">
+              <path d="M4 48l12-6h22l13 6-13 6H16z" fill="#9e3540" stroke-width="1.5"/>
+              <rect x="18" y="45" width="17" height="6" rx="3" fill="#f4be66" stroke="none"/>
+            </g>
+            <rect y="57" width="173" height="39" fill="url(#codex-ruby)" stroke="none"/>
+            <rect y="57" width="173" height="39" fill="url(#codex-linen)" stroke="none"/>
+            <rect x="-21" y="92" width="214" height="12" rx="5" fill="#ca8c56"/>
+          </g>
+          <g transform="matrix(1 .1 0 1 42 102)">
+            <path d="M0 0h173v19c-35 4-57-3-91 0s-49 4-82 0z" fill="url(#codex-ruby)" stroke-width="1"/>
+            <path d="M1 15c34 4 52 0 80-1s56 5 91 0" fill="none" stroke="#ffdeac" stroke-dasharray="4 2"/>
+          </g>
+        </g>
+      </svg>
+      <div class="codex-conductor">
+        <strong>뭉치 <small>총괄</small></strong>
+        <span data-slot="mcstate"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="codex-roster" aria-label="작업자별 진행 상황">
+    <div class="codex-rosterhead">
+      <h2>작업자 견본첩</h2>
+      <span class="codex-stitch" aria-hidden="true"></span>
+      <span class="codex-signal" data-slot="runstate"></span>
+    </div>
+    <div class="codex-cards">
+      <article class="codex-card" data-agent="codex">
+        <div class="codex-swatch">
+          <svg viewBox="0 0 240 78" preserveAspectRatio="none" aria-hidden="true"><title data-slot="stateline"></title><rect width="240" height="78" fill="url(#codex-ruby)"/><use href="#codex-finish"/></svg>
+          <span class="codex-tag" data-slot="model"></span>
+        </div>
+        <div class="codex-copy">
+          <div class="codex-byline"><h3 data-slot="name"></h3><b class="codex-state" data-slot="state"></b></div>
+          <p class="codex-role" data-slot="role"></p>
+          <p class="codex-task" data-slot="task"></p>
+        </div>
+        <div class="codex-measures"><span>경과 <b data-slot="time"></b></span><span>분량 <b data-slot="chars"></b></span></div>
+        <div class="codex-track"><i data-meter></i></div>
+      </article>
+      <article class="codex-card" data-agent="claude">
+        <div class="codex-swatch">
+          <svg viewBox="0 0 240 78" preserveAspectRatio="none" aria-hidden="true"><title data-slot="stateline"></title><rect width="240" height="78" fill="url(#codex-blue)"/><use href="#codex-finish"/></svg>
+          <span class="codex-tag" data-slot="model"></span>
+        </div>
+        <div class="codex-copy">
+          <div class="codex-byline"><h3 data-slot="name"></h3><b class="codex-state" data-slot="state"></b></div>
+          <p class="codex-role" data-slot="role"></p>
+          <p class="codex-task" data-slot="task"></p>
+        </div>
+        <div class="codex-measures"><span>경과 <b data-slot="time"></b></span><span>분량 <b data-slot="chars"></b></span></div>
+        <div class="codex-track"><i data-meter></i></div>
+      </article>
+      <article class="codex-card" data-agent="gemini">
+        <div class="codex-swatch">
+          <svg viewBox="0 0 240 78" preserveAspectRatio="none" aria-hidden="true"><title data-slot="stateline"></title><rect width="240" height="78" fill="url(#codex-leaf)"/><use href="#codex-finish"/></svg>
+          <span class="codex-tag" data-slot="model"></span>
+        </div>
+        <div class="codex-copy">
+          <div class="codex-byline"><h3 data-slot="name"></h3><b class="codex-state" data-slot="state"></b></div>
+          <p class="codex-role" data-slot="role"></p>
+          <p class="codex-task" data-slot="task"></p>
+        </div>
+        <div class="codex-measures"><span>경과 <b data-slot="time"></b></span><span>분량 <b data-slot="chars"></b></span></div>
+        <div class="codex-track"><i data-meter></i></div>
+      </article>
+      <article class="codex-card" data-agent="grok">
+        <div class="codex-swatch">
+          <svg viewBox="0 0 240 78" preserveAspectRatio="none" aria-hidden="true"><title data-slot="stateline"></title><rect width="240" height="78" fill="url(#codex-gold)"/><use href="#codex-finish"/></svg>
+          <span class="codex-tag" data-slot="model"></span>
+        </div>
+        <div class="codex-copy">
+          <div class="codex-byline"><h3 data-slot="name"></h3><b class="codex-state" data-slot="state"></b></div>
+          <p class="codex-role" data-slot="role"></p>
+          <p class="codex-task" data-slot="task"></p>
+        </div>
+        <div class="codex-measures"><span>경과 <b data-slot="time"></b></span><span>분량 <b data-slot="chars"></b></span></div>
+        <div class="codex-track"><i data-meter></i></div>
+      </article>
+    </div>
+  </section>
+
+  <div class="codex-lower">
+    <section class="codex-log" aria-label="최근 작업 기록">
+      <div class="codex-loghead"><h2>작업 일지</h2><span>안 읽은 메모 <b data-slot="pending"></b></span></div>
+      <div class="codex-feed" data-feed></div>
+    </section>
+    <section class="codex-ticket" aria-label="작업자 상태 천공표">
+      <h2>상태 천공표</h2>
+      <table aria-label="뚫린 칸은 해당 작업자의 현재 상태">
+        <thead><tr><th scope="col">상태</th><th scope="col" data-thread="codex"></th><th scope="col" data-thread="claude"></th><th scope="col" data-thread="gemini"></th><th scope="col" data-thread="grok"></th><th scope="col">계</th></tr></thead>
+        <tbody>
+          <tr data-weft="idle"><th scope="row">대기</th><td></td><td></td><td></td><td></td><td data-count="idle"></td></tr>
+          <tr data-weft="running"><th scope="row">작업</th><td></td><td></td><td></td><td></td><td data-count="running"></td></tr>
+          <tr data-weft="done"><th scope="row">완료</th><td></td><td></td><td></td><td></td><td data-count="done"></td></tr>
+          <tr data-weft="blocked"><th scope="row">막힘</th><td></td><td></td><td></td><td></td><td data-count="blocked"></td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</div></div>
+    <div class="theme-stage" data-theme-stage="claude"><div class="claude-root" id="claude-stage" data-onair="0" data-blocked="0" data-phase="rest">
+<svg class="claude-reg claude-reg-a" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5"/><path d="M8 0V16M0 8H16"/></svg>
+<svg class="claude-reg claude-reg-b" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5"/><path d="M8 0V16M0 8H16"/></svg>
+<svg class="claude-reg claude-reg-c" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5"/><path d="M8 0V16M0 8H16"/></svg>
+<header class="claude-mast">
+<div class="claude-mast-top">
+<span class="claude-kicker">CLAUDE PRESS · 활판 협업 일보</span>
+<span class="claude-proj">발행처 <b data-slot="project"></b></span>
+<span>조판 시각 <b class="claude-num" data-slot="clock"></b></span>
+<span class="claude-onair" data-slot="runstate"></span>
+</div>
+<div class="claude-ear claude-ear-l"><small>편집장 뭉치</small><b data-slot="mcstate"></b></div>
+<h1 class="claude-title">AI 협업 일보</h1>
+<div class="claude-ear claude-ear-r"><small>조판 경과</small><b class="claude-num" data-slot="elapsed"></b></div>
+<div class="claude-mast-bot">
+<span class="claude-edition">윤전기 정지 · 다음 호 대기</span>
+<span class="claude-colophon">편집 뭉치 · 조판 코덱스 · 클로드 · 제미나이 · 그록</span>
+</div>
+</header>
+<section class="claude-head">
+<div class="claude-head-tag"><span>오늘의</span><span>안건</span></div>
+<p class="claude-topic" data-slot="topic"></p>
+</section>
+<section class="claude-cols">
+<article class="claude-col" data-agent="codex">
+<header class="claude-byline"><h2 data-slot="name"></h2><em data-slot="model"></em><p data-slot="role"></p></header>
+<div class="claude-press"><svg class="claude-svg" viewBox="0 0 206 92" aria-hidden="true"><rect class="claude-bed" x="0" y="82" width="206" height="8"/><g class="claude-roller"><circle cx="40" cy="44" r="30"/><path d="M40 16V72M12 44H68M20 24L60 64M60 24L20 64"/></g><circle class="claude-hub" cx="40" cy="44" r="6"/><g class="claude-sheet"><rect class="claude-paper" x="84" y="8" width="114" height="70"/><rect class="claude-ln" style="--d:0s" x="94" y="18" width="94" height="6"/><rect class="claude-ln" style="--d:.35s" x="94" y="31" width="80" height="6"/><rect class="claude-ln" style="--d:.7s" x="94" y="44" width="90" height="6"/><rect class="claude-ln" style="--d:1.05s" x="94" y="57" width="58" height="6"/></g><path class="claude-jam" d="M86 46L94 38L102 46L110 38L118 46L126 38L134 46L142 38L150 46L158 38L166 46L174 38L182 46L190 38L196 44"/></svg></div>
+<div class="claude-staterow"><span class="claude-stateword" data-slot="state"></span><span class="claude-stateline" data-slot="stateline"></span><span class="claude-clock" data-slot="time"></span></div>
+<p class="claude-task" data-slot="task"></p>
+<div class="claude-foot"><div class="claude-track"><i class="claude-bar" data-meter></i></div><span class="claude-chars" data-slot="chars"></span></div>
+<div class="claude-stamp" aria-hidden="true"><b class="claude-stamp-done">완료</b><b class="claude-stamp-block">막힘</b></div>
+</article>
+<article class="claude-col" data-agent="claude">
+<header class="claude-byline"><h2 data-slot="name"></h2><em data-slot="model"></em><p data-slot="role"></p></header>
+<div class="claude-press"><svg class="claude-svg" viewBox="0 0 206 92" aria-hidden="true"><rect class="claude-bed" x="0" y="82" width="206" height="8"/><g class="claude-roller"><circle cx="40" cy="44" r="30"/><path d="M40 16V72M12 44H68M20 24L60 64M60 24L20 64"/></g><circle class="claude-hub" cx="40" cy="44" r="6"/><g class="claude-sheet"><rect class="claude-paper" x="84" y="8" width="114" height="70"/><rect class="claude-ln" style="--d:.2s" x="94" y="18" width="94" height="6"/><rect class="claude-ln" style="--d:.55s" x="94" y="31" width="80" height="6"/><rect class="claude-ln" style="--d:.9s" x="94" y="44" width="90" height="6"/><rect class="claude-ln" style="--d:1.25s" x="94" y="57" width="58" height="6"/></g><path class="claude-jam" d="M86 46L94 38L102 46L110 38L118 46L126 38L134 46L142 38L150 46L158 38L166 46L174 38L182 46L190 38L196 44"/></svg></div>
+<div class="claude-staterow"><span class="claude-stateword" data-slot="state"></span><span class="claude-stateline" data-slot="stateline"></span><span class="claude-clock" data-slot="time"></span></div>
+<p class="claude-task" data-slot="task"></p>
+<div class="claude-foot"><div class="claude-track"><i class="claude-bar" data-meter></i></div><span class="claude-chars" data-slot="chars"></span></div>
+<div class="claude-stamp" aria-hidden="true"><b class="claude-stamp-done">완료</b><b class="claude-stamp-block">막힘</b></div>
+</article>
+<article class="claude-col" data-agent="gemini">
+<header class="claude-byline"><h2 data-slot="name"></h2><em data-slot="model"></em><p data-slot="role"></p></header>
+<div class="claude-press"><svg class="claude-svg" viewBox="0 0 206 92" aria-hidden="true"><rect class="claude-bed" x="0" y="82" width="206" height="8"/><g class="claude-roller"><circle cx="40" cy="44" r="30"/><path d="M40 16V72M12 44H68M20 24L60 64M60 24L20 64"/></g><circle class="claude-hub" cx="40" cy="44" r="6"/><g class="claude-sheet"><rect class="claude-paper" x="84" y="8" width="114" height="70"/><rect class="claude-ln" style="--d:.4s" x="94" y="18" width="94" height="6"/><rect class="claude-ln" style="--d:.75s" x="94" y="31" width="80" height="6"/><rect class="claude-ln" style="--d:1.1s" x="94" y="44" width="90" height="6"/><rect class="claude-ln" style="--d:1.45s" x="94" y="57" width="58" height="6"/></g><path class="claude-jam" d="M86 46L94 38L102 46L110 38L118 46L126 38L134 46L142 38L150 46L158 38L166 46L174 38L182 46L190 38L196 44"/></svg></div>
+<div class="claude-staterow"><span class="claude-stateword" data-slot="state"></span><span class="claude-stateline" data-slot="stateline"></span><span class="claude-clock" data-slot="time"></span></div>
+<p class="claude-task" data-slot="task"></p>
+<div class="claude-foot"><div class="claude-track"><i class="claude-bar" data-meter></i></div><span class="claude-chars" data-slot="chars"></span></div>
+<div class="claude-stamp" aria-hidden="true"><b class="claude-stamp-done">완료</b><b class="claude-stamp-block">막힘</b></div>
+</article>
+<article class="claude-col" data-agent="grok">
+<header class="claude-byline"><h2 data-slot="name"></h2><em data-slot="model"></em><p data-slot="role"></p></header>
+<div class="claude-press"><svg class="claude-svg" viewBox="0 0 206 92" aria-hidden="true"><rect class="claude-bed" x="0" y="82" width="206" height="8"/><g class="claude-roller"><circle cx="40" cy="44" r="30"/><path d="M40 16V72M12 44H68M20 24L60 64M60 24L20 64"/></g><circle class="claude-hub" cx="40" cy="44" r="6"/><g class="claude-sheet"><rect class="claude-paper" x="84" y="8" width="114" height="70"/><rect class="claude-ln" style="--d:.6s" x="94" y="18" width="94" height="6"/><rect class="claude-ln" style="--d:.95s" x="94" y="31" width="80" height="6"/><rect class="claude-ln" style="--d:1.3s" x="94" y="44" width="90" height="6"/><rect class="claude-ln" style="--d:1.65s" x="94" y="57" width="58" height="6"/></g><path class="claude-jam" d="M86 46L94 38L102 46L110 38L118 46L126 38L134 46L142 38L150 46L158 38L166 46L174 38L182 46L190 38L196 44"/></svg></div>
+<div class="claude-staterow"><span class="claude-stateword" data-slot="state"></span><span class="claude-stateline" data-slot="stateline"></span><span class="claude-clock" data-slot="time"></span></div>
+<p class="claude-task" data-slot="task"></p>
+<div class="claude-foot"><div class="claude-track"><i class="claude-bar" data-meter></i></div><span class="claude-chars" data-slot="chars"></span></div>
+<div class="claude-stamp" aria-hidden="true"><b class="claude-stamp-done">완료</b><b class="claude-stamp-block">막힘</b></div>
+</article>
+</section>
+<section class="claude-proof">
+<h3 class="claude-boxhead"><span>교정쇄</span><small>타임라인 최근 6행</small></h3>
+<div class="claude-feed" data-feed></div>
+</section>
+<section class="claude-tally">
+<h3 class="claude-boxhead"><span>윤전 현황</span><small data-slot="okof"></small></h3>
+<div class="claude-counts">
+<div class="claude-cnt claude-cnt-run"><b data-count="running"></b><span>작업</span></div>
+<div class="claude-cnt claude-cnt-done"><b data-count="done"></b><span>완료</span></div>
+<div class="claude-cnt claude-cnt-idle"><b data-count="idle"></b><span>대기</span></div>
+<div class="claude-cnt claude-cnt-block"><b data-count="blocked"></b><span>막힘</span></div>
+</div>
+<div class="claude-gm-track"><i class="claude-gm-bar" data-meter></i></div>
+<p class="claude-memo">안 읽은 메모 <b data-slot="pending"></b>건</p>
+</section>
+<div class="claude-cbar" aria-hidden="true"></div>
+</div></div>
+    <div class="theme-stage" data-theme-stage="gemini"><div id="gemini-root" class="gemini-root" data-onair="0" data-mc-state="idle">
+  <div class="ga-sunbeam" aria-hidden="true"></div>
+  <div class="ga-paper-grid" aria-hidden="true"></div>
+
+  <svg id="gemini-svg" class="ga-svg" viewBox="0 0 1034 848" width="1034" height="848" aria-hidden="true">
+    <defs>
+      <radialGradient id="gemini-glow" cx="50%" cy="47%" r="44%">
+        <stop offset="0%" stop-color="#D7A44E" stop-opacity="0.22"/>
+        <stop offset="55%" stop-color="#C89B4B" stop-opacity="0.06"/>
+        <stop offset="100%" stop-color="#F5EFE3" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="gemini-brass" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#D4A656"/>
+        <stop offset="50%" stop-color="#9A6C26"/>
+        <stop offset="100%" stop-color="#C9963F"/>
+      </linearGradient>
+    </defs>
+
+    <rect x="0" y="0" width="1034" height="848" fill="url(#gemini-glow)"/>
+
+    <g class="ga-orbital-bg">
+      <circle cx="517" cy="398" r="292" fill="none" stroke="#CBB99B" stroke-width="1" stroke-dasharray="3 6"/>
+      <circle cx="517" cy="398" r="236" fill="none" stroke="#BFA780" stroke-width="1" opacity="0.65"/>
+      <circle cx="517" cy="398" r="172" fill="none" stroke="#B68A40" stroke-width="1" stroke-dasharray="1 5"/>
+      <circle cx="517" cy="398" r="134" fill="none" stroke="#A67A30" stroke-width="1.2" opacity="0.55"/>
+      <line x1="24" y1="398" x2="1010" y2="398" stroke="#D2C2A7" stroke-width="1" stroke-dasharray="2 6"/>
+      <line x1="517" y1="206" x2="517" y2="284" stroke="url(#gemini-brass)" stroke-width="1.5"/>
+      <line x1="517" y1="512" x2="517" y2="586" stroke="url(#gemini-brass)" stroke-width="1.5"/>
+      <circle cx="517" cy="206" r="3.5" fill="#A6782E"/>
+      <circle cx="517" cy="284" r="3.5" fill="#A6782E"/>
+      <circle cx="517" cy="512" r="3.5" fill="#A6782E"/>
+      <circle cx="517" cy="586" r="3.5" fill="#A6782E"/>
+    </g>
+
+    <g id="gemini-ticks" class="ga-ticks"></g>
+
+    <g class="ga-outer-rotor">
+      <circle cx="517" cy="398" r="154" fill="none" stroke="#B58438" stroke-width="1" stroke-dasharray="22 14 4 14" opacity="0.65"/>
+      <polygon points="517,238 522,250 512,250" fill="#A87426"/>
+      <polygon points="517,558 522,546 512,546" fill="#A87426"/>
+      <circle cx="671" cy="398" r="3" fill="#B58438"/>
+      <circle cx="363" cy="398" r="3" fill="#B58438"/>
+    </g>
+
+    <g id="gemini-conduit-codex" class="ga-conduit ga-conduit-codex" data-agent-state="idle">
+      <path class="ga-conduit-base" d="M 368 253 C 398 253, 400 318, 425 330"/>
+      <path class="ga-conduit-flow" d="M 368 253 C 398 253, 400 318, 425 330"/>
+      <circle class="ga-pin" cx="368" cy="253" r="4"/>
+      <circle class="ga-pin" cx="425" cy="330" r="3.5"/>
+    </g>
+
+    <g id="gemini-conduit-claude" class="ga-conduit ga-conduit-claude" data-agent-state="idle">
+      <path class="ga-conduit-base" d="M 666 253 C 636 253, 634 318, 609 330"/>
+      <path class="ga-conduit-flow" d="M 666 253 C 636 253, 634 318, 609 330"/>
+      <circle class="ga-pin" cx="666" cy="253" r="4"/>
+      <circle class="ga-pin" cx="609" cy="330" r="3.5"/>
+    </g>
+
+    <g id="gemini-conduit-gemini" class="ga-conduit ga-conduit-gemini" data-agent-state="idle">
+      <path class="ga-conduit-base" d="M 368 543 C 398 543, 400 478, 425 466"/>
+      <path class="ga-conduit-flow" d="M 368 543 C 398 543, 400 478, 425 466"/>
+      <circle class="ga-pin" cx="368" cy="543" r="4"/>
+      <circle class="ga-pin" cx="425" cy="466" r="3.5"/>
+    </g>
+
+    <g id="gemini-conduit-grok" class="ga-conduit ga-conduit-grok" data-agent-state="idle">
+      <path class="ga-conduit-base" d="M 666 543 C 636 543, 634 478, 609 466"/>
+      <path class="ga-conduit-flow" d="M 666 543 C 636 543, 634 478, 609 466"/>
+      <circle class="ga-pin" cx="666" cy="543" r="4"/>
+      <circle class="ga-pin" cx="609" cy="466" r="3.5"/>
+    </g>
+  </svg>
+
+  <header class="ga-header">
+    <div class="ga-header-main">
+      <div class="ga-eyebrow">
+        <span class="ga-folio-tag">FOLIO</span>
+        <span class="ga-project" data-slot="project">—</span>
+        <span class="ga-wax-seal" data-slot="runstate">STANDBY</span>
+      </div>
+      <h1 class="ga-topic" data-slot="topic">진행 중인 안건이 없습니다</h1>
+    </div>
+
+    <div class="ga-telemetry">
+      <div class="ga-tel-cell">
+        <span class="ga-tel-k">경과 시간</span>
+        <strong class="ga-tel-v" data-slot="elapsed">00:00</strong>
+      </div>
+      <div class="ga-tel-cell">
+        <span class="ga-tel-k">응답 진척</span>
+        <strong class="ga-tel-v" data-slot="okof">0/4 응답</strong>
+      </div>
+      <div class="ga-tel-cell ga-tel-clock">
+        <span class="ga-tel-k">공방 시각 · 메모 <em class="ga-pending" data-slot="pending">0</em></span>
+        <strong class="ga-tel-v" data-slot="clock">00:00:00</strong>
+      </div>
+    </div>
+
+    <div class="ga-ruler" aria-label="전체 응답 완료율">
+      <div class="ga-ruler-fill" data-meter></div>
+    </div>
+  </header>
+
+  <section class="ga-tally" aria-label="상태별 인원">
+    <div class="ga-tally-item ga-tally-running">
+      <span class="ga-tally-dot"></span>
+      <span class="ga-tally-k">작업</span>
+      <strong class="ga-tally-v" data-count="running">0</strong>
+    </div>
+    <div class="ga-tally-item ga-tally-done">
+      <span class="ga-tally-dot"></span>
+      <span class="ga-tally-k">완료</span>
+      <strong class="ga-tally-v" data-count="done">0</strong>
+    </div>
+    <div class="ga-tally-item ga-tally-idle">
+      <span class="ga-tally-dot"></span>
+      <span class="ga-tally-k">대기</span>
+      <strong class="ga-tally-v" data-count="idle">0</strong>
+    </div>
+    <div class="ga-tally-item ga-tally-blocked">
+      <span class="ga-tally-dot"></span>
+      <span class="ga-tally-k">막힘</span>
+      <strong class="ga-tally-v" data-count="blocked">0</strong>
+    </div>
+  </section>
+
+  <section class="ga-mc-core" aria-label="뭉치 총괄 지휘">
+    <div class="ga-mc-bezel">
+      <svg class="ga-mc-svg" viewBox="0 0 228 228" width="228" height="228" aria-hidden="true">
+        <circle cx="114" cy="114" r="108" fill="#F8F2E6" stroke="#A6782E" stroke-width="2.5"/>
+        <circle cx="114" cy="114" r="98" fill="none" stroke="#C9A35B" stroke-width="1" stroke-dasharray="4 4"/>
+        <g class="ga-mc-gear">
+          <circle cx="114" cy="114" r="88" fill="none" stroke="#B58438" stroke-width="4" stroke-dasharray="3 8.5"/>
+        </g>
+        <g class="ga-mc-hand-ring">
+          <circle cx="114" cy="114" r="76" fill="#FCF9F2" stroke="#D2BEA0" stroke-width="1"/>
+          <line x1="114" y1="32" x2="114" y2="48" stroke="#B33222" stroke-width="2.5" stroke-linecap="round"/>
+          <circle cx="114" cy="30" r="3" fill="#B33222"/>
+        </g>
+      </svg>
+      <div class="ga-mc-face">
+        <span class="ga-mc-eyebrow">MC · 총괄</span>
+        <strong class="ga-mc-name">뭉치</strong>
+        <span class="ga-mc-state" data-slot="mcstate">STANDBY</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="ga-plaque" aria-label="천문 동기화 상태">
+    <div class="ga-plaque-top">
+      <span class="ga-plaque-k">ORBITAL SYNC</span>
+      <div class="ga-reeds" aria-hidden="true">
+        <span id="gemini-reed-codex" class="ga-reed ga-reed-codex" data-reed-state="idle"></span>
+        <span id="gemini-reed-claude" class="ga-reed ga-reed-claude" data-reed-state="idle"></span>
+        <span id="gemini-reed-gemini" class="ga-reed ga-reed-gemini" data-reed-state="idle"></span>
+        <span id="gemini-reed-grok" class="ga-reed ga-reed-grok" data-reed-state="idle"></span>
+      </div>
+    </div>
+    <p id="gemini-plaque-line" class="ga-plaque-line">정숙 대기 · 지시 수신 준비</p>
+  </section>
+
+  <article class="ga-card ga-card-codex" data-agent="codex" data-state="idle">
+    <span class="ga-rivet ga-r-tl"></span><span class="ga-rivet ga-r-tr"></span>
+    <span class="ga-rivet ga-r-bl"></span><span class="ga-rivet ga-r-br"></span>
+    <div class="ga-card-head">
+      <div class="ga-emblem" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="34" height="34">
+          <circle cx="18" cy="18" r="16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 2"/>
+          <polygon points="18,6 28,18 18,30 8,18" fill="none" stroke="currentColor" stroke-width="1.6"/>
+          <circle cx="18" cy="18" r="3.5" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="ga-id">
+        <div class="ga-name-row">
+          <h2 class="ga-name" data-slot="name">코덱스</h2>
+          <span class="ga-model" data-slot="model">CODEX</span>
+        </div>
+        <p class="ga-role" data-slot="role">구현 · 코드 리뷰</p>
+      </div>
+      <div class="ga-badge">
+        <span class="ga-badge-dot"></span>
+        <span data-slot="state">대기</span>
+      </div>
+    </div>
+    <div class="ga-subbar">
+      <span class="ga-desk-no">DESK I · NW</span>
+      <span class="ga-stateline" data-slot="stateline">IDLE</span>
+    </div>
+    <div class="ga-task-well">
+      <p class="ga-task" data-slot="task">다음 지시를 기다리는 중입니다.</p>
+    </div>
+    <div class="ga-vernier">
+      <div class="ga-vernier-track">
+        <div class="ga-vernier-fill" data-meter></div>
+      </div>
+    </div>
+    <div class="ga-card-foot">
+      <span class="ga-foot-item">경과 <strong data-slot="time">—</strong></span>
+      <span class="ga-foot-item">분량 <strong class="ga-chars" data-slot="chars"></strong></span>
+    </div>
+  </article>
+
+  <article class="ga-card ga-card-claude" data-agent="claude" data-state="idle">
+    <span class="ga-rivet ga-r-tl"></span><span class="ga-rivet ga-r-tr"></span>
+    <span class="ga-rivet ga-r-bl"></span><span class="ga-rivet ga-r-br"></span>
+    <div class="ga-card-head">
+      <div class="ga-emblem" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="34" height="34">
+          <circle cx="18" cy="18" r="16" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <path d="M18 5 L20.5 15.5 L31 18 L20.5 20.5 L18 31 L15.5 20.5 L5 18 L15.5 15.5 Z" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="18" cy="18" r="3" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="ga-id">
+        <div class="ga-name-row">
+          <h2 class="ga-name" data-slot="name">클로드</h2>
+          <span class="ga-model" data-slot="model">CLAUDE</span>
+        </div>
+        <p class="ga-role" data-slot="role">설계 · 문서 검수</p>
+      </div>
+      <div class="ga-badge">
+        <span class="ga-badge-dot"></span>
+        <span data-slot="state">대기</span>
+      </div>
+    </div>
+    <div class="ga-subbar">
+      <span class="ga-desk-no">DESK II · NE</span>
+      <span class="ga-stateline" data-slot="stateline">IDLE</span>
+    </div>
+    <div class="ga-task-well">
+      <p class="ga-task" data-slot="task">다음 지시를 기다리는 중입니다.</p>
+    </div>
+    <div class="ga-vernier">
+      <div class="ga-vernier-track">
+        <div class="ga-vernier-fill" data-meter></div>
+      </div>
+    </div>
+    <div class="ga-card-foot">
+      <span class="ga-foot-item">경과 <strong data-slot="time">—</strong></span>
+      <span class="ga-foot-item">분량 <strong class="ga-chars" data-slot="chars"></strong></span>
+    </div>
+  </article>
+
+  <article class="ga-card ga-card-gemini" data-agent="gemini" data-state="idle">
+    <span class="ga-rivet ga-r-tl"></span><span class="ga-rivet ga-r-tr"></span>
+    <span class="ga-rivet ga-r-bl"></span><span class="ga-rivet ga-r-br"></span>
+    <div class="ga-card-head">
+      <div class="ga-emblem" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="34" height="34">
+          <circle cx="18" cy="18" r="16" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <circle cx="14.5" cy="18" r="7.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="21.5" cy="18" r="7.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="18" cy="18" r="2.5" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="ga-id">
+        <div class="ga-name-row">
+          <h2 class="ga-name" data-slot="name">제미나이</h2>
+          <span class="ga-model" data-slot="model">GEMINI</span>
+        </div>
+        <p class="ga-role" data-slot="role">리서치 · 시각 기획</p>
+      </div>
+      <div class="ga-badge">
+        <span class="ga-badge-dot"></span>
+        <span data-slot="state">대기</span>
+      </div>
+    </div>
+    <div class="ga-subbar">
+      <span class="ga-desk-no">DESK III · SW</span>
+      <span class="ga-stateline" data-slot="stateline">IDLE</span>
+    </div>
+    <div class="ga-task-well">
+      <p class="ga-task" data-slot="task">다음 지시를 기다리는 중입니다.</p>
+    </div>
+    <div class="ga-vernier">
+      <div class="ga-vernier-track">
+        <div class="ga-vernier-fill" data-meter></div>
+      </div>
+    </div>
+    <div class="ga-card-foot">
+      <span class="ga-foot-item">경과 <strong data-slot="time">—</strong></span>
+      <span class="ga-foot-item">분량 <strong class="ga-chars" data-slot="chars"></strong></span>
+    </div>
+  </article>
+
+  <article class="ga-card ga-card-grok" data-agent="grok" data-state="idle">
+    <span class="ga-rivet ga-r-tl"></span><span class="ga-rivet ga-r-tr"></span>
+    <span class="ga-rivet ga-r-bl"></span><span class="ga-rivet ga-r-br"></span>
+    <div class="ga-card-head">
+      <div class="ga-emblem" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="34" height="34">
+          <circle cx="18" cy="18" r="16" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <line x1="10" y1="26" x2="26" y2="10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          <circle cx="18" cy="18" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="25.5" cy="10.5" r="2.5" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="ga-id">
+        <div class="ga-name-row">
+          <h2 class="ga-name" data-slot="name">그록</h2>
+          <span class="ga-model" data-slot="model">GROK</span>
+        </div>
+        <p class="ga-role" data-slot="role">비평 · 대안 탐색</p>
+      </div>
+      <div class="ga-badge">
+        <span class="ga-badge-dot"></span>
+        <span data-slot="state">대기</span>
+      </div>
+    </div>
+    <div class="ga-subbar">
+      <span class="ga-desk-no">DESK IV · SE</span>
+      <span class="ga-stateline" data-slot="stateline">IDLE</span>
+    </div>
+    <div class="ga-task-well">
+      <p class="ga-task" data-slot="task">다음 지시를 기다리는 중입니다.</p>
+    </div>
+    <div class="ga-vernier">
+      <div class="ga-vernier-track">
+        <div class="ga-vernier-fill" data-meter></div>
+      </div>
+    </div>
+    <div class="ga-card-foot">
+      <span class="ga-foot-item">경과 <strong data-slot="time">—</strong></span>
+      <span class="ga-foot-item">분량 <strong class="ga-chars" data-slot="chars"></strong></span>
+    </div>
+  </article>
+
+  <footer class="ga-chronicle" aria-label="실시간 공방 일지">
+    <div class="ga-chronicle-head">
+      <span class="ga-chronicle-dot"></span>
+      <strong class="ga-chronicle-title">공방 일지</strong>
+      <span class="ga-chronicle-sub">CHRONICLE</span>
+    </div>
+    <div class="ga-feed" data-feed></div>
+  </footer>
+</div></div>
+    <div class="theme-stage" data-theme-stage="grok"><div class="gx-room" aria-label="온실 교정지">
+  <div class="gx-glass" aria-hidden="true">
+    <i class="gx-mullion"></i><i class="gx-beam"></i><i class="gx-leafshade"></i><i class="gx-vine"></i>
+  </div>
+
+  <section class="gx-brief" aria-label="오늘의 교정 안건">
+    <div class="gx-brief-top">
+      <span class="gx-tab">교정 안건</span>
+      <b data-slot="project"></b>
+      <time data-slot="clock"></time>
+    </div>
+    <h1 data-slot="topic"></h1>
+    <div class="gx-brief-foot">
+      <span class="gx-el">경과 <b data-slot="elapsed"></b></span>
+      <span class="gx-rule"><i data-meter></i></span>
+      <strong data-slot="okof"></strong>
+    </div>
+  </section>
+
+  <section class="gx-shelf" data-agent="mungchi" aria-label="뭉치 · 총괄">
+    <i class="gx-shelf-glass" aria-hidden="true"></i>
+    <i class="gx-papers" aria-hidden="true"></i>
+    <div class="gx-mc" id="grok-mc-art"></div>
+    <div class="gx-mc-id"><b data-slot="name"></b><span data-slot="state"></span></div>
+    <i class="gx-pencil" aria-hidden="true"></i>
+    <span class="gx-lamp" data-slot="runstate">STANDBY</span>
+  </section>
+
+  <div class="gx-counts" aria-label="교정 현황">
+    <div class="gx-count" data-k="running"><b data-count="running">0</b><span>교정 중</span></div>
+    <div class="gx-count" data-k="done"><b data-count="done">0</b><span>교정 완료</span></div>
+    <div class="gx-count" data-k="idle"><b data-count="idle">0</b><span>차례 대기</span></div>
+    <div class="gx-count" data-k="blocked"><b data-count="blocked">0</b><span>확인 필요</span></div>
+  </div>
+
+  <section class="gx-cards" aria-label="교정자 4명">
+    <article class="gx-card" data-agent="codex">
+      <span class="gx-badge">개발</span>
+      <div class="gx-head"><b data-slot="name"></b><em data-slot="model"></em><span class="gx-st" data-slot="state"></span></div>
+      <p class="gx-task" data-slot="task"></p>
+      <div class="gx-foot"><span data-slot="time"></span><span data-slot="chars"></span></div>
+      <i class="gx-ink" data-meter></i><i class="gx-stamp" aria-hidden="true">✓</i>
+    </article>
+    <article class="gx-card" data-agent="claude">
+      <span class="gx-badge">편집</span>
+      <div class="gx-head"><b data-slot="name"></b><em data-slot="model"></em><span class="gx-st" data-slot="state"></span></div>
+      <p class="gx-task" data-slot="task"></p>
+      <div class="gx-foot"><span data-slot="time"></span><span data-slot="chars"></span></div>
+      <i class="gx-ink" data-meter></i><i class="gx-stamp" aria-hidden="true">✓</i>
+    </article>
+    <article class="gx-card" data-agent="gemini">
+      <span class="gx-badge">조사</span>
+      <div class="gx-head"><b data-slot="name"></b><em data-slot="model"></em><span class="gx-st" data-slot="state"></span></div>
+      <p class="gx-task" data-slot="task"></p>
+      <div class="gx-foot"><span data-slot="time"></span><span data-slot="chars"></span></div>
+      <i class="gx-ink" data-meter></i><i class="gx-stamp" aria-hidden="true">✓</i>
+    </article>
+    <article class="gx-card" data-agent="grok">
+      <span class="gx-badge">검증</span>
+      <div class="gx-head"><b data-slot="name"></b><em data-slot="model"></em><span class="gx-st" data-slot="state"></span></div>
+      <p class="gx-task" data-slot="task"></p>
+      <div class="gx-foot"><span data-slot="time"></span><span data-slot="chars"></span></div>
+      <i class="gx-ink" data-meter></i><i class="gx-stamp" aria-hidden="true">✓</i>
+    </article>
+  </section>
+
+  <footer class="gx-log" aria-label="교정 기록">
+    <div class="gx-log-h"><b>교정 기록</b><span>LIVE</span></div>
+    <div class="gx-feed" data-feed></div>
+  </footer>
+
+  <aside class="gx-side" aria-label="오늘의 교정본">
+    <div class="gx-side-h"><b>오늘의 교정본</b><span data-slot="runstate">STANDBY</span></div>
+    <div class="gx-side-row"><span>모은 답안</span><b data-slot="okof"></b></div>
+    <div class="gx-side-row"><span>걸린 시간</span><b data-slot="elapsed"></b></div>
+    <div class="gx-side-bar"><i data-meter></i></div>
+    <p class="gx-note" data-slot="mcstate"></p>
+    <p class="gx-note2">초록 스탬프가 찍히면 그 자의 교정이 끝난 것.</p>
+  </aside>
+</div></div>
   </div>
 
   <aside id="panel">
@@ -2525,11 +4941,17 @@
      채팅·첨부·업데이트는 건드리지 않고 #app 의 클래스만 바꾼다.
      ================================================================= */
   const THEME_KEY = 'mungchi_office_theme';
+  /* 4대장 자율 테마 — 각자 콘셉트·무대·모션을 스스로 설계한 번들(data-office-theme). */
+  const THEME_IDS = ['codex','claude','gemini','grok'];
   const THEMES = {
-    'night-studio': {brand:'뭉치 야간 방송국', sub:'NIGHT STUDIO · 4 AI 무과금 브리지', logo:'🏢',
+    'night-studio': {brand:'뭉치 야간 방송국', sub:'NIGHT STUDIO · 4 AI 무과금 브리지', logo:'🏢', ic:'🌙', short:'야간 방송국',
       title:'뭉치 야간 방송국 · PC 협업 사무실'},
-    'org-command': {brand:'뭉치 AI 조직도', sub:'ORG COMMAND · 4 AI 실시간 지휘', logo:'🕸️',
-      title:'뭉치 AI 조직도 · ORG COMMAND CENTER'}
+    'org-command': {brand:'뭉치 AI 조직도', sub:'ORG COMMAND · 4 AI 실시간 지휘', logo:'🕸️', ic:'🕸️', short:'AI 조직도',
+      title:'뭉치 AI 조직도 · ORG COMMAND CENTER'},
+    'codex': {brand:"뭉치 협업 직조소", sub:"JACQUARD WORKS", logo:"🧵", ic:"🧵", short:"무늬직조소", shortSub:"🧵 무늬직조소", title:"🧵 무늬직조소 · 뭉치 협업 직조소"},
+    'claude': {brand:"뭉치 편집국 활판 인쇄소", sub:"LETTERPRESS · NEWSROOM · LIVE PROOF", logo:"🗞️", ic:"🗞️", short:"활판 협업일보", shortSub:"🗞️ 활판 협업일보", title:"🗞️ 활판 협업일보 · 뭉치 편집국 활판 인쇄소"},
+    'gemini': {brand:"황동 천문 협업 공방", sub:"SUNLIT ASTROLABE · EDITORIAL ATELIER", logo:"🧭", ic:"🧭", short:"황동 천문 공방", shortSub:"🧭 황동 천문 공방", title:"🧭 황동 천문 공방 · 황동 천문 협업 공방"},
+    'grok': {brand:"뭉치 온실 교정소", sub:"GREENHOUSE PROOF · MORNING LIGHT", logo:"🌿", ic:"🌿", short:"온실 교정지", shortSub:"🌿 온실 교정지", title:"🌿 온실 교정지 · 뭉치 온실 교정소"},
   };
   const ORG_ROLE = {codex:'구현 · 코드 리뷰', claude:'기획 · 문장', gemini:'리서치 · 자료', grok:'비평 · 검증'};
   const ORG_MODEL = {codex:'CODEX', claude:'CLAUDE', gemini:'GEMINI', grok:'GROK'};
@@ -2850,6 +5272,7 @@ function ogxTickTicker(){
     state.theme = name;
     const app = $('#app');
     app.dataset.theme = name;
+    app.dataset.officeTheme = name;
     app.classList.toggle('theme-org', name === 'org-command');
     const m = THEMES[name];
     setText('#brand-title', m.brand);
@@ -2857,11 +5280,136 @@ function ogxTickTicker(){
     setText('#brand-logo', m.logo);
     setText('#panel-title-sub', name === 'org-command' ? 'LINK · 뭉치 ↔ 용민' : 'CONTROL PANEL');
     document.title = m.title;
-    $$('#theme-switch button').forEach(b=>{
+    setText('#theme-btn-ic', m.ic || m.logo);
+    setText('#theme-btn-lb', m.short || m.brand);
+    $$('#theme-switch button[data-theme-target]').forEach(b=>{
       b.setAttribute('aria-pressed', String(b.dataset.themeTarget === name));
+      const tm = THEMES[b.dataset.themeTarget]; const em = b.querySelector('em');
+      if(tm && em) em.textContent = tm.logo;
+      if(tm){ const sb = b.querySelector('small'); if(sb && tm.shortSub) sb.textContent = tm.shortSub; }
     });
     if(save){ try{ localStorage.setItem(THEME_KEY, name); }catch(e){} }
     if(name === 'org-command') renderOrg(state.live);
+    renderThemeStage(state.live);
+  }
+
+  /* ---------- 4대장 테마: 슬롯 렌더러 ----------
+     무대 마크업의 data-slot / data-agent / data-count / data-meter / data-feed 만
+     /api/live 값으로 채운다. 테마별 JS 훅(renderTheme_<id>)은 그 뒤에 한 번 더 불린다. */
+  const THEME_AGENT_KEYS = ['codex','claude','gemini','grok','mungchi'];
+  /* 에이전트 컨테이너 안에 있어도 '전역 슬롯'은 전역값을 쓴다(예: 뭉치 선반 위 ON AIR 램프). */
+  const THEME_AGENT_SLOTS = ['name','model','role','state','stateline','time','chars','task'];
+  function themeModel(d){
+    d = d || {};
+    const studio = d.studio || null, job = d.job || null;
+    const counts = (studio && studio.counts) || {idle:4,running:0,done:0,blocked:0};
+    const totN = 4;
+    const okN = job ? Object.values(job.agents||{}).filter(a=>a.status==='ok').length : 0;
+    const confirmN = job ? Object.values(job.agents||{}).filter(a=>['ok','error','timeout'].includes(a.status)).length : 0;
+    const mcState = studio ? studio.mc_state
+      : (job && job.status==='running' ? 'running' : (job && job.status==='done' ? 'done' : 'idle'));
+    const agents = {};
+    AGENT_KEYS.forEach(key=>{
+      const sinfo = (studio && studio.agents && studio.agents[key]) || {state:'idle'};
+      const st = ['idle','running','done','blocked'].includes(sinfo.state) ? sinfo.state : 'idle';
+      const jinfo = (job && job.agents && job.agents[key]) || {};
+      const ainfo = (d.agents && d.agents[key]) || {};
+      const secs = st==='running' ? ((job && job.elapsed) || 0)
+        : (sinfo.seconds!=null ? sinfo.seconds : (jinfo.seconds!=null ? jinfo.seconds : null));
+      const chars = (sinfo.chars!=null ? sinfo.chars : (ainfo.chars!=null ? ainfo.chars : 0)) || 0;
+      let task = '다음 지시를 기다립니다.';
+      if(st==='running') task = (job && job.topic) ? job.topic : '작업 중 — 응답을 기다리는 중입니다.';
+      else if(st==='done') task = clip(ainfo.bubble || ((job && job.answers && job.answers[key]) || ''), 140) || '응답을 마쳤습니다.';
+      else if(st==='blocked') task = sinfo.reason || '응답 없음';
+      const meta = META[key] || {label:key, color:'#8fb3d9'};
+      agents[key] = {
+        name: meta.label, model: orgModel(key), role: ORG_ROLE[key] || 'AI 에이전트',
+        state: st, stateLabel: ORG_ST[st],
+        line: ({idle:'IDLE', running:'RUNNING', done:'DONE', blocked:'BLOCKED'})[st],
+        seconds: secs, chars, task, tone: meta.color
+      };
+    });
+    const mcMeta = META.mungchi;
+    agents.mungchi = {
+      name:'뭉치', model:'MC', role:'총괄 지휘 · 4 AI 오케스트레이션',
+      state: mcState, stateLabel: ({running:'지휘 중', done:'지휘 완료', blocked:'확인 필요', idle:'대기'})[mcState] || '대기',
+      line: ({idle:'STANDBY', running:'COMMANDING', done:'DONE', blocked:'CHECK'})[mcState] || 'STANDBY',
+      seconds: job ? job.elapsed : null, chars: 0,
+      task: job ? (job.topic || '') : '아직 안건이 없습니다.', tone: mcMeta.color
+    };
+    return {
+      clock: d.clock || '--:--:--',
+      project: (d.project && (d.project.label || d.project.id)) || '프로젝트 없음',
+      pendingMemos: (d.inbox && d.inbox.pending) || 0,
+      onAir: !!(studio && studio.on_air),
+      topic: job ? (job.topic || '(제목 없음)') : '진행 중인 안건이 없습니다.',
+      elapsed: job ? clockText(job.elapsed||0) : '00:00',
+      okOf: okN + '/' + totN + ' 응답',
+      kind: job ? (job.kind_label || '회의') : '대기',
+      counts, pct: Math.round(Math.max(0,Math.min(1, confirmN/(totN||4)))*100),
+      mc: {state: mcState, label: agents.mungchi.stateLabel},
+      agents,
+      feed: (d.timeline || []).slice(-6).reverse().map(i=>({
+        clock: String(i.clock||'').slice(0,8), kind: String(i.kind||'log'),
+        agent: String(i.agent||''), text: String(i.text||'')
+      }))
+    };
+  }
+
+  function fillThemeSlots(root, m){
+    const slotVal = (el, key, agent)=>{
+      if(!agent) return ({
+        project:m.project, clock:m.clock, topic:m.topic, elapsed:m.elapsed, okof:m.okOf,
+        pending:String(m.pendingMemos), runstate:m.onAir?'ON AIR':'STANDBY',
+        mcstate:m.mc.label, kind:m.kind
+      })[key];
+      const a = m.agents[agent] || null; if(!a) return '';
+      if(key==='time') return a.seconds!=null ? clockText(a.seconds) : '—';
+      if(key==='chars') return a.chars ? fmtChars(a.chars)+'자' : '';
+      return ({name:a.name, model:a.model, role:a.role, state:a.stateLabel,
+               stateline:a.line, task:a.task})[key];
+    };
+    root.querySelectorAll('[data-slot]').forEach(el=>{
+      const key = el.dataset.slot;
+      const host = el.parentElement && el.parentElement.closest('[data-agent]');
+      const agent = (host && THEME_AGENT_SLOTS.indexOf(key) >= 0) ? host.dataset.agent : '';
+      const v = slotVal(el, key, agent);
+      if(typeof v === 'string' && el.textContent !== v) el.textContent = v;
+      if(el.dataset.slot === 'runstate') el.classList.toggle('on', m.onAir);
+    });
+    root.querySelectorAll('[data-agent]').forEach(el=>{
+      const a = m.agents[el.dataset.agent]; if(a) el.dataset.state = a.state;
+    });
+    root.querySelectorAll('[data-count]').forEach(el=>{
+      const k = el.dataset.count; const v = String((m.counts && m.counts[k]) || 0);
+      if(el.textContent !== v) el.textContent = v;
+    });
+    root.querySelectorAll('[data-meter]').forEach(el=>{
+      el.style.width = m.pct + '%';
+      el.style.setProperty('--p', m.pct + '%');
+    });
+    root.querySelectorAll('[data-feed]').forEach(el=>{
+      const rows = m.feed.map(f=>`<div class="feed-row" data-kind="${escapeHTML(f.kind)}" data-agent="${escapeHTML(f.agent)}">`
+        + `<time>${escapeHTML(f.clock)}</time><b>${escapeHTML((ORG_TICK_KIND[f.kind]||f.kind).toUpperCase())}</b>`
+        + `<span>${escapeHTML(f.text)}</span></div>`).join('');
+      if(el.dataset.sig !== rows){ el.dataset.sig = rows; el.innerHTML = rows || '<div class="feed-row feed-empty"><span>아직 기록이 없습니다.</span></div>'; }
+    });
+  }
+
+  function renderThemeStage(d){
+    const id = state.theme;
+    if(THEME_IDS.indexOf(id) < 0) return;
+    const root = document.querySelector('.theme-stage[data-theme-stage="'+id+'"]');
+    if(!root) return;
+    const m = themeModel(d || state.live);
+    fillThemeSlots(root, m);
+    if(!root.dataset.inited){
+      root.dataset.inited = '1';
+      try{ const init = window['initTheme_'+id]; if(typeof init === 'function') init(); }
+      catch(e){ console.warn('[theme init '+id+']', e); }
+    }
+    try{ const fn = window['renderTheme_'+id]; if(typeof fn === 'function') fn(d || state.live, m); }
+    catch(e){ console.warn('[theme render '+id+']', e); }
   }
 
   function applyLive(d){
@@ -2951,6 +5499,7 @@ function ogxTickTicker(){
     // V2 3단계 — 같은 스냅숏으로 조직도도 갱신한다(테마가 야간이면 즉시 빠져나간다).
     renderStudio(studio);
     renderOrg(d);
+    renderThemeStage(d);
     tickClock(d.clock);
     renderJob(job, isFresh);
     renderTimeline(d.timeline||[]);
@@ -3046,6 +5595,20 @@ function ogxTickTicker(){
         if(!card.dataset.userClosed) card.open=true;   // 도착한 답변은 바로 펼쳐 보여 준다
       }
     });
+    // 답변이 아직 하나도 없을 때 — 빈 공간 대신 상태를 설명한다
+    const anyText = keys.some(k=>((job.answers||{})[k]||'').trim());
+    let hint = $('.ans-hint', box);
+    if(!anyText){
+      if(!hint){
+        hint = document.createElement('div');
+        hint.className = 'ans-hint';
+        box.appendChild(hint);
+      }
+      const label = job.status === 'running'
+        ? '4대장이 답변을 쓰고 있습니다 <i></i><i></i><i></i><br>도착하는 대로 여기에 펼쳐집니다.'
+        : '답변이 없습니다. 오른쪽 아래에서 4대장에게 지시해 보세요.';
+      if(hint.dataset.label !== label){ hint.dataset.label = label; hint.innerHTML = label; }
+    } else if(hint){ hint.remove(); }
   }
   function labelStatus(a){
     if(!a) return '';
@@ -3418,6 +5981,22 @@ function ogxTickTicker(){
       poll();
     });
 
+    // ---- 연결 정보 팝오버 (터널·토큰은 상단 바에서 빼서 여기에 모은다) ----
+    const connBtn = $('#conn-btn'), connPop = $('#conn-pop');
+    function closeConn(){ if(connPop) connPop.hidden = true;
+      if(connBtn) connBtn.setAttribute('aria-expanded','false'); }
+    if(connBtn && connPop){
+      connBtn.addEventListener('click', e=>{
+        e.stopPropagation();
+        const open = connPop.hidden;
+        connPop.hidden = !open;
+        connBtn.setAttribute('aria-expanded', String(open));
+      });
+    }
+    const connClose = $('#conn-close');
+    if(connClose) connClose.addEventListener('click', e=>{ e.stopPropagation(); closeConn(); });
+    connPop && connPop.addEventListener('click', e=>e.stopPropagation());
+
     // ---- 이미지 첨부 ----
     $('#attach-btn').addEventListener('click', ()=>$('#attach-input').click());
     $('#attach-input').addEventListener('change', e=>{ addImageFiles(e.target.files); e.target.value=''; });
@@ -3431,13 +6010,33 @@ function ogxTickTicker(){
                        .map(it=>it.getAsFile()).filter(Boolean);
       if(files.length){ e.preventDefault(); addImageFiles(files); }
     });
-    // ---- 테마 전환 (야간 방송국 ↔ AI 조직도) ----
-    $$('#theme-switch button').forEach(b=>b.addEventListener('click', ()=>{
+    // ---- 테마 전환 (드롭다운: 야간 방송국 · AI 조직도 · 4대장 테마) ----
+    const themeBtn = $('#theme-btn'), themeMenu = $('#theme-menu');
+    const closeThemeMenu = ()=>{ if(themeMenu) themeMenu.hidden = true;
+      if(themeBtn) themeBtn.setAttribute('aria-expanded','false'); };
+    if(themeBtn && themeMenu){
+      themeBtn.addEventListener('click', e=>{
+        e.stopPropagation();
+        const open = themeMenu.hidden;
+        themeMenu.hidden = !open;
+        themeBtn.setAttribute('aria-expanded', String(open));
+      });
+    }
+    $$('#theme-switch button[data-theme-target]').forEach(b=>b.addEventListener('click', ()=>{
       const t = b.dataset.themeTarget;
+      closeThemeMenu();
       if(t === state.theme) return;
       setTheme(t, true);
-      toast(t === 'org-command' ? '🕸️ AI 조직도 테마' : '🌙 야간 방송국 테마');
+      const m = THEMES[t];
+      toast((m ? m.logo+' '+m.short : '테마') + ' 테마');
     }));
+    document.addEventListener('click', e=>{
+      if(!e.target.closest('#theme-switch')) closeThemeMenu();
+      if(!e.target.closest('#conn-pop') && !e.target.closest('#conn-btn')) closeConn();
+    });
+    document.addEventListener('keydown', e=>{
+      if(e.key === 'Escape'){ closeThemeMenu(); closeConn(); }
+    });
     // ---- 조직도 노드 → 오른쪽 해당 답변 카드로 ----
     const openAgentCard = node=>{
       const key = node && node.dataset.agent; if(!key) return;
@@ -3472,8 +6071,168 @@ function ogxTickTicker(){
     setTimeout(()=>{ if(el && el.dataset.state==='idle') setBubble(key,''); }, 3200);
   }, 7000);
 
+  /* ===== 4대장 자율 테마 JS 훅 — 번들이 window.initTheme_<id> / window.renderTheme_<id> 를 등록한다 ===== */
+  /* ---- codex · 🧵 무늬직조소 ---- */
+  window["renderTheme_codex"] = function (live, model) {
+    const room = document.querySelector('#app[data-office-theme="codex"] .codex-room');
+    if (!room) return;
+
+    const headings = room.querySelectorAll("[data-thread]");
+    const rows = room.querySelectorAll("[data-weft]");
+    let running = false;
+
+    headings.forEach((heading, column) => {
+      const key = heading.dataset.thread;
+      const card = room.querySelector(`.codex-card[data-agent="${key}"]`);
+      const state = model?.agents?.[key]?.state ?? live?.studio?.agents?.[key]?.state ?? card?.dataset.state;
+      const name = model?.agents?.[key]?.name ?? live?.agents?.[key]?.label ?? card?.querySelector('[data-slot="name"]')?.textContent ?? "";
+      if (heading.textContent !== name) heading.textContent = name;
+      if (state === "running") running = true;
+
+      rows.forEach(row => {
+        const cell = row.cells[column + 1];
+        if (!cell) return;
+        const punched = state === row.dataset.weft;
+        const label = punched ? "해당" : "해당 없음";
+        cell.toggleAttribute("data-punched", punched);
+        if (cell.getAttribute("aria-label") !== label) cell.setAttribute("aria-label", label);
+      });
+    });
+
+    const onAir = model?.onAir ?? live?.studio?.on_air ?? room.querySelector('[data-slot="runstate"]')?.classList.contains("on");
+    room.toggleAttribute("data-weaving", Boolean(onAir && running));
+
+    room.querySelectorAll('[data-slot="topic"], [data-slot="task"], [data-slot="project"], .feed-row > span').forEach(element => {
+      const fullText = element.textContent.trim();
+      if (element.title !== fullText) element.title = fullText;
+    });
+  };
+  /* ---- claude · 🗞️ 활판 협업일보 ---- */
+  (function(){
+    var S = 'claude';
+    function root(){ return document.getElementById('claude-stage'); }
+    window['initTheme_' + S] = function(){
+      try {
+        var r = root(); if (!r) return;
+        r.setAttribute('data-onair', '0');
+        r.setAttribute('data-blocked', '0');
+        r.setAttribute('data-phase', 'rest');
+      } catch (e) {}
+    };
+    window['renderTheme_' + S] = function(live, model){
+      try {
+        var r = root(); if (!r) return;
+        var m = model || {}, c = m.counts || {};
+        var studio = (live && live.studio) || {};
+        var blocked = +c.blocked || 0, running = +c.running || 0, done = +c.done || 0;
+        var phase = blocked > 0 ? 'jam' : running > 0 ? 'print' : done > 0 ? 'dry' : 'rest';
+        r.setAttribute('data-onair', m.onAir ? '1' : '0');
+        r.setAttribute('data-blocked', blocked > 0 ? '1' : '0');
+        r.setAttribute('data-phase', phase);
+        var ed = r.querySelector('.claude-edition');
+        if (!ed) return;
+        var line = studio.blocked_line ? String(studio.blocked_line) : '';
+        var txt = phase === 'jam' ? ('호외 · 용지 걸림 ' + blocked + '건' + (line ? ' — ' + line : ''))
+          : phase === 'print' ? ('윤전기 가동 중 · 기자 ' + running + '명 조판')
+          : phase === 'dry' ? '인쇄 완료 · 잉크 건조 중'
+          : '윤전기 정지 · 다음 호 대기';
+        if (ed.textContent !== txt) ed.textContent = txt;
+      } catch (e) {}
+    };
+  })();
+  /* ---- gemini · 🧭 황동 천문 공방 ---- */
+  (function () {
+    var KEYS = ['codex', 'claude', 'gemini', 'grok'];
+
+    function init() {
+      var ticks = document.getElementById('gemini-ticks');
+      if (!ticks || ticks.childElementCount > 0) return;
+      var ns = 'http://www.w3.org/2000/svg';
+      var cx = 517;
+      var cy = 398;
+      for (var i = 0; i < 72; i++) {
+        var deg = i * 5;
+        var rad = (deg * Math.PI) / 180;
+        var major = i % 6 === 0;
+        var r1 = major ? 228 : 232;
+        var r2 = 240;
+        var line = document.createElementNS(ns, 'line');
+        line.setAttribute('x1', (cx + Math.cos(rad) * r1).toFixed(1));
+        line.setAttribute('y1', (cy + Math.sin(rad) * r1).toFixed(1));
+        line.setAttribute('x2', (cx + Math.cos(rad) * r2).toFixed(1));
+        line.setAttribute('y2', (cy + Math.sin(rad) * r2).toFixed(1));
+        line.setAttribute('stroke', major ? '#9F7430' : '#CBB89A');
+        line.setAttribute('stroke-width', major ? '1.4' : '0.9');
+        ticks.appendChild(line);
+      }
+    }
+
+    function render(live, model) {
+      var root = document.getElementById('gemini-root');
+      if (!root) return;
+
+      var m = model || {};
+      var studio = (live && live.studio) || {};
+      var counts = m.counts || studio.counts || {};
+      var onAir = Boolean(m.onAir || studio.on_air);
+      var mcState = (m.mc && m.mc.state) || studio.mc_state || (onAir ? 'running' : 'idle');
+
+      root.setAttribute('data-onair', onAir ? '1' : '0');
+      root.setAttribute('data-mc-state', mcState);
+
+      var mAgents = m.agents || {};
+      var sAgents = studio.agents || {};
+      for (var i = 0; i < KEYS.length; i++) {
+        var k = KEYS[i];
+        var st = (mAgents[k] && mAgents[k].state) || (sAgents[k] && sAgents[k].state) || 'idle';
+        var conduit = document.getElementById('gemini-conduit-' + k);
+        if (conduit) conduit.setAttribute('data-agent-state', st);
+        var reed = document.getElementById('gemini-reed-' + k);
+        if (reed) reed.setAttribute('data-reed-state', st);
+      }
+
+      var plaque = document.getElementById('gemini-plaque-line');
+      if (plaque) {
+        var blocked = Number(counts.blocked) || 0;
+        var running = Number(counts.running) || 0;
+        var done = Number(counts.done) || 0;
+        if (blocked > 0) {
+          plaque.textContent = studio.blocked_line || ('확인 필요 · 막힘 ' + blocked + '개 궤도');
+        } else if (running > 0) {
+          plaque.textContent = '가동 중 · ' + running + '개 궤도 실시간 동기화';
+        } else if (done > 0) {
+          plaque.textContent = '보고 완료 · ' + done + '명 회신 정리됨';
+        } else {
+          plaque.textContent = '정숙 대기 · 지시 수신 준비';
+        }
+      }
+    }
+
+    window['initTheme_gemini'] = init;
+    window['renderTheme_gemini'] = render;
+    window.initTheme_gemini_astrolabe = init;
+    window.renderTheme_gemini_astrolabe = render;
+  })();
+  /* ---- grok · 🌿 온실 교정지 ---- */
+  /* 그록 테마 — 뭉치 아트를 사무실 공용 캐릭터 SVG로 채운다(온실 선반 위). */
+  window.initTheme_grok = function () {
+    const box = document.getElementById('grok-mc-art');
+    if (box && !box.childElementCount) box.innerHTML = charSVG('mungchi');
+  };
+  window.renderTheme_grok = function (live, model) {
+    const room = document.querySelector('#app[data-office-theme="grok"] .gx-room');
+    if (!room) return;
+    const onAir = !!(model && model.onAir);
+    const lamp = room.querySelector('.gx-lamp');
+    if (lamp) lamp.classList.toggle('on', onAir);
+    const side = room.querySelector('.gx-side-h span');
+    if (side) side.classList.toggle('on', onAir);
+    const shelf = room.querySelector('.gx-shelf');
+    if (shelf) shelf.dataset.state = (model && model.mc && model.mc.state) || 'idle';
+  };
+
   buildBooths(); buildChars(); buildConsoleRows(); buildOrgNodes(); wire(); syncChips(); renderAttachments();
-  setTheme(readTheme(), false);
+  setTheme(readTheme(), true);   // 첫 진입에도 현재 테마를 남긴다(새로고침 유지)
   if(!CFG.local) $('#token-val').textContent='원격 · 숨김';
   else $('#token-val').textContent = (CFG.token||'').slice(0,10)+'…';
   if(CFG.local) $('#self-update').hidden=false;
