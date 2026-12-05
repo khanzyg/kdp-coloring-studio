@@ -112,6 +112,30 @@ class Measure(unittest.TestCase):
             self.assertGreater(res["bottom_forbidden_pct"], 2.0)
             self.assertFalse(res["gates"]["bottom_forbidden_le_2pct"])
 
+    def test_bottom_warm_brown_is_not_forbidden(self):
+        """회귀 — H 대신 V를 색상으로 읽던 버그: 명도 138~159의 따뜻한 갈색이 '청회색'으로 걸렸다."""
+        res = self._band(bc.BOOKS[2], (124, 104, 71))  # hue ≈ 37° · V 124
+        self.assertEqual(res["bottom_forbidden_pct"], 0.0)
+        self.assertTrue(res["gates"]["bottom_forbidden_le_2pct"])
+
+    def test_level_1_terracotta_needs_saturation_over_045(self):
+        """Lv.1은 '채도 0.45 초과 테라코타'만 금지한다 — 나무색(S 0.35)은 통과해야 한다."""
+        wood = self._band(bc.BOOKS[1], (205, 160, 130))   # hue 24° · S 0.37 — 나무색
+        self.assertTrue(wood["gates"]["bottom_forbidden_le_2pct"])
+        terracotta = self._band(bc.BOOKS[1], (174, 81, 52))  # #AE5134 · S 0.70
+        self.assertFalse(terracotta["gates"]["bottom_forbidden_le_2pct"])
+
+    @staticmethod
+    def _band(book, fill):
+        """보이는 구간의 하단 0.9in에 색 띠를 깔고 잰다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            p = _art(Path(tmp) / "band.png", [(300, 500, 900, 1100)])
+            _, vis, cov = ica.paste_art(p, book)
+            d = ImageDraw.Draw(vis)
+            band_px = max(1, round(0.9 * vis.width / (bc.BLEED_IN + book.trim_w)))
+            d.rectangle((0, vis.height - band_px, vis.width, vis.height), fill=fill)
+            return ica.measure(vis, cov, book)
+
 
 class Components(unittest.TestCase):
     def test_eight_connected_diagonal_counts_once(self):
