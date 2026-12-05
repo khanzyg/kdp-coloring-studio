@@ -327,7 +327,9 @@ class AgyRoundTripTest(FakeCliCase):
         self.assertEqual(event["message"]["content"], self.PROMPT)
         # argv 에는 프롬프트가 없다(잘림·재해석 회피)
         argv = local_council.json.loads(self.read_log(".argv"))
-        self.assertEqual(argv[:2], ["--input-format", "stream-json"])
+        self.assertEqual(argv[:2], ["--model", "gemini-4-neon"],
+                         "agy 는 최상위 모델(gemini-4-neon)로 못박혀야 합니다")
+        self.assertEqual(argv[argv.index("--input-format") + 1], "stream-json")
         self.assertNotIn("--prompt", argv)
 
     def test_health_probe_reports_agy(self) -> None:
@@ -422,7 +424,7 @@ class GeminiFallbackTest(FakeCliCase):
                                     cwd=self.tmp)
         self.assertEqual(res["status"], "ok", res["error"])
         self.assertEqual(res["binary"], "gemini")
-        self.assertIn("ARGV:--skip-trust --output-format text", res["output"])
+        self.assertIn("ARGV:--skip-trust --model gemini-4-neon --output-format text", res["output"])
         self.assertIn("TRUST:true", res["output"])
         self.assertIn("표지 카피 3안 & 100% 비교", res["output"])
         self.assertIn("PC 사무실", res["output"])
@@ -824,6 +826,155 @@ class OtherCliUntouchedTest(unittest.TestCase):
     def test_gemini_slot_key_and_label_stay(self) -> None:
         self.assertIn("gemini", local_council.ORDER)
         self.assertEqual(local_council.CLI_PRESETS["gemini"]["label"], "제미나이")
+
+
+# `--model` 을 모르는 CLI(예전 버전)를 홉내한다. 첫 호출은 거부, 모델 인자가 없으면 답한다.
+FAKE_MODEL_PICKY = """#!@PYTHON@
+import json, os, sys
+
+args = sys.argv[1:]
+log = os.environ.get("FAKE_LOG", "")
+with open(log + ".calls", "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(args, ensure_ascii=False) + "\\n")
+sys.stdin.read()
+if "--model" in args:
+    sys.stderr.write("error: unexpected argument '--model' found\\n")
+    sys.exit(2)
+print("기본 모델로 답했습니다")
+"""
+
+
+class TopModelPinTest(FakeCliCase):
+    """2026-12-03 회장 결정 — 간부 회의는 각 AI 최상위 모델로만 돈다.
+
+    예전에는 그록만 `--model` 이 박혀 있고 코덱스·클로드·제미나이는 CLI 기본값(계정 기본
+    모델)으로 떨어졌다. 네 CLI 모두 `--model` 로 못박혔는지, PC의 CLI 가 모델을 모를 때
+    서버가 죽지 않고 한 번만 기본값으로 물러나는지 고정한다.
+    """
+
+    EXPECTED = {
+        "codex": ("--model", "gpt-6.2-astra"),
+        "claude": ("--model", "claude-fable-5-2"),
+        "gemini": ("--model", "gemini-4-neon"),
+        "grok": ("--model", "grok-4.7"),
+    }
+
+    def test_every_cli_pins_top_model(self) -> None:
+        for key, (flag, model) in self.EXPECTED.items():
+            spec = local_council.CLI_PRESETS[key]
+            self.assertEqual(spec.get("model_id"), model, f"{key} 최상위 모델이 틀렸습니다")
+            self.assertIn(flag, spec["cmd"], f"{key} 에 {flag} 가 있어야 합니다")
+            self.assertEqual(spec["cmd"][spec["cmd"].index(flag) + 1], model)
+
+    def test_model_arguments_keep_positional_last(self) -> None:
+        codex = local_council.CLI_PRESETS["codex"]["cmd"]
+        self.assertEqual(codex[-1], "-", "codex 는 표준입력 표시 `-` 가 마지막이어야 합니다")
+        self.assertLess(codex.index("--model"), codex.index("-"))
+        self.assertIn('model_reasoning_effort="high"', codex, "추론 강도 high 도 같이 못박습니다")
+        grok = local_council.CLI_PRESETS["grok"]["cmd"]
+        self.assertEqual(grok[-1], "stdio")
+        self.assertLess(grok.index("--model"), grok.index("stdio"))
+        self.assertLess(grok.index("agent"), grok.index("--model"))
+
+    def test_env_override_changes_model(self) -> None:
+        import argparse
+        with mock.patch.dict(os.environ, {"COUNCIL_CLAUDE_MODEL": "claude-opus-5-5"}):
+            presets = local_council.load_config(argparse.Namespace(config=None))
+        cmd = presets["claude"]["cmd"]
+        self.assertEqual(cmd[cmd.index("--model") + 1], "claude-opus-5-5")
+        self.assertEqual(presets["claude"]["model_id"], "claude-opus-5-5")
+        # 다른 CLI 는 그대로
+        self.assertEqual(presets["codex"]["model_id"], "gpt-6.2-astra")
+
+    def test_config_file_model_is_kept(self) -> None:
+        import argparse, json as _json
+        path = self.tmp / "council.config.json"
+        path.write_text(_json.dumps({"codex": {"cmd": ["codex", "exec", "--model",
+                                                        "gpt-6-sol", "-"]}}), encoding="utf-8")
+        presets = local_council.load_config(argparse.Namespace(config=str(path)))
+        self.assertEqual(presets["codex"]["model_id"], "gpt-6-sol",
+                         "council.config.json 에 직접 쓴 모델을 건드리면 안 됩니다")
+        self.assertEqual(presets["codex"]["cmd"][presets["codex"]["cmd"].index("--model") + 1],
+                         "gpt-6-sol")
+
+    def test_cmd_without_model_strips_flag_and_effort(self) -> None:
+        stripped = local_council.cmd_without_model(local_council.CLI_PRESETS["codex"]["cmd"])
+        self.assertNotIn("--model", stripped)
+        self.assertNotIn("gpt-6.2-astra", stripped)
+        self.assertFalse(any(str(t).startswith("model_reasoning_effort=") for t in stripped))
+        self.assertEqual(stripped[-1], "-")
+
+    def test_rejected_model_falls_back_once_and_keeps_server_alive(self) -> None:
+        self.install("claude", FAKE_MODEL_PICKY)
+        res = local_council.run_one("claude", local_council.CLI_PRESETS["claude"],
+                                    "안건", "/tmp/p.md", 30, cwd=self.tmp)
+        self.assertEqual(res["status"], "ok", res["error"])
+        self.assertEqual(res["output"], "기본 모델로 답했습니다")
+        model = res["model"]
+        self.assertEqual(model["requested"], "claude-fable-5-2")
+        self.assertFalse(model["applied"], "거부되면 applied=false 로 남겨야 합니다")
+        self.assertEqual(model["fallback"], "cli_default")
+        self.assertIn("unexpected argument", model["reason"])
+        self.assertIn("기본 모델", res.get("model_note", ""))
+        calls = [local_council.json.loads(line) for line in self.read_log(".calls").splitlines()
+                 if line.strip()]
+        self.assertEqual(len(calls), 2, "모델 거부 시 정확히 한 번만 다시 돌립니다")
+        self.assertIn("--model", calls[0])
+        self.assertNotIn("--model", calls[1], "두 번째 호출은 모델 인자 없이 돌아야 합니다")
+
+    def test_no_fallback_when_disabled(self) -> None:
+        self.install("claude", FAKE_MODEL_PICKY)
+        with mock.patch.dict(os.environ, {local_council.MODEL_FALLBACK_ENV: "0"}):
+            res = local_council.run_one("claude", local_council.CLI_PRESETS["claude"],
+                                        "안건", "/tmp/p.md", 30, cwd=self.tmp)
+        self.assertEqual(res["status"], "error")
+        self.assertIn("unexpected argument", res["error"])
+        calls = [line for line in self.read_log(".calls").splitlines() if line.strip()]
+        self.assertEqual(len(calls), 1, "폴백을 끄면 한 번만 돌아야 합니다")
+
+    def test_long_running_failure_is_not_a_model_rejection(self) -> None:
+        flag, reason = local_council.model_rejection(
+            {"status": "error", "error": "unexpected argument '--model'", "seconds": 400})
+        self.assertFalse(flag, "오래 걸린 실패는 모델 문제로 보지 않습니다")
+        self.assertFalse(local_council.model_rejection(
+            {"status": "ok", "error": "", "seconds": 3})[0])
+        self.assertFalse(local_council.model_rejection(
+            {"status": "canceled", "error": "unexpected argument", "seconds": 1})[0])
+
+
+class OrchestrationHeaderTest(unittest.TestCase):
+    """지휘자-직원 분리 원칙이 프롬프트 머리말과 AGENTS.md 에 명시돼야 한다."""
+
+    def test_header_carries_orchestration_rules(self) -> None:
+        header = local_council.build_header("2권 표지 3안", project="KDP")
+        self.assertIn("[운영 원칙", header)
+        self.assertIn("서브에이전트", header)
+        self.assertIn("역할 배정", header)
+        self.assertIn("[안건]\n2권 표지 3안", header)
+
+    def test_no_orchestration_flag_removes_block(self) -> None:
+        header = local_council.build_header("안건", orchestration=False)
+        self.assertNotIn("[운영 원칙", header)
+        self.assertIn("[안건]\n안건", header)
+
+    def test_agents_md_documents_the_rule(self) -> None:
+        body = (local_council.REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        for needle in ("지휘자", "서브에이전트", "gpt-6.2-astra", "claude-fable-5-2",
+                       "gemini-4-neon", "grok-4.7"):
+            self.assertIn(needle, body, f"AGENTS.md 에 {needle} 가 필요합니다")
+
+    def test_minutes_show_model_column_and_fallback(self) -> None:
+        import tempfile
+        results = [{"key": "claude", "label": "클로드", "status": "ok", "output": "답",
+                    "error": "", "seconds": 3.0,
+                    "model": {"requested": "claude-fable-5-2", "applied": False,
+                              "fallback": "cli_default", "reason": "unexpected argument"}}]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = local_council.write_minutes("안건", results, Path(tmp), "slug", [], "테스트")
+            body = path.read_text(encoding="utf-8")
+        self.assertIn("| CLI | 모델 | 상태 |", body)
+        self.assertIn("claude-fable-5-2", body)
+        self.assertIn("모델 폴백:", body)
 
 
 if __name__ == "__main__":
