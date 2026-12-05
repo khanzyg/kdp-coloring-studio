@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>피클 데스크 · 이모티콘 300</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="assets/theme.css">
+<link rel="stylesheet" href="assets/anim.css">
+<style>
+  body { overflow: auto; background: var(--bg); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+  header.top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
+  .top h1 { font-size: 22px; font-weight: 800; letter-spacing: -.03em; }
+  .top p { font-size: 12.5px; color: var(--text-3); }
+  .total { margin-left: auto; font-size: 12px; font-weight: 800; background: var(--kakao); color: #3C1E1E; padding: 6px 12px; border-radius: 99px; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 16px 0 22px; }
+  .bar input { flex: 1; min-width: 220px; padding: 10px 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel); outline: none; }
+  .chip { padding: 8px 14px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); font-size: 12px; font-weight: 700; color: var(--text-2); }
+  .chip.is-on { background: var(--active-kakao); color: var(--text-1); border-color: var(--kakao-deep); }
+  section { margin-bottom: 30px; }
+  section h2 { font-size: 14px; font-weight: 800; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+  section h2 span { font-size: 11px; font-weight: 600; color: var(--text-3); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+  .cell { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 10px; display: flex; flex-direction: column; align-items: center; gap: 4px; transition: transform .2s var(--ease-spring), box-shadow .2s; }
+  .cell:hover { transform: translateY(-4px); box-shadow: var(--sh-2); }
+  .cell svg { width: 76px; height: 76px; }
+  .cell b { font-size: 9.5px; font-weight: 600; color: var(--text-3); text-align: center; line-height: 1.25; }
+  .note { font-size: 11.5px; color: var(--text-3); margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>피클 데스크 이모티콘</h1>
+      <p>인라인 SVG · 외부 이미지 0 · 바로 로드 · 8가지 모션</p>
+    </div>
+    <div class="total" id="total">0</div>
+  </header>
+  <div class="bar">
+    <input id="q" placeholder="이름으로 찾기 (예: 웃음, 하트, 코덱스, 굿)">
+    <button class="chip is-on" data-f="all">전체</button>
+    <button class="chip" data-f="mungchi">뭉치</button>
+    <button class="chip" data-f="capy">카피바라</button>
+    <button class="chip" data-f="team">4대장</button>
+    <button class="chip" data-f="text">리액션</button>
+  </div>
+  <div id="sections"></div>
+  <p class="note">각 이모티콘은 마우스를 올리면 모션이 멈추고, 채팅에서는 계속 움직여요. <code>prefers-reduced-motion</code> 이면 모두 정지합니다.</p>
+</div>
+<script src="assets/stickers.js"></script>
+<script>
+(function () {
+  const S = window.Stickers;
+  const LABEL = { mungchi: '뭉치 (비서)', capy: '카피바라', team: '4대장 AI', text: '리액션 · 텍스트콘' };
+  let filter = 'all';
+  let q = '';
+  document.getElementById('total').textContent = S.total + '개';
+
+  function render() {
+    const wrap = document.getElementById('sections');
+    let html = '';
+    let shown = 0;
+    ['mungchi', 'capy', 'team', 'text'].forEach((f) => {
+      if (filter !== 'all' && filter !== f) return;
+      let items = S.list(f);
+      if (q) items = items.filter((s) => s.name.includes(q) || s.keys.includes(q));
+      if (!items.length) return;
+      shown += items.length;
+      html += `<section><h2>${LABEL[f]} <span>${items.length}개</span></h2><div class="grid">` +
+        items.map((s) => `<div class="cell" data-id="${s.id}">${S.render(s, { noAnim: false })}<b>${s.name}</b></div>`).join('') +
+        `</div></section>`;
+    });
+    wrap.innerHTML = html || '<p class="note">찾는 이모티콘이 없어요.</p>';
+    document.getElementById('total').textContent = shown + ' / ' + S.total;
+  }
+
+  document.getElementById('q').addEventListener('input', (e) => { q = e.target.value.trim(); render(); });
+  document.querySelectorAll('.chip').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('.chip').forEach((x) => x.classList.remove('is-on'));
+    b.classList.add('is-on');
+    filter = b.dataset.f;
+    render();
+  }));
+  render();
+  window.__gallery = { count: () => document.querySelectorAll('.cell').length };
+})();
+</script>
+</body>
+</html>
