@@ -43,7 +43,7 @@ sources:
 
 | 항목 | **Lv.1 《Rooms in Little Things》** | **Lv.2 《The Weekend Workshop》** | **Lv.3 《Fine Line Sanctuary》** |
 | --- | --- | --- | --- |
-| 부제(KDP 등록 문자열) | Bold & Easy Miniature Rooms & Dollhouse Corners | Classic Cars, Tool Sheds, Fishing & Cabin Scenes for Men | **Sunlit Greenhouse** |
+| 부제(KDP 등록 문자열) | Bold & Easy Miniature Rooms Coloring Book | Classic Cars, Tool Sheds & Cabin Coloring Book for Men | **Sunlit Greenhouse Coloring Book** |
 | book_id | `WPP-L1-01` | `WPP-L2-01` | `WPP-L3-01` |
 | 판형 (Trim) | **8.5 × 8.5 in (정사각)** | **8.5 × 11 in** | **8.5 × 11 in** |
 | 도련 (Bleed) | **No Bleed** | No Bleed | No Bleed |
@@ -168,5 +168,6 @@ sources:
 | 2 | Lv.2 《Secret Terrariums》 / 부제 Secret Terrariums | **《The Weekend Workshop》** / 부제 `Classic Cars, Tool Sheds, Fishing & Cabin Scenes for Men` | 테라리움 병 단독은 실패 사례만 있음(《Joy Jar》 BSR #401k). 차고·공구·클래식카 결합형으로 바꿈 |
 | 3 | Lv.3 《Fine Line Sanctuary》 / 부제 Botanical Conservatory | **제목 《Fine Line Sanctuary》 + 부제 《Sunlit Greenhouse》** | 제목과 부제를 나누면 지배어가 76pt(120px 14.9px)까지 올라간다. KDP 등록값·판권면·표지 3곳 동일 문자열 |
 | 4 | 뱃지 한 줄 | **뱃지(내지)와 표지 띠 라벨을 분리** — 표지는 `LEVEL n · 시간` | 아마존 상위 28권에 `LEVEL n` 표기 0건 · 띠에는 시간이 정보가 있다(패밀리룩 v2 §3) |
+| 5 | 3권 부제 (2026-12-05 14:57 KST 회장 지시) | Lv.1 `Bold & Easy Miniature Rooms Coloring Book` · Lv.2 `Classic Cars, Tool Sheds & Cabin Coloring Book for Men` · Lv.3 `Sunlit Greenhouse Coloring Book` | 아마존 상위 28권 전부가 제목·부제에 `Coloring Book`을 넣었다. 1·2권과 같은 계열로 맞춰 검색 매칭·장르 인지를 살린다. KDP 등록·판권면·표지 3곳 동일 문자열 |
 
 **같이 바뀐 것** — `scripts/inspect_samples.py` LEVELS의 `book` 이름, `AGENTS.md` §5-1의 Lv.1 호칭, `docs/03-plans/2026-12-04-mungchi-pilot-9-prompts.md`의 권 이름·프롬프트.

@@ -2,7 +2,7 @@
 date: 2026-12-05
 agent: mungchi
 topic: 시범 3권 앞표지 삽화 생성 프롬프트 v3 — 배경 일체형 미채색(한 덩어리 18%) 규격 포함
-status: proposed   # 회장 확인 대기 — 삽화 3장 생성 전에 승인 필요
+status: approved   # 2026-12-05 14:57 KST 회장 지시 — 부제에 `Coloring Book` 넣고 바로 삽화 생성
 supersedes:
   - 이 문서의 2026-12-05 v2 (중앙 주인공만 순백 선화 1개 · 상단 0.4in 어두운 색 금지)
 sources:
@@ -17,7 +17,7 @@ sources:
 2. 경계는 **장면의 실제 모서리**에서만 끊고, 선 굵기는 채색부와 **1:1**. 접지 그림자 + 전경 1~2개 겹침으로 '스티커' 인상을 막는다. 다른 흰 것(창틀·컵·타일·유리)은 **#EAE0CC로 반드시 틴트**.
 3. 파일은 **3:4 세로**로 뽑는다 — 위 1/4은 인쇄 간판이 덮으니 비운다(이전 v2의 "상단 0.4in"은 2.70in로 정정).
 
-> **상태: proposed.** 회장 지시(2026-12-05 14:35 "배경 자체에서 몇 부분을 색칠안한걸로 보이게 하던가")를 4대장 회의로 구체화한 안이다. 표지에 색 안 칠한 면이 18% 생기는 변화라 **삽화 3장 생성 전에 회장 확인**을 받는다.
+> **상태: approved (2026-12-05 14:57 KST).** 회장 지시(2026-12-05 14:35 "배경 자체에서 몇 부분을 색칠안한걸로 보이게 하던가")를 4대장 회의로 구체화한 안이고, 같은 날 회장이 "들어가야 되는게 맞다면 작업하면 되는거고"라며 부제 `Coloring Book` 반영과 삽화 3장 생성을 함께 지시했다.
 
 ## 0. 120px에서 무엇이 보이는가 (설계 근거)
 
@@ -112,7 +112,7 @@ No text, no lettering, no logo, no border, no frame, no collage, no photorealism
 
 ---
 
-## Lv.3 《Fine Line Sanctuary》 · 부제 《Sunlit Greenhouse》
+## Lv.3 《Fine Line Sanctuary》 · 부제 《Sunlit Greenhouse Coloring Book》
 
 - **장면**: 아치형 빅토리안 유리온실의 분갈이대 — 철제 유리창살, 덩굴, 물뿌리개와 토분, 바닥은 `#C9B79C` 돌타일.
 - **미채색 한 덩어리**: 분갈이대 위 **유리 테라리움 + 상판 띠 + 맞닿은 토분 1개**, 1.2pt 연속선, 안쪽 24~32구역.
@@ -165,4 +165,4 @@ python3 scripts/build_mockup_sheet.py --art-dir <폴더> --out samples/2026-12-0
 - `[확인]` 28권 실측에서 액자형 0권·전체 채색 26권(육안 판독, `2026-12-05-mungchi-amazon-cover-120px-measurement.md`).
 - `확인 필요` 생성기가 "18%"·"한 덩어리"를 실제로 지키는지 — 첫 생성 뒤 `inspect_cover_art.py` 수치로만 판정한다. 4대장 모두 "실측 전 추정"이라고 밝혔다.
 - `확인 필요` 회장 승인 — 색 안 칠한 면이 표지의 18%(앞표지 전체로는 Lv.1 11.4%·Lv.2·3 13.0%) 생긴다.
-- `확인 필요` 그록 지적: 세 제목·부제에 `Coloring` 단어가 없다(KDP 문자열이라 이번 회의에서 손대지 않음).
+- `해소(2026-12-05)` 그록 지적: 세 권 부제에 `Coloring Book`을 넣었다 — Lv.1 `Bold & Easy Miniature Rooms Coloring Book` · Lv.2 `Classic Cars, Tool Sheds & Cabin Coloring Book for Men` · Lv.3 `Sunlit Greenhouse Coloring Book`.
