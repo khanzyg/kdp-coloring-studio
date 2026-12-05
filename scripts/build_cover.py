@@ -8,7 +8,7 @@ PNG 미리보기로 저장한다. 규격의 출처는
 
 쓰는 법
 -------
-    # 시범 3권 기본값 그대로 (Lv.3 → 8.5×11 · 108쪽 · Fine Line Sanctuary / Sunlit Greenhouse)
+    # 시범 3권 기본값 그대로 (Lv.3 → 8.5×11 · 108쪽 · Fine Line Sanctuary / Sunlit Greenhouse Coloring Book)
     python3 scripts/build_cover.py --level 3 --out output/cover-lv3.pdf --png output/cover-lv3.png
 
     # 삽화를 넣어서
@@ -104,13 +104,13 @@ class Book:
 
 BOOKS: dict[int, Book] = {
     1: Book(1, "ROOMS IN", "Little Things",
-            "Bold & Easy Miniature Rooms & Dollhouse Corners",
+            "Bold & Easy Miniature Rooms Coloring Book",
             "LEVEL 1 · 15–30 MIN", 88, 8.5, 8.5, "01"),
     2: Book(2, "THE WEEKEND", "Workshop",
-            "Classic Cars, Tool Sheds, Fishing & Cabin Scenes for Men",
+            "Classic Cars, Tool Sheds & Cabin Coloring Book for Men",
             "LEVEL 2 · 60–90 MIN", 108, 8.5, 11.0, "02"),
     3: Book(3, "FINE LINE", "Sanctuary",
-            "Sunlit Greenhouse",
+            "Sunlit Greenhouse Coloring Book",
             "LEVEL 3 · 100–180 MIN", 108, 8.5, 11.0, "03"),
 }
 

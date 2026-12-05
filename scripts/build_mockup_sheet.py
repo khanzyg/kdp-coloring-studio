@@ -133,7 +133,7 @@ def build(art_dir: Path | None, out: Path, dpi: int | None = None) -> Path:
     d.text((cx + 12, fy + 10), rule1, font=kr(11), fill=BODY)
     d.text((cx + 12, fy + 34), rule2, font=kr(11), fill=BODY)
     d.text((MARGIN, H - 30),
-           "Lv.3 《Fine Line Sanctuary》 + 부제 《Sunlit Greenhouse》 — 제목·부제 분리 확정 (KDP 등록값·판권면·표지 동일 문자열)",
+           "Lv.3 《Fine Line Sanctuary》 + 부제 《Sunlit Greenhouse Coloring Book》 — 3권 부제에 `Coloring Book` 반영 (KDP 등록값·판권면·표지 동일 문자열)",
            font=kr(10), fill=MUTED)
 
     out.parent.mkdir(parents=True, exist_ok=True)

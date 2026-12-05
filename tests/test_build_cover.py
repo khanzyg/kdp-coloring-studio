@@ -175,14 +175,20 @@ class BookStringsTest(unittest.TestCase):
     def test_level_3_split_is_locked(self):
         b = bc.BOOKS[3]
         self.assertEqual(b.full_title, "Fine Line Sanctuary")
-        self.assertEqual(b.subtitle, "Sunlit Greenhouse")
+        self.assertEqual(b.subtitle, "Sunlit Greenhouse Coloring Book")
         self.assertEqual(b.kicker, "FINE LINE")
         self.assertEqual(b.title, "Sanctuary")
 
     def test_level_1_and_2_strings(self):
         self.assertEqual(bc.BOOKS[1].full_title, "Rooms In Little Things")
         self.assertEqual(bc.BOOKS[2].full_title, "The Weekend Workshop")
-        self.assertEqual(bc.BOOKS[1].subtitle, "Bold & Easy Miniature Rooms & Dollhouse Corners")
+        self.assertEqual(bc.BOOKS[1].subtitle, "Bold & Easy Miniature Rooms Coloring Book")
+        self.assertEqual(bc.BOOKS[2].subtitle, "Classic Cars, Tool Sheds & Cabin Coloring Book for Men")
+
+    def test_every_subtitle_contains_coloring_book(self):
+        """아마존 검색·장르 인지용 — 3권 부제 모두에 `Coloring Book`이 들어간다(2026-12-05 회장 지시)."""
+        for level in (1, 2, 3):
+            self.assertIn("Coloring Book", bc.BOOKS[level].subtitle)
 
     def test_band_labels(self):
         self.assertEqual(bc.BOOKS[3].band, "LEVEL 3 · 100–180 MIN")
