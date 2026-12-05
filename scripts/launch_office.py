@@ -963,11 +963,12 @@ def run(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool,
         except OSError as exc:
             emit(f"[!] 포트 {port} 를 사용할 수 없습니다: {exc}")
             return 1
-        return _run_office(port, use_tunnel, use_browser, smoke_test, auto_update_enabled)
+        return _run_office(port, use_tunnel, use_browser, smoke_test, auto_update_enabled,
+                           start_proxy=start_proxy)
 
 
 def _run_office(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool,
-                auto_update_enabled: bool) -> int:
+                auto_update_enabled: bool, start_proxy: bool = True) -> int:
     global _CLEANED
     _CLEANED = False
     version_text = f"Python {sys.version.split()[0]}"
