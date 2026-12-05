@@ -176,4 +176,5 @@ BSR은 Books 전체 순위. 대략 감각: **#100대 = 하루 수백 부**, **#3
 2. `Try your colors` 3색 원을 넘어서는 **Warm Page Press의 물리적·편집적 시그니처** 1개를 규정(구매자가 첫 장에서 알아보고, AI slop 경쟁자가 안 하는 것).
 3. 시범 3권(Lv.1 Cozy Little Corners / Lv.2 Secret Terrariums / Lv.3 Fine Line Sanctuary)을 **교체·조정**할 안.
 
-회의록: `docs/01-meeting-notes/2026-12-05-blue-ocean-council.md` (PC 오피스 브리지 4대장 응답 원문)
+회의록: `docs/01-meeting-notes/2026-12-05-mungchi-blue-ocean-council.md` (PC 오피스 브리지 job `job_f1054065f89c`, 4/4 성공)
+결정 요청: `docs/04-decisions/2026-12-05-president-blue-ocean-decision-request.md`
