@@ -170,6 +170,10 @@
     typing: new Map(),     // agentId -> {since}
     busyRoom: null,
     pollTimer: null,
+    pollBusy: false,
+    lastPollAt: 0,
+    fastPollUntil: 0,      // 메시지를 보낸 직후엔 4초 간격으로 확인
+    waitHint: new Map(),   // agentId -> true (20초 지나도 대리 선점이 없을 때)
     conn: { relay: null, bridge: null },
     mentionIndex: 0,
     mentionItems: []
@@ -433,6 +437,7 @@
             ${!m.pending ? `<span class="msg__read">${m.read ? '읽음' : ''}</span>` : ''}
             ${!m.pending ? `<span class="msg__time">${timeStr(m.ts)}</span>` : ''}
             <div class="bubble-wrap">
+              ${proxyBadgeHTML(m)}
               ${m.sticker ? stickerBubble(m) : `<div class="bubble${same ? '' : ' bubble--first'}${bubbleExtra(m)}">${linkify(m.text)}</div>`}
               ${copyBtnHTML(m)}
             </div>
@@ -451,16 +456,20 @@
         </div>
       </div>`;
     }
+    const badge = proxyBadgeHTML(m);
+    const bubble = m.sticker ? stickerBubble(m)
+      : `<div class="bubble${same ? '' : ' bubble--first'}${m.failed ? ' is-fail' : ''}${bubbleExtra(m)}">${m.failed ? `<span class="fail">${esc(m.failed)}</span>` : linkify(m.text)}</div>`;
+    const copy = copyBtnHTML(m);
+    const wrap = badge
+      ? `<div class="bubble-wrap has-badge">${badge}<div class="bubble-row">${bubble}${copy}</div></div>`
+      : `<div class="bubble-wrap">${bubble}${copy}</div>`;
     return `<div class="msg${room.kind === 'feed' ? ' msg--feed' : ''}" data-msg="${m.id}" data-agent="${m.from}">
       ${same ? '<span style="width:38px;flex:none"></span>' : `<span class="msg__av">${avatarHTML(m.from, 38)}</span>`}
       <div class="msg__col">
         ${same ? '' : `<div class="msg__who"><span class="msg__name" data-ai="${m.from}">${esc(a.name)}</span><i class="badge-role" data-ai="${m.from}">${esc(a.role)}</i></div>`}
         <div class="msg__line">
           <span class="msg__time">${timeStr(m.ts)}</span>
-          <div class="bubble-wrap">
-            ${m.sticker ? stickerBubble(m) : `<div class="bubble${same ? '' : ' bubble--first'}${m.failed ? ' is-fail' : ''}${bubbleExtra(m)}">${m.failed ? `<span class="fail">${esc(m.failed)}</span>` : linkify(m.text)}</div>`}
-            ${copyBtnHTML(m)}
-          </div>
+          ${wrap}
         </div>
       </div>
     </div>`;
@@ -468,13 +477,28 @@
 
   function typingHTML(agent) {
     const a = AI[agent];
+    const hint = S.waitHint.get(agent)
+      ? `<div class="msg__hint">대리 초안 대기 중 · 본체가 곧 확인해요</div>` : '';
     return `<div class="msg msg--typing" data-typing="${agent}">
       <span class="msg__av">${avatarHTML(agent, 38)}</span>
       <div class="msg__col">
         <div class="msg__who"><span class="msg__name" data-ai="${agent}">${esc(a.name)}</span><i class="badge-role" data-ai="${agent}">${esc(a.role)}</i></div>
         <div class="msg__line"><div class="bubble bubble--first"><span class="typing-dots"><i></i><i></i><i></i></span></div></div>
+        ${hint}
       </div>
     </div>`;
+  }
+
+  /* 대리 초안 레인(v1.2.0) — 말풍선 위 작은 배지 */
+  function proxyBadgeHTML(m) {
+    if (!m) return '';
+    if (m.proxy) {
+      return `<span class="proxy-badge" title="PC가 먼저 쓴 대리 초안 — 진짜 뭉치가 곧 확정해요">뭉치 대리·초안</span>`;
+    }
+    if (m.wasProxy) {
+      return `<span class="proxy-badge proxy-badge--final" title="진짜 뭉치가 확정한 답">뭉치 확정</span>`;
+    }
+    return '';
   }
 
   function stickerBubble(m) {
@@ -503,6 +527,7 @@
   function bubbleExtra(m) {
     if (m.sticker || m.failed) return '';
     const t = String(m.text || '');
+    if (m.proxy) return ' bubble--proxy';
     if (m.tag === 'cmd' || m.tag === 'command' || (m.feedId && looksLikeCmd(t)) || (!m.feedId && false)) return ' bubble--cmd';
     if (m.from === 'me' && looksLikeCmd(t)) return ' bubble--cmd';
     return '';
@@ -566,6 +591,7 @@
     updateSendBtn();
     scrollBottom();
     renderChats();
+    if (room.members.includes('mungchi')) S.fastPollUntil = Date.now() + 120000;
     if (room.kind === 'feed') sendFeed(room, msg, t);
     else respond(room, msg, t);
   }
@@ -592,6 +618,7 @@
     // ② 뭉치 답장은 기존 Tasks 경로로 (5분 확인)
     try {
       await Connector.askMungchi({ roomId: room.id, roomName: roomTitle(room), text: text });
+      S.fastPollUntil = Date.now() + 120000;
       S.typing.set('mungchi', Date.now());
       if (Store.ui.activeRoomId === room.id) { renderChat(); renderTypingBar(); }
     } catch (e) {
@@ -682,7 +709,7 @@
   }
 
   function buildContext(room, text, isSticker) {
-    const lines = (Store.msgs[room.id] || []).filter((m) => !m.pending).slice(-14).map((m) => {
+    const lines = (Store.msgs[room.id] || []).filter((m) => !m.pending && m.from !== 'system').slice(-14).map((m) => {
       const who = m.from === 'me' ? '용민' : (AI[m.from] ? AI[m.from].name : m.from);
       return `${who}: ${m.sticker ? '[이모티콘 ' + (window.Stickers.get(m.sticker) || {}).name + ']' : m.text}`;
     });
@@ -720,12 +747,28 @@
       `너는 이 방의 다른 AI들과 함께 있지만, 지금은 네 차례다. 다른 AI 이름을 부르며 말하지 마라.`
     ].filter(Boolean).join('\n');
 
-    let body;
+    let body = null;
+    let pushed = false;
     try {
       if (a.kind === 'sheet') {
-        await Connector.askMungchi({ roomId: room.id, roomName, text: `${context ? '[' + context.slice(-1200) + ']\n' : ''}${contextNote(room)}`, mentions: '' });
-        body = await waitMungchiReply(room.id, agentId);
-        if (!body) body = { failed: '아직 답장이 시트에 없어요. 뭉치는 5분마다 확인해요.' };
+        const sent = await Connector.askMungchi({ roomId: room.id, roomName, text: `${context ? '[' + context.slice(-1200) + ']\n' : ''}${contextNote(room)}`, mentions: '' });
+        S.fastPollUntil = Date.now() + 120000;
+        // 20초 안에 대리 선점이 없으면 조용히 안내 — PC가 꺼져 있어도 본체가 5분 안에 봐요.
+        const hintTimer = setTimeout(() => {
+          S.waitHint.set('mungchi', true);
+          S.typing.set('mungchi', Date.now());
+          if (Store.ui.activeRoomId === room.id) renderChat({ keepScroll: true });
+          renderTypingBar();
+        }, 20000);
+        let out;
+        try {
+          out = await waitMungchiReply(room.id, agentId, sent && sent.row);
+        } finally {
+          clearTimeout(hintTimer);
+          S.waitHint.delete('mungchi');
+        }
+        pushed = !!(out && out.done);
+        if (!pushed) body = { failed: '아직 답장이 시트에 없어요. 뭉치는 5분마다 확인해요.' };
       } else {
         const ans = await Connector.askAI(agentId, prompt, { waitMs: 240000, timeoutSec: 180, topic: short(contextNote(room), 120) });
         body = { text: ans };
@@ -739,12 +782,16 @@
     $$(`[data-typing="${agentId}"]`, $('#chatScroller')).forEach((n) => n.remove());
     if (!Store.room(room.id)) return;
 
-    const m = Store.push(room.id, Object.assign({ from: agentId }, body));
-    if (Store.ui.activeRoomId === room.id) {
-      room.readAt = Date.now();
-      Store.save();
-      appendMsg(m);
-      scrollBottom();
+    if (body && !pushed) {
+      const m = Store.push(room.id, Object.assign({ from: agentId }, body));
+      if (Store.ui.activeRoomId === room.id) {
+        room.readAt = Date.now();
+        Store.save();
+        appendMsg(m);
+        scrollBottom();
+      }
+    } else if (pushed) {
+      if (Store.ui.activeRoomId === room.id) { room.readAt = Date.now(); Store.save(); renderChat(); }
     }
     markMyRead(room.id);
     renderChats();
@@ -767,49 +814,123 @@
     return e.message || '답을 받지 못했어요';
   }
 
-  /* 뭉치: 시트에 답장이 적힐 때까지 폴링 */
-  const mungchiState = new Map(); // roomId -> lastRow
-  async function waitMungchiReply(roomId, agentId, maxMs) {
+  /* 뭉치: 시트의 같은 줄이 「대리 초안 → 뭉치 확정」으로 바뀌는 걸 제자리에서 맞춘다 */
+  const mungchiState = new Map(); // roomId -> lastRow (예약 액션 호환용, 이제 커서는 쓰지 않음)
+
+  function findMungchiMsg(roomId, row) {
+    return (Store.msgs[roomId] || []).find((m) => Number(m.mungchiRow) === Number(row));
+  }
+
+  /**
+   * snapshot rows 를 로컬 메시지에 반영한다.
+   *  · reply 가 있으면 확정 — 기존 대리 초안 말풍선을 그 자리에서 갈아 끼운다.
+   *  · proxy_reply 만 있으면 초안 — 아직 없을 때만 새 말풍선을 만든다.
+   * 돌려주는 값: 바뀐 개수
+   */
+  function applyMungchiRows(roomId, rows) {
+    const room = Store.room(roomId);
+    if (!room || !room.members.includes('mungchi')) return 0;
+    let changed = 0;
+    (rows || []).forEach((r) => {
+      if (!r || !r.row) return;
+      const finalText = String(r.reply || '').trim();
+      const draftText = String(r.proxy_reply || '').trim();
+      const row = Number(r.row);
+      const existing = findMungchiMsg(roomId, row);
+
+      if (finalText) {
+        if (existing) {
+          if (existing.text !== finalText || existing.proxy) {
+            existing.wasProxy = !!(existing.proxy || draftText);
+            existing.text = finalText;
+            existing.proxy = false;
+            existing.finalBy = r.final_by || 'mungchi';
+            existing.mungchiStatus = 'done';
+            changed++;
+          }
+        } else {
+          const m = Store.push(roomId, {
+            from: 'mungchi', text: finalText, mungchiRow: row, mungchiStatus: 'done',
+            finalBy: r.final_by || 'mungchi'
+          });
+          if (draftText) m.wasProxy = true;
+          changed++;
+        }
+        return;
+      }
+
+      if (draftText && r.status === 'proxy_done') {
+        if (existing) {
+          // 이미 확정된 줄을 초안으로 되돌리지 않는다
+          if (existing.proxy && existing.text !== draftText) { existing.text = draftText; changed++; }
+          return;
+        }
+        Store.push(roomId, {
+          from: 'mungchi', text: draftText, mungchiRow: row, mungchiStatus: 'proxy_done',
+          proxy: true, proxyBy: r.proxy_by || 'codex-proxy'
+        });
+        changed++;
+      }
+    });
+    if (changed) {
+      S.typing.delete('mungchi');
+      S.waitHint.delete('mungchi');
+    }
+    return changed;
+  }
+
+  async function waitMungchiReply(roomId, agentId, sentRow, maxMs) {
     const limit = maxMs || 6 * 60 * 1000;
     const start = Date.now();
     while (Date.now() - start < limit) {
-      await sleep(6000);
+      await sleep(3000);
+      if (!Store.room(roomId)) return { done: false };
+      let rows = [];
       try {
-        const r = await Connector.mungchiReplies(roomId, mungchiState.get(roomId) || 0);
-        if (r.lastRow) mungchiState.set(roomId, r.lastRow);
-        const hit = (r.rows || []).find((x) => (x.reply || '').trim());
-        if (hit) return { text: hit.reply.trim(), mungchiRow: hit.row };
-      } catch (e) { /* 계속 시도 */ }
-      if (!Store.room(roomId)) return null;
+        rows = (await Connector.mungchiSnapshot(roomId)).rows || [];
+      } catch (e) { continue; }
+      const changed = applyMungchiRows(roomId, rows);
+      if (changed) {
+        if (Store.ui.activeRoomId === roomId) { renderChat({ keepScroll: true }); renderTypingBar(); }
+        markMyRead(roomId);
+      }
+      const mine = sentRow ? rows.find((r) => Number(r.row) === Number(sentRow)) : null;
+      if (mine && (String(mine.reply || '').trim() || String(mine.proxy_reply || '').trim())) {
+        return { done: true, row: Number(sentRow), proxy: !String(mine.reply || '').trim() };
+      }
     }
-    return null;
+    return { done: false };
   }
 
   function startMungchiPoll() {
     if (S.pollTimer) return;
     S.pollTimer = setInterval(async () => {
-      if (!Connector.hasRelay()) return;
-      const rooms = Store.rooms.filter((r) => r.members.includes('mungchi'));
-      for (const room of rooms) {
-        try {
-          const r = await Connector.mungchiReplies(room.id, mungchiState.get(room.id) || 0);
-          if (r.lastRow) mungchiState.set(room.id, r.lastRow);
-          const rows = (r.rows || []).filter((x) => (x.reply || '').trim());
-          for (const row of rows) {
-            if ((Store.msgs[room.id] || []).some((m) => m.mungchiRow === row.row)) continue;
-            const m = Store.push(room.id, { from: 'mungchi', text: row.reply.trim(), mungchiRow: row.row });
-            if (room.kind === 'feed' && S.typing.has('mungchi')) {
-              S.typing.delete('mungchi');
-              if (Store.ui.activeRoomId === room.id) $$('[data-typing="mungchi"]', $('#chatScroller')).forEach((n) => n.remove());
+      if (!Connector.hasRelay() || S.pollBusy) return;
+      const gap = Date.now() < S.fastPollUntil ? 4000 : 15000;
+      if (Date.now() - S.lastPollAt < gap) return;
+      S.pollBusy = true;
+      S.lastPollAt = Date.now();
+      try {
+        const rooms = Store.rooms.filter((r) => r.members.includes('mungchi'));
+        for (const room of rooms) {
+          try {
+            const rows = (await Connector.mungchiSnapshot(room.id)).rows || [];
+            const changed = applyMungchiRows(room.id, rows);
+            if (!changed) continue;
+            if (Store.ui.activeRoomId === room.id) {
+              room.readAt = Date.now();
+              Store.save();
+              renderChat({ keepScroll: true });
             }
-            if (Store.ui.activeRoomId === room.id) { room.readAt = Date.now(); Store.save(); appendMsg(m); scrollBottom(); }
             markMyRead(room.id);
             renderChats();
             renderTypingBar();
-          }
-        } catch (e) { /* 조용히 */ }
+          } catch (e) { /* 조용히 */ }
+        }
+      } finally {
+        S.pollBusy = false;
       }
-    }, 15000);
+    }, 1000);
   }
 
   /* ---------------------------------------------------------------- 📱 MobileFeed 폴링 */
@@ -951,7 +1072,9 @@
     const list = room.members.filter((m) => S.typing.has(m));
     if (!list.length) { bar.hidden = true; document.title = '피클 데스크 단톡방'; return; }
     bar.hidden = false;
-    $('#typingBarText').textContent = list.map((m) => AI[m].name).join(', ') + '님이 입력 중…';
+    $('#typingBarText').textContent = (S.waitHint.get('mungchi') && list.includes('mungchi'))
+      ? '뭉치 대리 초안 대기 중 · 본체가 곧 확인해요'
+      : list.map((m) => AI[m].name).join(', ') + '님이 입력 중…';
     document.title = list.map((m) => AI[m].name).join(',') + ' 입력 중… · 피클 데스크';
     // 아바타 글로우
     $$('.members-mini .avatar').forEach((el, i) => {
@@ -1603,10 +1726,11 @@
         <summary style="font-size:12.5px;font-weight:700;cursor:pointer;padding:8px 2px">시트 연결 3분 설정 (Apps Script)</summary>
         <div class="step"><span class="step__n">1</span><div class="step__body">시트를 열고 <b>확장 프로그램 → Apps Script</b>를 누르세요.</div></div>
         <div class="step"><span class="step__n">2</span><div class="step__body"><b>Code.gs</b> 내용을 싹 지우고 아래 코드를 붙여넣으세요.
-          <div class="copybox"><code>apps-script/Code.gs · v1.1.0 (모바일 피드·메모장 포함)</code><button class="btn btn--ghost btn--sm" id="copyCode" type="button">코드 복사</button></div>
+          <div class="copybox"><code>apps-script/Code.gs · v1.2.0 (모바일 피드·메모장·대리 초안)</code><button class="btn btn--ghost btn--sm" id="copyCode" type="button">코드 복사</button></div>
         </div></div>
         <div class="step"><span class="step__n">3</span><div class="step__body"><b>배포 → 새 배포</b> · 유형 <b>웹 앱</b> · 실행 계정 <b>나</b> · 액세스 <b>모든 사용자</b> → <b>배포</b>.<br><span style="color:var(--warn);font-weight:700">이미 배포했던 경우:</span> 배포 → <b>배포 관리</b> → 연필(수정) → 버전 <b>새 버전</b> → <b>배포</b>. 저장만 하면 반영되지 않아요.</div></div>
         <div class="step"><span class="step__n">4</span><div class="step__body">나온 <b>웹 앱 URL</b>(/exec)을 위 칸에 붙여넣고 <b>연결 테스트</b>.</div></div>
+        <div class="step"><span class="step__n">5</span><div class="step__body"><b>⚡ 뭉치 대리·초안</b>을 쓰려면 같은 URL·키를 PC 오피스 <b>⚙ 연결 정보</b>에도 저장하세요. PC가 켜져 있을 때 10초마다 확인해 20~40초 안에 대리 초안을 달아 줘요.</div></div>
         <p style="font-size:11px;color:var(--text-3);line-height:1.55;padding:2px 4px">시트는 비공개로 두고, 이 앱만 릴레이 키로 접근해요. 브리지 토큰은 Code.gs의 스크립트 속성에 넣으면 브라우저에 남지 않아요.</p>
       </details>
 
@@ -1676,10 +1800,10 @@
             const res = await fetch('apps-script/Code.gs?t=' + Date.now(), { cache: 'no-store' });
             if (!res.ok) throw new Error('fetch ' + res.status);
             const txt = await res.text();
-            if (txt.indexOf('notes_save') < 0) throw new Error('old version');
+            if (txt.indexOf('notes_save') < 0 || txt.indexOf('proxy_poll') < 0) throw new Error('old version');
             const ok = await copyToClipboard(txt);
             if (!ok) throw new Error('clipboard');
-            toast('최신 Code.gs(v1.1.0)를 복사했어요 · 붙여넣고 새 버전으로 배포하세요');
+            toast('최신 Code.gs(v1.2.0)를 복사했어요 · 붙여넣고 새 버전으로 배포하세요');
           } catch (e) {
             toast('복사에 실패했어요 · apps-script/Code.gs 파일을 열어 주세요', 'warn');
           }

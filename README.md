@@ -20,6 +20,7 @@
 | 방 나가기 | 헤더 `⋯` → 채팅방 나가기 / 방 이름 바꾸기 |
 | 멘션 | `@뭉치 @코덱스 @클로드 @제미나이 @그록 @전체` — 자동완성 팝업 |
 | 답장 | 멘션이 없으면 방의 모든 AI가 답해요(설정에서 끌 수 있음). 뭉치는 시트를 거쳐, 4대장은 PC 브리지로 **0원**(PC 구독 CLI). |
+| ⚡ 대리 초안 | 뭉치가 5분 레인에서 확정하기 전에 PC가 **20~40초** 안에 「뭉치 대리·초안」(연노랑 점선)을 먼저 답니다. 진짜 뭉치가 답하면 **「뭉치 확정」**으로 그 말풍선이 제자리에서 바뀌어요. 결제·예약·전송·삭제 같은 외부 실행은 하드 가드로 막고 본체에 넘깁니다. |
 | 이모티콘 | 😊 버튼 → **300개** (뭉치 60 · 카피바라 60 · 4대장 60 · 리액션 120), 검색·최근 탭 |
 | 복사 | 뭉치·AI 답변 말풍선 옆 **📋** 한 번으로 클립보드 복사(모바일 방은 항상 표시) |
 | 테마 | 라이트/다크 (카톡 옐로 + 스카이블루 / 나이트 인디고) |
@@ -36,7 +37,7 @@ assets/anim.css       스프링 모션 · 잠금화면 · 이모티콘 모션
 assets/stickers.js    이모티콘 300개 생성기 (인라인 SVG, 외부 이미지 0)
 assets/connector.js   연결 어댑터 (시트 릴레이 / PC 브리지)
 assets/app.js         앱 로직
-apps-script/Code.gs   구글 시트 · PC 브리지 릴레이 (3분 배포)
+apps-script/Code.gs   구글 시트 · PC 브리지 · 대리 초안 릴레이 (v1.2.0, 3분 배포)
 docs/setup.md         연결 설명서
 ```
 
@@ -70,6 +71,18 @@ gog sheets append 1M-2OYaC9GvuK7tinjlmJ9MEP81k4zcSLS0gYZI0zar8 'MobileFeed!A1' \
 ```
 
 답장은 두 갈래로 보입니다 — ① `MobileFeed` 에 뭉치 이름으로 한 줄, ② 이 방에서 보낸 메시지는 `Tasks` 에 쌓여 5분 주기 스케줄이 답합니다.
+
+## ⚡ 대리 초안 (v1.2.0)
+
+```
+용민 님 메시지 ─ Tasks pending ─┬─ PC desk_proxy_worker.py (10초) → 코덱스 read-only → J/K/L + status=proxy_done
+                             └─ 뭉치 5분 스케줄 → H reply + G=done (+ M final_by=mungchi)
+앱: proxy_reply 먼저 「뭉치 대리·초안」 → reply 오면 같은 말풍선을 「뭉치 확정」으로 교체
+```
+
+- PC 설정(1회): PC 오피스 `⚙ 연결 정보` → 릴레이 URL·키 저장 (`POST /api/desk-relay-config`, PC 로컬 전용)
+- 시트 `MungchiDigest` 탭(17줄)을 대리 프롬프트가 참고합니다. 없으면 Code.gs 가 기본 줄로 만듭니다.
+- 자세한 설치·문제 해결은 [docs/setup.md](docs/setup.md#-대리-초안-레인-v120).
 
 ## 보안
 
