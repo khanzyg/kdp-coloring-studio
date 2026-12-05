@@ -61,27 +61,35 @@ PAPER_PER_PAGE = {
     "premium_color": 0.002347,
 }
 
-# ── 패밀리룩 v2 기하 (§2, 재단선 기준 in) ──────────────────────────────────
+# ── 패밀리룩 v2 기하 (§2·§12, 재단선 기준 in) ──────────────────────────────
 BLEED_IN = 0.125
 ARCH_IN = 0.28                # 간판 아래 모서리 아치(차양) 꼬리
+PLATE_IN = 2.70               # 간판 높이 — 세 권 공통(§12에서 2.68/2.60 → 2.70 통일)
 BAND_IN = 0.42                # 하단 레벨 띠
-PAD_X_IN = 0.50               # 판 안 좌우 여백
-PAD_TOP_IN = 0.30             # 판 안 위 여백
-TITLE_GAP_IN = 0.11           # 지배어 → 부제
+PAD_X_IN = 0.50               # 판 안 좌우 여백(부제 기준)
+TITLE_PAD_X_IN = 0.45         # 지배어 좌우 안전 여백 — 부제보다 넓게 써서 크게 키운다
+PAD_TOP_IN = 0.28             # 판 안 위 여백(키커 잉크 윗선)
+PAD_BOTTOM_IN = 0.30          # 부제 내림(descender) → 판 아래(아치 바닥) 여백
+KICK_TITLE_GAP_IN = 0.12      # 키커 잉크 아래 → 지배어 잉크 위
+TITLE_GAP_IN = 0.08           # 지배어 잉크 아래 → 부제 잉크 위
 DOT_DIA_IN = 0.105            # 띠의 레벨 원
 DOT_GAP_IN = 0.075
 DOT_RIGHT_IN = 0.42
 BARCODE_W_IN, BARCODE_H_IN = 2.25, 1.45
 BARCODE_MARGIN_IN = 0.25
 
-# ── 타이포 (§3) ────────────────────────────────────────────────────────────
+# ── 타이포 (§3·§12) ────────────────────────────────────────────────────────
 KICKER_TRACK = 0.20
 BAND_TRACK = 0.15
 WORDMARK_TRACK = 0.20
 NUMBER_TRACK = 0.22
-KICK_LEADING = 1.9
-MAX_TITLE_PT = 76.0
-SUB_PT = 11.0
+SUB_TRACK = 0.015
+KICK_PT = 14.0                # 세 권 공통(이전 15/16/13 → 통일)
+MAX_TITLE_PT = 104.0          # 이전 76pt 상한 → 104pt
+SUB_PT = 16.0                 # 이전 11pt → 16pt(600 SemiBold)
+SUB_MIN_PT = 14.0
+ART_MIN_PCT = 0.62            # 삽화 면적 하한(세 권 공통, §12)
+SUB_ARCH_CLEAR_IN = 0.15      # 부제 잉크 바닥 ~ 그 아래 아치 곡선 최소 여백
 
 
 @dataclass(frozen=True)
@@ -139,12 +147,19 @@ def cover_size_in(trim_w: float, trim_h: float, pages: int, paper: str = "white"
 
 
 def plate_in(trim_w: float, trim_h: float) -> float:
-    """간판 판 높이(재단선 기준 in) — 8.5×11은 2.60, 8.5×8.5(정사각)은 2.68."""
-    return 2.68 if abs(trim_w - trim_h) < 1e-6 else 2.60
+    """간판 판 높이(재단선 기준 in) — **판형과 무관하게 2.70in 하나**로 통일(§12).
+
+    2026-12-05 이전에는 8.5×8.5 2.68 / 8.5×11 2.60 이었다. 2번(Lv.2) 간판 안
+    글자 블록이 판 아래 아치에 붙어 보인 원인이 이 0.08in 차이와 위 고정(top-anchored)
+    조판에 있었다. 지금은 세 권이 같은 판 높이를 쓰고, 글자 블록은 키커 줄(위)과
+    부제 줄(아래)을 판 안에 고정한 뒤 지배어만 그 사이를 채운다.
+    """
+    del trim_w, trim_h          # 판형별 예외 없음 — 서명은 호출부 호환용
+    return PLATE_IN
 
 
 def thumb_title_px(title_pt: float, trim_w: float, thumb_w: int = 120) -> float:
-    """120px 썸네일에서 지배어의 글자 크기(px) — 목표 12px 이상."""
+    """120px 썸네일에서 지배어의 글자 크기(px) — 목표 16px 이상(§12)."""
     return title_pt / 72.0 * (thumb_w / trim_w)
 
 
@@ -166,10 +181,27 @@ class Metrics:
     title_pt: float
     subtitle_pt: float
     title_px_at_120: float
+    subtitle_px_at_120: float
+    plate_in: float
     art_area_pct: float
     band_pct: float
     plate_pct: float
     checks: dict = field(default_factory=dict)
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class TypeLayout:
+    """간판 안 글자 세 줄의 자리(px, 파일 좌표)와 크기(pt). """
+    kicker_pt: float
+    title_pt: float
+    sub_pt: float
+    kicker_y: float      # 키커 윗선(anchor 'la')
+    title_y: float       # 지배어 그리기 y(anchor 'ma' = 어센더선)
+    sub_y: float         # 부제 윗선(anchor 'la')
+    sub_bottom: float    # 부제 내림(descender) 바닥
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -296,7 +328,8 @@ class FamilyLookCover:
         self.front_x = self.bleed + self.trim_w + self.spine
         self.cover_w, self.cover_h = cover_size_in(self.trim_w, self.trim_h,
                                                    book.pages, paper, self.bleed)
-        self._title_pt: float | None = None
+        self._type_cache: tuple[float, float, float] | None = None
+        self._layout_cache: TypeLayout | None = None
 
     # in → px
     def p(self, v: float) -> int:
@@ -307,83 +340,142 @@ class FamilyLookCover:
         return ACCENT[self.book.level]
 
     # ── 글자 크기 결정 ────────────────────────────────────────────────────
-    def _block_height_px(self, draw: ImageDraw.ImageDraw, title_pt: float,
-                         kicker_pt: float, sub_pt: float) -> float:
-        """판 안 글자 블록의 실제 높이(px) — 서체의 내림(descender)까지 센다."""
-        b = self.book
-        h = 0.0
-        if b.kicker:
-            h += kicker_pt * KICK_LEADING * self.dpi / 72
-        f = self.fonts.px(SERIF, title_pt, self.dpi)
-        bb = draw.textbbox((0, 0), b.title, font=f, anchor="ma")
-        h += bb[3] - bb[1]
-        if b.subtitle:
-            h += self.p(TITLE_GAP_IN)
-            sf = self.fonts.px(SANS_MEDIUM, sub_pt, self.dpi)
-            bb = draw.textbbox((0, 0), b.subtitle, font=sf, anchor="ma")
-            h += bb[3] - bb[1]
-        return h
+    def _text_h_px(self, draw: ImageDraw.ImageDraw, text: str, font_name: str, pt: float,
+                   dpi: int | None = None) -> float:
+        """한 줄의 실제 글자 높이(px) — 위아래 여백이 아니라 잉크의 위·아래 끝."""
+        f = self.fonts.px(font_name, pt, dpi or self.dpi)
+        bb = draw.textbbox((0, 0), text, font=f, anchor="la")
+        return bb[3] - bb[1]
 
     def solve_type(self) -> tuple[float, float, float]:
-        """(키커 pt, 지배어 pt, 부제 pt) — 판 안 폭·높이에 맞춘 최대값."""
+        """(키커 pt, 지배어 pt, 부제 pt) — 간판 안 폭·높이에 맞춘 최대값.
+
+        키커·부제는 판 안에서 차지하는 줄이 고정이라 크기도 고정에 가깝고(폭이 넘칠 때만
+        줄인다), 지배어만 남는 높이를 채운다. 지배어는 부제보다 넓은 여백(0.45in)을 써서
+        폭 한계까지 키운다 — 3권 모두 88pt 이상, 120px에서 17px 이상이 목표다(§12).
+
+        측정은 항상 300dpi(인쇄 기준)로 한다. 목업 시트는 책을 낮은 dpi로 그리므로,
+        렌더 dpi로 재면 반올림 때문에 같은 책이 97.5pt/98pt로 달라진다(2026-12-05).
+        """
+        if self._type_cache is not None:
+            return self._type_cache
         b = self.book
-        dpi = self.dpi
+        mdpi = 300
         scratch = ImageDraw.Draw(Image.new("RGB", (8, 8)))
-        avail_w = (self.trim_w - 2 * PAD_X_IN) * dpi
-        # 판 아래로 내려갈 수 있는 한계: 아치 꼬리 때문에 모서리는 높지만 가운데는 낮다.
-        # 글자는 가운데 정렬이라 가장 낮은 지점(판 아래 모서리)에서 0.16in만 띄운다.
-        usable_h = (self.plate - PAD_TOP_IN - 0.16) * dpi
-        kick_base = {1: 15.0, 2: 16.0, 3: 13.0}.get(b.level, 14.0)
-        kicker_pt = _fit_pt(b.kicker, SANS_SEMIBOLD, kick_base, avail_w, dpi,
+        avail_title_w = (self.trim_w - 2 * TITLE_PAD_X_IN) * mdpi
+        avail_sub_w = (self.trim_w - 2 * PAD_X_IN) * mdpi
+        kicker_pt = _fit_pt(b.kicker, SANS_SEMIBOLD, KICK_PT, avail_title_w, mdpi,
                             self.fonts, scratch, KICKER_TRACK)
         sub_pt = SUB_PT
         if b.subtitle:
-            sub_pt = _fit_pt(b.subtitle, SANS_MEDIUM, SUB_PT, avail_w, dpi, self.fonts, scratch,
-                             tracking_em=0.015, min_pt=8.0)
-        w_bound = MAX_TITLE_PT
-        while w_bound > 16:
-            if _measure(scratch, b.title, self.fonts.px(SERIF, w_bound, dpi)) <= avail_w:
+            sub_pt = _fit_pt(b.subtitle, SANS_SEMIBOLD, SUB_PT, avail_sub_w, mdpi, self.fonts,
+                             scratch, tracking_em=SUB_TRACK, min_pt=SUB_MIN_PT)
+        sub_h = (self._text_h_px(scratch, b.subtitle, SANS_SEMIBOLD, sub_pt, mdpi)
+                 if b.subtitle else 0.0)
+        kick_h = (self._text_h_px(scratch, b.kicker, SANS_SEMIBOLD, kicker_pt, mdpi)
+                  if b.kicker else 0.0)
+        # 판 아래로 내려갈 수 있는 한계 — 잉크(실제 글자) 기준으로 높이를 잡는다.
+        zone = ((self.plate - PAD_TOP_IN - PAD_BOTTOM_IN) * mdpi - kick_h
+                - (KICK_TITLE_GAP_IN + (TITLE_GAP_IN if b.subtitle else 0.0)) * mdpi - sub_h)
+        title_pt = MAX_TITLE_PT
+        while title_pt > 16:
+            fits_w = _measure(scratch, b.title, self.fonts.px(SERIF, title_pt, mdpi)) <= avail_title_w
+            fits_h = self._text_h_px(scratch, b.title, SERIF, title_pt, mdpi) <= zone
+            if fits_w and fits_h:
                 break
-            w_bound -= 0.5
-        title_pt = min(MAX_TITLE_PT, w_bound)
-        while title_pt > 16 and self._block_height_px(scratch, title_pt, kicker_pt, sub_pt) > usable_h:
             title_pt -= 0.5
         title_pt = max(16.0, math.floor(title_pt * 2) / 2)
-        self._title_pt = title_pt
-        self._kicker_pt = kicker_pt
-        self._sub_pt = sub_pt
-        return kicker_pt, title_pt, sub_pt
+        self._type_cache = (kicker_pt, title_pt, sub_pt)
+        return self._type_cache
+
+    def layout(self) -> "TypeLayout":
+        """간판 안 세 줄의 자리(px) — 키커 줄을 위에, 부제 줄을 아래에 고정한다.
+
+        세 권이 같은 판 높이를 쓰므로 키커 윗선·부제 아랫선이 권마다 같은 높이에 선다.
+        (= 목업에서 3권을 나란히 놓았을 때 글자 줄이 어긋나지 않는다.) 지배어는 그 사이
+        구간의 광학 중심에 놓는다 — 폭 때문에 작아진 권은 위아래 여백이 반씩 늘어난다.
+        """
+        if self._layout_cache is not None:
+            return self._layout_cache
+        kp, tp, sp = self.solve_type()
+        dpi = self.dpi
+        scratch = ImageDraw.Draw(Image.new("RGB", (8, 8)))
+        kick_top = (self.bleed + PAD_TOP_IN) * dpi
+        if self.book.kicker:
+            kb = scratch.textbbox((0, 0), self.book.kicker,
+                                  font=self.fonts.px(SANS_SEMIBOLD, kp, dpi), anchor="la")
+            kicker_y = kick_top - kb[1]
+            kick_bottom = kicker_y + kb[3]
+        else:
+            kicker_y, kick_bottom = kick_top, kick_top
+        sub_bottom = (self.bleed + self.plate - PAD_BOTTOM_IN) * dpi
+        sub_y, sub_top = sub_bottom, sub_bottom
+        if self.book.subtitle:
+            sb = scratch.textbbox((0, 0), self.book.subtitle,
+                                  font=self.fonts.px(SANS_SEMIBOLD, sp, dpi), anchor="la")
+            sub_y = sub_bottom - sb[3]
+            sub_top = sub_y + sb[1]
+        zone_top = kick_bottom + (self.p(KICK_TITLE_GAP_IN) if self.book.kicker else 0)
+        zone_bottom = sub_top - (self.p(TITLE_GAP_IN) if self.book.subtitle else 0)
+        tb = scratch.textbbox((0, 0), self.book.title,
+                              font=self.fonts.px(SERIF, tp, dpi), anchor="ma")
+        h = tb[3] - tb[1]
+        title_ink_top = zone_top + max(0.0, (zone_bottom - zone_top - h) / 2)
+        title_y = title_ink_top - tb[1]
+        self._layout_cache = TypeLayout(kicker_pt=kp, title_pt=tp, sub_pt=sp,
+                                        kicker_y=kicker_y, title_y=title_y,
+                                        sub_y=sub_y, sub_bottom=sub_bottom)
+        return self._layout_cache
+
+    def plate_half_width_in(self, y_in: float) -> float:
+        """재단선 기준 y(in)에서 간판이 차 있는 폭의 절반(in) — 아래 아치 곡선."""
+        body = self.plate - ARCH_IN
+        if y_in <= body:
+            return self.trim_w / 2.0
+        if y_in >= self.plate:
+            return 0.0
+        t = (y_in - body) / ARCH_IN
+        return self.trim_w / 2.0 * math.sqrt(max(0.0, 1.0 - t * t))
+
+    def plate_bottom_in(self, x_from_center_in: float) -> float:
+        """재단선 기준 x(가운데에서 잰 거리, in) 아래에서 간판이 끝나는 y(in)."""
+        half = self.trim_w / 2.0
+        body = self.plate - ARCH_IN
+        if abs(x_from_center_in) >= half:
+            return body
+        t = abs(x_from_center_in) / half
+        return body + ARCH_IN * math.sqrt(max(0.0, 1.0 - t * t))
 
     # ── 조각 ──────────────────────────────────────────────────────────────
     def _draw_plate(self, img: Image.Image, x0: int, w: int) -> ImageDraw.ImageDraw:
         """전폭 잉크 간판 판 + 아래 아치 꼬리. x0·w는 px, 판은 위 도련까지 찬다."""
         b = self.book
         dpi = self.dpi
-        ph = self.p(self.bleed + self.plate)   # 파일 위 모서리 → 재단선 2.60/2.68in
+        ph = self.p(self.bleed + self.plate)   # 파일 위 모서리 → 재단선 2.70in(3권 공통)
         shape = _plate_mask((w, ph), 0, self.p(ARCH_IN))
         plate = Image.new("RGB", (w, ph), INK)
         img.paste(plate, (x0, 0), shape)
         draw = ImageDraw.Draw(img)
         cx = x0 + w / 2
-        y = self.p(self.bleed + PAD_TOP_IN)
-        if self.book.kicker:
-            f = self.fonts.px(SANS_SEMIBOLD, self._kicker_pt, dpi)
-            draw_tracked(draw, b.kicker, f, CREAM, 0, y, KICKER_TRACK, center_x=cx)
-            y += self._kicker_pt * KICK_LEADING * dpi / 72
-        title = b.title
-        f = self.fonts.px(SERIF, self._title_pt, dpi)
-        # 서체 내림(descender)까지 재고 부제를 그 아래 0.11in에 놓는다 — g·y 꼬리와 겹치지 않게
-        bbox = draw.textbbox((cx, y), title, font=f, anchor="ma")
-        draw.text((cx, y), title, font=f, fill=CREAM, anchor="ma")
-        y = bbox[3]
+        lay = self.layout()
+        kick_f = None
+        if b.kicker:
+            kick_f = self.fonts.px(SANS_SEMIBOLD, lay.kicker_pt, dpi)
+            draw_tracked(draw, b.kicker, kick_f, CREAM, 0, lay.kicker_y, KICKER_TRACK, center_x=cx)
+        f = self.fonts.px(SERIF, lay.title_pt, dpi)
+        draw.text((cx, lay.title_y), b.title, font=f, fill=CREAM, anchor="ma")
         if b.subtitle:
-            y += self.p(TITLE_GAP_IN)
-            fs = self.fonts.px(SANS_MEDIUM, self._sub_pt, dpi)
-            draw_tracked(draw, b.subtitle, fs, (243, 235, 222), 0, y, 0.015, center_x=cx)
-        # 컬렉션 번호 — 판 우상단(키커 줄). 부제가 길어도 겹치지 않는 자리다.
+            fs = self.fonts.px(SANS_SEMIBOLD, lay.sub_pt, dpi)
+            draw_tracked(draw, b.subtitle, fs, (243, 235, 222), 0, lay.sub_y, SUB_TRACK, center_x=cx)
+        # 컬렉션 번호 — 판 우상단, 키커 줄의 광학 중심에 맞춘다(부제가 길어도 겹치지 않는다).
         nf = self.fonts.px(SANS_SEMIBOLD, 8.5, dpi)
-        draw_tracked(draw, f"No. {b.no}", nf, CREAM, 0,
-                     self.p(self.bleed + PAD_TOP_IN) + nf.size * 0.35,
+        nb = draw.textbbox((0, 0), f"No. {b.no}", font=nf, anchor="la")
+        if kick_f is not None:
+            kb = draw.textbbox((0, 0), b.kicker, font=kick_f, anchor="la")
+            row_center = lay.kicker_y + (kb[1] + kb[3]) / 2
+        else:
+            row_center = lay.kicker_y + nf.size / 2
+        draw_tracked(draw, f"No. {b.no}", nf, CREAM, 0, row_center - (nb[1] + nb[3]) / 2,
                      NUMBER_TRACK, right_x=x0 + w - self.p(self.bleed + PAD_X_IN))
         return draw
 
@@ -558,7 +650,14 @@ class FamilyLookCover:
     # ── 계측 ──────────────────────────────────────────────────────────────
     def metrics(self) -> Metrics:
         kp, tp, sp = self.solve_type()
+        lay = self.layout()
         art_h = self.trim_h - self.plate - BAND_IN
+        scratch = ImageDraw.Draw(Image.new("RGB", (8, 8)))
+        sub_w_in = (_measure(scratch, self.book.subtitle,
+                             self.fonts.px(SANS_SEMIBOLD, sp, self.dpi), SUB_TRACK) / self.dpi
+                    if self.book.subtitle else 0.0)
+        sub_bottom_in = lay.sub_bottom / self.dpi - self.bleed
+        arch_bottom_in = self.plate_bottom_in(sub_w_in / 2.0)
         return Metrics(
             level=self.book.level,
             title=self.book.title,
@@ -571,13 +670,18 @@ class FamilyLookCover:
             cover_px=(self.p(self.cover_w), self.p(self.cover_h)),
             kicker_pt=round(kp, 1), title_pt=round(tp, 1), subtitle_pt=round(sp, 1),
             title_px_at_120=round(thumb_title_px(tp, self.trim_w), 2),
+            subtitle_px_at_120=round(thumb_title_px(sp, self.trim_w), 2),
+            plate_in=self.plate,
             art_area_pct=round(art_h / self.trim_h * 100, 1),
             band_pct=round(BAND_IN / self.trim_h * 100, 1),
             plate_pct=round(self.plate / self.trim_h * 100, 1),
             checks={
-                "title_120px_ge_12": thumb_title_px(tp, self.trim_w) >= 12.0,
-                "art_area_ge_target": art_h / self.trim_h >= (0.63 if self.trim_w == self.trim_h else 0.72),
+                "title_120px_ge_16": thumb_title_px(tp, self.trim_w) >= 16.0,
+                "title_pt_ge_88": tp >= 88.0,
+                "subtitle_pt_ge_14": sp >= SUB_MIN_PT,
+                "art_area_ge_target": art_h / self.trim_h >= ART_MIN_PCT,
                 "band_le_5_5pct": BAND_IN / self.trim_h <= 0.055,
+                "subtitle_clear_of_arch": (arch_bottom_in - sub_bottom_in) >= SUB_ARCH_CLEAR_IN,
             },
         )
 

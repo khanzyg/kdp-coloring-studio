@@ -88,16 +88,16 @@ class FrontPanelTest(unittest.TestCase):
         self.assertEqual(self.at(0.01, 0.01), bc.INK)
         self.assertEqual(self.at(8.4, 0.10), bc.INK)
 
-    def test_plate_bottom_is_2_60in_plus_bleed_at_center(self):
-        # 중앙: 판 아래 모서리가 재단선 2.60in → 파일 y = 2.725in
-        self.assertEqual(self.at(4.25, 0.125 + 2.60 - 0.02), bc.INK)
+    def test_plate_bottom_is_2_70in_plus_bleed_at_center(self):
+        # 중앙: 판 아래 모서리가 재단선 2.70in → 파일 y = 2.825in (§12에서 세 권 공통 2.70in)
+        self.assertEqual(self.at(4.25, 0.125 + 2.70 - 0.02), bc.INK)
         # 그 아래는 삽화(단색)여야 한다
-        self.assertEqual(self.at(4.25, 0.125 + 2.60 + 0.02), (30, 90, 140))
+        self.assertEqual(self.at(4.25, 0.125 + 2.70 + 0.02), (30, 90, 140))
 
     def test_arch_tail_raises_the_corners_by_0_28in(self):
         # 가장자리는 아치 때문에 0.28in 올라가 있어 같은 높이에서 잉크가 아니고 삽화가 보인다
-        self.assertEqual(self.at(0.005, 0.125 + 2.60 - 0.10), (30, 90, 140))
-        self.assertEqual(self.at(4.25, 0.125 + 2.60 - 0.10), bc.INK)
+        self.assertEqual(self.at(0.005, 0.125 + 2.70 - 0.10), (30, 90, 140))
+        self.assertEqual(self.at(4.25, 0.125 + 2.70 - 0.10), bc.INK)
 
     def test_art_reaches_side_and_top_bleed(self):
         self.assertEqual(self.at(8.49, 0.125 + 3.5), (30, 90, 140))
@@ -142,16 +142,48 @@ class FrontPanelTest(unittest.TestCase):
 
 class TypographyTest(unittest.TestCase):
     def test_all_three_books_read_at_120px(self):
+        # §12 — 120px에서 제목 16px 이상(이전 14.9px)
         for level in (1, 2, 3):
             m = bc.FamilyLookCover(bc.BOOKS[level]).metrics()
-            self.assertGreaterEqual(m.title_px_at_120, 12.0, f"Lv.{level} {m.title_pt}pt")
+            self.assertGreaterEqual(m.title_px_at_120, 16.0, f"Lv.{level} {m.title_pt}pt")
+
+    def test_titles_are_at_least_88pt_and_subtitles_15_to_17pt(self):
+        # 회장 지시(2026-12-05): 지배어 88~104pt, 부제 15~17pt
+        for level in (1, 2, 3):
+            m = bc.FamilyLookCover(bc.BOOKS[level]).metrics()
+            self.assertGreaterEqual(m.title_pt, 88.0, f"Lv.{level}")
+            self.assertLessEqual(m.title_pt, bc.MAX_TITLE_PT + 1e-9)
+            self.assertGreaterEqual(m.subtitle_pt, 14.0, f"Lv.{level}")
+            self.assertLessEqual(m.subtitle_pt, 17.0, f"Lv.{level}")
+
+    def test_plate_rows_line_up_across_the_three_books(self):
+        # 3권이 같은 판 높이를 쓰므로 키커 윗선·부제 아랫선이 같은 높이에 선다
+        lays = [bc.FamilyLookCover(bc.BOOKS[lv], dpi=FAST_DPI).layout() for lv in (1, 2, 3)]
+        for other in lays[1:]:
+            self.assertAlmostEqual(other.kicker_y, lays[0].kicker_y, delta=1.0)
+            self.assertAlmostEqual(other.sub_bottom, lays[0].sub_bottom, delta=1.0)
+
+    def test_subtitle_stays_clear_of_the_arch(self):
+        # 부제 잉크 바닥이 자기 폭 끝 아래의 아치 곡선보다 0.15in 이상 위에 있어야 한다
+        for level in (1, 2, 3):
+            self.assertTrue(
+                bc.FamilyLookCover(bc.BOOKS[level]).metrics().checks["subtitle_clear_of_arch"],
+                f"Lv.{level} 부제가 아치 곡선에 붙었다")
+
+    def test_arch_curve_geometry(self):
+        c = bc.FamilyLookCover(bc.BOOKS[2])
+        self.assertAlmostEqual(c.plate_bottom_in(0.0), c.plate, places=6)      # 가운데가 가장 낮다
+        self.assertAlmostEqual(c.plate_bottom_in(91.0), c.plate - bc.ARCH_IN, places=6)  # 모서리
+        self.assertAlmostEqual(c.plate_bottom_in(4.25), c.plate - bc.ARCH_IN, places=6)
+        self.assertTrue(c.plate_half_width_in(c.plate - bc.ARCH_IN) == 4.25)
 
     def test_art_area_and_band_ratio(self):
+        # 간판이 2.70in로 통일되면서 11in은 72.5→71.6%, 8.5²는 63.5→63.3% (하한 62%)
         m2 = bc.FamilyLookCover(bc.BOOKS[2]).metrics()
-        self.assertAlmostEqual(m2.art_area_pct, 72.5, places=1)
+        self.assertAlmostEqual(m2.art_area_pct, 71.6, places=1)
         self.assertAlmostEqual(m2.band_pct, 3.8, places=1)
         m1 = bc.FamilyLookCover(bc.BOOKS[1]).metrics()
-        self.assertAlmostEqual(m1.art_area_pct, 63.5, places=1)
+        self.assertAlmostEqual(m1.art_area_pct, 63.3, places=1)
         self.assertAlmostEqual(m1.band_pct, 4.9, places=1)
 
     def test_all_checks_pass(self):
@@ -164,11 +196,13 @@ class TypographyTest(unittest.TestCase):
         from PIL import ImageDraw
         draw = ImageDraw.Draw(Image.new("RGB", (8, 8)))
         width = draw.textlength(bc.BOOKS[3].title, font=cover.fonts.px(bc.SERIF, title_pt, FAST_DPI))
-        self.assertLessEqual(width, (8.5 - 2 * bc.PAD_X_IN) * FAST_DPI)
+        self.assertLessEqual(width, (8.5 - 2 * bc.TITLE_PAD_X_IN) * FAST_DPI)
 
-    def test_plate_heights(self):
-        self.assertAlmostEqual(bc.plate_in(8.5, 8.5), 2.68)
-        self.assertAlmostEqual(bc.plate_in(8.5, 11.0), 2.60)
+    def test_plate_height_is_one_number_for_all_trims(self):
+        # §12 — 간판은 판형과 무관하게 2.70in 하나(예전 2.68/2.60 이원화 폐기)
+        self.assertAlmostEqual(bc.plate_in(8.5, 8.5), 2.70)
+        self.assertAlmostEqual(bc.plate_in(8.5, 11.0), 2.70)
+        self.assertAlmostEqual(bc.plate_in(8.0, 10.0), 2.70)
 
 
 class BookStringsTest(unittest.TestCase):
@@ -251,7 +285,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         data = json.loads(buf.getvalue())
         self.assertEqual(data["full_title"], "Fine Line Sanctuary")
-        self.assertAlmostEqual(data["title_px_at_120"], 14.9, places=1)  # 76pt 상한 = 120px에서 14.9px
+        self.assertAlmostEqual(data["title_px_at_120"], 20.4, places=1)  # 104pt = 120px에서 20.4px
 
     def test_writes_png_and_pdf(self):
         with tempfile.TemporaryDirectory() as tmp:
