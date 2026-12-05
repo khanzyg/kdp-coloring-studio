@@ -51,6 +51,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -899,6 +900,35 @@ def remove_own_tunnel_file(url: Optional[str]) -> None:
 
 def run(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool,
         auto_update_enabled: bool = True) -> int:
+    # All launcher ports share token/tunnel files in this checkout.
+    lock_path = REPO_ROOT / ".office_bridge.lock"
+    with lock_path.open("a+b") as lock:
+        try:
+            if IS_WINDOWS:
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            emit("[!] 이 폴더의 오피스 런처가 이미 실행 중입니다.")
+            return 1
+        try:
+            with socket.socket() as probe:
+                if IS_WINDOWS:
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                else:
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                probe.bind(("127.0.0.1", port))
+        except OSError as exc:
+            emit(f"[!] 포트 {port} 를 사용할 수 없습니다: {exc}")
+            return 1
+        return _run_office(port, use_tunnel, use_browser, smoke_test, auto_update_enabled)
+
+
+def _run_office(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool,
+                auto_update_enabled: bool) -> int:
     global _CLEANED
     _CLEANED = False
     version_text = f"Python {sys.version.split()[0]}"
@@ -989,6 +1019,11 @@ def run(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool,
         emit("   창을 닫지 말고 두세요. Ctrl+C 로 종료할 수 있습니다.")
         while True:
             time.sleep(1.0)
+            if tunnel_proc is not None and tunnel_proc.poll() is not None:
+                remove_own_tunnel_file(tunnel_url)
+                tunnel_proc = None
+                tunnel_url = None
+                emit("[!] 터널이 종료되었습니다. 로컬 오피스는 계속 실행됩니다.")
             if server_proc.poll() is not None:
                 emit()
                 emit(f"[!] 브리지 서버가 종료되었습니다(코드 {server_proc.returncode}). 로그:")

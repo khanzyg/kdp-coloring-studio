@@ -4405,7 +4405,7 @@
     projectId: CFG.default_project_id || null,
     projects: Array.isArray(CFG.projects) ? CFG.projects.slice() : [],
     drafts: {}, ctx:null, ctxAttach:true, ctxAt:0,
-    attachments: [], viewJobId:null, jobs:[],
+    attachments: [], attachmentsByProject:new Map(), pendingReads:new WeakMap(), viewJobId:null, jobs:[],
     seenAnswers:new Set(), prevStatus:{}, lastDoneJob:null,
     sending:false, health:null, healthAt:0, doneHoldMs:120000,
     answerJob:null, liveFailures:0, tick:0, celebrated:null,
@@ -4828,15 +4828,25 @@
     if(state.viewJobId) q.push('job_id='+encodeURIComponent(state.viewJobId));
     return '/api/live'+(q.length?'?'+q.join('&'):'');
   }
+  let liveRequest=null, contextRequest=null;
   async function poll(){
+    const url=liveUrl();
+    if(liveRequest && liveRequest.url===url) return;
+    if(liveRequest) liveRequest.controller.abort();
+    const request={url,controller:new AbortController()};
+    liveRequest=request;
     try{
-      const data = await api(liveUrl());
+      const data=await api(url,{signal:request.controller.signal});
+      if(liveRequest!==request || liveUrl()!==url) return;
       state.liveFailures=0;
       applyLive(data);
       setBridge(true);
     }catch(e){
+      if(liveRequest!==request || liveUrl()!==url || e.name==='AbortError') return;
       state.liveFailures=(state.liveFailures||0)+1;
       if(state.liveFailures>=2) setBridge(false);
+    }finally{
+      if(liveRequest===request) liveRequest=null;
     }
   }
   // 배지는 /health 의 실제 설치 결과를 쓴다(예전에는 '4대장 연결됨' 하드코딩).
@@ -5444,7 +5454,7 @@ function ogxTickTicker(){
       state.lastTunnel=d.tunnel_url;
       $('#tunnel-url').textContent=d.tunnel_url;
     }
-    if(!d.tunnel_url) $('#tunnel-url').textContent = '터널 대기 중…';
+    if(!d.tunnel_url){ state.lastTunnel=''; $('#tunnel-url').textContent='터널 대기 중…'; }
 
     // characters — V2 2단계: 서버가 계산한 studio 4상태(idle/running/done/blocked)를 우선 읽는다.
     const studio = d.studio || null;
@@ -5546,7 +5556,15 @@ function ogxTickTicker(){
   }
 
   function renderJob(job, fresh){
-    if(!job){ return; }
+    if(!job){
+      $('#meet-topic').textContent='아직 회의가 없습니다.';
+      $('#meet-elapsed').textContent='0초'; $('#meet-count').textContent='0 응답';
+      $('#meet-kind').textContent='대기'; $('#meet-progress').classList.add('idle');
+      $('#meet-progress-fill').style.width='0%'; $('#copy-minutes').disabled=true;
+      const badge=$('#minutes-save');
+      badge.className='save-badge'; badge.textContent='저장 전'; badge.title='';
+      return;
+    }
     $('#meet-topic').textContent = job.topic || '(제목 없음)';
     $('#meet-elapsed').textContent = (job.elapsed||0).toFixed(1)+'초';
     const okCount = Object.values(job.agents||{}).filter(a=>a.status==='ok').length;
@@ -5560,11 +5578,14 @@ function ogxTickTicker(){
     }
     const project = job.project_label ? ' · '+job.project_label : '';
     const kindName = job.kind_label || (job.kind==='exec' ? '단건 지시' : '회의');
-    $('#meet-kind').textContent = (job.status==='canceled' ? '⏹️ 중단 · ' : '')+kindName+project;
+    $('#meet-kind').textContent = (job.interrupted ? '서버 재시작으로 중단 · ' : (job.status==='canceled' ? '⏹️ 중단 · ' : ''))+kindName+project;
     const save = $('#minutes-save'), btn=$('#copy-minutes');
     const minutes = job.minutes || {};
+    save.title='';
     if(job.status==='running'){ save.className='save-badge'; save.textContent='회의 진행 중…'; btn.disabled=true; }
-    else if(minutes.status==='canceled' || job.status==='canceled'){
+    else if(job.interrupted && minutes.status!=='saved'){
+      save.className='save-badge err'; save.textContent='재시작 전 답변 복구 · 복사 가능'; btn.disabled=false; }
+    else if(minutes.status==='canceled' || (job.status==='canceled' && !job.interrupted)){
       save.className='save-badge'; save.textContent='⏹️ 중단됨 · 복사로 보관'; save.title=''; btn.disabled=false; }
     else if(minutes.status==='saved'){ save.className='save-badge ok'; save.textContent='📁 저장됨'; save.title=minutes.path||''; btn.disabled=false; }
     else if(minutes.status==='failed'){ save.className='save-badge err'; save.textContent='저장 실패 · 복사로 보관'; save.title=minutes.path||''; btn.disabled=false; }
@@ -5578,7 +5599,13 @@ function ogxTickTicker(){
   // 카드는 회의(job)당 한 번만 만들고, 이후에는 상태·본문 텍스트만 바꿔 끼운다.
   function renderAnswers(job){
     const box=$('#pane-answers');
-    if(!job){ return; }
+    if(!job){
+      if(box.dataset.job!==''){
+        box.dataset.job='';
+        box.innerHTML='<div class="ans"><div class="body empty">아직 답변이 없습니다.</div></div>';
+      }
+      return;
+    }
     const keys = Object.keys(job.agents||{});
     if(!keys.length) return;
     if(box.dataset.job!==job.job_id){
@@ -5732,8 +5759,12 @@ function ogxTickTicker(){
   function switchProject(id){
     if(id===state.projectId) return;
     state.drafts[state.projectId||'']=$('#chat-input').value;   // 프로젝트별 안건 초안
+    state.attachmentsByProject.set(state.projectId||'',state.attachments);
     state.projectId=id||null;
+    state.attachments=state.attachmentsByProject.get(state.projectId||'')||[];
+    renderAttachments();
     state.viewJobId=null;
+    applyLive({job:null,jobs:[],agents:{},timeline:[],tunnel_url:state.lastTunnel});
     state.ctx=null; state.ctxAt=0;
     state.seenAnswers.clear(); state.lastDoneJob=null; state.lastJobId=null;
     const box=$('#pane-answers');
@@ -5782,15 +5813,22 @@ function ogxTickTicker(){
   async function loadContext(force){
     const p=currentProject();
     const body=$('#ctx-body');
+    if(contextRequest && contextRequest.project===p?.id && !force) return;
+    if(contextRequest) contextRequest.controller.abort();
+    contextRequest=null;
     if(!p){ body.textContent='등록된 프로젝트가 없습니다. 위 “프로젝트 추가”로 폴더를 등록하세요.'; return; }
     if(force) body.textContent='자료를 모으는 중…';
+    const request={project:p.id,controller:new AbortController()};
+    contextRequest=request;
     try{
-      const data=await api(`/api/projects/${encodeURIComponent(p.id)}/context?dry=1${force?'&refresh=1':''}`);
+      const data=await api(`/api/projects/${encodeURIComponent(p.id)}/context?dry=1${force?'&refresh=1':''}`,{signal:request.controller.signal});
+      if(contextRequest!==request || state.projectId!==p.id) return;
       state.ctx=data; state.ctxAt=Date.now();
       const item=state.projects.find(x=>x.id===p.id);
       if(item && data.summary){ item.summary=data.summary; updateProjectChip(); }
       renderContext();
-    }catch(e){ body.textContent='자료 미리보기 실패: '+e.message; }
+    }catch(e){ if(contextRequest===request && state.projectId===p.id && e.name!=='AbortError') body.textContent='자료 미리보기 실패: '+e.message; }
+    finally{ if(contextRequest===request) contextRequest=null; }
   }
   function renderContext(){
     const box=$('#ctx-body'), d=state.ctx;
@@ -5813,15 +5851,19 @@ function ogxTickTicker(){
 
   const MAX_ATTACH=6, MAX_ATTACH_BYTES=10*1024*1024;
   function addImageFiles(files){
+    const target=state.attachments;
     Array.from(files||[]).forEach(file=>{
       if(!file) return;
-      if(state.attachments.length>=MAX_ATTACH){ toast(`이미지는 최대 ${MAX_ATTACH}장입니다`); return; }
+      if(target.length+(state.pendingReads.get(target)||0)>=MAX_ATTACH){ toast(`이미지는 최대 ${MAX_ATTACH}장입니다`); return; }
       if(!/^image\/(png|jpeg|webp)$/.test(file.type||'')){ toast('PNG · JPG · WEBP 만 붙일 수 있습니다'); return; }
       if(file.size>MAX_ATTACH_BYTES){ toast('이미지는 한 장 10MB 이하입니다'); return; }
       const reader=new FileReader();
+      state.pendingReads.set(target,(state.pendingReads.get(target)||0)+1);
+      reader.onloadend=()=>state.pendingReads.set(target,state.pendingReads.get(target)-1);
+      reader.onerror=()=>toast('이미지를 읽지 못했습니다.');
       reader.onload=()=>{
-        state.attachments.push({name:file.name||('clipboard-'+Date.now()+'.png'), data:String(reader.result), bytes:file.size||0});
-        renderAttachments();
+        target.push({name:file.name||('clipboard-'+Date.now()+'.png'), data:String(reader.result), bytes:file.size||0});
+        if(target===state.attachments) renderAttachments();
       };
       reader.readAsDataURL(file);
     });
@@ -5849,13 +5891,16 @@ function ogxTickTicker(){
   async function send(){
     if(state.sending) return;              // Ctrl+Enter 와 버튼이 겹쳐 2건 가는 것을 막는다
     const input=$('#chat-input');
-    const text=input.value.trim();
+    const raw=input.value, text=raw.trim();
+    const projectId=state.projectId, attachContext=state.ctxAttach, mode=state.mode;
+    const draftFiles=state.attachments, submitted=draftFiles.slice();
+    if(state.pendingReads.get(draftFiles)){ toast('이미지를 읽는 중입니다. 잠시 뒤 보내 주세요.'); return; }
     if(!text && !state.attachments.length){ toast('내용을 적어 주세요'); input.focus(); return; }
-    const images=state.attachments.map(a=>({name:a.name, data:a.data}));
+    const images=submitted.map(a=>({name:a.name, data:a.data}));
     const btn=$('#send');
     state.sending=true; btn.disabled=true;
     try{
-      if(state.mode==='run'){
+      if(mode==='run'){
         const agents=selectedAgents();
         if(!agents.length){ toast('에이전트를 한 개 이상 골라 주세요'); return; }
         let topic=text || '첨부한 이미지를 보고 의견을 주세요.';
@@ -5866,17 +5911,26 @@ function ogxTickTicker(){
           if(paths.length) topic += '\n\n[첨부 이미지]\n'+paths.map(p=>'- '+p).join('\n');
         }
         const res=await api('/api/local-run',{method:'POST',body:JSON.stringify({
-          topic:topic, agents:agents, project_id:state.projectId, attach_context:state.ctxAttach})});
+          topic:topic, agents:agents, project_id:projectId, attach_context:attachContext})});
         const extra=(res.context_chars?` · 자료 ${fmtChars(res.context_chars)}자`:'')+(images.length?` · 이미지 ${images.length}장`:'');
         toast(`🚀 ${agents.length}명에게 지시를 보냈습니다${extra}`);
-        input.value=''; state.attachments=[]; renderAttachments(); state.viewJobId=null;
+        if(state.projectId===projectId) state.viewJobId=null;
         setTimeout(poll,300);
       }else{
         const res=await api('/api/inbox',{method:'POST',body:JSON.stringify({text:text, images:images})});
         toast('💬 뭉치에게 메모를 남겼습니다'+(images.length?` · 이미지 ${images.length}장`:''));
-        input.value=''; state.attachments=[]; renderAttachments();
         state.localMemos.push(res.message);
         poll();
+      }
+      for(const image of submitted){
+        const i=draftFiles.indexOf(image);
+        if(i>=0) draftFiles.splice(i,1);
+      }
+      if(state.projectId===projectId){
+        if(input.value===raw) input.value='';
+        renderAttachments();
+      }else if(state.drafts[projectId||'']===raw){
+        state.drafts[projectId||'']='';
       }
     }catch(e){ toast('실패: '+e.message); }
     finally{ state.sending=false; btn.disabled=false; }
@@ -6037,6 +6091,7 @@ function ogxTickTicker(){
     // ---- 최근 회의 선택 ----
     $('#job-select').addEventListener('change', e=>{
       state.viewJobId=e.target.value||null;
+      applyLive({job:null,jobs:state.jobs,agents:{},timeline:[],tunnel_url:state.lastTunnel});
       poll();
     });
 

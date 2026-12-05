@@ -64,6 +64,7 @@ import hashlib
 import hmac
 import json
 import os
+import socket
 import re
 import secrets
 import subprocess
@@ -863,7 +864,8 @@ class JobStore:
     event 를 켜고 핸들을 프로세스 트리째 죽이며, 늦게 도착한 결과는 덮어쓰지 않는다.
     """
 
-    def __init__(self, max_kept: int = MAX_JOBS_KEPT, max_active: int = MAX_ACTIVE_JOBS) -> None:
+    def __init__(self, max_kept: int = MAX_JOBS_KEPT, max_active: int = MAX_ACTIVE_JOBS,
+                 directory: Optional[Path] = None) -> None:
         self._lock = threading.Lock()
         self._jobs: Dict[str, Dict[str, Any]] = {}
         self._procs: Dict[str, List[Any]] = {}      # job_id → 살아 있는 Popen 핸들
@@ -872,6 +874,47 @@ class JobStore:
         self._active = 0
         self._total = 0
         self._latest_id: Optional[str] = None
+        self._directory = directory
+        if directory and directory.is_dir():
+            self._restore()
+
+    def _save_job_locked(self, job: Dict[str, Any], *, required: bool = False) -> None:
+        if self._directory is None:
+            return
+        path = self._directory / (job["job_id"] + ".json")
+        data = {k: v for k, v in job.items() if k != "cancel_event"}
+        try:
+            write_private_text(path, json.dumps(data, ensure_ascii=False))
+        except OSError as exc:
+            if required:
+                raise OfficeStorageError("작업 복구 파일을 저장하지 못했습니다.") from exc
+            emit(f"[warn] {job['job_id']} 복구 파일 갱신 실패: {exc}")
+
+    def _restore(self) -> None:
+        for path in self._directory.glob("job_*.json"):
+            try:
+                job = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(job, dict) or job.get("job_id") != path.stem:
+                    raise ValueError("작업 ID 불일치")
+                job["cancel_event"] = threading.Event()
+                self._snapshot_locked(job)
+                if job["status"] == "running":
+                    for key, agent in job["agents"].items():
+                        if agent["status"] in ("pending", "running"):
+                            reason = "서버 재시작으로 응답 수신이 중단되었습니다."
+                            agent.update(status="error", error=reason)
+                            job["errors"][key] = reason
+                    job.update(status="canceled", interrupted=True, finished_at=time.time())
+                    if job["minutes"].get("status") == "pending":
+                        job["minutes"].update(status="failed")
+                    self._save_job_locked(job)
+                self._jobs[path.stem] = job
+            except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
+                emit(f"[warn] 회의 복구 건너뜀 · {path.name}: {exc}")
+        self._prune_locked()
+        self._total = len(self._jobs)
+        newest = max(self._jobs.values(), key=lambda j: j["created_at"], default=None)
+        self._latest_id = newest["job_id"] if newest else None
 
     def create(self, kind: str, topic: str, agents: List[str], timeout: int,
                project_id: str = "", project_label: str = "", cwd: str = "",
@@ -911,6 +954,7 @@ class JobStore:
                 "cancel_event": threading.Event(),
                 "canceled_at": None,
             }
+            self._save_job_locked(job, required=True)
             self._active += 1
             self._total += 1
             self._jobs[job_id] = job
@@ -956,6 +1000,7 @@ class JobStore:
                 short = (error or f"status={status}")[:2000]
                 agent["error"] = short
                 job["errors"][key] = short
+            self._save_job_locked(job)
 
     def finish_job(self, job_id: str) -> None:
         with self._lock:
@@ -968,6 +1013,10 @@ class JobStore:
                 else:
                     job["status"] = "done"
                     job["finished_at"] = time.time()
+                if job["minutes"].get("status") == "failed":
+                    self._save_job_locked(job)
+                else:
+                    self._remove_checkpoint(job_id)
                 self._prune_locked()
 
     # -- 사용자 중단 -------------------------------------------------------
@@ -1052,6 +1101,7 @@ class JobStore:
                     blocked.append(key)
             job["canceled_keys"] = blocked
             job["minutes"] = {"status": "canceled", "path": "", "markdown": ""}
+            self._save_job_locked(job)
             procs = list(self._procs.get(job_id, []))
             snapshot = self._snapshot_locked(job)
         # 프로세스 죽이기는 lock 밖에서 (taskkill·wait 가 오래 걸릴 수 있다).
@@ -1069,12 +1119,21 @@ class JobStore:
         overflow = len(self._jobs) - self._max_kept
         for job in done[:overflow]:
             self._jobs.pop(job["job_id"], None)
+            self._remove_checkpoint(job["job_id"])
+
+    def _remove_checkpoint(self, job_id: str) -> None:
+        if self._directory:
+            try:
+                (self._directory / (job_id + ".json")).unlink(missing_ok=True)
+            except OSError as exc:
+                emit(f"[warn] 회의 복구 파일 정리 실패: {exc}")
 
     def set_minutes(self, job_id: str, status: str, path: str = "", markdown: str = "") -> None:
         with self._lock:
             job = self._jobs.get(job_id)
             if job:
                 job["minutes"] = {"status": status, "path": path, "markdown": markdown}
+                self._save_job_locked(job)
 
     def snapshot(self, job_id: str, with_markdown: bool = False) -> Optional[Dict[str, Any]]:
         with self._lock:
@@ -1108,6 +1167,7 @@ class JobStore:
             "status": job["status"],
             "canceled": job["status"] == "canceled",
             "canceled_at": iso_kst(job.get("canceled_at")),
+            "interrupted": bool(job.get("interrupted")),
             "kind_label": KIND_LABELS.get(job["kind"], job["kind"]),
             "topic": job["topic"],
             "created_at": iso_kst(job["created_at"]),
@@ -1164,8 +1224,10 @@ def run_agent(job_store: JobStore, job_id: str, key: str, spec: Dict[str, Any],
     오면 JobStore.cancel() 이 그 핸들로 프로세스 트리를 죽인다.
     """
     tmp_path = ""
-    work_dir = Path(cwd) if cwd and Path(cwd).is_dir() else REPO_ROOT
+    work_dir = Path(cwd) if cwd else REPO_ROOT
     try:
+        if not work_dir.is_dir():
+            raise FileNotFoundError("등록된 프로젝트 폴더를 찾지 못했습니다.")
         with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as fh:
             fh.write(prompt)
             tmp_path = fh.name
@@ -1214,12 +1276,13 @@ def finalize_minutes(server: "OfficeBridgeServer", job_id: str) -> None:
             "seconds": agent.get("seconds") or 0.0,
         })
     topic = snap.get("topic") or "PC 4대장 회의"
-    project_root = server.project_root(snap.get("project_id"))
     try:
+        project_root = server.project_root(snap.get("project_id"))
+        (project_root / "docs").mkdir(exist_ok=True)
         path = local_council.write_minutes(
             topic, results, project_root / "docs" / "01-meeting-notes",
             local_council.slugify(topic), [],
-            "PC 로컬 CLI 4종 · 오픈라우터 과금 0원 · 뭉치 브리지",
+            "PC 로컬 CLI 4종 · 오픈라우터 과금 0원 · 뭉치 브리지", create_parents=False,
         )
         markdown = path.read_text(encoding="utf-8")
         try:
@@ -1287,9 +1350,18 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
 # --------------------------------------------------------------------- 서버
 
 
+class OfficeStorageError(OSError):
+    """A message or job could not be saved to local storage."""
+
+
 class OfficeBridgeServer(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self) -> None:
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def __init__(self, address: Tuple[str, int], handler, *, token: str,
                  presets: Dict[str, Dict[str, Any]], token_file: Optional[Path],
@@ -1310,7 +1382,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             self.inbox_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             emit(f"[warn] 첨부 폴더를 만들지 못했습니다: {exc}")
-        self.jobs = JobStore()
+        self.jobs = JobStore(directory=state_file.with_suffix(".jobs") if state_file else None)
         self.started_at = time.time()
 
         self._lock = threading.Lock()
@@ -1352,38 +1424,38 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         if isinstance(replies, list):
             self._replies = [r for r in replies if isinstance(r, dict) and r.get("text")][-MAX_REPLIES:]
 
-    def _save_state_locked(self) -> None:
-        if not self.state_file:
-            return
-        payload = {"inbox": self._inbox[-MAX_INBOX:], "replies": self._replies[-MAX_REPLIES:]}
-        try:
-            write_private_text(self.state_file, json.dumps(payload, ensure_ascii=False, indent=1))
-        except OSError as exc:
-            emit(f"[warn] 상태 저장 실패: {exc}")
+    def _commit_messages_locked(self, inbox, replies) -> None:
+        if self.state_file:
+            payload = {"inbox": inbox, "replies": replies}
+            try:
+                write_private_text(self.state_file, json.dumps(payload, ensure_ascii=False, indent=1))
+            except OSError as exc:
+                raise OfficeStorageError("메모 상태를 디스크에 저장하지 못했습니다.") from exc
+        self._inbox, self._replies = inbox, replies
 
     # -- 프로젝트 -------------------------------------------------------
     def project_root(self, project_id: Optional[str]) -> Path:
         """회의록 저장·cwd 에 쓸 프로젝트 루트(없으면 이 저장소)."""
         project = self.projects.get(project_id)
-        if not project:
+        if not project and not project_id:
             return REPO_ROOT
-        root = Path(project["canonical_root"])
-        return root if root.is_dir() else REPO_ROOT
+        if not project or not Path(project["canonical_root"]).is_dir():
+            raise FileNotFoundError("등록된 프로젝트 폴더를 찾지 못했습니다.")
+        return Path(project["canonical_root"])
 
     # -- 받은편지함 -------------------------------------------------------
     def add_inbox(self, text: str, images: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
         """메모 + 이미지(base64 해석·검증 끝난 것)를 저장한다. 파일은 inbox_dir 에 쓴다."""
         msg_id = "msg_" + uuid.uuid4().hex[:10]
         saved: List[Dict[str, Any]] = []
-        with self._lock:
+        created: List[Path] = []
+        try:
             for idx, img in enumerate(images or [], 1):
                 stored = f"{msg_id}_{idx}{img['ext']}"
                 path = self.inbox_dir / stored
-                try:
-                    path.write_bytes(img["data"])
-                except OSError as exc:
-                    emit(f"[warn] 첨부 저장 실패: {exc}")
-                    continue
+                with path.open("xb") as stream:
+                    created.append(path)
+                    stream.write(img["data"])
                 saved.append({"name": img["name"], "stored": stored, "mime": img["mime"],
                               "bytes": len(img["data"]), "path": str(path),
                               "url": f"/api/inbox/file/{stored}"})
@@ -1395,10 +1467,15 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 "read_at": None,
                 "images": saved,
             }
-            self._inbox.append(message)
-            if len(self._inbox) > MAX_INBOX:
-                del self._inbox[:-MAX_INBOX]
-            self._save_state_locked()
+            with self._lock:
+                self._commit_messages_locked((self._inbox + [message])[-MAX_INBOX:], self._replies)
+        except OSError as exc:
+            for path in created:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    emit("[warn] 실패한 첨부의 임시 파일을 정리하지 못했습니다.")
+            raise OfficeStorageError("첨부 또는 메모를 디스크에 저장하지 못했습니다.") from exc
         label = f"PC 메모 · {text[:80]}" if text else "PC 메모(이미지)"
         if saved:
             label += f" · 이미지 {len(saved)}장"
@@ -1434,13 +1511,15 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         now = iso_kst(time.time())
         changed = 0
         with self._lock:
-            for message in self._inbox:
+            inbox = [dict(m) for m in self._inbox]
+            for message in inbox:
                 if ids is not None and message["id"] not in ids:
                     continue
                 if not message.get("read_at"):
                     message["read_at"] = now
                     changed += 1
-            self._save_state_locked()
+            if changed:
+                self._commit_messages_locked(inbox, self._replies)
         if changed:
             self.add_timeline("inbox", f"뭉치가 PC 메모 {changed}건 확인", agent="mungchi")
         return changed
@@ -1453,10 +1532,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             "clock": clock_kst(),
         }
         with self._lock:
-            self._replies.append(reply)
-            if len(self._replies) > MAX_REPLIES:
-                del self._replies[:-MAX_REPLIES]
-            self._save_state_locked()
+            self._commit_messages_locked(self._inbox, (self._replies + [reply])[-MAX_REPLIES:])
         self.add_timeline("reply", f"뭉치 답장 · {text[:80]}", agent="mungchi")
         return dict(reply)
 
@@ -1807,6 +1883,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self._handle_ngrok_config()
                 else:
                     self._not_found()
+        except OfficeStorageError as exc:
+            self._send_json(HTTPStatus.INSUFFICIENT_STORAGE,
+                            {"ok": False, "error": "storage_failed", "detail": str(exc)})
         except BrokenPipeError:
             self.close_connection = True
         except Exception:  # noqa: BLE001
@@ -1839,7 +1918,12 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError):
+            # Windows may reset a socket closed with unread POST data, hiding the response.
+            if code >= 400 and self.close_connection and self.command == "POST" and not self._body_read:
+                self.connection.shutdown(socket.SHUT_WR)
+                self.connection.settimeout(0.25)
+                self._discard_body()
+        except OSError:
             self.close_connection = True
 
     def _send_empty(self, code: int) -> None:
@@ -2217,14 +2301,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
     def _resolve_project(self, data: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], str]:
         raw = data.get("project_id")
-        if raw in (None, ""):
-            project = self.server.projects.get(None)
-            return project, "" if project else "등록된 프로젝트가 없습니다. GET /api/projects 를 확인하세요."
-        if not isinstance(raw, str):
+        if raw is not None and not isinstance(raw, str):
             return None, "'project_id' 는 문자열이어야 합니다."
-        project = self.server.projects.get(raw.strip())
+        project = self.server.projects.get(raw.strip() if raw else None)
         if not project:
-            return None, f"모르는 프로젝트입니다: {raw!r} (GET /api/projects 로 확인)"
+            return None, "등록된 프로젝트를 찾지 못했습니다. GET /api/projects 로 확인하세요."
+        if not Path(project["canonical_root"]).is_dir():
+            return None, "등록된 프로젝트 폴더를 찾지 못했습니다."
         return project, ""
 
     def _prepare_context(self, data: Dict[str, Any], project: Dict[str, Any],

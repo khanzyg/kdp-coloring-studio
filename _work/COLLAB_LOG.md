@@ -1,3 +1,4 @@
 
 - 2026-12-04 KST · 덱스 · 1·2권 색상칸 80장 가로 간격 · [비교 화면과 수치](../docs/05-reviews/2026-12-04-codex-color-row-spacing-review.md) · 검토용 PDF 검증, 채택 대기
 - 2026-12-04 KST · 뭉치·덱스 · [대표 두 장 시각 검토](https://github.com/khanzyg/kdp-coloring-studio/pull/13#issuecomment-7396581844) · 교정본 채택 권고, 회장 결정 대기
+- 2026-12-05 KST · 코덱스 · [PC 오피스 결함 12건 수정 및 회귀 검증](reports/2026-12-05/codex_오피스_결함수정.md) · 윈도우 단위 테스트 153개 통과, Edge 프로젝트 전환 및 서버 재시작 복구 확인 · 수정 브랜치 검증 완료
