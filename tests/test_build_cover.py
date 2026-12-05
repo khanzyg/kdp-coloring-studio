@@ -68,7 +68,7 @@ class FrontPanelTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
         self.art = solid_art(self.dir / "art.png")
-        self.cover = bc.FamilyLookCover(bc.BOOKS[3], dpi=FAST_DPI, art=self.art)
+        self.cover = bc.FamilyLookCover(bc.BOOKS[3], dpi=FAST_DPI, art=self.art, luxury=False)
         self.front = self.cover.render_front()
         self.px = self.cover.p
 
@@ -124,7 +124,7 @@ class FrontPanelTest(unittest.TestCase):
         self.assertAlmostEqual(8.5 - right_in, bc.DOT_RIGHT_IN, delta=0.03)
 
     def test_level_2_leaves_third_dot_hollow(self):
-        cover = bc.FamilyLookCover(bc.BOOKS[2], dpi=FAST_DPI, art=self.art)
+        cover = bc.FamilyLookCover(bc.BOOKS[2], dpi=FAST_DPI, art=self.art, luxury=False)
         front = cover.render_front()
         band_top = 0.125 + 11.0 - 0.42
         y = int(cover.band_mid_px())
@@ -165,7 +165,7 @@ class ArtCropTest(unittest.TestCase):
     def test_cream_band_is_hidden_behind_the_plate(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = self._art_with_cream_top(Path(tmp) / "a.png")
-            cover = bc.FamilyLookCover(bc.BOOKS[2], dpi=FAST_DPI, art=p)
+            cover = bc.FamilyLookCover(bc.BOOKS[2], dpi=FAST_DPI, art=p, luxury=False)
             front = cover.render_front()
             y = cover.p(cover.bleed + bc.PLATE_IN + 0.04)
             # 간판 바로 아래는 그림이어야 한다(크림 틈이 없어야 한다)
@@ -266,7 +266,7 @@ class WrapTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
         self.art = solid_art(self.dir / "art.png")
-        self.cover = bc.FamilyLookCover(bc.BOOKS[3], dpi=FAST_DPI, art=self.art)
+        self.cover = bc.FamilyLookCover(bc.BOOKS[3], dpi=FAST_DPI, art=self.art, luxury=False)
         self.wrap = self.cover.render_wrap()
 
     def tearDown(self):
@@ -331,6 +331,117 @@ class CliTest(unittest.TestCase):
             with Image.open(png) as img:
                 self.assertEqual(img.size[0], round(17.448176 * 72))
             self.assertEqual(pdf.read_bytes()[:5], b"%PDF-")
+
+
+class LuxurySurfaceTest(unittest.TestCase):
+    """v3 표면 고급화 — 2026-12-05 4대장 회의 job_4ad13fdb1add (4/4) 판정.
+
+    회의 실측: v2 간판은 고유색 1색·휘도 표준편차 0.000·고주파 0.000 인 완전 평면이고
+    아치 경계는 1픽셀 하드 스텝, 그림자·테두리는 0이었다. 아래 테스트는 그 세 가지가
+    실제로 바뀌었는지, 그리고 바꿔도 게이트(채도·미채색·규격)가 안 깨지는지를 본다.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.light_art = self.dir / "light.png"
+        Image.new("RGB", (600, 800), (250, 248, 242)).save(self.light_art)
+        self.cover = bc.FamilyLookCover(bc.BOOKS[2], dpi=FAST_DPI, art=self.light_art)
+        self.front = self.cover.render_front()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def patch(self, img: Image.Image, x0: float, x1: float, y0: float, y1: float) -> list[int]:
+        p = self.cover.p
+        region = img.crop((p(x0), p(y0), p(x1), p(y1))).convert("L")
+        return list(region.tobytes())
+
+    def test_luxury_on_by_default_and_in_metrics(self):
+        self.assertTrue(self.cover.luxury)
+        self.assertTrue(self.cover.metrics().luxury)
+        self.assertFalse(bc.FamilyLookCover(bc.BOOKS[2], dpi=FAST_DPI, luxury=False).metrics().luxury)
+
+    def test_plate_is_no_longer_one_flat_colour(self):
+        # 글자가 없는 왼쪽 여백 기둥 — v2는 고유색 1개였다
+        vals = self.patch(self.front, 0.30, 0.44, 0.25, 0.125 + bc.PLATE_IN - bc.ARCH_IN - 0.10)
+        self.assertGreater(len(set(vals)), 12)
+        mean = sum(vals) / len(vals)
+        var = sum((v - mean) ** 2 for v in vals) / len(vals)
+        self.assertGreater(var ** 0.5, 0.8, "간판 결이 너무 약하다")
+
+    def test_band_is_no_longer_one_flat_colour(self):
+        band_top = 0.125 + 11.0 - bc.BAND_IN
+        vals = self.patch(self.front, 0.30, 0.44, band_top + 0.06, band_top + 0.36)
+        self.assertGreater(len(set(vals)), 3)
+        mean = sum(vals) / len(vals)
+        self.assertGreater((sum((v - mean) ** 2 for v in vals) / len(vals)) ** 0.5, 0.3)
+
+    def test_hairline_frame_sits_inside_the_trim_edge(self):
+        # 재단선 안쪽 0.16in — 판 안에서 주변보다 밝은 한 줄이 있어야 한다
+        x = bc.BLEED_IN + bc.FRAME_INSET_IN
+        line = self.patch(self.front, x - 0.012, x + 0.012, 0.6, 1.6)
+        around = self.patch(self.front, x + 0.05, x + 0.14, 0.6, 1.6)
+        self.assertGreater(sum(line) / len(line), sum(around) / len(around) + 20)
+
+    def test_arch_shadow_darkens_the_art_right_below_the_plate(self):
+        # 미채색이 아닌 밝은 삽화를 깔았으니, 판 바로 아래(그림자)가 더 멀리보다 어두워야 한다
+        cx = 8.75 / 2
+        plate_y = bc.BLEED_IN + bc.PLATE_IN
+        near = self.patch(self.front, cx - 0.6, cx + 0.6, plate_y + 0.01, plate_y + 0.05)
+        far = self.patch(self.front, cx - 0.6, cx + 0.6, plate_y + 0.20, plate_y + 0.35)
+        self.assertLess(sum(near) / len(near), sum(far) / len(far) - 2)
+
+    def test_v2_surface_is_still_available(self):
+        flat = bc.FamilyLookCover(bc.BOOKS[2], dpi=FAST_DPI, art=self.light_art, luxury=False)
+        img = flat.render_front()
+        vals = self.patch(img, 0.30, 0.44, 0.25, 0.125 + bc.PLATE_IN - bc.ARCH_IN - 0.10)
+        self.assertEqual(len(set(vals)), 1)      # v2는 고유색 1개짜리 완전 평면
+
+    def test_grain_is_seeded_and_repeatable(self):
+        a = bc.grain_tile(1.7, tile=128, blur=1.0)
+        b = bc.grain_tile(1.7, tile=128, blur=1.0)
+        c = bc.grain_tile(1.7, tile=128, blur=1.0, seed=bc.GRAIN_SEED + 1)
+        self.assertEqual(a.tobytes(), b.tobytes())
+        self.assertNotEqual(a.tobytes(), c.tobytes())
+
+    def test_two_renders_are_identical(self):
+        other = bc.FamilyLookCover(bc.BOOKS[2], dpi=FAST_DPI, art=self.light_art).render_front()
+        self.assertEqual(self.front.tobytes(), other.tobytes())
+
+    def test_grading_leaves_uncoloured_paper_untouched(self):
+        art = Image.new("RGB", (400, 500), (248, 245, 238))
+        ImageDraw.Draw(art).rectangle([100, 200, 300, 400], fill=(120, 90, 60))
+        graded = self.cover.grade_art(art)
+        self.assertEqual(graded.getpixel((5, 5)), (248, 245, 238))
+        self.assertEqual(graded.getpixel((390, 60)), (248, 245, 238))
+
+    def test_grading_deepens_coloured_shadows(self):
+        art = Image.new("RGB", (400, 500), (248, 245, 238))
+        ImageDraw.Draw(art).rectangle([80, 120, 320, 420], fill=(128, 96, 64))
+        before = art.getpixel((200, 270))
+        after = self.cover.grade_art(art).getpixel((200, 270))
+        self.assertLess(sum(after), sum(before) - 18)
+
+    def test_grading_keeps_mean_saturation_inside_the_gate(self):
+        art = Image.open(self.dir / "colourful.png") if (self.dir / "colourful.png").is_file() else None
+        if art is None:
+            art = Image.new("RGB", (400, 500), (248, 245, 238))
+            d = ImageDraw.Draw(art)
+            for i, col in enumerate([(196, 120, 84), (110, 138, 96), (92, 118, 148), (170, 140, 88)]):
+                d.rectangle([40, 60 + i * 90, 360, 140 + i * 90], fill=col)
+        graded = self.cover.grade_art(art.convert("RGB"))
+        sat = graded.crop((0, self.cover.p(bc.BLEED_IN + bc.PLATE_IN), graded.width, graded.height))
+        s = sat.convert("HSV").split()[1]
+        mean = sum(s.tobytes()) / max(1, sat.width * sat.height) / 255.0
+        self.assertGreaterEqual(mean, 0.23 - 0.02)
+        self.assertLessEqual(mean, 0.38 + 0.01)
+
+    def test_cli_no_luxury_flag(self):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertEqual(bc.main(["--level", "1", "--json", "--no-luxury"]), 0)
+        self.assertFalse(json.loads(buf.getvalue())["luxury"])
 
 
 if __name__ == "__main__":
