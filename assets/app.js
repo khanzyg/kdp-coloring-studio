@@ -381,6 +381,11 @@
     $('#composer').style.display = '';
     $('#chatTitle').innerHTML = esc(roomTitle(room)) + (room.kind === 'feed' ? ' <i class="badge-live">모바일 연동</i>' : '');
     $('#chatSub').textContent = roomKindLabel(room);
+    // 모바일 방은 뭉치 전용 — 초대/멤버 관리 감추기(방 이름·메모 기능은 그대로)
+    const feedRoom = room.kind === 'feed';
+    const inviteBtn = $('#inviteBtn'), membersBtn = $('#membersBtn');
+    if (inviteBtn) inviteBtn.hidden = feedRoom;
+    if (membersBtn) membersBtn.hidden = feedRoom;
     $('#composerInput').placeholder = room.kind === 'feed'
       ? '모바일 방에 남길 말 (뭉치가 5분마다 확인)'
       : '메시지를 입력하세요';
@@ -607,7 +612,8 @@
     closeEmoji();
     scrollBottom();
     renderChats();
-    respond(room, msg, '[' + st.name + ' 이모티콘을 보냈어요]', true);
+    if (room.kind === 'feed') sendFeed(room, msg, '[이모티콘 ' + st.name + ']');
+    else respond(room, msg, '[' + st.name + ' 이모티콘을 보냈어요]', true);
   }
 
   function appendMsg(m) {
@@ -999,7 +1005,7 @@
     if (!room) return;
     const before = room.members.length;
     ids.forEach((id) => { if (!room.members.includes(id)) room.members.push(id); });
-    if (before === 1 && room.members.length > 1) room.kind = 'group';
+    if (room.kind !== 'feed' && before === 1 && room.members.length > 1) room.kind = 'group';
     Store.save();
     ids.forEach((id) => {
       Store.push(room.id, { from: 'system', text: `${AI[id].name} 님이 들어왔습니다.`, joined: id });
@@ -1068,7 +1074,7 @@
     const room = Store.room(roomId);
     if (!room) return;
     room.members = room.members.filter((m) => m !== aiId);
-    if (room.members.length === 1) room.kind = 'dm';
+    if (room.kind !== 'feed' && room.members.length === 1) room.kind = 'dm';
     Store.save();
     Store.push(room.id, { from: 'system', text: `${AI[aiId].name} 님이 나갔습니다.`, left: aiId });
     closeDrawer();
