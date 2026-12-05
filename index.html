@@ -53,6 +53,10 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 3.5a7.1 7.1 0 1 0 4.4 12.6l3.6 3.6a1.2 1.2 0 0 0 1.7-1.7l-3.6-3.6A7.1 7.1 0 0 0 10.6 3.5Zm0 2.2a4.9 4.9 0 1 1 0 9.8 4.9 4.9 0 0 1 0-9.8Z"/></svg>
       <span>검색</span>
     </button>
+    <button class="rail__btn" data-panel="notes" type="button" aria-label="메모장">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.2h9.1L19 7.1v13.7a1.2 1.2 0 0 1-1.2 1.2H6a1.2 1.2 0 0 1-1.2-1.2V4.4A1.2 1.2 0 0 1 6 3.2Zm8.6 1.9v3h3l-3-3ZM8 11h8v1.6H8V11Zm0 3.2h8v1.6H8v-1.6Zm0 3.2h5.2v1.6H8v-1.6Z"/></svg>
+      <span>메모장</span>
+    </button>
 
     <div class="rail__spacer"></div>
 
@@ -77,6 +81,9 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 3.5a7.1 7.1 0 1 0 4.4 12.6l3.6 3.6a1.2 1.2 0 0 0 1.7-1.7l-3.6-3.6A7.1 7.1 0 0 0 10.6 3.5Zm0 2.2a4.9 4.9 0 1 1 0 9.8 4.9 4.9 0 0 1 0-9.8Z"/></svg>
         </button>
         <button class="iconbtn" id="newChatBtn" type="button" aria-label="새 채팅">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a1 1 0 0 1 1 1v6h6a1 1 0 0 1 0 2h-6v6a1 1 0 0 1-2 0v-6H5a1 1 0 0 1 0-2h6V5a1 1 0 0 1 1-1Z"/></svg>
+        </button>
+        <button class="iconbtn" id="newNoteBtn" type="button" aria-label="새 메모" title="새 메모" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a1 1 0 0 1 1 1v6h6a1 1 0 0 1 0 2h-6v6a1 1 0 0 1-2 0v-6H5a1 1 0 0 1 0-2h6V5a1 1 0 0 1 1-1Z"/></svg>
         </button>
       </div>
@@ -124,6 +131,23 @@
           <div class="empty__art">💬</div>
           <p>아직 채팅이 없어요.<br>친구를 불러와 첫 단톡방을 열어 보세요.</p>
           <button class="btn btn--kakao" id="chatsEmptyBtn" type="button">새 단톡방 만들기</button>
+        </div>
+      </div>
+      <!-- 메모장 -->
+      <div class="view" id="notesView" hidden>
+        <div class="notes-bar">
+          <span class="notes-bar__state" id="notesState">이 기기에 저장됨</span>
+          <button class="textbtn" id="notesSyncBtn" type="button">↻ 동기화</button>
+        </div>
+        <ul class="notelist" id="noteList"></ul>
+        <div class="empty" id="notesEmpty" hidden>
+          <div class="empty__art">📝</div>
+          <p>폰에서도 PC에서도 같이 보는 메모장이에요.<br>명령어·주소·할 일을 붙여 두고 📋로 복사하세요.</p>
+          <button class="btn btn--kakao" id="notesEmptyBtn" type="button">첫 메모 쓰기</button>
+        </div>
+        <div class="panel__note">
+          <b>📋 복사해서 바로 붙여넣기</b>
+          <p>메모 오른쪽 <b>📋</b>를 누르면 내용이 클립보드로 들어가요. 파워쉘·코덱스에 그대로 붙여넣으면 됩니다.</p>
         </div>
       </div>
       <!-- 검색 -->

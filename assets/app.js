@@ -27,7 +27,12 @@
   };
   const ME = { name: '김용민', initial: '김' };
 
-  const LS = { rooms: 'pd.rooms.v1', msgs: 'pd.msgs.v1', ui: 'pd.ui.v1', recent: 'pd.recent.v1', pin: 'pd.pin.v1' };
+  const LS = {
+    rooms: 'pd.rooms.v1', msgs: 'pd.msgs.v1', ui: 'pd.ui.v1', recent: 'pd.recent.v1', pin: 'pd.pin.v1',
+    feed: 'pd.feed.v1', notes: 'pd.notes.v1'
+  };
+  const FEED_ROOM = 'mobile-feed';
+  const FEED_EVERY = 15000;
 
   /* ---------------------------------------------------------------- 유틸 */
   const $ = (s, r) => (r || document).querySelector(s);
@@ -74,11 +79,30 @@
       try { this.msgs = JSON.parse(localStorage.getItem(LS.msgs) || '{}'); } catch (e) { this.msgs = {}; }
       try { this.ui = Object.assign(this.ui, JSON.parse(localStorage.getItem(LS.ui) || '{}')); } catch (e) {}
       try { this.recent = JSON.parse(localStorage.getItem(LS.recent) || '[]'); } catch (e) { this.recent = []; }
-      if (!this.rooms.length) {
+      // 📱 모바일 뭉치 방 — 항상 맨 위에 고정
+      let feed = this.rooms.find((r) => r.id === FEED_ROOM);
+      if (!feed) {
+        feed = { id: FEED_ROOM, kind: 'feed', members: ['mungchi'], createdAt: Date.now(), readAt: Date.now(), name: '모바일 뭉치', pinned: true };
+        this.rooms.unshift(feed);
+        this.msgs[FEED_ROOM] = [{
+          id: uid('m'), from: 'system', ts: Date.now(),
+          text: '📱 모바일 뭉치 방 — 폰에서 뭉치와 나는 말과 명령어가 여기 쌓입니다. 말풍선 옆 📋를 누르면 바로 복사됩니다.'
+        }];
+        this.save();
+      } else {
+        feed.kind = 'feed';
+        feed.pinned = true;
+        if (!feed.name) feed.name = '모바일 뭉치';
+        if (!feed.members || !feed.members.length) feed.members = ['mungchi'];
+        this.rooms = [feed].concat(this.rooms.filter((r) => r.id !== FEED_ROOM));
+      }
+      if (!this.msgs[FEED_ROOM]) this.msgs[FEED_ROOM] = [];
+      // 처음 쓴 기기: 뭉치와 1:1 방도 하나 만들어 둔다 (모바일 방은 고정으로 따로)
+      if (!this.rooms.some((r) => r.id !== FEED_ROOM)) {
         const r = { id: uid('room'), kind: 'dm', members: ['mungchi'], createdAt: Date.now(), readAt: Date.now(), name: null };
         this.rooms.push(r);
         this.msgs[r.id] = [{ id: uid('m'), from: 'system', text: '뭉치 님과 1:1 채팅을 시작했어요.', ts: Date.now() }];
-        this.ui.activeRoomId = r.id;
+        if (!this.ui.activeRoomId || this.ui.activeRoomId === FEED_ROOM) this.ui.activeRoomId = r.id;
         this.save();
       }
       if (!this.ui.activeRoomId || !this.rooms.find((r) => r.id === this.ui.activeRoomId)) {
@@ -116,11 +140,13 @@
       return r;
     },
     removeRoom(id) {
+      if (id === FEED_ROOM) return false;
       this.rooms = this.rooms.filter((r) => r.id !== id);
       delete this.msgs[id];
       if (this.ui.activeRoomId === id) this.ui.activeRoomId = this.rooms[0] ? this.rooms[0].id : null;
       this.save();
       try { localStorage.setItem(LS.msgs, JSON.stringify(this.msgs)); } catch (e) {}
+      return true;
     },
     push(roomId, msg) {
       const m = Object.assign({ id: uid('m'), ts: Date.now() }, msg);
@@ -166,6 +192,7 @@
   /* ---------------------------------------------------------------- 방 이름 */
   function roomTitle(room) {
     if (!room) return '';
+    if (room.kind === 'feed') return room.name || '모바일 뭉치';
     if (room.name) return room.name;
     if (room.members.length === 1) return AI[room.members[0]].name;
     const names = room.members.map((m) => AI[m].name);
@@ -174,6 +201,7 @@
   }
   function roomKindLabel(room) {
     if (!room) return '';
+    if (room.kind === 'feed') return '모바일 연동 · ' + (FEED_EVERY / 1000) + '초 자동 확인';
     if (room.members.length === 1) return '1:1 채팅';
     return '단톡방 · ' + (room.members.length + 1) + '명';
   }
@@ -194,12 +222,17 @@
     $('#friendsView').hidden = view !== 'friends';
     $('#chatsView').hidden = view !== 'chats';
     $('#searchView').hidden = view !== 'search';
-    $('#panelTitle').textContent = view === 'friends' ? '친구' : view === 'chats' ? '채팅' : '검색';
+    $('#notesView').hidden = view !== 'notes';
+    $('#panelTitle').textContent = view === 'friends' ? '친구' : view === 'chats' ? '채팅' : view === 'notes' ? '메모장' : '검색';
     $('#panelSearch').hidden = view !== 'search';
+    const notesBtn = $('#newNoteBtn'), chatBtn = $('#newChatBtn');
+    if (notesBtn) notesBtn.hidden = view !== 'notes';
+    if (chatBtn) chatBtn.hidden = view === 'notes';
     $$('.rail__btn[data-panel]').forEach((b) => b.classList.toggle('is-active', b.dataset.panel === view));
     if (view === 'friends') renderFriends();
     if (view === 'chats') renderChats();
     if (view === 'search') renderSearch();
+    if (view === 'notes') { renderNotes(); Notes.sync(); }
     renderRailBadge();
   }
 
@@ -214,8 +247,25 @@
     const list = $('#friendList');
     const q = (Store.ui.search || '').trim();
     const items = AI_ORDER.filter((id) => !q || AI[id].name.includes(q) || AI[id].role.includes(q));
-    $('#friendCount').textContent = String(items.length);
-    list.innerHTML = items.map((id) => {
+    const feedRoom = Store.room(FEED_ROOM);
+    const showFeed = feedRoom && (!q || '모바일 뭉치 모바일 연동'.includes(q));
+    const feedUn = feedRoom ? Store.unread(FEED_ROOM) : 0;
+    const feedLast = feedRoom ? Store.last(FEED_ROOM) : null;
+    $('#friendCount').textContent = String(items.length + (showFeed ? 1 : 0));
+    const feedRow = showFeed ? `<li>
+        <button class="friend friend--pinned" data-open-room="${FEED_ROOM}" type="button">
+          <span class="avatar avatar--feed" data-size="44" title="모바일 뭉치">📱</span>
+          <span class="friend__body">
+            <span class="friend__name">모바일 뭉치 <i class="badge-live">모바일 연동</i></span>
+            <span class="friend__status">폰에서 나는 대화·명령어가 여기로 · 📋 원클릭 복사</span>
+          </span>
+          <span class="friend__side">
+            ${feedLast ? `<span class="friend__time">${listTime(feedLast.ts)}</span>` : ''}
+            ${feedUn ? `<span class="unread">${feedUn}</span>` : ''}
+          </span>
+        </button>
+      </li>` : '';
+    list.innerHTML = feedRow + (items.map((id) => {
       const a = AI[id];
       const dm = Store.rooms.find((r) => r.kind === 'dm' && r.members.length === 1 && r.members[0] === id);
       const last = dm ? Store.last(dm.id) : null;
@@ -233,7 +283,7 @@
           </span>
         </button>
       </li>`;
-    }).join('') || `<li class="empty">찾는 친구가 없어요.</li>`;
+    }).join('') || (showFeed ? '' : `<li class="empty">찾는 친구가 없어요.</li>`));
   }
 
   function previewHTML(room) {
@@ -255,20 +305,25 @@
   function renderChats() {
     const list = $('#chatList');
     const q = (Store.ui.search || '').trim();
-    const rooms = Store.rooms.filter((r) => !q || roomTitle(r).includes(q));
+    const rooms = Store.rooms
+      .filter((r) => !q || roomTitle(r).includes(q))
+      .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
     $('#roomCount').textContent = String(Store.rooms.length);
     $('#chatsEmpty').hidden = Store.rooms.length > 0;
     list.innerHTML = rooms.map((r) => {
-      const av = r.members.slice(0, 2).map((m) => avatarHTML(m, r.members.length > 1 ? 30 : 44)).join('');
+      const isFeed = r.kind === 'feed';
+      const av = isFeed
+        ? `<span class="avatar avatar--feed" data-size="44" title="모바일 뭉치">📱</span>`
+        : r.members.slice(0, 2).map((m) => avatarHTML(m, r.members.length > 1 ? 30 : 44)).join('');
       const un = Store.unread(r.id);
       const last = Store.last(r.id);
       return `<li>
-        <button class="chatrow${r.id === Store.ui.activeRoomId ? ' is-active' : ''}" data-open-room="${r.id}" type="button">
-          <span class="chatrow__av" style="${r.members.length > 1 ? '' : 'display:grid;place-items:center'}">${av}</span>
+        <button class="chatrow${r.id === Store.ui.activeRoomId ? ' is-active' : ''}${r.pinned ? ' is-pinned' : ''}" data-open-room="${r.id}" type="button">
+          <span class="chatrow__av" style="${r.members.length > 1 || isFeed ? '' : 'display:grid;place-items:center'}">${av}</span>
           <span class="chatrow__body">
             <span class="chatrow__top">
               <span class="chatrow__name">${esc(roomTitle(r))}</span>
-              <span class="chatrow__count">${r.members.length + 1}</span>
+              ${isFeed ? '<i class="badge-live">모바일 연동</i>' : `<span class="chatrow__count">${r.members.length + 1}</span>`}
             </span>
             <span class="chatrow__preview">${previewHTML(r)}</span>
           </span>
@@ -324,8 +379,11 @@
     }
     $('#chatEmpty').hidden = true;
     $('#composer').style.display = '';
-    $('#chatTitle').innerHTML = esc(roomTitle(room));
+    $('#chatTitle').innerHTML = esc(roomTitle(room)) + (room.kind === 'feed' ? ' <i class="badge-live">모바일 연동</i>' : '');
     $('#chatSub').textContent = roomKindLabel(room);
+    $('#composerInput').placeholder = room.kind === 'feed'
+      ? '모바일 방에 남길 말 (뭉치가 5분마다 확인)'
+      : '메시지를 입력하세요';
     $('#membersMini').innerHTML = room.members.length > 1
       ? room.members.slice(0, 3).map((m) => avatarHTML(m, 22)).join('')
       : '';
@@ -363,13 +421,16 @@
     }
     if (m.from === 'me') {
       const same = prevFrom === 'me' && (m.ts - prevTs) < 60000;
-      return `<div class="msg msg--mine" data-msg="${m.id}">
+      return `<div class="msg msg--mine${room.kind === 'feed' ? ' msg--feed' : ''}" data-msg="${m.id}">
         <div class="msg__col">
           <div class="msg__line">
             ${m.pending ? `<span class="msg__time">전송 중</span>` : ''}
             ${!m.pending ? `<span class="msg__read">${m.read ? '읽음' : ''}</span>` : ''}
             ${!m.pending ? `<span class="msg__time">${timeStr(m.ts)}</span>` : ''}
-            ${m.sticker ? stickerBubble(m) : `<div class="bubble${same ? '' : ' bubble--first'}">${linkify(m.text)}</div>`}
+            <div class="bubble-wrap">
+              ${m.sticker ? stickerBubble(m) : `<div class="bubble${same ? '' : ' bubble--first'}${bubbleExtra(m)}">${linkify(m.text)}</div>`}
+              ${copyBtnHTML(m)}
+            </div>
           </div>
         </div>
       </div>`;
@@ -385,13 +446,16 @@
         </div>
       </div>`;
     }
-    return `<div class="msg" data-msg="${m.id}" data-agent="${m.from}">
+    return `<div class="msg${room.kind === 'feed' ? ' msg--feed' : ''}" data-msg="${m.id}" data-agent="${m.from}">
       ${same ? '<span style="width:38px;flex:none"></span>' : `<span class="msg__av">${avatarHTML(m.from, 38)}</span>`}
       <div class="msg__col">
         ${same ? '' : `<div class="msg__who"><span class="msg__name" data-ai="${m.from}">${esc(a.name)}</span><i class="badge-role" data-ai="${m.from}">${esc(a.role)}</i></div>`}
         <div class="msg__line">
           <span class="msg__time">${timeStr(m.ts)}</span>
-          ${m.sticker ? stickerBubble(m) : `<div class="bubble${same ? '' : ' bubble--first'}${m.failed ? ' is-fail' : ''}">${m.failed ? `<span class="fail">${esc(m.failed)}</span>` : linkify(m.text)}</div>`}
+          <div class="bubble-wrap">
+            ${m.sticker ? stickerBubble(m) : `<div class="bubble${same ? '' : ' bubble--first'}${m.failed ? ' is-fail' : ''}${bubbleExtra(m)}">${m.failed ? `<span class="fail">${esc(m.failed)}</span>` : linkify(m.text)}</div>`}
+            ${copyBtnHTML(m)}
+          </div>
         </div>
       </div>
     </div>`;
@@ -412,6 +476,31 @@
     const st = window.Stickers.get(m.sticker);
     if (!st) return `<div class="bubble">이모티콘</div>`;
     return `<div class="msg__sticker">${window.Stickers.render(st)}</div>`;
+  }
+
+  /* 원클릭 복사 — 말풍선 오른쪽 아래 📋 */
+  const ICON_COPY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2.6h6A1.4 1.4 0 0 1 16.4 4v.6H18a2 2 0 0 1 2 2v12.8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6.6a2 2 0 0 1 2-2h1.6V4A1.4 1.4 0 0 1 9 2.6Zm.4 2h5.2V4.4H9.4v.2ZM7 7v12h10V7h-1.6v.6A1.4 1.4 0 0 1 14 9h-4a1.4 1.4 0 0 1-1.4-1.4V7H7Z"/></svg>';
+  const ICON_CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 17.3 4.3 12l1.7-1.7 3.5 3.5 8.5-8.5L19.7 7z"/></svg>';
+
+  function copyBtnHTML(m) {
+    const t = String((m && m.text) || '').trim();
+    if (!t || m.sticker || m.failed) return '';
+    return `<button class="copybtn" data-copy-msg="${esc(m.id)}" type="button" aria-label="복사" title="📋 복사">${ICON_COPY}</button>`;
+  }
+
+  const CMD_RE = /^\s*(cd |git |npm |npx |pnpm |yarn |python |pip |powershell|curl |docker |node |set |export |\$ )/i;
+  function looksLikeCmd(t) {
+    const s = String(t || '').trim();
+    if (!s || s.length > 600) return false;
+    if (CMD_RE.test(s)) return true;
+    return s.split('\n').length <= 3 && /[\\/][\w.-]+|\.(bat|ps1|sh|py|json|md)\b/.test(s) && s.length < 200;
+  }
+  function bubbleExtra(m) {
+    if (m.sticker || m.failed) return '';
+    const t = String(m.text || '');
+    if (m.tag === 'cmd' || m.tag === 'command' || (m.feedId && looksLikeCmd(t)) || (!m.feedId && false)) return ' bubble--cmd';
+    if (m.from === 'me' && looksLikeCmd(t)) return ' bubble--cmd';
+    return '';
   }
 
   function linkify(t) {
@@ -443,6 +532,7 @@
     if (isMobile()) document.getElementById('app').classList.add('is-chat-open');
     if (!(opts && opts.silent)) $('#composerInput').focus();
     startMungchiPoll();
+    if (r && r.kind === 'feed') pollFeed(true);
   }
 
   function openFriend(aiId) {
@@ -462,7 +552,7 @@
     if (!room) return;
     const t = String(text || '').trim();
     if (!t) return;
-    const msg = Store.push(room.id, { from: 'me', text: t });
+    const msg = Store.push(room.id, { from: 'me', text: t, tag: looksLikeCmd(t) ? 'cmd' : '' });
     room.readAt = Date.now();
     Store.save();
     appendMsg(msg);
@@ -471,7 +561,37 @@
     updateSendBtn();
     scrollBottom();
     renderChats();
-    respond(room, msg, t);
+    if (room.kind === 'feed') sendFeed(room, msg, t);
+    else respond(room, msg, t);
+  }
+
+  /* ---------------------------------------------------------------- 📱 모바일 방 전송 */
+  async function sendFeed(room, msg, text) {
+    if (!Connector.hasRelay()) {
+      const s = Store.push(room.id, { from: 'system', text: '시트 연결이 없어서 이 기기에만 남아요. ⚙ 설정 → 시트 연결을 해 주세요.' });
+      appendMsg(s); scrollBottom();
+      return;
+    }
+    // ① MobileFeed 에도 한 줄 — 폰에서 같이 봄
+    try {
+      const r = await Connector.feedPost(text, { tag: msg.tag || '' });
+      if (r && r.id) {
+        msg.feedId = r.id;
+        Store.saveMsgs(room.id);
+        if (!feedState.lastId || String(r.id) > String(feedState.lastId)) {
+          feedState.lastId = r.id;
+          saveFeedState();
+        }
+      }
+    } catch (e) { toast('피드에 못 올렸어요 · 이 기기에만 남아요', 'warn'); }
+    // ② 뭉치 답장은 기존 Tasks 경로로 (5분 확인)
+    try {
+      await Connector.askMungchi({ roomId: room.id, roomName: roomTitle(room), text: text });
+      S.typing.set('mungchi', Date.now());
+      if (Store.ui.activeRoomId === room.id) { renderChat(); renderTypingBar(); }
+    } catch (e) {
+      toast('뭉치에게 전달하지 못했어요 · ' + errText(e), 'warn');
+    }
   }
 
   function sendSticker(stickerId) {
@@ -672,13 +792,133 @@
           for (const row of rows) {
             if ((Store.msgs[room.id] || []).some((m) => m.mungchiRow === row.row)) continue;
             const m = Store.push(room.id, { from: 'mungchi', text: row.reply.trim(), mungchiRow: row.row });
+            if (room.kind === 'feed' && S.typing.has('mungchi')) {
+              S.typing.delete('mungchi');
+              if (Store.ui.activeRoomId === room.id) $$('[data-typing="mungchi"]', $('#chatScroller')).forEach((n) => n.remove());
+            }
             if (Store.ui.activeRoomId === room.id) { room.readAt = Date.now(); Store.save(); appendMsg(m); scrollBottom(); }
             markMyRead(room.id);
             renderChats();
+            renderTypingBar();
           }
         } catch (e) { /* 조용히 */ }
       }
     }, 15000);
+  }
+
+  /* ---------------------------------------------------------------- 📱 MobileFeed 폴링 */
+  const feedState = { lastId: '', timer: null, busy: false, at: 0 };
+
+  function loadFeedState() {
+    try {
+      const d = JSON.parse(localStorage.getItem(LS.feed) || '{}');
+      feedState.lastId = d.lastId || '';
+      feedState.at = d.at || 0;
+    } catch (e) { feedState.lastId = ''; }
+  }
+  function saveFeedState() {
+    try { localStorage.setItem(LS.feed, JSON.stringify({ lastId: feedState.lastId, at: Date.now() })); } catch (e) {}
+  }
+
+  function parseSheetTime(s) {
+    const t = String(s || '').trim();
+    if (!t) return Date.now();
+    const m = t.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+    if (m) return new Date(m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + ':' + m[5] + ':' + (m[6] || '00') + '+09:00').getTime();
+    const n = Date.parse(t);
+    return isNaN(n) ? Date.now() : n;
+  }
+
+  function senderToFrom(sender) {
+    const s = String(sender || '').trim();
+    if (/^(용민|나|me|user|kim|김용민)$/i.test(s)) return 'me';
+    return 'mungchi';
+  }
+
+  /** 시트 한 줄을 모바일 방 말풍선으로 (이미 있으면 건너뜀) */
+  function applyFeedRow(row) {
+    const room = Store.room(FEED_ROOM);
+    const text = String(row.text || '').trim();
+    if (!room || !text) return false;
+    const fid = String(row.id || ('row-' + row.row));
+    if ((Store.msgs[FEED_ROOM] || []).some((m) => m.feedId === fid)) return false;
+    const from = senderToFrom(row.sender);
+    const msg = Store.push(FEED_ROOM, {
+      from, text, tag: row.tag || '', feedId: fid, senderName: row.sender || '',
+      ts: parseSheetTime(row.created_at)
+    });
+    if (from === 'mungchi') S.typing.delete('mungchi');
+    if (Store.ui.activeRoomId === FEED_ROOM) {
+      room.readAt = Date.now(); Store.save();
+      renderChat(); scrollBottom();
+    }
+    return !!msg;
+  }
+
+  async function pollFeed(force) {
+    if (!Connector.hasRelay() || feedState.busy) return;
+    feedState.busy = true;
+    try {
+      const r = await Connector.feed(feedState.lastId || '');
+      let added = 0;
+      (r.rows || []).forEach((row) => { if (applyFeedRow(row)) added++; });
+      if (r.lastId && r.lastId !== feedState.lastId) { feedState.lastId = r.lastId; saveFeedState(); }
+      feedState.at = Date.now();
+      if (added) {
+        if (Store.ui.panel === 'friends') renderFriends();
+        renderChats(); renderRailBadge();
+      }
+    } catch (e) { /* 조용히 — 다음 주기에 다시 */ }
+    finally { feedState.busy = false; }
+  }
+
+  function startFeedPoll() {
+    if (feedState.timer) return;
+    feedState.timer = setInterval(() => {
+      if (document.hidden) return;
+      pollFeed();
+    }, FEED_EVERY);
+  }
+
+  /* ---------------------------------------------------------------- 📋 복사 */
+  async function copyToClipboard(text) {
+    const t = String(text == null ? '' : text);
+    if (!t) return false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(t);
+        return true;
+      }
+    } catch (e) { /* fallback */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = t;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;top:-1000px;left:-1000px;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, t.length);
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  async function copyMessage(id, btn) {
+    let found = null;
+    Object.keys(Store.msgs).some((rid) => {
+      const m = (Store.msgs[rid] || []).find((x) => x.id === id);
+      if (m) { found = m; return true; }
+      return false;
+    });
+    if (!found) return;
+    const ok = await copyToClipboard(found.text);
+    if (btn) {
+      btn.classList.toggle('is-copied', ok);
+      btn.innerHTML = ok ? ICON_CHECK : ICON_COPY;
+      setTimeout(() => { btn.classList.remove('is-copied'); btn.innerHTML = ICON_COPY; }, 1500);
+    }
+    toast(ok ? '📋 복사했어요 — 파워쉘·코덱스에 붙여넣으세요' : '복사에 실패했어요 · 길게 눌러 선택해 주세요', ok ? '' : 'warn');
   }
 
   function markMyRead(roomId) {
@@ -879,6 +1119,10 @@
 
   function confirmLeave(roomId) {
     const room = Store.room(roomId);
+    if (roomId === FEED_ROOM) {
+      toast('모바일 뭉치 방은 항상 위에 고정돼 있어요', 'warn');
+      return;
+    }
     openModal({
       title: '채팅방을 나갈까요?',
       sub: `${esc(roomTitle(room))} · 이 기기에서 대화가 사라져요`,
@@ -1054,6 +1298,232 @@
     $$('.sticker-cell', grid).forEach((b) => b.addEventListener('click', () => sendSticker(b.dataset.sticker)));
   }
 
+  /* ---------------------------------------------------------------- 📝 공용 메모장 */
+  const Notes = {
+    items: [],
+    pendingDeletes: [],
+    lastSync: 0,
+    state: 'local',       // local | busy | ok | error
+    err: '',
+    syncing: false,
+
+    load() {
+      try {
+        const d = JSON.parse(localStorage.getItem(LS.notes) || '{}');
+        this.items = Array.isArray(d.items) ? d.items : [];
+        this.pendingDeletes = Array.isArray(d.deletes) ? d.deletes : [];
+        this.lastSync = d.at || 0;
+      } catch (e) { this.items = []; this.pendingDeletes = []; }
+    },
+    persist() {
+      try {
+        localStorage.setItem(LS.notes, JSON.stringify({
+          items: this.items, deletes: this.pendingDeletes, at: this.lastSync
+        }));
+      } catch (e) { toast('메모를 저장하지 못했어요 (저장 공간 부족)', 'warn'); }
+    },
+    sorted() {
+      return this.items.slice().sort((a, b) => {
+        const p = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+        if (p) return p;
+        return String(b.updated_at || '').localeCompare(String(a.updated_at || ''));
+      });
+    },
+    async save(note) {
+      const now = new Date();
+      const stamp = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0')
+        + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
+      let item = note.id ? this.items.find((x) => x.id === note.id) : null;
+      if (item) {
+        item.title = note.title; item.content = note.content; item.pinned = !!note.pinned;
+        item.updated_at = stamp; item.dirty = true;
+      } else {
+        item = {
+          id: 'local_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          title: note.title, content: note.content, pinned: !!note.pinned,
+          updated_at: stamp, dirty: true
+        };
+        this.items.push(item);
+      }
+      this.persist(); renderNotes();
+      await this.sync();
+      return item;
+    },
+    async remove(id) {
+      const item = this.items.find((x) => x.id === id);
+      this.items = this.items.filter((x) => x.id !== id);
+      if (id && id.indexOf('local_') !== 0) this.pendingDeletes.push(id);
+      this.persist(); renderNotes();
+      await this.sync();
+      return !!item;
+    },
+    async togglePin(id) {
+      const item = this.items.find((x) => x.id === id);
+      if (!item) return;
+      item.pinned = !item.pinned;
+      item.dirty = true;
+      this.persist(); renderNotes();
+      await this.sync();
+    },
+    async sync() {
+      if (this.syncing) return;
+      if (!Connector.hasRelay()) { this.state = 'local'; renderNotes(); return; }
+      this.syncing = true;
+      this.state = 'busy'; renderNotes();
+      let failed = false;
+      try {
+        // 1) 이 기기에서 쓴·고친 메모 올리기
+        for (const n of this.items.filter((x) => x.dirty)) {
+          try {
+            const d = await Connector.notesSave({
+              id : n.id.indexOf('local_') === 0 ? '' : n.id,
+              title: n.title, content: n.content, pinned: n.pinned
+            });
+            if (d && d.ok !== false) {
+              n.id = d.id || n.id;
+              n.updated_at = d.updated_at || n.updated_at;
+              n.dirty = false;
+            }
+          } catch (e) { failed = true; }
+        }
+        // 2) 지운 메모 시트에서도 지우기
+        for (const id of this.pendingDeletes.slice()) {
+          try {
+            await Connector.notesDelete(id);
+            this.pendingDeletes = this.pendingDeletes.filter((x) => x !== id);
+          } catch (e) { failed = true; }
+        }
+        // 3) 시트에서 최신 목록
+        const remote = await Connector.notesList();
+        const merged = [];
+        (remote || []).forEach((r) => {
+          const local = this.items.find((x) => x.id === r.id);
+          if (local && local.dirty) merged.push(local);
+          else merged.push({ id: r.id, title: r.title, content: r.content, pinned: !!r.pinned, updated_at: r.updated_at, dirty: false });
+        });
+        this.items.filter((x) => x.dirty && x.id.indexOf('local_') === 0).forEach((x) => {
+          if (!merged.some((m) => m.id === x.id)) merged.push(x);
+        });
+        this.items = merged;
+        this.lastSync = Date.now();
+        this.persist();
+        this.state = failed ? 'error' : 'ok';
+        if (failed) this.err = '일부 메모가 아직 안 올라갔어요';
+      } catch (e) {
+        this.state = 'error';
+        this.err = errText(e);
+      } finally {
+        this.syncing = false;
+        renderNotes();
+      }
+    }
+  };
+
+  function noteIsCode(n) {
+    const c = String(n.content || '');
+    if (!c) return false;
+    return c.indexOf('\n') < 0 && looksLikeCmd(c);
+  }
+
+  function noteHTML(n) {
+    const body = String(n.content || '');
+    return `<li class="note${n.pinned ? ' is-pinned' : ''}" data-note="${esc(n.id)}">
+      <div class="note__head">
+        <span class="note__pin">${n.pinned ? '★' : '☆'}</span>
+        <span class="note__title">${esc(n.title || '')}</span>
+        <span class="note__time">${n.updated_at ? listTime(parseSheetTime(n.updated_at)) : ''}</span>
+      </div>
+      ${body ? `<div class="note__body${noteIsCode(n) ? ' is-code' : ''}">${esc(body)}</div>` : ''}
+      <div class="note__acts">
+        <button class="note__act note__act--copy" data-note-copy="${esc(n.id)}" type="button">복사</button>
+        <button class="note__act" data-note-pin="${esc(n.id)}" type="button">${n.pinned ? '고정 해제' : '★ 고정'}</button>
+        <button class="note__act" data-note-edit="${esc(n.id)}" type="button">수정</button>
+        <button class="note__act note__act--del" data-note-del="${esc(n.id)}" type="button">삭제</button>
+      </div>
+    </li>`;
+  }
+
+  function renderNotes() {
+    const ul = $('#noteList');
+    if (!ul) return;
+    const list = Notes.sorted();
+    ul.innerHTML = list.map(noteHTML).join('');
+    const empty = $('#notesEmpty');
+    if (empty) empty.hidden = list.length > 0;
+    const st = $('#notesState');
+    if (!st) return;
+    st.className = 'notes-bar__state';
+    if (!Connector.hasRelay()) {
+      st.textContent = '이 기기에만 저장됨 · 시트를 연결하면 폰과 같이 써요';
+      st.classList.add('is-off');
+    } else if (Notes.state === 'busy') {
+      st.textContent = '시트와 맞추는 중…';
+      st.classList.add('is-busy');
+    } else if (Notes.state === 'error') {
+      st.textContent = '시트 연결 실패 — 이 기기에 저장돼 있어요';
+      st.classList.add('is-off');
+    } else if (Notes.lastSync) {
+      st.textContent = '폰·PC 동기화 · ' + listTime(Notes.lastSync);
+      st.classList.add('is-ok');
+    } else {
+      st.textContent = '↻ 동기화를 눌러 시트와 맞춰 주세요';
+    }
+  }
+
+  function openNoteEditor(id) {
+    const note = id ? Notes.items.find((x) => x.id === id) : null;
+    openModal({
+      title: note ? '메모 수정' : '새 메모',
+      sub: '폰·PC에서 같이 보여요. 명령어·주소·할 일을 적어 두세요.',
+      wide: true,
+      body: `<div class="note-editor">
+        <input class="field" id="noteTitle" maxlength="80" placeholder="제목 (예: KDP 업데이트 명령)" value="${esc(note ? note.title : '')}">
+        <textarea class="field" id="noteBody" placeholder="내용을 붙여넣거나 적으세요" style="margin-top:8px">${esc(note ? note.content : '')}</textarea>
+        <label class="note-editor__row" style="cursor:pointer">
+          <span class="switch ${note && note.pinned ? 'is-on' : ''}" id="notePinned"></span>
+          <span style="font-size:12.5px;color:var(--text-2)">위에 고정하기</span>
+        </label>
+      </div>`,
+      footer: `${note ? '<button class="btn btn--danger" id="noteDelete" type="button">삭제</button>' : ''}
+               <button class="btn btn--ghost" data-close type="button">취소</button>
+               <button class="btn btn--kakao" id="noteSave" type="button">저장</button>`,
+      onMount(root) {
+        const sw = $('#notePinned', root);
+        sw.addEventListener('click', () => sw.classList.toggle('is-on'));
+        setTimeout(() => { const t = $('#noteTitle', root); if (t && !note) t.focus(); }, 90);
+        $('#noteSave', root).addEventListener('click', async () => {
+          const title = $('#noteTitle', root).value.trim();
+          const content = $('#noteBody', root).value;
+          if (!title && !content.trim()) return toast('제목이나 내용을 적어 주세요', 'warn');
+          closeModal();
+          await Notes.save({ id: note ? note.id : '', title, content, pinned: sw.classList.contains('is-on') });
+          toast(Connector.hasRelay() ? '메모를 저장했어요' : '메모를 이 기기에 저장했어요');
+        });
+        const del = $('#noteDelete', root);
+        if (del) del.addEventListener('click', () => { closeModal(); setTimeout(() => confirmNoteDelete(note.id), 180); });
+      }
+    });
+  }
+
+  function confirmNoteDelete(id) {
+    const n = Notes.items.find((x) => x.id === id);
+    if (!n) return;
+    openModal({
+      title: '메모를 지울까요?',
+      sub: (n.title || short(n.content, 40) || '메모'),
+      body: `<div class="empty" style="padding:8px 0 14px"><div class="empty__art">🗑</div>폰·PC 시트에서도 같이 지워져요.</div>`,
+      footer: `<button class="btn btn--ghost" data-close type="button">취소</button>
+               <button class="btn btn--danger" id="noteDelOk" type="button">지우기</button>`,
+      onMount(root) {
+        $('#noteDelOk', root).addEventListener('click', async () => {
+          closeModal();
+          await Notes.remove(id);
+          toast('메모를 지웠어요');
+        });
+      }
+    });
+  }
+
   /* ---------------------------------------------------------------- 설정 */
   // 시트 주소는 저장소에 남기지 않는다. #sheet=... 로 한 번 열면 localStorage에 저장되고 주소창에서 지운다.
   function sheetUrlFromHash() {
@@ -1122,9 +1592,9 @@
         <summary style="font-size:12.5px;font-weight:700;cursor:pointer;padding:8px 2px">시트 연결 3분 설정 (Apps Script)</summary>
         <div class="step"><span class="step__n">1</span><div class="step__body">시트를 열고 <b>확장 프로그램 → Apps Script</b>를 누르세요.</div></div>
         <div class="step"><span class="step__n">2</span><div class="step__body"><b>Code.gs</b> 내용을 싹 지우고 아래 코드를 붙여넣으세요.
-          <div class="copybox"><code>apps-script/Code.gs</code><button class="btn btn--ghost btn--sm" id="copyCode" type="button">코드 복사</button></div>
+          <div class="copybox"><code>apps-script/Code.gs · v1.1.0 (모바일 피드·메모장 포함)</code><button class="btn btn--ghost btn--sm" id="copyCode" type="button">코드 복사</button></div>
         </div></div>
-        <div class="step"><span class="step__n">3</span><div class="step__body"><b>배포 → 새 배포</b> · 유형 <b>웹 앱</b> · 실행 계정 <b>나</b> · 액세스 <b>모든 사용자</b> → <b>배포</b>.</div></div>
+        <div class="step"><span class="step__n">3</span><div class="step__body"><b>배포 → 새 배포</b> · 유형 <b>웹 앱</b> · 실행 계정 <b>나</b> · 액세스 <b>모든 사용자</b> → <b>배포</b>.<br><span style="color:var(--warn);font-weight:700">이미 배포했던 경우:</span> 배포 → <b>배포 관리</b> → 연필(수정) → 버전 <b>새 버전</b> → <b>배포</b>. 저장만 하면 반영되지 않아요.</div></div>
         <div class="step"><span class="step__n">4</span><div class="step__body">나온 <b>웹 앱 URL</b>(/exec)을 위 칸에 붙여넣고 <b>연결 테스트</b>.</div></div>
         <p style="font-size:11px;color:var(--text-3);line-height:1.55;padding:2px 4px">시트는 비공개로 두고, 이 앱만 릴레이 키로 접근해요. 브리지 토큰은 Code.gs의 스크립트 속성에 넣으면 브라우저에 남지 않아요.</p>
       </details>
@@ -1191,11 +1661,17 @@
         });
         get('#copyCode').addEventListener('click', async () => {
           try {
-            const res = await fetch('apps-script/Code.gs');
+            // 캐시된 옛 버전이 아니라 지금 배포된 Code.gs(v1.1.0 — feed/notes 포함)를 가져온다
+            const res = await fetch('apps-script/Code.gs?t=' + Date.now(), { cache: 'no-store' });
+            if (!res.ok) throw new Error('fetch ' + res.status);
             const txt = await res.text();
-            await navigator.clipboard.writeText(txt);
-            toast('Code.gs를 복사했어요. Apps Script에 붙여넣으세요');
-          } catch (e) { toast('복사에 실패했어요 · 파일을 열어 주세요', 'warn'); }
+            if (txt.indexOf('notes_save') < 0) throw new Error('old version');
+            const ok = await copyToClipboard(txt);
+            if (!ok) throw new Error('clipboard');
+            toast('최신 Code.gs(v1.1.0)를 복사했어요 · 붙여넣고 새 버전으로 배포하세요');
+          } catch (e) {
+            toast('복사에 실패했어요 · apps-script/Code.gs 파일을 열어 주세요', 'warn');
+          }
         });
         get('#pinChange').addEventListener('click', () => { closeModal(); setTimeout(openPinChange, 150); });
         get('#exportChats').addEventListener('click', () => {
@@ -1444,7 +1920,11 @@
     booted = true;
     sheetUrlFromHash();
     Store.load();
+    Notes.load();
+    loadFeedState();
     startMungchiPoll();
+    startFeedPoll();
+    pollFeed();
     renderAll();
     updateConnPill();
     // 첫 실행: 연결이 없으면 부드럽게 안내
@@ -1492,8 +1972,43 @@
       $('#panelSearchInput').focus();
     });
     $('#newChatBtn').addEventListener('click', openNewChatModal);
+    $('#newNoteBtn')?.addEventListener('click', () => openNoteEditor());
     $('#chatsNewBtn')?.addEventListener('click', openNewChatModal);
     $('#chatsEmptyBtn')?.addEventListener('click', openNewChatModal);
+    $('#notesEmptyBtn')?.addEventListener('click', () => openNoteEditor());
+    $('#notesSyncBtn')?.addEventListener('click', async () => {
+      if (!Connector.hasRelay()) return toast('시트 연결이 없어요 · ⚙ 설정에서 이어 주세요', 'warn');
+      await Notes.sync();
+      toast(Notes.state === 'ok' ? '메모장을 시트와 맞췄어요' : '아직 맞추는 중이에요', Notes.state === 'ok' ? '' : 'warn');
+    });
+
+    // 📝 메모장 카드 버튼
+    $('#noteList')?.addEventListener('click', async (e) => {
+      const copyBtn = e.target.closest('[data-note-copy]');
+      const pinBtn = e.target.closest('[data-note-pin]');
+      const editBtn = e.target.closest('[data-note-edit]');
+      const delBtn = e.target.closest('[data-note-del]');
+      if (copyBtn) {
+        const n = Notes.items.find((x) => x.id === copyBtn.dataset.noteCopy);
+        if (!n) return;
+        const payload = n.title && n.content ? (n.title + '\n' + n.content) : (n.title || n.content);
+        const ok = await copyToClipboard(payload);
+        copyBtn.classList.toggle('is-copied', ok);
+        copyBtn.textContent = ok ? '복사됨' : '복사 실패';
+        setTimeout(() => { copyBtn.classList.remove('is-copied'); copyBtn.textContent = '복사'; }, 1500);
+        if (ok) toast('📋 복사했어요 — 파워쉘·코덱스에 붙여넣으세요');
+        return;
+      }
+      if (pinBtn) { await Notes.togglePin(pinBtn.dataset.notePin); return; }
+      if (editBtn) { openNoteEditor(editBtn.dataset.noteEdit); return; }
+      if (delBtn) { confirmNoteDelete(delBtn.dataset.noteDel); return; }
+    });
+
+    // 📋 말풍선 복사
+    $('#chatScroller').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-copy-msg]');
+      if (b) { e.preventDefault(); copyMessage(b.dataset.copyMsg, b); }
+    });
     $('#panelSearchInput').addEventListener('input', (e) => {
       Store.ui.search = e.target.value; renderSearch(); renderFriends(); renderChats();
     });
@@ -1504,6 +2019,10 @@
 
     // lists (delegation)
     $('#friendList').addEventListener('click', (e) => {
+      const room = e.target.closest('[data-open-room]');
+      if (room) {
+        Store.ui.panel = 'chats'; renderPanel(); openRoom(room.dataset.openRoom); return;
+      }
       const b = e.target.closest('[data-open-friend]');
       if (b) openFriend(b.dataset.openFriend);
     });
@@ -1605,5 +2124,10 @@
   });
 
   // 테스트/디버그용
-  window.__pd = { Store, S, openRoom, openFriend, sendText, inviteMembers, kickMember, openEmoji, renderEmojiGrid, Connector, toggleTheme, setPin, checkPin };
+  window.__pd = {
+    Store, S, Notes, feedState,
+    openRoom, openFriend, sendText, inviteMembers, kickMember, openEmoji, renderEmojiGrid,
+    Connector, toggleTheme, setPin, checkPin,
+    renderPanel, renderNotes, openNoteEditor, pollFeed, applyFeedRow, copyToClipboard, copyMessage, roomTitle
+  };
 })();
