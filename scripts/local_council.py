@@ -24,7 +24,7 @@ CLI를 비대화형(headless) 모드로 **동시에** 호출하고, 네 답변�
 저장소 루트에 `council.config.json` 을 두면 그 값이 우선한다(형식은 --print-config 로 출력).
 
   {
-    "claude": {"cmd": ["claude", "-p", "{prompt}", "--output-format", "text"], "timeout": 900}
+    "claude": {"cmd": ["claude", "-p", "--output-format", "text"], "prompt_stdin": true, "timeout": 900}
   }
 
 플레이스홀더
@@ -152,7 +152,8 @@ CLI_PRESETS: dict[str, dict] = {
     },
     "claude": {
         "label": "클로드",
-        "cmd": ["claude", "-p", "{prompt}", "--output-format", "text"],
+        "cmd": ["claude", "-p", "--output-format", "text"],
+        "prompt_stdin": True,
         "version": ["--version"],
         "timeout": 900,
     },
@@ -319,7 +320,8 @@ def kill_process_tree(proc, grace: float = 3.0) -> bool:
     if os.name == "nt":
         if pid:
             try:
-                subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)],
+                taskkill = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32" / "taskkill.exe"
+                subprocess.run([str(taskkill), "/F", "/T", "/PID", str(pid)],
                                capture_output=True, timeout=15, stdin=subprocess.DEVNULL)
             except (OSError, subprocess.SubprocessError):
                 pass
@@ -419,7 +421,7 @@ def _text_of(value) -> str:
     return ""
 
 
-def parse_stream_json(raw: str) -> tuple[str, str, bool]:
+def parse_stream_json(raw: str, *, allow_plain: bool = True) -> tuple[str, str, bool]:
     """NDJSON(stream-json) 출력 → (응답 텍스트, 상태, result 이벤트를 봤는지).
 
     agy 는 `{"event":"result","result":{"status":"SUCCESS","response":"…"}}` 를 주지만
@@ -471,7 +473,7 @@ def parse_stream_json(raw: str) -> tuple[str, str, bool]:
             text = _text_of(payload)
             if text:
                 final_text = text
-    text = final_text or "".join(deltas) or "\n".join(plain)
+    text = final_text or "".join(deltas) or ("\n".join(plain) if allow_plain else "")
     return text.strip(), status.strip(), saw_result
 
 
@@ -525,7 +527,8 @@ class AcpError(RuntimeError):
     """ACP 대화가 멈춘 단계(step)를 담는 오류."""
 
     def __init__(self, step: str, message: str, *, timeout: bool = False,
-                 canceled: bool = False):
+                 canceled: bool = False, partial: str = ""):
+        self.partial = partial
         self.step = step
         self.detail = message
         self.timeout = timeout
@@ -600,6 +603,7 @@ class _AcpProcess:
         except Exception:
             pass
         finally:
+            stream.close()
             self._messages.put(None)  # EOF 표시
 
     def _pump_stderr(self) -> None:
@@ -613,6 +617,8 @@ class _AcpProcess:
                     self.stderr_tail.append(line[:300])
         except Exception:
             pass
+        finally:
+            stream.close()
 
     def stderr_text(self, limit: int = 4) -> str:
         lines = list(self.stderr_tail)[-limit:]
@@ -741,12 +747,12 @@ class _AcpProcess:
             self.respond_error(rid, -32000, f"{type(exc).__name__}: {exc}")
 
     # ------------------------------------------------------------ 정리
-    def close(self) -> None:
+    def close(self, force: bool = False) -> None:
         """좀비 프로세스를 남기지 않는다: stdin 닫기 → 기다리기 → terminate → kill.
 
         사용자 중단(cancel_event)으로 닫는 경우에는 기다리지 않고 바로 프로세스 트리를 죽인다.
         """
-        if self.cancel_event is not None and self.cancel_event.is_set():
+        if force or (self.cancel_event is not None and self.cancel_event.is_set()):
             kill_process_tree(self.proc, grace=1.0)
         try:
             if self.proc.stdin is not None and not self.proc.stdin.closed:
@@ -758,24 +764,10 @@ class _AcpProcess:
                 try:
                     self.proc.wait(timeout=2)          # stdin EOF 로 스스로 끝나길 먼저 기다린다
                 except subprocess.TimeoutExpired:
-                    self.proc.terminate()
-                    try:
-                        self.proc.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        self.proc.kill()
-                        try:
-                            self.proc.wait(timeout=5)
-                        except subprocess.TimeoutExpired:
-                            pass
+                    kill_process_tree(self.proc, grace=1.0)
         finally:
             for thread in (self._stdout_thread, self._stderr_thread):
                 thread.join(timeout=1)
-            for stream in (self.proc.stdout, self.proc.stderr):
-                try:
-                    if stream is not None and not stream.closed:
-                        stream.close()
-                except (OSError, ValueError):
-                    pass
             if self._on_exit is not None:
                 try:
                     self._on_exit(self.proc)
@@ -795,6 +787,7 @@ def acp_stdio_converse(argv: list[str], prompt: str, work_dir: Path | str, timeo
     client = _AcpProcess(argv, work_dir, env, cancel_event=cancel_event,
                          on_spawn=on_spawn, on_exit=on_exit)
     chunks: list[str] = []
+    force_close = False
     try:
         init = client.request(
             "initialize",
@@ -858,12 +851,16 @@ def acp_stdio_converse(argv: list[str], prompt: str, work_dir: Path | str, timeo
             raise AcpError(exc.step, f"{exc.detail} · 본문 {received}자 수신, 최종 응답 미수신",
                            timeout=True) from exc
         stop = str(result.get("stopReason") or "").lower()
-        if stop in ("refusal", "cancelled"):
+        if stop != "end_turn":
             raise AcpError("session/prompt",
-                           f"그록이 답변을 끝내지 않았습니다(stopReason={stop})")
+                           f"그록이 답변을 끝내지 않았습니다(stopReason={stop or 'missing'})",
+                           partial="".join(chunks).strip())
         return "".join(chunks).strip(), client.stderr_text()
+    except AcpError as exc:
+        force_close = exc.timeout or exc.canceled
+        raise
     finally:
-        client.close()
+        client.close(force=force_close)
 
 
 SLACK_DEFAULT_CHANNEL = "C0CMQNUPLBW"  # #kdp-coloring-council
@@ -1150,8 +1147,9 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
                 cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit)
             raw = (stdout or "").strip()
             tail = (stderr or "").strip()
+            saw_result = True
             if eff.get("output_format") == STREAM_JSON:
-                text, event_status, _ = parse_stream_json(raw)
+                text, event_status, saw_result = parse_stream_json(raw, allow_plain=False)
                 res["output"] = text
                 res["stream_status"] = event_status
             else:
@@ -1166,7 +1164,9 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
                 if tail:
                     message += f" · {tail[-500:]}"
                 res["error"] = message[-700:]
-            elif bad_status:
+            elif not saw_result:
+                res.update(status="error", error="최종 결과(result) 이벤트 없이 스트림이 종료되었습니다.")
+            elif bad_status or event_error:
                 res["status"] = "error"
                 res["error"] = (detail + (f" · {tail[-300:]}" if tail else ""))[-700:]
             elif not res["output"]:
@@ -1174,6 +1174,7 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
                 res["error"] = tail[-600:] or "표준출력이 비어 있습니다."
     except AcpError as exc:
         res["status"] = "canceled" if exc.canceled else ("timeout" if exc.timeout else "error")
+        res["output"] = exc.partial
         res["acp_step"] = exc.step
         res["error"] = CANCEL_REASON if exc.canceled else str(exc)[-1200:]
     except subprocess.TimeoutExpired:
@@ -1225,14 +1226,9 @@ def rel_or_abs(path: Path) -> str:
 
 
 def write_minutes(topic: str, results: list[dict], out_dir: Path, slug: str,
-                  files: list[Path], model_note: str) -> Path:
+                  files: list[Path], model_note: str, *, create_parents: bool = True) -> Path:
     stamp = now_kst()
-    out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"{stamp:%Y-%m-%d}-mungchi-{slug}-council.md"
-    n = 2
-    while path.exists():  # 같은 날 같은 슬러그면 -02, -03 … (AGENTS.md §2)
-        path = out_dir / f"{stamp:%Y-%m-%d}-mungchi-{slug}-02-council.md".replace("-02-", f"-{n:02d}-")
-        n += 1
+    out_dir.mkdir(parents=create_parents, exist_ok=True)
     ok = [r for r in results if r["status"] == "ok"]
 
     lines = [
@@ -1277,8 +1273,24 @@ def write_minutes(topic: str, results: list[dict], out_dir: Path, slug: str,
         "> 네 답변을 대조해 채택·수정·반박을 여기에 적는다. (AGENTS.md §1: 뭉치 의견은 자동 승인이 아니다)",
         "",
     ]
-    path.write_text("\n".join(lines), encoding="utf-8")
-    return path
+    body = "\n".join(lines)
+    stem = f"{stamp:%Y-%m-%d}-mungchi-{slug}"
+    ordinal = 1
+    while True:
+        suffix = "" if ordinal == 1 else f"-{ordinal:02d}"
+        path = out_dir / f"{stem}{suffix}-council.md"
+        try:
+            stream = path.open("x", encoding="utf-8")
+        except FileExistsError:
+            ordinal += 1
+            continue
+        try:
+            with stream:
+                stream.write(body)
+        except OSError:
+            path.unlink(missing_ok=True)
+            raise
+        return path
 
 
 # ---------------------------------------------------------------- Slack

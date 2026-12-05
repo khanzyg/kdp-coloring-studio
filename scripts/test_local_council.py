@@ -570,6 +570,14 @@ class GrokAcpStdioTest(FakeCliCase):
         self.assertEqual(res["acp_step"], "session/new")
         self.assertNotIn("session/prompt", [m.get("method") for m in self.rpc_messages()])
 
+    def test_token_limited_grok_answer_is_flagged_and_preserved(self) -> None:
+        client = FAKE_GROK_ACP.replace('"stopReason": "end_turn"', '"stopReason": "max_tokens"')
+        self.install("grok", client)
+        result = self.run_grok(timeout=8)
+        self.assertEqual(result["status"], "error")
+        self.assertIn("max_tokens", result["error"])
+        self.assertTrue(result["output"])
+
     def test_partial_text_on_timeout_is_diagnostic_only(self) -> None:
         os.environ["FAKE_ACP_MODE"] = "hang_after_text"
         res = self.run_grok(timeout=2)
@@ -805,9 +813,12 @@ class OtherCliUntouchedTest(unittest.TestCase):
         self.assertIn("exec", cmd)
         self.assertTrue(local_council.CLI_PRESETS["codex"].get("prompt_stdin"))
 
-    def test_claude_keeps_inline_prompt(self) -> None:
+    def test_claude_sends_long_prompt_over_stdin(self) -> None:
         cmd = local_council.CLI_PRESETS["claude"]["cmd"]
-        self.assertEqual(cmd[:3], ["claude", "-p", "{prompt}"])
+        self.assertEqual(cmd[:2], ["claude", "-p"])
+        self.assertNotIn("{prompt}", cmd)
+        prompt = "긴 안건\n" * 9000
+        self.assertEqual(local_council.build_stdin_text(local_council.CLI_PRESETS["claude"], prompt), prompt)
         self.assertNotIn("fallback", local_council.CLI_PRESETS["claude"])
 
     def test_gemini_slot_key_and_label_stay(self) -> None:
