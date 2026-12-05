@@ -178,7 +178,11 @@ function runAI(p) {
     topic: String(p.topic || '').slice(0, 120)
   };
   const res = fetchBridge_('/exec', 'post', payload);
-  return json(formatBridgeResult_(res, 'job'));
+  const out = formatBridgeResult_(res, 'job');
+  if (!out.ok) return json(out);
+  const d = out.data || {};
+  if (!d.job_id) return json({ ok: false, error: 'no_job', detail: 'PC가 작업 번호를 주지 않았습니다.' });
+  return json({ ok: true, job_id: d.job_id, status: d.status || 'running' });
 }
 
 function jobStatus(p) {

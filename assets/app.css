@@ -439,7 +439,7 @@
   align-items: center;
   gap: 7px;
 }
-.chat__meta { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-3); margin-top: 1px; }
+.chat__meta { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--text-3); margin-top: 3px; }
 .members-mini { display: inline-flex; }
 .members-mini { align-items: center; }
 .members-mini .avatar { margin-right: -6px; box-shadow: 0 0 0 1.5px var(--panel); transition: transform var(--t) var(--spring); }
@@ -531,7 +531,8 @@
 [data-theme="dark"] .msg__name[data-ai="grok"] { color: #FDA4AF; }
 .msg__line { display: flex; align-items: flex-end; gap: 6px; }
 .msg--mine .msg__line { flex-direction: row-reverse; }
-.msg__line { min-width: 0; }
+.msg__line { min-width: 0; max-width: 100%; }
+.msg__line > .bubble { min-width: 0; }
 .msg__time, .msg__read { white-space: nowrap; flex: none; }
 .msg__time { font-size: 10.5px; color: #445668; flex: none; padding-bottom: 1px; }
 [data-theme="dark"] .msg__time { color: var(--text-3); }
@@ -1154,6 +1155,10 @@
   .panel { border-right: 0; }
   .panel__head { padding-left: 16px; }
   .chat { padding-bottom: env(safe-area-inset-bottom); }
+  .members-mini { display: none; }
+  .chat__head { padding: 8px 10px 8px 8px; min-height: 54px; }
+  .chat__title { font-size: 15px; }
+  .chat__meta { margin-top: 1px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
