@@ -14,13 +14,17 @@
 from __future__ import annotations
 
 import copy
+import http.client
 import os
+import shutil
 import stat
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Optional
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -408,6 +412,102 @@ class LivePayloadStudioTests(unittest.TestCase):
         self.assertEqual(set(studio["agents"]), set(pc_office_server.AGENT_ORDER))
         self.assertIn("agents", payload)          # V1/V2.1 경로 유지
         self.assertIn("done_hold_seconds", payload)
+
+
+class CorsHeaderTests(unittest.TestCase):
+    """브라우저(https://khanzyg.github.io 피클 데스크 단톡방·로컬 대시보드)에서 직접 부를 수 있게
+    모든 응답과 OPTIONS preflight 에 CORS 헤더가 실려 나오는지 실서버로 확인한다."""
+
+    ORIGIN = "https://khanzyg.github.io"
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="mungchi-cors-test-"))
+        self.server = pc_office_server.OfficeBridgeServer(
+            ("127.0.0.1", 0), pc_office_server.BridgeHandler, token="cors-test-token",
+            presets={key: dict(spec) for key, spec in local_council.CLI_PRESETS.items()},
+            token_file=None, tunnel_file=None, state_file=None,
+            projects=pc_office_server.ProjectRegistry(None, None),
+            inbox_dir=self.tmp / "inbox")
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever,
+                                       kwargs={"poll_interval": 0.05}, daemon=True)
+        self.thread.start()
+        self.addCleanup(self._stop)
+
+    def _stop(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _request(self, method: str, path: str, headers: Optional[dict] = None, body=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.request(method, path, body=body, headers=headers or {})
+            response = conn.getresponse()
+            response.read()
+            return response
+        finally:
+            conn.close()
+
+    def _assert_cors_headers(self, response) -> None:
+        self.assertEqual(response.getheader("Access-Control-Allow-Origin"), "*")
+        methods = response.getheader("Access-Control-Allow-Methods") or ""
+        for method in ("GET", "POST", "OPTIONS"):
+            self.assertIn(method, [part.strip() for part in methods.split(",")])
+        allowed = [part.strip().lower()
+                   for part in (response.getheader("Access-Control-Allow-Headers") or "").split(",")]
+        for header in ("authorization", "content-type", "ngrok-skip-browser-warning"):
+            self.assertIn(header, allowed)
+        self.assertEqual(response.getheader("Access-Control-Max-Age"), "86400")
+
+    def test_options_health_preflight(self) -> None:
+        response = self._request("OPTIONS", "/health", {
+            "Origin": self.ORIGIN,
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization,content-type,ngrok-skip-browser-warning",
+        })
+        self.assertEqual(response.status, 204)
+        self._assert_cors_headers(response)
+        self.assertIn("OPTIONS", response.getheader("Allow") or "")
+
+    def test_options_exec_preflight(self) -> None:
+        response = self._request("OPTIONS", "/exec", {
+            "Origin": self.ORIGIN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        })
+        self.assertEqual(response.status, 204)
+        self._assert_cors_headers(response)
+
+    def test_get_health(self) -> None:
+        response = self._request("GET", "/health", {"Origin": self.ORIGIN})
+        self.assertEqual(response.status, 200)
+        self._assert_cors_headers(response)
+        self.assertEqual(response.getheader("Content-Type"), "application/json; charset=utf-8")
+
+    def test_authorized_api_gets_cors_headers(self) -> None:
+        # 터널 주소로 들어온 외부 요청에도 Bearer 토큰으로 통과하고 CORS 헤더가 실린다.
+        response = self._request("GET", "/api/live",
+                                 {"Host": "bridge.example.com", "Origin": self.ORIGIN,
+                                  "Authorization": "Bearer cors-test-token"})
+        self.assertEqual(response.status, 200)
+        self._assert_cors_headers(response)
+
+    def test_unauthorized_api_keeps_cors_headers(self) -> None:
+        # 토큰이 없어도 CORS 헤더가 있어야 브라우저가 'Failed to fetch' 대신 401 을 보여 준다.
+        response = self._request("GET", "/api/live",
+                                 {"Host": "bridge.example.com", "Origin": self.ORIGIN})
+        self.assertEqual(response.status, 401)
+        self._assert_cors_headers(response)
+
+    def test_dashboard_html_and_favicon(self) -> None:
+        page = self._request("GET", "/", {"Origin": self.ORIGIN})
+        self.assertEqual(page.status, 200)
+        self._assert_cors_headers(page)
+        favicon = self._request("GET", "/favicon.ico", {"Origin": self.ORIGIN})
+        self.assertEqual(favicon.status, 204)
+        self._assert_cors_headers(favicon)
 
 
 if __name__ == "__main__":
