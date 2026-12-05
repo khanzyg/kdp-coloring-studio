@@ -167,6 +167,49 @@ $env:SLACK_BOT_TOKEN="xoxb-..."
 python scripts/local_council.py --topic "..." --slack --thread 1796017892.371109
 ```
 
+## 간부 최상위 모델 고정 (2026-12-05)
+
+회장이 12-03에 정한 "간부 회의는 각 AI 최상위 모델" 원칙이 그록에만 적용돼 있고 코덱스·클로드·제미나이는 CLI 기본값으로 떨어지던 것을 네 CLI 모두로 넓혔다. 결정서: [2026-12-05-president-pc-office-top-model-orchestration.md](../04-decisions/2026-12-05-president-pc-office-top-model-orchestration.md).
+
+| AI | 고정 모델 | 프리셋 명령 | 목록 확인 |
+| --- | --- | --- | --- |
+| 코덱스 | `gpt-6.2-astra` | `codex exec --model gpt-6.2-astra -c model_reasoning_effort="high" --skip-git-repo-check --sandbox read-only -` | `codex debug models` (0.166.0+) |
+| 클로드 | `claude-fable-5-2` | `claude -p --model claude-fable-5-2 --output-format text` | Fable 은 v2.1.321+ |
+| 제미나이 | `gemini-4-neon` | `agy --model gemini-4-neon --effort high --input-format stream-json --output-format stream-json` | `agy models` |
+| 그록 | `grok-4.7` (high) | `grok --no-auto-update agent --always-approve --model grok-4.7 --reasoning-effort high stdio` | `grok models` |
+
+### 모델을 바꿔야 할 때
+
+우선순위는 **환경변수 > `council.config.json` 의 `cmd` > 프리셋 기본값**이다. `council.config.json` 에 직접 쓴 모델은 덮어쓰지 않는다.
+
+```json
+{
+  "codex": { "cmd": ["codex", "exec", "--model", "gpt-6.2-sol", "--skip-git-repo-check", "--sandbox", "read-only", "-"], "prompt_stdin": true }
+}
+```
+
+```bat
+set COUNCIL_CODEX_MODEL=gpt-6.2-sol
+set COUNCIL_CLAUDE_MODEL=claude-opus-5-5
+```
+
+### 모델이 거부될 때 (PC마다 CLI 버전이 다름)
+
+PC의 CLI가 `--model` 이나 그 모델을 모르면 서버가 죽지 않도록 **모델 인자만 뺀 같은 명령으로 한 번만** 다시 돌린다(120초 안에 거부된 실패만). 결과에는 `model: {requested, applied:false, reason}` 이 남고, 회의록 표의 모델 칸이 `→ 기본값` 으로 바뀌며 `> 모델 폴백:` 줄이 붙는다. PC 화면 타임라인과 `/health` 의 `clis.<key>.model` 에도 보인다. 폴백을 끄려면 `COUNCIL_MODEL_FALLBACK=0`.
+
+### 확인 명령
+
+```bash
+python scripts/local_council.py --check          # 설치·버전·고정 모델
+python scripts/local_council.py --list-models    # codex debug models · agy models · grok models (무과금)
+python scripts/local_council.py --verify-models  # 고정 모델로 아주 짧은 호출 1회씩 (폴백 없이)
+python scripts/local_council.py --dry-run --topic "..."
+```
+
+### 오케스트레이션 원칙 (지휘자-직원 분리)
+
+회의 프롬프트 머리말에 `[운영 원칙]` 블록이 자동으로 들어간다(`ORCHESTRATION_RULES`): 간부(최상위 모델)는 판단·설계·역할 배정까지만, 실제 파일 수정·반복 실행은 적정 하위 모델 직원(서브에이전트)에게 단일 책임으로. 빼려면 `--no-orchestration`. 같은 내용이 `AGENTS.md` §8 에 있다.
+
 ## 명령어가 다를 때 (PC마다 다름)
 
 CLI 옵션이 버전에 따라 바뀌면 저장소 루트에 `council.config.json`을 만들고 한 줄만 덮어쓴다.

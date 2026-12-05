@@ -131,3 +131,30 @@ python scripts/build_kdp_pdf.py <도안폴더> -o output/<이름>.pdf
 2. 확인한 것과 확인 못 한 것 (`[확인]` / `확인 필요`)
 3. 다음 사람이 이어받을 다음 1~3개 행동
 4. 회장 결정이 필요한 것이 있으면 `docs/04-decisions/` 양식의 **결정 요청 표**로
+
+---
+
+## 8. 오케스트레이션 원칙 — 지휘자(간부)와 직원(서브에이전트) 분리
+
+회장이 2026년 12월 3일 정하고 12월 5일 다시 못박은 원칙이다. 이 레포에서 회의를 돌리거나 일을 나눌 때는 이 규칙을 지킨다.
+
+### 8-1. 간부 회의는 각 AI의 최상위 모델로만
+
+| AI | 고정 모델 | CLI 플래그 | 확인 |
+| --- | --- | --- | --- |
+| 코덱스 | `gpt-6.2-astra` | `codex exec --model gpt-6.2-astra -c model_reasoning_effort="high"` | `codex debug models` (0.166.0+) |
+| 클로드 | `claude-fable-5-2` | `claude -p --model claude-fable-5-2` | Fable 은 v2.1.321+ |
+| 제미나이 | `gemini-4-neon` | `agy --model gemini-4-neon --effort high` | `agy models` |
+| 그록 | `grok-4.7` (high) | `grok agent --model grok-4.7 --reasoning-effort high` | `grok models` |
+
+- 계정 기본값(Opus 5.5·`gpt-6.2-sol`·Flash 등)으로 조용히 떨어지면 회의 결과를 쓰지 않는다.
+- 모델을 낮춰야 하면 **사유와 영향을 먼저 적고** 최상위 모델의 판단을 받는다. 임의 하향 금지.
+- PC의 CLI 버전이 모델·플래그를 모르면 `scripts/local_council.py`가 한 번만 CLI 기본값으로 물러나고 결과에 `모델 폴백` 사유를 남긴다. 폴백이 보이면 `--list-models`로 그 PC가 아는 모델을 확인한다.
+
+### 8-2. 지휘자는 판단·설계·배정만, 실행은 직원이
+
+- **지휘자(최상위 모델 간부)** 는 판단·설계·역할 배정·최종 검수까지만 한다.
+- **직원(서브에이전트)** 은 파일 수정·반복 실행·검증을 단일 책임으로 나눠 맡는다. 한 직원에게 한 가지 일만 준다.
+- 지휘자는 배정표를 남긴다: `작업 | 담당(직원) | 입력 | 산출물 | 완료 조건`.
+- 직원의 결과는 지휘자가 대조·검수한 뒤에만 채택한다. 직원이 지휘자 역할을 대신하지 않는다.
+- 이 원칙은 `scripts/local_council.py`의 회의 프롬프트 머리말(`[운영 원칙]`)에도 자동으로 들어간다(`--no-orchestration`으로 뺄 수 있음).
