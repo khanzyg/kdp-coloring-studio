@@ -15,12 +15,14 @@ from __future__ import annotations
 
 import copy
 import http.client
+import json
 import os
 import shutil
 import stat
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -292,6 +294,164 @@ class StudioStateTests(unittest.TestCase):
         self.assertEqual(idle["agents"]["codex"]["state"], "idle")
 
 
+class JobCancelTests(unittest.TestCase):
+    """⏹️ 작업 중단 — 자식 프로세스가 즉시 죽고, 이미 끝난 답변은 남는지 실서버로 확인."""
+
+    # 가짜 CLI — 진짜 4대장 대신 파이썬 한 줄짜리로 '오래 걸리는 작업'과 '금방 끝나는 작업'을 만든다.
+    SLOW = "import time; time.sleep(30)"
+    FAST = "print('빠른 답변 도착')"
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="mungchi-cancel-test-"))
+        python = sys.executable
+        self.presets = {
+            "codex": {"label": "코덱스", "cmd": [python, "-c", self.SLOW], "timeout": 60},
+            "claude": {"label": "클로드", "cmd": [python, "-c", self.FAST], "timeout": 60},
+        }
+        self.server = pc_office_server.OfficeBridgeServer(
+            ("127.0.0.1", 0), pc_office_server.BridgeHandler, token="cancel-test-token",
+            presets=self.presets, token_file=None, tunnel_file=None, state_file=None,
+            save_minutes_enabled=False,
+            projects=pc_office_server.ProjectRegistry(None, None),
+            inbox_dir=self.tmp / "inbox")
+        self.port = self.server.server_address[1]
+        self.httpd = threading.Thread(target=self.server.serve_forever,
+                                      kwargs={"poll_interval": 0.05}, daemon=True)
+        self.httpd.start()
+        self.addCleanup(self._stop)
+
+    def _stop(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.httpd.join(timeout=5)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _post(self, path: str, body=None):
+        headers = {"Authorization": "Bearer cancel-test-token"}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        try:
+            conn.request("POST", path, body=body, headers=headers)
+            response = conn.getresponse()
+            raw = response.read().decode("utf-8") or "{}"
+            return response.status, json.loads(raw)
+        finally:
+            conn.close()
+
+    def _start_job(self, keys=("codex", "claude")) -> tuple:
+        job = self.server.jobs.create("run", "중단 테스트", list(keys), 60)
+        self.assertIsNotNone(job)
+        prompts = {key: f"[안건] {key}" for key in keys}
+        runner = threading.Thread(target=pc_office_server.run_job,
+                                  args=(self.server, job, prompts), daemon=True)
+        runner.start()
+        self.addCleanup(lambda: runner.join(timeout=5))
+        return job, runner
+
+    def _wait_for(self, predicate, seconds: float = 20.0) -> bool:
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            if predicate():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def test_cancel_kills_running_process_and_keeps_finished_answers(self) -> None:
+        job, runner = self._start_job()
+        job_id = job["job_id"]
+
+        def ready() -> bool:
+            snap = self.server.jobs.snapshot(job_id) or {}
+            agents = snap.get("agents", {})
+            return (agents.get("claude", {}).get("status") == "ok"
+                    and agents.get("codex", {}).get("status") == "running")
+
+        self.assertTrue(self._wait_for(ready), "가짜 CLI 두 개가 예상 상태로 돌지 않았습니다")
+
+        started = time.time()
+        status, body = self._post(f"/jobs/{job_id}/cancel")
+        elapsed = time.time() - started
+
+        self.assertEqual(status, 200)
+        self.assertTrue(body["canceled"])
+        self.assertEqual(body["status"], "canceled")
+        self.assertLess(elapsed, 10.0, "취소 응답이 너무 늦습니다(프로세스를 죽이지 못했을 수 있음)")
+
+        # 자식 프로세스(sleep 30)가 죽어야 작업 스레드가 10초 안에 끝난다.
+        runner.join(timeout=10)
+        self.assertFalse(runner.is_alive(), "취소했는데도 실행 스레드가 살아 있습니다(프로세스 미종료)")
+
+        snap = self.server.jobs.snapshot(job_id)
+        self.assertEqual(snap["status"], "canceled")
+        self.assertTrue(snap.get("canceled"))
+        # 끝나 있던 클로드 답변은 그대로 보존
+        self.assertEqual(snap["agents"]["claude"]["status"], "ok")
+        self.assertIn("빠른 답변 도착", snap["answers"]["claude"])
+        # 돌고 있던 코덱스는 사용자 중단으로 정리
+        self.assertEqual(snap["agents"]["codex"]["status"], "error")
+        self.assertTrue(snap["agents"]["codex"].get("canceled"))
+        self.assertIn("사용자 요청으로 중단됨", snap["agents"]["codex"]["error"])
+        self.assertIn("사용자 요청으로 중단됨", snap["errors"]["codex"])
+
+        # 중단 직후 ON AIR 램프·작업 상태가 꺼진다.
+        live = self.server.live_payload()
+        self.assertFalse(live["studio"]["on_air"])
+        self.assertEqual(live["studio"]["counts"]["running"], 0)
+        self.assertEqual(live["studio"]["agents"]["codex"]["state"], "blocked")
+        self.assertIn("사용자 요청으로 중단됨", live["studio"]["agents"]["codex"]["reason"])
+
+    def test_cancel_is_idempotent_and_404_for_unknown_job(self) -> None:
+        job, runner = self._start_job()
+        job_id = job["job_id"]
+        self.assertTrue(self._wait_for(
+            lambda: (self.server.jobs.snapshot(job_id) or {}).get("agents", {})
+            .get("codex", {}).get("status") == "running"))
+        self.assertEqual(self._post(f"/jobs/{job_id}/cancel")[0], 200)
+        runner.join(timeout=10)
+
+        status, body = self._post(f"/jobs/{job_id}/cancel")
+        self.assertEqual(status, 200, "이미 중단된 작업은 200 + 현재 상태(멱등)여야 합니다")
+        self.assertFalse(body["canceled"])
+        self.assertTrue(body["already_finished"])
+        self.assertEqual(body["status"], "canceled")
+
+        status, body = self._post("/jobs/job_doesnotexist/cancel")
+        self.assertEqual(status, 404)
+        self.assertEqual(body["error"], "job_not_found")
+
+    def test_local_cancel_alias_uses_running_job(self) -> None:
+        job, runner = self._start_job()
+        job_id = job["job_id"]
+        self.assertTrue(self._wait_for(
+            lambda: self.server.jobs.active_id() == job_id))
+        # 본문 없이 부르면 지금 돌고 있는 작업을 중단한다(UI 버튼이 쓰는 빠른 경로).
+        status, body = self._post("/api/local-cancel")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["canceled"])
+        self.assertEqual(body["job_id"], job_id)
+        runner.join(timeout=10)
+        self.assertFalse(runner.is_alive())
+        self.assertEqual(self.server.jobs.snapshot(job_id)["status"], "canceled")
+
+    def test_cancel_right_after_start_leaves_no_running_agent(self) -> None:
+        """프로세스가 뜨기도 전에 중단해도 에이전트가 running 으로 남지 않는다."""
+        job = self.server.jobs.create("run", "즉시 중단", ["codex"], 60)
+        runner = threading.Thread(target=pc_office_server.run_job,
+                                  args=(self.server, job, {"codex": "천천히"}), daemon=True)
+        runner.start()
+        self.addCleanup(lambda: runner.join(timeout=5))
+        status, body = self._post(f"/jobs/{job['job_id']}/cancel")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["canceled"])
+        runner.join(timeout=10)
+        self.assertFalse(runner.is_alive())
+        snap = self.server.jobs.snapshot(job["job_id"])
+        self.assertEqual(snap["status"], "canceled")
+        for agent in snap["agents"].values():
+            self.assertNotIn(agent["status"], ("running", "pending"), agent)
+
+
 class OfficeUiContractTests(unittest.TestCase):
     """야간 방송국 화면 계약 — 레이어 슬롯과 V1/V2.1 기능이 파일에서 사라지지 않았는지."""
 
@@ -358,6 +518,15 @@ class OfficeUiContractTests(unittest.TestCase):
         for token in ('id="panel"', 'id="chat-log"', 'id="attach-input"', 'id="self-update"'):
             with self.subTest(token=token):
                 self.assertIn(token, self.html)
+
+    def test_cancel_button_contract(self) -> None:
+        """⏹️ 작업 중단 — CONTROL PANEL 버튼과 POST /jobs/<id>/cancel 호출 계약."""
+        for token in ('id="cancel-job"', '⏹️ 작업 중단', 'function cancelJob()',
+                      'function updateCancelButton(', "'/cancel'", 'class="danger"'):
+            with self.subTest(token=token):
+                self.assertIn(token, self.html)
+        # 실행 중일 때만 보이고, 누르면 확인(confirm) 없이 바로 호출한다.
+        self.assertNotIn("confirm(", self.html)
 
     def test_four_captain_autonomous_themes(self) -> None:
         """2026-12-05 — 4대장이 스스로 설계한 테마 4벌 + 6개 테마 드롭다운 + 상단 바 정돈."""
