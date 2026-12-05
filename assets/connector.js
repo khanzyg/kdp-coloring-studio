@@ -191,6 +191,16 @@
       return { rows: d.rows || [], lastRow: d.last_row || afterRow || 0 };
     },
 
+    /** 대리 초안 레인(v1.2.0) — 방의 최근 줄을 커서 없이 그대로 받는다.
+     *  같은 row 가 「대리 초안(proxy_reply)」 → 「본체 확정(reply)」 로 바뀌는 걸
+     *  앱이 제자리에서 교체할 수 있게 하려면 스냅샷이 필요하다. */
+    async mungchiSnapshot(roomId, limit) {
+      if (!hasRelay()) return { rows: [] };
+      const d = await relay({ action: 'replies', room_id: roomId, snapshot: 1,
+        limit: limit || 30 }, 25000);
+      return { rows: d.rows || [], sheetLastRow: d.sheet_last_row || 0 };
+    },
+
     /* ---------------- 📱 MobileFeed (모바일 뭉치 방) ---------------- */
     /** sinceId 다음의 피드 줄을 가져온다. sinceId 가 없으면 최근 50줄 */
     async feed(sinceId) {

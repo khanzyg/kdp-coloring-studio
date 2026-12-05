@@ -1361,3 +1361,75 @@
 /* 모바일 방은 복사가 주 용도 — 📋를 항상 보이게 */
 .msg--feed .copybtn { opacity: .62; transform: none; }
 .msg--feed .msg:hover .copybtn { opacity: 1; }
+
+/* =====================================================================
+   ⚡ 뭉치 대리·초안 / 뭉치 확정 배지  (2026-12-05 · v1.2.0)
+   ===================================================================== */
+.proxy-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: -.2px;
+  line-height: 1.45;
+  color: #6B5410;
+  background: linear-gradient(180deg, #FFF9DA, #FFF1B0);
+  border: 1px solid #EED877;
+  box-shadow: 0 1px 2px rgba(120, 96, 10, .12), inset 0 1px 0 rgba(255, 255, 255, .7);
+  white-space: nowrap;
+  user-select: none;
+}
+.proxy-badge::before {
+  content: '⚡';
+  font-size: 10px;
+  line-height: 1;
+}
+.proxy-badge--final {
+  color: #1F6B45;
+  background: linear-gradient(180deg, #ECFBF2, #D9F4E4);
+  border-color: #A9DFC3;
+}
+.proxy-badge--final::before { content: '✓'; font-weight: 900; }
+
+/* 배지가 있으면 말풍선 위 한 줄로 내려 놓는다 */
+.bubble-wrap.has-badge { flex-direction: column; align-items: flex-start; gap: 4px; }
+.bubble-wrap.has-badge > .proxy-badge { margin-left: 2px; }
+.bubble-row { display: flex; align-items: flex-end; gap: 4px; min-width: 0; max-width: 100%; }
+.bubble-row > .bubble, .bubble-row > .msg__sticker { min-width: 0; }
+
+.bubble--proxy {
+  background: #FFFCEB;
+  border: 1px dashed #E4CB6E;
+  color: #43391A;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8);
+}
+.msg__hint {
+  margin: 6px 0 0 2px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+  letter-spacing: -.15px;
+}
+.msg__hint::before { content: '⏳ '; }
+
+[data-theme="dark"] .proxy-badge {
+  color: #FDE68A;
+  background: rgba(250, 204, 21, .16);
+  border-color: rgba(250, 204, 21, .38);
+  box-shadow: none;
+}
+[data-theme="dark"] .proxy-badge--final {
+  color: #6EE7B7;
+  background: rgba(16, 185, 129, .16);
+  border-color: rgba(16, 185, 129, .4);
+}
+[data-theme="dark"] .bubble--proxy {
+  background: rgba(250, 204, 21, .10);
+  border-color: rgba(250, 204, 21, .35);
+  color: #F5EBC4;
+}
