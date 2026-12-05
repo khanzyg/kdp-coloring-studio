@@ -977,7 +977,8 @@ class JobStore:
                 agent["status"] = "running"
 
     def finish_agent(self, job_id: str, key: str, status: str, output: str,
-                     error: str, seconds: float) -> None:
+                     error: str, seconds: float,
+                     model: Optional[Dict[str, Any]] = None) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
             if not job:
@@ -998,6 +999,9 @@ class JobStore:
             agent["status"] = status
             agent["seconds"] = round(float(seconds or 0.0), 1)
             agent["chars"] = len(text)
+            if model:
+                # {"requested": …, "applied": true/false, "fallback": "cli_default", "reason": …}
+                agent["model"] = model
             if text:
                 job["answers"][key] = text
             if status == "ok":
@@ -1259,7 +1263,8 @@ def run_agent(job_store: JobStore, job_id: str, key: str, spec: Dict[str, Any],
     error = result.get("error", "") or ""
     if status != "ok" and not error:
         error = f"status={raw_status}"
-    job_store.finish_agent(job_id, key, status, output, error, result.get("seconds", 0.0))
+    job_store.finish_agent(job_id, key, status, output, error, result.get("seconds", 0.0),
+                           model=result.get("model") if isinstance(result.get("model"), dict) else None)
 
 
 def finalize_minutes(server: "OfficeBridgeServer", job_id: str) -> None:
@@ -1339,6 +1344,14 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
             else:
                 server.add_timeline("agent", f"{label} {status} · {agent.get('error', '')[:100]}",
                                     agent=key)
+            model = agent.get("model") if isinstance(agent.get("model"), dict) else {}
+            if model.get("requested") and not model.get("applied"):
+                # 최상위 모델이 이 PC의 CLI 에서 거부되면 숨기지 않고 화면에 남긴다.
+                server.add_timeline(
+                    "system",
+                    f"{label}: 모델 {model.get('requested')} 거부({model.get('reason') or '?'}) "
+                    "→ CLI 기본값으로 실행",
+                    agent=key)
         if snap.get("status") == "canceled":
             # 중단된 회의는 회의록을 새로 쓰지 않는다 — 이미 끝난 답변은 스냅숏에 그대로 남아 있다.
             server.jobs.set_minutes(job_id, "canceled")
@@ -1579,6 +1592,10 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 "binary": info.get("binary") or spec["cmd"][0],
                 "version": info.get("version") or "",
                 "using_fallback": bool(info.get("using_fallback")),
+                # 간부 회의에 실제로 붙는 모델(2026-12-03 회장 결정)을 화면에 보여 준다.
+                "model": info.get("model") or "",
+                "model_env": info.get("model_env") or "",
+                "model_source": info.get("model_source") or "preset",
             }
 
         keys = [k for k in AGENT_ORDER if k in self.presets]

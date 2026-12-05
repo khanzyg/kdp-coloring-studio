@@ -100,6 +100,42 @@ CLI를 비대화형(headless) 모드로 **동시에** 호출하고, 네 답변�
   `auth.json` 이 없으면(Windows 자격 증명 관리자 등 다른 저장소를 쓰는 경우) 실패시키지 않고
   예전처럼 기본 `GROK_HOME` 으로 진행한다.
 
+간부 최상위 모델 고정 (2026-12-03 회장 결정 · 2026-12-05 보강)
+  회의는 각 AI 의 최상위 모델이 지휘자로 참여해야 한다. 예전에는 그록만
+  `--model grok-4.7 --reasoning-effort high` 가 박혀 있고 코덱스·클로드·제미나이는
+  CLI 기본값(계정 기본 모델)으로 떨어졌다. 지금은 네 CLI 모두 `--model` 로 못박는다.
+
+      codex  : codex exec --model gpt-6.2-astra -c model_reasoning_effort="high" … -
+      claude : claude -p --model claude-fable-5-2 --output-format text
+      gemini : agy --model gemini-4-neon --effort high --input-format stream-json …
+      grok   : grok --no-auto-update agent --always-approve --model grok-4.7
+               --reasoning-effort high stdio
+
+  · 플래그 근거(공식 문서)
+      codex  `-m, --model` (codex·codex exec 공통) · `codex debug models` 로 모델 목록
+             · gpt-6.2 계열은 Codex CLI 0.166.0+ 필요(PC 0.174.0)
+      claude `--model <alias|name>` · Fable 은 `claude-fable-5-2`(v2.1.321+, PC 2.1.332)
+      agy    `--model <slug>` · `agy models` · `--effort low|medium|high|xhigh|max`
+             (기본 ID 는 해당 모델의 기본 thinking level)
+      grok   `-m, --model` · `--reasoning-effort`(=--effort) · `grok models`
+
+  · 안전장치: PC의 CLI 버전이 위 모델이나 `--model` 플래그를 모르면 실행이 통째로
+    죽지 않게, **빠르게(120초 안) 거부된 실패**만 모델 문제로 보고 모델 인자를 뺀
+    같은 명령으로 한 번만 다시 실행한다. 결과에는
+        "model": {"requested": …, "applied": false, "fallback": "cli_default", "reason": …}
+    가 남고 회의록·/health·PC 화면에 사유가 보인다. 폴백을 끄려면
+    `COUNCIL_MODEL_FALLBACK=0`.
+  · 모델 변경: `COUNCIL_CODEX_MODEL`·`COUNCIL_CLAUDE_MODEL`·`COUNCIL_GEMINI_MODEL`·
+    `COUNCIL_GROK_MODEL` 환경변수 또는 저장소 루트 `council.config.json` 의 `cmd`.
+  · 확인 명령: `--list-models`(CLI 가 아는 모델 목록, 무과금) · `--check`(CLI·모델 표시)
+    · `--verify-models`(모델을 실제로 붙여 아주 짧은 호출 1회씩)
+
+오케스트레이션 원칙 (지휘자-직원 분리)
+  회의 프롬프트 머리말에 `[운영 원칙]` 블록을 넣는다(ORCHESTRATION_RULES).
+  간부(최상위 모델)는 판단·설계·역할 배정까지만 하고, 실제 파일 수정·반복 실행은
+  적정 하위 모델 직원(서브에이전트)에게 단일 책임으로 나눠 맡긴다. `--no-orchestration`
+  으로 끌 수 있다. AGENTS.md §8 과 같은 내용이다.
+
 작업 중단(cancel)
   run_one(cancel_event=…, on_spawn=…, on_exit=…) 으로 실행하면 자식 프로세스 핸들을
   밖으로 넘겨 준다. 브리지 서버(`pc_office_server.py`)는 이 핸들을 job_id 별로 보관하다가
@@ -141,18 +177,64 @@ KST = timezone(timedelta(hours=9))
 # version: 버전 확인용 인자. timeout: 초 단위.
 GROK_MODEL = "grok-4.7"
 GROK_EFFORT = "high"
+
+# --------------------------------------------------- 간부 최상위 모델 고정 (2026-12-03 결정)
+# 회의는 각 AI 의 최상위 모델이 지휘자로 참여한다. 네 CLI 모두 `--model` 로 못박고,
+# PC의 CLI 버전이 그 모델·플래그를 모르면 한 번만 기본값으로 물러난다(모듈 설명 참고).
+TOP_MODEL_IDS = {
+    "codex": "gpt-6.2-astra",        # Codex CLI 0.166.0+ · `codex debug models`
+    "claude": "claude-fable-5-2",    # Claude Code 2.1.321+ Fable 5.2 (PC 2.1.332)
+    "gemini": "gemini-4-neon",       # `agy models` 의 Neon (+ --effort high)
+    "grok": GROK_MODEL,              # Grok 4.7 (high) — PC 실측 그대로
+}
+MODEL_FLAG = "--model"
+MODEL_ENV = {
+    "codex": "COUNCIL_CODEX_MODEL",
+    "claude": "COUNCIL_CLAUDE_MODEL",
+    "gemini": "COUNCIL_GEMINI_MODEL",
+    "grok": "COUNCIL_GROK_MODEL",
+}
+# 모델 인자를 끼워 넣을 자리(그 토큰 바로 뒤). CLI 가 하위명령·위치인자 순서를 따지므로
+# `-`(codex 표준입력)·`stdio`(grok ACP) 같은 마지막 위치인자 앞에 둔다.
+MODEL_AFTER = {"codex": "exec", "claude": "-p", "gemini": "agy", "grok": "agent"}
+MODEL_FALLBACK_ENV = "COUNCIL_MODEL_FALLBACK"   # 0/off/false 면 자동 폴백을 끈다
+MODEL_REJECT_MAX_SECONDS = 120                 # 이 시간 안에 죽은 실패만 모델 문제로 본다
+# CLI 가 모델/플래그를 모를 때 내는 문구(소문자). codex 0.163 처럼 나중에 실패하는
+# 경우("is not supported when using Codex …")와 agy 의 "invalid model selection" 까지 포함.
+MODEL_REJECT_PATTERNS = (
+    "unexpected argument", "unknown option", "unknown flag", "unrecognized argument",
+    "invalid value", "invalid model", "unknown model", "unrecognized model",
+    "model not found", "no such model", "unsupported model", "model is not supported",
+    "not supported when using codex", "does not support this model",
+    "issue with the selected model", "invalid model selection",
+    "not recognized as a known model", "selected model is not available",
+)
+
 CLI_PRESETS: dict[str, dict] = {
     "codex": {
         "label": "코덱스",
         # `codex exec -` 는 프롬프트를 표준입력에서 읽는다(윈도우 cmd /c 잘림 회피).
-        "cmd": ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "-"],
+        # `-m/--model` 은 codex·codex exec 공통 플래그이고, `-c model_reasoning_effort=`
+        # 로 추론 강도를 high 로 올린다(Astra 기본 effort 는 low).
+        "cmd": ["codex", "exec", "--model", TOP_MODEL_IDS["codex"],
+                "-c", 'model_reasoning_effort="high"',
+                "--skip-git-repo-check", "--sandbox", "read-only", "-"],
+        "model_id": TOP_MODEL_IDS["codex"],
+        "model_env": MODEL_ENV["codex"],
+        "model_after": MODEL_AFTER["codex"],
         "prompt_stdin": True,
         "version": ["--version"],
         "timeout": 900,
     },
     "claude": {
         "label": "클로드",
-        "cmd": ["claude", "-p", "--output-format", "text"],
+        # `--model` 은 alias(sonnet·opus·fable) 또는 전체 ID 를 받는다. 계정 기본값이
+        # Opus 5.5 로 떨어지지 않게 Fable 5.2 전체 ID 로 못박는다(v2.1.321+ 필요).
+        "cmd": ["claude", "-p", "--model", TOP_MODEL_IDS["claude"],
+                "--output-format", "text"],
+        "model_id": TOP_MODEL_IDS["claude"],
+        "model_env": MODEL_ENV["claude"],
+        "model_after": MODEL_AFTER["claude"],
         "prompt_stdin": True,
         "version": ["--version"],
         "timeout": 900,
@@ -165,7 +247,11 @@ CLI_PRESETS: dict[str, dict] = {
         #    모드를 쓴다. 프롬프트는 명령줄이 아니라 stdin 의 JSON 한 줄로만 간다.
         #    stdin : 한 줄 JSON  {"event": "user", "message": {"content": 프롬프트}}
         #    stdout: NDJSON  init → step_update* → result.response 가 최종 답
-        "cmd": ["agy", "--input-format", "stream-json", "--output-format", "stream-json"],
+        "cmd": ["agy", "--model", TOP_MODEL_IDS["gemini"], "--effort", "high",
+                "--input-format", "stream-json", "--output-format", "stream-json"],
+        "model_id": TOP_MODEL_IDS["gemini"],
+        "model_env": MODEL_ENV["gemini"],
+        "model_after": MODEL_AFTER["gemini"],
         "input_format": "stream-json",
         "output_format": "stream-json",
         "version": ["--version"],
@@ -178,7 +264,11 @@ CLI_PRESETS: dict[str, dict] = {
             #  2) 프롬프트를 표준입력으로 보낸다(codex 와 같은 방식) — 명령줄에 프롬프트가
             #     없으니 cmd /c 재해석·길이 제한·잘림 자체가 일어나지 않고 줄바꿈도 전달된다.
             #  3) GEMINI_CLI_TRUST_WORKSPACE=true 를 실행 환경에 기본값으로 넣는다(인자와 무관).
-            "cmd": ["gemini", "--skip-trust", "--output-format", "text"],
+            "cmd": ["gemini", "--skip-trust", "--model", TOP_MODEL_IDS["gemini"],
+                    "--output-format", "text"],
+            "model_id": TOP_MODEL_IDS["gemini"],
+            "model_env": MODEL_ENV["gemini"],
+            "model_after": "--skip-trust",
             "prompt_stdin": True,
             "env": {"GEMINI_CLI_TRUST_WORKSPACE": "true"},
         },
@@ -200,6 +290,9 @@ CLI_PRESETS: dict[str, dict] = {
         #    PC 실측에서 cached_token 0원 구독으로 2.7초 만에 붙은 명령어 그대로.
         "cmd": ["grok", "--no-auto-update", "agent", "--always-approve",
                 "--model", GROK_MODEL, "--reasoning-effort", GROK_EFFORT, "stdio"],
+        "model_id": TOP_MODEL_IDS["grok"],
+        "model_env": MODEL_ENV["grok"],
+        "model_after": MODEL_AFTER["grok"],
         "protocol": "acp_stdio",
         # 격리 GROK_HOME: auth.json 만 복사한 임시 홈에서 돈다 — ~/.grok 의 MCP·플러그인·훅
         # 때문에 session/prompt 가 멈추던 문제(AuthRequired → Transport channel closed) 차단.
@@ -276,6 +369,126 @@ def effective_spec(spec: dict) -> tuple[dict, str]:
         merged["fallback_of"] = primary
         return merged, fallback["cmd"][0]
     return spec, primary
+
+
+def model_id(spec: dict) -> str:
+    """이 프리셋이 실제로 쓰는 모델 ID(환경변수 > 기본값). 없으면 ""."""
+    env_name = str(spec.get("model_env") or "")
+    if env_name:
+        override = (os.environ.get(env_name) or "").strip()
+        if override:
+            return override
+    return str(spec.get("model_id") or "").strip()
+
+
+def model_env_source(spec: dict) -> str:
+    env_name = str(spec.get("model_env") or "")
+    if env_name and (os.environ.get(env_name) or "").strip():
+        return f"env:{env_name}"
+    return "preset"
+
+
+def cmd_with_model(cmd: list[str], flag: str, model: str, after: str = "") -> list[str]:
+    """cmd 안의 `--model 값` 을 바꾼다. 없으면 `after` 토큰 바로 뒤에 끼워 넣는다.
+
+    모델을 비우면 모델 인자만 뺀다(폴백 실행). 순서: CLI 가 `exec`·`-p` 뒤 플래그를
+    받고 `-`·`stdio` 같은 위치인자를 마지막에 두기 때문.
+    """
+    parts = [str(item) for item in cmd]
+    if flag in parts:
+        index = parts.index(flag)
+        if model:
+            parts[index + 1] = model
+        else:
+            del parts[index:index + 2]
+        return parts
+    if not model:
+        return parts
+    anchor = after if after in parts else parts[0]
+    position = parts.index(anchor) + 1
+    parts[position:position] = [flag, model]
+    return parts
+
+
+def apply_model_settings(presets: dict[str, dict]) -> dict[str, dict]:
+    """환경변수 오버라이드를 각 프리셋 cmd 에 반영하고 실제 모델 ID 를 확정한다.
+
+    우선순위: `COUNCIL_*_MODEL` 환경변수 > council.config.json 의 `cmd` 안 `--model` 값
+    > 프리셋 기본값. 사용자가 cmd 로 직접 넣은 모델은 건드리지 않는다.
+    """
+    for spec in presets.values():
+        flag = str(spec.get("model_flag") or MODEL_FLAG)
+        cmd = [str(item) for item in (spec.get("cmd") or [])]
+        override = model_id(spec) if model_env_source(spec).startswith("env:") else ""
+        explicit = cmd[cmd.index(flag) + 1] if flag in cmd and len(cmd) > cmd.index(flag) + 1 else ""
+        if override:
+            model = override
+        elif explicit and explicit != str(spec.get("model_id") or ""):
+            model = explicit          # 사람이 직접 넣은 모델은 그대로 둔다
+        else:
+            model = str(spec.get("model_id") or "")
+        spec["model_id"] = model
+        spec["cmd"] = cmd_with_model(cmd, flag, model, str(spec.get("model_after") or ""))
+        fallback = spec.get("fallback")
+        if isinstance(fallback, dict) and fallback.get("cmd"):
+            apply_model_settings({key: fallback for key in ("fallback",)})
+    return presets
+
+
+def spec_without_model(spec: dict) -> dict:
+    """모델 인자만 뺀 같은 프리셋(CLI 가 모델을 거부했을 때의 폴백 실행용)."""
+    stripped = dict(spec)
+    flag = str(spec.get("model_flag") or MODEL_FLAG)
+    stripped["cmd"] = cmd_without_model(spec.get("cmd") or [], flag)
+    stripped["model_id"] = ""
+    fallback = spec.get("fallback")
+    if isinstance(fallback, dict) and fallback.get("cmd"):
+        fb = dict(fallback)
+        fb["cmd"] = cmd_without_model(fallback["cmd"], str(fallback.get("model_flag") or flag))
+        fb["model_id"] = ""
+        stripped["fallback"] = fb
+    return stripped
+
+
+def cmd_without_model(cmd: list[str], flag: str = MODEL_FLAG) -> list[str]:
+    """`--model 값` 과 같이 넣은 추론 강도(`-c model_reasoning_effort=…`)를 뺀다."""
+    out: list[str] = []
+    skip_next = False
+    for token in cmd:
+        token = str(token)
+        if skip_next:
+            skip_next = False
+            continue
+        if token == flag:
+            skip_next = True
+            continue
+        if token.startswith("model_reasoning_effort="):
+            if out and out[-1] in ("-c", "--config"):
+                out.pop()
+            continue
+        out.append(token)
+    return out
+
+
+def model_fallback_enabled(flag: str | None = None) -> bool:
+    raw = (flag if flag is not None else os.environ.get(MODEL_FALLBACK_ENV, "")) or ""
+    return str(raw).strip().lower() not in ("0", "off", "false", "no")
+
+
+def model_rejection(res: dict) -> tuple[bool, str]:
+    """결과가 '이 PC의 CLI 가 모델·플래그를 모름'인지 판단한다 → (맞나, 단서)."""
+    if res.get("status") == "ok":
+        return False, ""
+    if res.get("status") == "canceled" or res.get("canceled"):
+        return False, ""
+    seconds = float(res.get("seconds") or 0.0)
+    if seconds > MODEL_REJECT_MAX_SECONDS:
+        return False, ""
+    text = f"{res.get('error') or ''}\n{res.get('output') or ''}".lower()
+    for pattern in MODEL_REJECT_PATTERNS:
+        if pattern in text:
+            return True, pattern
+    return False, ""
 
 
 def stream_json_line(prompt: str) -> str:
@@ -777,10 +990,12 @@ class _AcpProcess:
 
 def acp_stdio_converse(argv: list[str], prompt: str, work_dir: Path | str, timeout: int,
                        env: dict | None, cancel_event=None,
-                       on_spawn=None, on_exit=None) -> tuple[str, str]:
+                       on_spawn=None, on_exit=None,
+                       expect_model: str = GROK_MODEL) -> tuple[str, str]:
     """그록 ACP 4단계를 돌려 (답변 텍스트, stderr 마지막 줄) 을 돌려준다.
 
     단계마다 마감 시각을 두고, 멈추면 AcpError(step=…) 로 알린다.
+    expect_model 이 비어 있으면(모델 폴백 실행) 세션 모델 확인을 건너뛴다.
     """
     start = time.monotonic()
     hard_deadline = start + max(1, int(timeout))
@@ -820,9 +1035,11 @@ def acp_stdio_converse(argv: list[str], prompt: str, work_dir: Path | str, timeo
         options = {item.get("id"): item.get("currentValue")
                    for item in (session.get("configOptions") or []) if isinstance(item, dict)}
         reported_model = (session.get("models") or {}).get("currentModelId")
-        if (options.get("model") != GROK_MODEL or options.get("reasoning_effort") != GROK_EFFORT
-                or (reported_model and reported_model != GROK_MODEL)):
-            raise AcpError("session/new", f"세션에서 {GROK_MODEL} / {GROK_EFFORT} 설정을 확인하지 못했습니다.")
+        if expect_model and (options.get("model") != expect_model
+                             or options.get("reasoning_effort") != GROK_EFFORT
+                             or (reported_model and reported_model != expect_model)):
+            raise AcpError("session/new",
+                           f"세션에서 {expect_model} / {GROK_EFFORT} 설정을 확인하지 못했습니다.")
 
         def on_update(msg: dict) -> None:
             params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
@@ -879,26 +1096,27 @@ DEFAULT_RULES = """\
 - '위험·빠진 것'을 최소 3개, '다음 1~3개 행동'을 마지막에 쓴다.
 - 표·목록을 섞어도 좋지만, 서론·인사말은 쓰지 않는다."""
 
-PROMPT_HEADER = """\
-{role}
-{rules}
+# 2026-12-03 회장 결정 — 간부(최상위 모델)는 판단·설계·배정만, 실제 작업은 직원(서브에이전트)이.
+# 회의·지시 프롬프트 머리말에 이 블록을 넣어 네 AI 가 같은 원칙으로 답하게 한다.
+# (AGENTS.md §8 과 같은 내용. `--no-orchestration` 으로 뺄 수 있다.)
+ORCHESTRATION_RULES = """\
+[운영 원칙 — 지휘자(간부)와 직원(서브에이전트) 분리]
+- 이 자리의 참석자는 각 AI의 최상위 모델 간부입니다. 간부는 판단·설계·역할 배정까지만 맡습니다.
+- 실제 파일 수정·반복 실행·검증은 그 작업에 맞는 하위 모델 직원(서브에이전트)에게 단일 책임으로
+  나눠 맡기고, 누가 무엇을 맡았는지 한 줄로 밝힙니다.
+- 모델 등급을 임의로 낮추지 않습니다. 낮춰야 하면 이유와 영향을 먼저 적고, 최종 판단은 최상위
+  모델이 합니다."""
 
-[프로젝트]
-{project}
 
-[안건]
-{topic}
-"""
-
-
-def build_header(topic: str, role: str = "", project: str = "", rules: str = "") -> str:
-    """프로젝트 역할·이름을 넣은 범용 회의 머리말."""
-    return PROMPT_HEADER.format(
-        role=(role or DEFAULT_ROLE).strip(),
-        rules=(rules or DEFAULT_RULES).strip(),
-        project=(project or "(지정 없음)").strip(),
-        topic=(topic or "").strip(),
-    )
+def build_header(topic: str, role: str = "", project: str = "", rules: str = "",
+                 orchestration: bool = True) -> str:
+    """프로젝트 역할·이름·운영 원칙을 넣은 범용 회의 머리말."""
+    blocks = [(role or DEFAULT_ROLE).strip(), (rules or DEFAULT_RULES).strip()]
+    if orchestration:
+        blocks.append(ORCHESTRATION_RULES.strip())
+    blocks.append("[프로젝트]\n" + ((project or "(지정 없음)").strip()))
+    blocks.append("[안건]\n" + (topic or "").strip())
+    return "\n\n".join(blocks)
 
 # ---------------------------------------------------------------- 공용 유틸
 
@@ -942,7 +1160,7 @@ def load_config(args) -> dict[str, dict]:
             presets[key].update(over)
         print(f"[config] {path} 값을 적용했습니다.")
         break
-    return presets
+    return apply_model_settings(presets)
 
 
 def resolve_argv(spec: dict, prompt: str, prompt_file: str,
@@ -1079,6 +1297,10 @@ def probe_cli(spec: dict) -> dict:
         "binary": binary,
         "version": _version_text(eff, exe) if exe else "",
         "using_fallback": bool(eff.get("fallback_of")),
+        # /health·--check 가 "실제로 어느 모델로 도는지" 보여 줄 수 있게 같이 넘긴다.
+        "model": str(eff.get("model_id") or ""),
+        "model_env": str(eff.get("model_env") or ""),
+        "model_source": model_env_source(eff),
     }
 
 
@@ -1088,10 +1310,10 @@ def version_of(spec: dict) -> tuple[str, str]:
     return info["path"], info["version"]
 
 
-def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
-            cwd: Path | str | None = None, *, cancel_event=None,
-            on_spawn=None, on_exit=None) -> dict:
-    """CLI 한 개를 돌린다.
+def _run_once(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
+             cwd: Path | str | None = None, *, cancel_event=None,
+             on_spawn=None, on_exit=None) -> dict:
+    """CLI 한 개를 한 번 돌린다(모델 폴백 없이). 실제 작업은 `run_one` 이 감싼다.
 
     cancel_event 가 set 되면(사용자 '작업 중단') 실행 중인 자식 프로세스를 죽이고
     status="canceled" 로 돌아간다. on_spawn/on_exit 는 자식 Popen 핸들을 브리지 서버의
@@ -1130,12 +1352,14 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
                     res["grok_home"] = {k: home[k] for k in ("isolated", "reason")}
                     text, tail = acp_stdio_converse(argv, prompt, work_dir, timeout, env,
                                                     cancel_event=cancel_event,
-                                                    on_spawn=on_spawn, on_exit=on_exit)
+                                                    on_spawn=on_spawn, on_exit=on_exit,
+                                                    expect_model=str(eff.get("model_id") or ""))
             else:
                 text, tail = acp_stdio_converse(argv, prompt, work_dir, timeout,
                                                 grok_subscription_env(preset_env(eff)),
                                                 cancel_event=cancel_event,
-                                                on_spawn=on_spawn, on_exit=on_exit)
+                                                on_spawn=on_spawn, on_exit=on_exit,
+                                                expect_model=str(eff.get("model_id") or ""))
             res["output"] = text
             if not text:
                 res["status"] = "empty"
@@ -1195,12 +1419,57 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
     return res
 
 
+def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
+            cwd: Path | str | None = None, *, cancel_event=None,
+            on_spawn=None, on_exit=None, model_fallback: bool | None = None) -> dict:
+    """CLI 한 개를 돌린다 — 최상위 모델을 박고, 거부되면 한 번만 기본값으로 물러난다.
+
+    cancel_event 가 set 되면(사용자 '작업 중단') 실행 중인 자식 프로세스를 죽이고
+    status="canceled" 로 돌아간다. on_spawn/on_exit 는 자식 Popen 핸들을 브리지 서버의
+    job_id 별 목록에 넣고 빼는 용도다.
+
+    결과의 `model` 칸에 실제로 무엇이 붙었는지 남긴다:
+      {"requested": "gpt-6.2-astra", "applied": True, "source": "preset"}
+      {"requested": "claude-fable-5-2", "applied": False, "fallback": "cli_default",
+       "reason": "unexpected argument"}
+    """
+    model = str(spec.get("model_id") or "")
+    res = _run_once(key, spec, prompt, prompt_file, timeout, cwd,
+                    cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit)
+    res["model"] = {"requested": model, "applied": bool(model),
+                    "source": model_env_source(spec)}
+    if not model:
+        return res
+    enabled = model_fallback_enabled() if model_fallback is None else bool(model_fallback)
+    if not enabled:
+        return res
+    rejected, reason = model_rejection(res)
+    if not rejected:
+        return res
+
+    # 이 PC 의 CLI 버전이 모델·플래그를 모른다 → 모델 인자만 빼고 한 번만 다시 돌린다.
+    retry = _run_once(key, spec_without_model(spec), prompt, prompt_file, timeout, cwd,
+                      cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit)
+    retry["model"] = {"requested": model, "applied": False, "fallback": "cli_default",
+                      "reason": reason, "first_error": str(res.get("error") or "")[:300]}
+    retry["seconds"] = round(float(res.get("seconds") or 0.0)
+                             + float(retry.get("seconds") or 0.0), 1)
+    if retry.get("status") == "ok":
+        retry["model_note"] = (f"모델 {model} 이(가) 이 PC의 CLI에서 거부되어({reason}) "
+                               "CLI 기본 모델로 실행했습니다. `--list-models` 로 사용 가능한 "
+                               "모델을 확인하세요")
+        retry["error"] = ""
+    return retry
+
+
 # ---------------------------------------------------------------- 회의록
 
 
 def build_prompt(topic: str, files: list[Path], extra_context: list[str],
-                 role: str = "", project: str = "", rules: str = "") -> str:
-    chunks = [build_header(topic, role=role, project=project, rules=rules)]
+                 role: str = "", project: str = "", rules: str = "",
+                 orchestration: bool = True) -> str:
+    chunks = [build_header(topic, role=role, project=project, rules=rules,
+                           orchestration=orchestration)]
     if extra_context:
         chunks.append("\n[참고 자료]")
         for name in extra_context:
@@ -1253,14 +1522,26 @@ def write_minutes(topic: str, results: list[dict], out_dir: Path, slug: str,
         f"- 성공 {len(ok)} / 요청 {len(results)}",
         f"- 실행: `scripts/local_council.py` ({model_note})",
         "",
-        "| CLI | 상태 | 소요 | 글자 수 | 비고 |",
-        "| --- | --- | ---: | ---: | --- |",
+        "| CLI | 모델 | 상태 | 소요 | 글자 수 | 비고 |",
+        "| --- | --- | --- | ---: | ---: | --- |",
     ]
+    fallbacks = []
     for r in results:
         note = "" if r["status"] == "ok" else r["error"].replace("\n", " ")[:120]
-        lines.append(f"| {r['label']} (`{r['key']}`) | {r['status'].upper()} | {r['seconds']}s | "
+        model = r.get("model") or {}
+        requested = model.get("requested") or ""
+        if not requested:
+            model_cell = "(CLI 기본값)"
+        elif model.get("applied"):
+            model_cell = f"`{requested}`"
+        else:
+            model_cell = f"`{requested}` → 기본값"
+            fallbacks.append(f"{r['label']}: {requested} → CLI 기본값({model.get('reason') or '?'})")
+        lines.append(f"| {r['label']} (`{r['key']}`) | {model_cell} | {r['status'].upper()} | {r['seconds']}s | "
                      f"{len(r['output'])} | {note} |")
     lines.append("")
+    if fallbacks:
+        lines += ["> 모델 폴백: " + " · ".join(fallbacks), ""]
     for i, r in enumerate(results, 1):
         lines += [f"## {i}. {r['label']} — {r['status']}", ""]
         if r["output"]:
@@ -1341,6 +1622,10 @@ def do_check(presets: dict[str, dict], strict: bool) -> int:
               f"{_pad(info['path'] or '-', 44)}{info['version'] or '-'}")
         if info["using_fallback"]:
             print(f"{_pad('', 18)}└ '{spec['cmd'][0]}' 가 없어 '{info['binary']}' 로 대체합니다.")
+        model_note = info.get("model") or "(CLI 기본값)"
+        if str(info.get("model_source") or "").startswith("env:"):
+            model_note += f" · {info['model_source']}"
+        print(f"{_pad('', 18)}└ 모델: {model_note}  (`--list-models` 로 목록, `--verify-models` 로 확인)")
     print()
     if missing:
         print(f"[!] 없는 CLI: {', '.join(missing)} — 설치/로그인 후 다시 --check")
@@ -1350,6 +1635,86 @@ def do_check(presets: dict[str, dict], strict: bool) -> int:
     return 0
 
 
+# 모델 목록을 무과금으로 보여 주는 CLI별 명령(공식 문서 기준). codex 는 모델을 호출하지 않는다.
+MODEL_LIST_COMMANDS = {
+    "codex": ["debug", "models"],     # JSON 카탈로그(현재 로그인 기준, 무료)
+    "gemini": ["models"],              # agy models — slug · 표시명
+    "grok": ["models"],                # grok models — 계정이 쓸 수 있는 ID
+}
+CLAUDE_MODEL_HINT = (
+    "claude: 모델 목록 명령이 없습니다(``claude --help`` 에도 안 나옴). 공식 지원 ID — "
+    "claude-fable-5-2(최상위) · claude-opus-5-5 · claude-sonnet-5-5 · claude-haiku-5-5, "
+    "별칭 fable · opus · sonnet · haiku. 현재 세션 모델은 대화 중 `/status` 로 확인합니다.")
+
+
+def list_models(presets: dict[str, dict], timeout: int = 60) -> int:
+    """각 CLI 가 아는 모델 목록을 출력하고, 고정 모델이 있는지 대조한다(무과금)."""
+    failed = 0
+    for key in ORDER:
+        spec = presets[key]
+        eff, binary = effective_spec(spec)
+        if key == "claude":
+            print(f"\n[claude] {CLAUDE_MODEL_HINT}")
+            print(f"  → 고정 모델: {eff.get('model_id') or '(CLI 기본값)'}")
+            continue
+        if key not in MODEL_LIST_COMMANDS:
+            print(f"\n[{key}] 모델 목록 명령을 모릅니다 — 건너뜁니다.")
+            continue
+        if key == "gemini" and binary != "agy":
+            print("\n[gemini] agy 가 없어 목록을 조회하지 않습니다(gemini CLI 에는 `models` 가 없습니다).")
+            continue
+        exe = shutil.which(binary)
+        if not exe:
+            print(f"\n[{key}] '{binary}' 가 없어 건너뜁니다.")
+            continue
+        argv = [exe] + MODEL_LIST_COMMANDS[key]
+        if os.name == "nt" and exe.lower().endswith((".cmd", ".bat")):
+            argv = ["cmd", "/c"] + argv
+        print(f"\n[{key}] {' '.join([binary] + MODEL_LIST_COMMANDS[key])}")
+        try:
+            out = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
+                                 errors="replace", timeout=timeout,
+                                 stdin=subprocess.DEVNULL, cwd=str(REPO_ROOT))
+        except Exception as exc:  # noqa: BLE001 - 목록은 참고용, 실패해도 계속
+            print(f"  실패: {type(exc).__name__}: {exc}")
+            failed += 1
+            continue
+        body = ((out.stdout or "") + (out.stderr or "")).strip()
+        print("\n".join("  " + line for line in body.splitlines()[:40]) or "  (출력 없음)")
+        current = str(eff.get("model_id") or "")
+        if not current:
+            continue
+        if current in body:
+            print(f"  → 고정 모델 {current} 확인됨")
+        else:
+            print(f"  → 고정 모델 {current} 이 목록에 안 보입니다. "
+                  f"`COUNCIL_{key.upper()}_MODEL` 또는 council.config.json 의 cmd 로 바꾸세요.")
+    return 1 if failed else 0
+
+
+def verify_models(presets: dict[str, dict], timeout: int = 180,
+                  only: list[str] | None = None) -> int:
+    """각 CLI 에 고정 모델을 실제로 붙여 아주 짧은 호출 1회씩 돌려 본다.
+
+    폴백을 끈 상태(model_fallback=False)로 돌리므로 "이 모델이 이 PC에서 실제로 붙는가"를
+    정직하게 본다. 실패하면 --list-models 로 바꿀 모델 ID 를 찾는다.
+    """
+    keys = [key for key in ORDER if not only or key in only]
+    good = 0
+    prompt = "딱 한 글자 OK 만 답하세요."
+    for key in keys:
+        spec = presets[key]
+        res = run_one(key, spec, prompt, "", timeout, cwd=REPO_ROOT, model_fallback=False)
+        model = (res.get("model") or {}).get("requested") or "(CLI 기본값)"
+        flag = "OK" if res.get("status") == "ok" else str(res.get("status")).upper()
+        if res.get("status") == "ok":
+            good += 1
+        detail = "" if res.get("status") == "ok" else " · " + str(res.get("error") or "")[:200]
+        print(f"  {key:<7}{flag:<9}{res.get('seconds', 0):>6.1f}s  모델 {model}{detail}")
+    print(f"\n[모델 확인] {good}/{len(keys)} 성공")
+    return 0 if good == len(keys) else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description="PC 로컬 4대장 CLI(코덱스·클로드·제미나이·그록)로 무과금 회의록을 만든다.",
@@ -1357,8 +1722,14 @@ def main(argv: list[str] | None = None) -> int:
         epilog="예) python scripts/local_council.py --check\n"
                "    python scripts/local_council.py --topic \"Lv.1 001~003 프롬프트 검수\" --context AGENTS.md",
     )
-    ap.add_argument("--check", action="store_true", help="네 CLI 설치·버전만 점검하고 끝낸다")
+    ap.add_argument("--check", action="store_true", help="네 CLI 설치·버전·고정 모델만 점검하고 끝낸다")
     ap.add_argument("--strict", action="store_true", help="--check 에서 하나라도 없으면 종료코드 1")
+    ap.add_argument("--list-models", action="store_true",
+                    help="각 CLI 가 아는 모델 목록을 보여 주고 고정 모델과 대조한다(무과금)")
+    ap.add_argument("--verify-models", action="store_true",
+                    help="고정 모델을 실제로 붙여 아주 짧은 호출 1회씩 돌려 본다(폴백 없이)")
+    ap.add_argument("--no-orchestration", action="store_true",
+                    help="프롬프트 머리말에서 [운영 원칙](지휘자-직원 분리) 블록을 뺀다")
     ap.add_argument("--topic", help="회의 안건(한 줄)")
     ap.add_argument("--file", action="append", default=[], help="안건에 첨부할 파일 경로(여러 번 사용 가능)")
     ap.add_argument("--context", action="append", default=[], help="참고 자료로 넣을 파일(예: AGENTS.md)")
@@ -1384,6 +1755,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         return do_check(presets, args.strict)
 
+    if args.list_models:
+        return list_models(presets)
+
+    if args.verify_models:
+        keys = None
+        if args.only:
+            keys = [k.strip() for k in args.only.split(",") if k.strip()]
+        return verify_models(presets, timeout=args.timeout or 180, only=keys)
+
     if not args.topic:
         ap.error("--topic 이 필요합니다. (설치 점검만 하려면 --check)")
 
@@ -1401,7 +1781,8 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"파일이 없습니다: {f}")
         files.append(p)
 
-    prompt = build_prompt(args.topic, files, args.context)
+    prompt = build_prompt(args.topic, files, args.context,
+                          orchestration=not args.no_orchestration)
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as fh:
         fh.write(prompt)
         prompt_file = fh.name
@@ -1416,6 +1797,10 @@ def main(argv: list[str] | None = None) -> int:
             exe = shutil.which(binary) or "(없음)"
             print(f"  {key:<7} {binary:<7} → {exe}")
             print(f"          {' '.join(eff['cmd'])[:160]}")
+            model_note = eff.get("model_id") or "(CLI 기본값)"
+            if eff.get("model_env"):
+                model_note += f" · 변경: {eff['model_env']} 또는 council.config.json"
+            print(f"          모델: {model_note}")
             if eff.get("fallback_of"):
                 print(f"          '{eff['fallback_of']}' 가 없어 {binary} 로 폴백합니다.")
             if eff.get("input_format") == STREAM_JSON:

@@ -241,6 +241,13 @@ def draft_with_codex(prompt: str, timeout: int = DEFAULT_TIMEOUT) -> Dict[str, A
             sys.path.insert(0, scripts_dir)
         import local_council  # type: ignore
     spec = dict(local_council.CLI_PRESETS["codex"])
+    # 간부 회의는 최상위(gpt-6.2-astra)지만, 대리 초안은 '직원' 작업이라 40초 안에 답하는
+    # 실무 모델(gpt-6.2-sol)로 내려서 돌린다 — 최상위 모델 쿼터를 대리 초안에 태우지 않는다.
+    # (원하는 모델이 따로 있으면 COUNCIL_PROXY_MODEL 로 바꾼다.)
+    proxy_model = (os.environ.get("COUNCIL_PROXY_MODEL") or "gpt-6.2-sol").strip()
+    spec["cmd"] = local_council.cmd_with_model(spec["cmd"], local_council.MODEL_FLAG, proxy_model,
+                                               "exec")
+    spec["model_id"] = proxy_model
     res = local_council.run_one("codex", spec, prompt, "", max(10, int(timeout)),
                                 cwd=REPO_ROOT)
     if res.get("status") == "ok":

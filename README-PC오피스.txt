@@ -135,6 +135,17 @@ Q. 그록이 응답이 없다 → 인증 단계에서 멈추면 PC 터미널에�
    회의는 cached_token으로 접속해 Grok 4.7과 high를 확인한 뒤 안건을 보냅니다. 기본 설정에서는
    임시 사용자 프로필로 실행합니다. session/prompt 시간 초과에는 완료 전 받은 본문 글자 수도 표시됩니다.
    이미 열려 있는 사무실에는 서버를 다시 시작할 때 새 코드가 적용됩니다.
+Q. 회의가 낮은 모델(Opus 5.5 등)로 돈다 / 모델을 바꾸고 싶다
+   → 간부 회의는 2026-12-05부터 네 CLI 모두 최상위 모델로 고정됩니다
+     (코덱스 gpt-6.2-astra · 클로드 claude-fable-5-2 · 제미나이 gemini-4-neon · 그록 grok-4.7 high).
+     PC에서 확인:
+       python scripts\local_council.py --check          (설치·버전·고정 모델)
+       python scripts\local_council.py --list-models    (그 PC가 아는 모델 목록, 무과금)
+       python scripts\local_council.py --verify-models  (그 모델로 짧게 1회 호출)
+     바꾸려면  set COUNCIL_CLAUDE_MODEL=claude-opus-5-5  처럼 환경변수를 주거나
+     저장소 루트 council.config.json 의 cmd 에 --model 을 직접 씁니다.
+     PC CLI가 그 모델·플래그를 모르면 서버는 죽지 않고 한 번만 CLI 기본 모델로 물러나며,
+     회의록과 PC 화면에 "모델 폴백" 사유가 남습니다.
 
 
 [ 폴더 구성 ]
