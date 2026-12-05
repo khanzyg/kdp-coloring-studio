@@ -51,10 +51,10 @@ class PasteGeometry(unittest.TestCase):
                 self.assertAlmostEqual(art.width, round((bc.BLEED_IN + book.trim_w) * 300), delta=2)
 
     def test_visible_height_ratio(self):
-        """Lv.1 63.5% · Lv.2·3 72.5% — build_cover.metrics() 와 같은 값."""
+        """Lv.1 63.3% · Lv.2·3 71.6% — build_cover.metrics() 와 같은 값(간판 2.70in 통일)."""
         with tempfile.TemporaryDirectory() as tmp:
             p = _art(Path(tmp) / "a.png", [])
-            for level, want in ((1, 63.5), (2, 72.5), (3, 72.5)):
+            for level, want in ((1, 63.3), (2, 71.6), (3, 71.6)):
                 book = bc.BOOKS[level]
                 _, vis, _ = ica.paste_art(p, book)
                 got = vis.height / (book.trim_h * 300) * 100
