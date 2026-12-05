@@ -3312,9 +3312,12 @@
   #app[data-office-theme="grok"] .gx-head b{font-size:15px;font-weight:800;letter-spacing:-.01em}
   #app[data-office-theme="grok"] .gx-head em{font-style:normal;font-size:9.5px;font-weight:800;letter-spacing:1px;color:#A7B3A2}
   #app[data-office-theme="grok"] .gx-st{margin-left:auto;font-size:10.5px;font-weight:800;color:var(--gx-idle)}
-  #app[data-office-theme="grok"] .gx-task{margin-top:10px;font-size:11.6px;line-height:1.55;color:#3B4A3D;flex:0 1 auto;
+  #app[data-office-theme="grok"] .gx-card::after{content:"";position:absolute;left:14px;right:14px;top:92px;bottom:46px;
+    background-image:repeating-linear-gradient(180deg,transparent 0 17px,rgba(47,111,94,.09) 17px 18px);
+    opacity:.55;pointer-events:none;z-index:0}
+  #app[data-office-theme="grok"] .gx-task{position:relative;z-index:1;margin-top:10px;font-size:11.6px;line-height:1.55;color:#3B4A3D;flex:0 1 auto;
     overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
-  #app[data-office-theme="grok"] .gx-foot{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:10px;font-size:10.5px;color:#7E8C79}
+  #app[data-office-theme="grok"] .gx-foot{position:relative;z-index:1;display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:10px;font-size:10.5px;color:#7E8C79}
   #app[data-office-theme="grok"] .gx-foot span:last-child{margin-left:auto;color:var(--gx-green);font-weight:700}
   #app[data-office-theme="grok"] .gx-ink{position:relative;display:block;margin-top:8px;height:3px;border-radius:999px;
     background:#E6E0D2;overflow:hidden}
