@@ -13,7 +13,7 @@
 - 가장 큰 성분의 짧은 변(in)                ≥ 1.0in (120px에서 14px)
 - 120px에서 살아남는 코어(in)               ≥ 0.6in (보조)
 - 채도 평균(HSV S)                          0.23~0.38
-- 하단 0.9in 권별 금지색 비율               ≤ 2%
+- 하단 0.9in 권별 금지색 비율               ≤ 2%  (Lv.1은 채도 0.45 초과만 센다)
 - 간판이 덮는 위 구간의 어두운 픽셀(L*<35)  ≤ 5%
 
 쓰는 법
@@ -42,6 +42,7 @@ MIN_COMPONENT_IN2 = 0.4  # 이보다 작은 흰 얼룩은 성분으로 세지 �
 BIG_COMPONENT_PCT = 5.0  # '의미 있는 미채색 덩어리' 하한(가시 면적 대비)
 PAPER_L = 224            # L* 88 (0~255) — 종이 흰 면 하한
 PAPER_S = 0.12           # 채도 상한 — 크림 #F7F0E4 는 L 241·S 0.07 로 들어온다
+BRIDGE_PX = 2            # 연결 성분을 셀 때 잇는 선 폭의 절반(600px 폭에서 약 2.1pt 선까지)
 
 # 권별 하단 0.9in 금지 색상 범위(도)
 FORBIDDEN_HUE = {1: (5, 25), 2: (195, 225), 3: (90, 140)}
@@ -58,18 +59,57 @@ def paste_art(art_path: Path, book: bc.Book, dpi: int = 300) -> tuple[Image.Imag
 
 
 def _lab_hsv(img: Image.Image):
-    """(L 0~255, HSV S 0~255, HSV H 0~255) 세 배열 — Pillow 버전에 상관없이 split+tobytes 로 읽는다."""
+    """(L 0~255, HSV S 0~255, HSV H 0~255) 세 배열 — Pillow 버전에 상관없이 split+tobytes 로 읽는다.
+
+    H는 HSV 채널 중 0번이다. 1번은 S, 2번은 V라서 2번을 색상으로 읽으면 게이트가
+    "명도가 195~225° 구간"을 금지색으로 보게 된다(2026-12-05 수정).
+    """
     lab_l = img.convert("LAB").split()[0].tobytes()
     hsv = img.convert("HSV").split()
-    return list(lab_l), list(hsv[1].tobytes()), list(hsv[2].tobytes())
+    return list(lab_l), list(hsv[1].tobytes()), list(hsv[0].tobytes())
+
+
+# 권별 금지색 채도 하한 — Lv.1은 "채도 0.45 초과 테라코타"만 금지한다(결정서 §4).
+# Lv.2·3은 청회색·진한 엽록을 막는 것이므로 0.25에서 센다.
+FORBIDDEN_SAT = {1: 0.45, 2: 0.25, 3: 0.25}
+
+
+def _dilate(mask: list[bool], w: int, h: int, radius: int) -> list[bool]:
+    """종이 마스크를 radius 만큼 부풀린다(사각 커널, 순수 파이썬)."""
+    if radius <= 0:
+        return mask
+    horiz = [False] * (w * h)
+    for y in range(h):
+        base = y * w
+        for x in range(w):
+            if mask[base + x]:
+                lo, hi = max(0, x - radius), min(w - 1, x + radius)
+                for k in range(lo, hi + 1):
+                    horiz[base + k] = True
+    out = [False] * (w * h)
+    for y in range(h):
+        base = y * w
+        for x in range(w):
+            if horiz[base + x]:
+                lo, hi = max(0, y - radius), min(h - 1, y + radius)
+                for k in range(lo, hi + 1):
+                    out[k * w + x] = True
+    return out
 
 
 def _components(mask: list[bool], w: int, h: int, min_px: int) -> list[dict]:
-    """8-이웃 연결 성분(순수 파이썬). min_px 이상만 돌려준다."""
+    """8-이웃 연결 성분(순수 파이썬). min_px 이상만 돌려준다.
+
+    마스크를 BRIDGE_PX 만큼 닫아(부풀려) 센다. 미채색 섬 **안쪽의 먹선**은 디자인상
+    같은 선 굵기로 계속되므로(1.2~3.5pt), 그대로 세면 섬 하나가 칸 수만큼 쪼개져
+    "한 덩어리" 게이트가 표현 불가능해진다. 부풀리기는 4~5px 폭 선까지 잇고,
+    실제로 떨어진 흰 오브제(간격 0.5in 이상)은 그대로 별개로 남긴다.
+    """
+    bridged = _dilate(mask, w, h, BRIDGE_PX)
     seen = bytearray(w * h)
     out: list[dict] = []
     for start in range(w * h):
-        if seen[start] or not mask[start]:
+        if seen[start] or not bridged[start]:
             continue
         seen[start] = 1
         stack = [start]
@@ -78,7 +118,8 @@ def _components(mask: list[bool], w: int, h: int, min_px: int) -> list[dict]:
         y0 = y1 = start // w
         while stack:
             i = stack.pop()
-            n += 1
+            if mask[i]:
+                n += 1
             x, y = i % w, i // w
             if x < x0:
                 x0 = x
@@ -98,7 +139,7 @@ def _components(mask: list[bool], w: int, h: int, min_px: int) -> list[dict]:
                     if nx < 0 or nx >= w:
                         continue
                     j = base + nx
-                    if not seen[j] and mask[j]:
+                    if not seen[j] and bridged[j]:
                         seen[j] = 1
                         stack.append(j)
         if n >= min_px:
@@ -130,13 +171,14 @@ def measure(visible: Image.Image, covered: Image.Image, book: bc.Book) -> dict:
 
     y_cut = max(1, int(round(0.9 * px_in)))
     lo, hi = FORBIDDEN_HUE[book.level]
+    s_min = FORBIDDEN_SAT[book.level]
     forb = forb_tot = 0
     for y in range(max(0, h - y_cut), h):
         base = y * w
         for x in range(w):
             i = base + x
             forb_tot += 1
-            if s[i] >= 0.25 and lo <= hue[i] <= hi:
+            if s[i] >= s_min and lo <= hue[i] <= hi:
                 forb += 1
     forb_pct = forb / max(1, forb_tot) * 100
 

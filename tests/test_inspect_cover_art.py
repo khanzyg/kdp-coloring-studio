@@ -83,6 +83,23 @@ class Measure(unittest.TestCase):
         self.assertFalse(res["gates"]["one_component"])
         self.assertFalse(res["pass"])
 
+    def test_fine_lines_inside_one_island_stay_one_component(self):
+        """미채색 섬 안쪽에 같은 굵기의 먹선(칸)이 있어도 한 덩어리다 (Lv.3 1.2pt·24~32구역)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            book = bc.BOOKS[3]
+            p = _art(Path(tmp) / "cells.png", [(400, 600, 800, 1200)])
+            im = Image.open(p)
+            d = ImageDraw.Draw(im)
+            for x in range(450, 800, 50):                      # 세로 칸선
+                d.line([(x, 600), (x, 1200)], fill=(120, 120, 120), width=3)
+            for y in range(650, 1200, 60):                     # 가로 칸선
+                d.line([(400, y), (800, y)], fill=(120, 120, 120), width=3)
+            im.save(p)
+            _, vis, cov = ica.paste_art(p, book)
+            res = ica.measure(vis, cov, book)
+            self.assertEqual(res["components_ge_5pct"], 1)
+            self.assertTrue(res["gates"]["one_component"])
+
     def test_tiny_island_fails_area(self):
         res = self._res([(500, 800, 700, 1000)])  # 200×200 = 3.6%
         self.assertLess(res["uncolored_pct"], 15.0)
@@ -112,6 +129,30 @@ class Measure(unittest.TestCase):
             self.assertGreater(res["bottom_forbidden_pct"], 2.0)
             self.assertFalse(res["gates"]["bottom_forbidden_le_2pct"])
 
+    def test_bottom_warm_brown_is_not_forbidden(self):
+        """회귀 — H 대신 V를 색상으로 읽던 버그: 명도 138~159의 따뜻한 갈색이 '청회색'으로 걸렸다."""
+        res = self._band(bc.BOOKS[2], (124, 104, 71))  # hue ≈ 37° · V 124
+        self.assertEqual(res["bottom_forbidden_pct"], 0.0)
+        self.assertTrue(res["gates"]["bottom_forbidden_le_2pct"])
+
+    def test_level_1_terracotta_needs_saturation_over_045(self):
+        """Lv.1은 '채도 0.45 초과 테라코타'만 금지한다 — 나무색(S 0.35)은 통과해야 한다."""
+        wood = self._band(bc.BOOKS[1], (205, 160, 130))   # hue 24° · S 0.37 — 나무색
+        self.assertTrue(wood["gates"]["bottom_forbidden_le_2pct"])
+        terracotta = self._band(bc.BOOKS[1], (174, 81, 52))  # #AE5134 · S 0.70
+        self.assertFalse(terracotta["gates"]["bottom_forbidden_le_2pct"])
+
+    @staticmethod
+    def _band(book, fill):
+        """보이는 구간의 하단 0.9in에 색 띠를 깔고 잰다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            p = _art(Path(tmp) / "band.png", [(300, 500, 900, 1100)])
+            _, vis, cov = ica.paste_art(p, book)
+            d = ImageDraw.Draw(vis)
+            band_px = max(1, round(0.9 * vis.width / (bc.BLEED_IN + book.trim_w)))
+            d.rectangle((0, vis.height - band_px, vis.width, vis.height), fill=fill)
+            return ica.measure(vis, cov, book)
+
 
 class Components(unittest.TestCase):
     def test_eight_connected_diagonal_counts_once(self):
@@ -124,8 +165,8 @@ class Components(unittest.TestCase):
 
     def test_min_px_filters_specks(self):
         mask = [False] * 100
-        mask[0] = True
-        mask[55] = mask[56] = mask[57] = True
+        mask[0] = True                                    # (0,0) 낱개 — min_px 에 걸러진다
+        mask[77] = mask[78] = mask[79] = True             # (7,7)~(7,9) 이웃 3px — 남는다
         comps = ica._components(mask, 10, 10, 2)
         self.assertEqual(len(comps), 1)
         self.assertEqual(comps[0]["px"], 3)
