@@ -241,7 +241,9 @@ class SelfUpdateTests(unittest.TestCase):
         thread.start()
         port = server.server_address[1]
         try:
-            req = urllib.request.Request(f"http://127.0.0.1:{port}/api/self-update", method="POST")
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/self-update", method="POST",
+                headers={pc_office_server.LOCAL_CLIENT_HEADER: pc_office_server.LOCAL_CLIENT_VALUE})
             with urllib.request.urlopen(req, timeout=30) as resp:
                 payload = __import__("json").loads(resp.read().decode("utf-8"))
             self.assertEqual(payload["state"], "updated", payload)

@@ -585,8 +585,10 @@ class LivePayloadStudioTests(unittest.TestCase):
 
 
 class CorsHeaderTests(unittest.TestCase):
-    """브라우저(https://khanzyg.github.io 피클 데스크 단톡방·로컬 대시보드)에서 직접 부를 수 있게
-    모든 응답과 OPTIONS preflight 에 CORS 헤더가 실려 나오는지 실서버로 확인한다."""
+    """CORS 계약(PR-A) — 와일드카드 * 대신 '허용 출처에만 에코'.
+
+    브라우저(https://khanzyg.github.io 피클 데스크 단톡방·로컬 대시보드)에서 직접 부를 수 있게
+    허용 출처에는 CORS 헤더가 실리고, 모르는 출처에는 실리지 않는다."""
 
     ORIGIN = "https://khanzyg.github.io"
 
@@ -620,14 +622,16 @@ class CorsHeaderTests(unittest.TestCase):
         finally:
             conn.close()
 
-    def _assert_cors_headers(self, response) -> None:
-        self.assertEqual(response.getheader("Access-Control-Allow-Origin"), "*")
+    def _assert_cors_headers(self, response, origin: str = ORIGIN) -> None:
+        self.assertEqual(response.getheader("Access-Control-Allow-Origin"), origin)
+        self.assertIn("Origin", response.getheader("Vary") or "")
         methods = response.getheader("Access-Control-Allow-Methods") or ""
         for method in ("GET", "POST", "OPTIONS"):
             self.assertIn(method, [part.strip() for part in methods.split(",")])
         allowed = [part.strip().lower()
                    for part in (response.getheader("Access-Control-Allow-Headers") or "").split(",")]
-        for header in ("authorization", "content-type", "ngrok-skip-browser-warning"):
+        for header in ("authorization", "content-type", "ngrok-skip-browser-warning",
+                       "x-office-client"):
             self.assertIn(header, allowed)
         self.assertEqual(response.getheader("Access-Control-Max-Age"), "86400")
 
@@ -649,6 +653,13 @@ class CorsHeaderTests(unittest.TestCase):
         })
         self.assertEqual(response.status, 204)
         self._assert_cors_headers(response)
+
+    def test_local_origin_is_allowed(self) -> None:
+        # PC 로컬 대시보드(http://127.0.0.1:<포트>)도 같은 방식으로 에코된다.
+        origin = f"http://127.0.0.1:{self.port}"
+        response = self._request("GET", "/health", {"Origin": origin})
+        self.assertEqual(response.status, 200)
+        self._assert_cors_headers(response, origin)
 
     def test_get_health(self) -> None:
         response = self._request("GET", "/health", {"Origin": self.ORIGIN})
@@ -678,6 +689,165 @@ class CorsHeaderTests(unittest.TestCase):
         favicon = self._request("GET", "/favicon.ico", {"Origin": self.ORIGIN})
         self.assertEqual(favicon.status, 204)
         self._assert_cors_headers(favicon)
+
+    def test_unknown_origin_gets_no_cors_headers(self) -> None:
+        response = self._request("OPTIONS", "/run", {
+            "Origin": "https://evil.example",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        })
+        self.assertEqual(response.status, 403)
+        self.assertIsNone(response.getheader("Access-Control-Allow-Origin"))
+
+
+class SecurityGateTests(unittest.TestCase):
+    """PR-A 보안 게이트 — 악성 웹페이지가 로컬 브리지를 부르는 경로를 막고, 잡은 0건이어야 한다.
+
+    · 모르는 Origin → 403 origin_not_allowed (+ CORS 헤더 없음)
+    · Origin 없는 폼(text/plain) POST → 415 unsupported_media_type
+    · 로컬 POST 에 클라이언트 헤더 없음 → 403 local_client_header_required
+    · 정상 로컬 UI(헤더 + JSON) → 202
+    · 거부된 요청은 잡을 하나도 만들지 않는다(스폰 0회) — 가장 중요한 회귀 조건.
+    """
+
+    TOKEN = "gate-test-token"
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="mungchi-gate-test-"))
+        self.spawned = self.tmp / "spawned.txt"
+        python = sys.executable
+        self.presets = {
+            "codex": {"label": "코덱스", "cmd": [
+                python, "-c",
+                f"open(r'{self.spawned}','a').write('x')\nprint('ok')"],
+                "timeout": 20},
+        }
+        self.server = pc_office_server.OfficeBridgeServer(
+            ("127.0.0.1", 0), pc_office_server.BridgeHandler, token=self.TOKEN,
+            presets=self.presets, token_file=None, tunnel_file=None, state_file=None,
+            save_minutes_enabled=False,
+            projects=pc_office_server.ProjectRegistry(None, pc_office_server.REPO_ROOT),
+            inbox_dir=self.tmp / "inbox")
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever,
+                                       kwargs={"poll_interval": 0.05}, daemon=True)
+        self.thread.start()
+        self.addCleanup(self._stop)
+
+    def _stop(self) -> None:
+        self.server.drain_jobs(timeout=3)
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _post(self, path: str, body, headers: dict, host: str = None):
+        head = {"Host": host or f"127.0.0.1:{self.port}"}
+        head.update(headers)
+        if body is not None and not isinstance(body, (bytes, str)):
+            body = json.dumps(body)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.request("POST", path, body=body, headers=head)
+            response = conn.getresponse()
+            raw = response.read().decode("utf-8") or "{}"
+            try:
+                payload = json.loads(raw)
+            except ValueError:
+                payload = {}
+            return response.status, payload, response
+        finally:
+            conn.close()
+
+    def _assert_no_job(self) -> None:
+        self.assertEqual(self.server.jobs.stats()["total"], 0, "거부됐는데 잡이 만들어졌습니다")
+        self.assertEqual(self.server.jobs.list_recent(50), [])
+        deadline = time.time() + 1.0
+        while time.time() < deadline and self.spawned.exists():
+            time.sleep(0.05)
+        self.assertFalse(self.spawned.exists(), "거부됐는데 자식 CLI 가 실행됐습니다")
+
+    TOPIC = {"topic": "보안 게이트 시험", "agents": ["codex"], "timeout": 20}
+
+    def test_evil_origin_is_rejected(self) -> None:
+        status, body, response = self._post("/run", self.TOPIC, {
+            "Origin": "https://evil.example", "Content-Type": "application/json",
+            "X-Office-Client": pc_office_server.LOCAL_CLIENT_VALUE})
+        self.assertEqual(status, 403, body)
+        self.assertEqual(body.get("error"), "origin_not_allowed")
+        self.assertIsNone(response.getheader("Access-Control-Allow-Origin"))
+        self._assert_no_job()
+
+    def test_null_origin_is_rejected(self) -> None:
+        # file:// 페이지·샌드박스 iframe 은 Origin: null 로 온다.
+        status, body, _ = self._post("/run", self.TOPIC, {
+            "Origin": "null", "Content-Type": "application/json",
+            "X-Office-Client": pc_office_server.LOCAL_CLIENT_VALUE})
+        self.assertEqual(status, 403, body)
+        self.assertEqual(body.get("error"), "origin_not_allowed")
+        self._assert_no_job()
+
+    def test_form_post_without_origin_is_rejected(self) -> None:
+        # <form> 전송은 preflight 없이 도착한다 — Origin 이 없어도 JSON 타입을 요구해 막는다.
+        status, body, _ = self._post("/run", "topic=evil", {
+            "Content-Type": "text/plain",
+            "X-Office-Client": pc_office_server.LOCAL_CLIENT_VALUE})
+        self.assertEqual(status, 415, body)
+        self.assertEqual(body.get("error"), "unsupported_media_type")
+        self._assert_no_job()
+
+    def test_local_post_needs_client_header(self) -> None:
+        status, body, _ = self._post("/run", self.TOPIC, {"Content-Type": "application/json"})
+        self.assertEqual(status, 403, body)
+        self.assertEqual(body.get("error"), "local_client_header_required")
+        self._assert_no_job()
+
+    def test_local_get_needs_no_client_header(self) -> None:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.request("GET", "/health")
+            self.assertEqual(conn.getresponse().status, 200)
+        finally:
+            conn.close()
+
+    def test_local_ui_post_with_header_is_accepted(self) -> None:
+        status, body, _ = self._post("/run", self.TOPIC, {
+            "Content-Type": "application/json",
+            "X-Office-Client": pc_office_server.LOCAL_CLIENT_VALUE})
+        self.assertEqual(status, 202, body)
+        self.assertTrue(body.get("ok"))
+        self.assertEqual(self.server.jobs.stats()["total"], 1)
+        job_id = body["job_id"]
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            snap = self.server.jobs.snapshot(job_id) or {}
+            if snap.get("status") != "running":
+                break
+            if snap.get("outcome"):
+                break
+            time.sleep(0.1)
+        snap = self.server.jobs.snapshot(job_id)
+        self.assertIsNotNone(snap)
+        self.assertEqual(snap["schema_version"], pc_office_server.SCHEMA_VERSION)
+        self.assertIn(snap["phase"], ("running", "finished"))
+        self.assertIn(snap["outcome"], (None, "success", "partial", "failed"))
+        self.assertTrue(snap["events"])
+        self.assertEqual(snap["events"][0]["type"], "job.started")
+
+    def test_bearer_token_from_tunnel_needs_no_client_header(self) -> None:
+        # 피클 데스크(ngrok 경유)는 Origin + Bearer 토큰으로 부른다 — 헤더 규칙과 무관하게 통과해야 한다.
+        status, body, _ = self._post("/run", self.TOPIC, {
+            "Host": "bridge.example.com", "Origin": "https://khanzyg.github.io",
+            "Authorization": f"Bearer {self.TOKEN}", "Content-Type": "application/json"})
+        self.assertEqual(status, 202, body)
+        self.server.jobs.cancel(body["job_id"])
+
+    def test_exec_requires_json_content_type(self) -> None:
+        status, body, _ = self._post("/exec", "agent=codex", {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "X-Office-Client": pc_office_server.LOCAL_CLIENT_VALUE})
+        self.assertEqual(status, 415, body)
+        self._assert_no_job()
 
 
 class DeskRelayConfigTests(unittest.TestCase):

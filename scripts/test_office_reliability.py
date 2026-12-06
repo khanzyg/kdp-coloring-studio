@@ -43,8 +43,11 @@ def office_fixture(root, **options):
 
 
 def post(server, path, payload):
+    # 로컬 UI 가 보내는 것과 같은 헤더 — 서버는 로컬 POST 에 X-Office-Client 를 요구한다(PR-A).
     request = Request(f"http://127.0.0.1:{server.server_port}{path}",
-                      data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+                      data=json.dumps(payload).encode(),
+                      headers={"Content-Type": "application/json",
+                               office.LOCAL_CLIENT_HEADER: office.LOCAL_CLIENT_VALUE})
     try:
         response = urlopen(request, timeout=5)
     except HTTPError as exc:

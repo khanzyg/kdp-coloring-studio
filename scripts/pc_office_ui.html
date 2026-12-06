@@ -4773,7 +4773,12 @@
       ta.remove();
     }
   }
-  function authHeaders(){ return CFG.token ? {'Authorization':'Bearer '+CFG.token} : {}; }
+  // 로컬 POST 에 붙는 클라이언트 헤더 — 브라우저 드라이브바이 호출을 막는 표식(서버가 검사).
+  function authHeaders(){
+    const h = {'X-Office-Client':'mungchi-office'};
+    if (CFG.token) h['Authorization'] = 'Bearer '+CFG.token;
+    return h;
+  }
   async function api(path, opts){
     const o = Object.assign({headers:Object.assign({'Content-Type':'application/json'}, authHeaders())}, opts||{});
     const r = await fetch(path,o);

@@ -403,7 +403,9 @@ class NgrokConfigEndpointTests(TempDirTest):
         data = json.dumps(body).encode("utf-8")
         req = urllib.request.Request(
             f"http://127.0.0.1:{self.port}/api/ngrok-config", data=data, method="POST",
-            headers={"Content-Type": "application/json", **(headers or {})})
+            headers={"Content-Type": "application/json",
+                     pc_office_server.LOCAL_CLIENT_HEADER: pc_office_server.LOCAL_CLIENT_VALUE,
+                     **(headers or {})})
         return urllib.request.urlopen(req, timeout=10)
 
     def test_local_save_and_read(self) -> None:
