@@ -4780,7 +4780,9 @@
     return h;
   }
   async function api(path, opts){
-    const o = Object.assign({headers:Object.assign({'Content-Type':'application/json'}, authHeaders())}, opts||{});
+    const o = Object.assign({}, opts||{});
+    // 호출 측이 headers 를 줘도 인증·클라이언트 헤더를 덮어쓰지 않게 병합한다.
+    o.headers = Object.assign({'Content-Type':'application/json'}, authHeaders(), (opts&&opts.headers)||{});
     const r = await fetch(path,o);
     let data=null; try{ data=await r.json(); }catch(e){}
     if(!r.ok) throw new Error((data&&(data.detail||data.error))||('HTTP '+r.status));

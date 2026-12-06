@@ -122,6 +122,7 @@ MAX_JOB_EVENTS = 60
 # 잡이 제한 시간을 이만큼 넘기고도 running 이면 워치독이 강제 회수한다.
 STALE_JOB_GRACE_SECONDS = 60.0
 WATCHDOG_INTERVAL_SECONDS = 20.0
+_STDIN_INTERRUPTED = False
 MAX_IMAGES_PER_MESSAGE = 6
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_INBOX_BODY_BYTES = MAX_IMAGE_BYTES * MAX_IMAGES_PER_MESSAGE + 4_000_000
@@ -954,9 +955,23 @@ class JobStore:
             del events[:-MAX_JOB_EVENTS]
 
     def attach_worker(self, job_id: str, thread: Any) -> None:
-        """잡을 돌리는 스레드를 등록한다 — 워치독이 '스레드는 죽었는데 running' 을 찾는다."""
+        """잡을 돌리는 스레드를 등록한다 — 워치독이 '스레드는 죽었는데 running' 을 찾는다.
+
+        스레드를 띄우자마자 잡이 끝나는 경합에서는 등록하지 않는다(죽은 스레드 누적 방지).
+        """
         with self._lock:
+            job = self._jobs.get(job_id)
+            if not job or job.get("status") != "running":
+                return
             self._threads[job_id] = thread
+
+    def _release_slot_locked(self, job: Optional[Dict[str, Any]]) -> bool:
+        """슬롯을 정확히 한 번만 돌려준다(워치독·종료·늦은 후처리 경합 방지)."""
+        if not job or job.get("slot_released"):
+            return False
+        job["slot_released"] = True
+        self._active = max(0, self._active - 1)
+        return True
 
     def abort_start(self, job_id: str, reason: str) -> None:
         """잡을 실행할 스레드를 띄우지 못했을 때: 슬롯을 돌려주고 실패로 남긴다."""
@@ -969,11 +984,12 @@ class JobStore:
                 if agent.get("status") in ("pending", "running"):
                     agent.update(status="error", error=reason)
                     job["errors"][key] = reason
-            job["status"] = "error"
-            job["finished_at"] = now
-            job["minutes"] = {"status": "failed", "path": "", "markdown": ""}
-            self._event_locked(job, "job.finished", outcome="failed", reason=reason)
-            self._active = max(0, self._active - 1)
+            if job.get("status") == "running":
+                job["status"] = "error"
+                job["finished_at"] = now
+                job["minutes"] = {"status": "failed", "path": "", "markdown": ""}
+                self._event_locked(job, "job.finished", outcome="failed", reason=reason)
+            self._release_slot_locked(job)
             self._threads.pop(job_id, None)
             self._save_job_locked(job)
 
@@ -997,6 +1013,9 @@ class JobStore:
                     continue
                 reason = ("작업 스레드가 예기치 않게 끝났습니다." if dead
                           else f"제한 시간({int(limit)}s)을 넘겨 강제 회수했습니다.")
+                event = job.get("cancel_event")
+                if isinstance(event, threading.Event):
+                    event.set()          # 남은 에이전트가 새 CLI 를 띄우지 않게
                 for key, agent in job["agents"].items():
                     if agent.get("status") in ("pending", "running"):
                         agent.update(status="error", error=reason)
@@ -1006,7 +1025,7 @@ class JobStore:
                 job["reaped"] = True
                 job["minutes"] = {"status": "failed", "path": "", "markdown": ""}
                 self._event_locked(job, "job.finished", outcome="failed", reason=reason)
-                self._active = max(0, self._active - 1)
+                self._release_slot_locked(job)
                 self._threads.pop(job["job_id"], None)
                 procs_to_kill.extend(self._procs.pop(job["job_id"], []))
                 self._save_job_locked(job)
@@ -1095,6 +1114,7 @@ class JobStore:
                 "rev": 1,
                 "events": [],
                 "reaped": False,
+                "slot_released": False,
             }
             self._event_locked(job, "job.started")
             self._save_job_locked(job, required=True)
@@ -1157,20 +1177,23 @@ class JobStore:
             if job and job.get("reaped"):
                 # 워치독이 이미 회수(슬롯 반환·실패 기록)했다 — 늦은 스레드가 덮어쓰지 않는다.
                 return
-            self._active = max(0, self._active - 1)
-            if job:
-                if job["status"] == "canceled":
-                    # cancel() 이 이미 canceled·finished_at 을 남겼다 — 'done' 으로 덮지 않는다.
-                    job["canceled_finished"] = True
-                else:
-                    job["status"] = "done"
-                    job["finished_at"] = time.time()
-                self._event_locked(job, "job.finished", outcome=_job_outcome(job))
-                if job["minutes"].get("status") == "failed":
-                    self._save_job_locked(job)
-                else:
-                    self._remove_checkpoint(job_id)
-                self._prune_locked()
+            if not job:
+                # 이미 정리된 잡(200건 상한 초과 등) — 다른 잡의 슬롯을 깎지 않는다.
+                self._threads.pop(job_id, None)
+                return
+            self._release_slot_locked(job)
+            if job["status"] == "canceled":
+                # cancel() 이 이미 canceled·finished_at 을 남겼다 — 'done' 으로 덮지 않는다.
+                job["canceled_finished"] = True
+            elif job["status"] == "running":
+                job["status"] = "done"
+                job["finished_at"] = time.time()
+            self._event_locked(job, "job.finished", outcome=_job_outcome(job))
+            if job["minutes"].get("status") == "failed" or job["status"] == "error":
+                self._save_job_locked(job)
+            else:
+                self._remove_checkpoint(job_id)
+            self._prune_locked()
             self._threads.pop(job_id, None)
 
     # -- 사용자 중단 -------------------------------------------------------
@@ -1223,11 +1246,12 @@ class JobStore:
             return [{"job_id": j["job_id"], "worker": self._threads.get(j["job_id"])}
                     for j in self._jobs.values() if j["status"] == "running"]
 
-    def close(self) -> List[str]:
-        """신규 접수를 닫고, 정리해야 할 running 잡 id 를 돌려준다."""
+    def close(self) -> List[Dict[str, Any]]:
+        """신규 접수를 닫고, 정리해야 할 running 잡(id+스레드)을 락 안에서 확보해 돌려준다."""
         with self._lock:
             self._closed = True
-            return [j["job_id"] for j in self._jobs.values() if j["status"] == "running"]
+            return [{"job_id": j["job_id"], "worker": self._threads.get(j["job_id"])}
+                    for j in self._jobs.values() if j["status"] == "running"]
 
     def cancel(self, job_id: str) -> Tuple[str, Optional[Dict[str, Any]]]:
         """실행 중인 작업을 즉시 중단한다.
@@ -1287,6 +1311,7 @@ class JobStore:
         overflow = len(self._jobs) - self._max_kept
         for job in done[:overflow]:
             self._jobs.pop(job["job_id"], None)
+            self._threads.pop(job["job_id"], None)
             self._remove_checkpoint(job["job_id"])
 
     def _remove_checkpoint(self, job_id: str) -> None:
@@ -1398,8 +1423,12 @@ def _job_outcome(job: Dict[str, Any]) -> Optional[str]:
     화면은 status 대신 이 값으로 피날레(성공 폭죽 / 실패 표시)를 고른다.
     직원이 전원 실패해도 status 는 done 이던 문제(A5)를 여기서 갈라낸다.
     """
+    if job.get("reaped"):
+        return "failed"
     if job.get("status") == "canceled":
         return "canceled"
+    if job.get("status") == "running":
+        return None
     agents = job.get("agents") or {}
     statuses = [str((info or {}).get("status") or "") for info in agents.values()]
     if not statuses:
@@ -1549,6 +1578,12 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
                 server.add_timeline("done", f"⏹️ 사용자 요청으로 작업 중단 · {snap.get('elapsed', 0)}초",
                                     agent="mungchi")
                 emit(f"[{clock_kst()}] {job_id} 중단 · {snap.get('elapsed', 0)}s")
+            elif snap.get("status") == "error" or snap.get("reaped"):
+                # 워치독이 회수했거나 실패로 끝난 잡 — 깨진 회의록을 저장하지 않는다.
+                server.jobs.set_minutes(job_id, "failed")
+                server.add_timeline("done", f"⚠️ 비정상 종료 · {snap.get('elapsed', 0)}초 "
+                                            "(회의록 저장 안 함)", agent="mungchi")
+                emit(f"[{clock_kst()}] {job_id} 비정상 종료 · {snap.get('elapsed', 0)}s")
             else:
                 server.add_timeline("done", f"회의 종료 · 성공 {ok_count}/{len(agents)} · "
                                             f"{snap.get('elapsed', 0)}초", agent="mungchi")
@@ -1641,13 +1676,12 @@ class OfficeBridgeServer(ThreadingHTTPServer):
     def drain_jobs(self, timeout: float = 8.0) -> int:
         """종료 전 정리: 실행 중 잡을 모두 취소해 자식 CLI 프로세스 트리를 죽이고,
         스레드가 끝날 때까지 제한 시간만큼 기다린다. 반환: 취소한 잡 수."""
-        running = self.jobs.running()
+        running = self.jobs.close()          # 락 안에서 목록 확보 + 신규 접수 차단
         workers = []
         for entry in running:
             self.jobs.cancel(entry["job_id"])
             if entry.get("worker") is not None:
                 workers.append(entry["worker"])
-        self.jobs.close()
         deadline = time.time() + max(0.0, float(timeout))
         for worker in workers:
             worker.join(timeout=max(0.0, deadline - time.time()))
@@ -2078,7 +2112,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
         query = parse_qs(parsed.query)
         try:
             # 출처 게이트 — 악성 웹페이지가 로컬 브리지를 '드라이브바이'로 부르는 길을 막는다.
-            if not self._origin_allowed():
+            # Bearer 인증을 이미 가진 호출은 브라우저 CSRF 가 아니므로 출처를 따지지 않는다.
+            if not self._origin_allowed() and not self._bearer_ok():
                 self.close_connection = True
                 self._send_json(HTTPStatus.FORBIDDEN,
                                 {"ok": False, "error": "origin_not_allowed",
@@ -2206,13 +2241,27 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return False
         return origin.rstrip("/") in self._allowed_origins()
 
+    def _loopback_origin(self) -> bool:
+        """브라우저 출처가 이 PC 자신(127.0.0.1/localhost)인지.
+
+        원격 허용 출처(khanzyg.github.io·터널)로 열린 페이지가 127.0.0.1 을 부르면
+        피어 IP 는 루프백이라 `_is_local_request()` 가 참이 된다 — 그 구멍을 막려면
+        '로컬 = 토큰 면제' 를 **로컬에서 연 화면으로만** 제한해야 한다.
+        """
+        origin = self._request_origin().lower()
+        if not origin:
+            return True
+        parsed = urlparse(origin)
+        return parsed.scheme in ("http", "https") and parsed.hostname in (
+            "127.0.0.1", "localhost", "::1")
+
     def _send_cors_headers(self) -> None:
-        """허용된 출처에만 CORS 헤더를 붙지만 한다(와일드카드 * 금지)."""
+        """허용된 출처에만 CORS 헤더를 붙인다(와일드카드 * 금지). Vary 는 항상 보낸다."""
+        self.send_header("Vary", "Origin")
         origin = self._request_origin()
         if not origin or origin.rstrip("/") not in self._allowed_origins():
             return
         self.send_header("Access-Control-Allow-Origin", origin)
-        self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", CORS_ALLOW_METHODS)
         self.send_header("Access-Control-Allow-Headers", CORS_ALLOW_HEADERS)
         self.send_header("Access-Control-Max-Age", CORS_MAX_AGE)
@@ -2295,8 +2344,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
     def _require_token(self) -> bool:
         if self._bearer_ok():
             return True
-        if self._is_local_request():
-            # GET 은 그대로, 상태를 바꾸는 POST 는 커스텀 헤더를 함께 요구한다.
+        if self._is_local_request() and self._loopback_origin():
+            # 로컬에서 연 화면만 토큰을 면제한다(원격 출처 페이지의 127.0.0.1 호출은 막힘).
             if (self.command != "POST" or not REQUIRE_LOCAL_CLIENT_HEADER
                     or self._local_client_ok()):
                 return True
@@ -3271,8 +3320,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         emit("\n[stop] Ctrl+C — 브리지 서버를 종료합니다.")
     finally:
         # 신규 접수는 serve_forever 종료로 막혔고, 실행 중이던 자식 CLI 를 정리한 뒤 소켓을 닫는다.
-        server.drain_jobs()
         server.stop_watchdog()
+        server.drain_jobs()
         server.shutdown()
         server.server_close()
         if token_file and token_file.is_file():
@@ -3286,10 +3335,14 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 def _watch_stdin() -> None:
     """표준입력이 닫히면(부모 프로세스 종료) 메인 스레드에 interrupt 를 건다."""
+    global _STDIN_INTERRUPTED
     try:
         sys.stdin.buffer.read()
     except (OSError, ValueError, AttributeError):
         return
+    if _STDIN_INTERRUPTED:
+        return                      # 종료 정리 중 재발생으로 finally 를 끊지 않는다
+    _STDIN_INTERRUPTED = True
     try:
         import _thread
         _thread.interrupt_main()

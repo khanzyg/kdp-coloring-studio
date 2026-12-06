@@ -842,6 +842,25 @@ class SecurityGateTests(unittest.TestCase):
         self.assertEqual(status, 202, body)
         self.server.jobs.cancel(body["job_id"])
 
+    def test_remote_allowed_origin_cannot_use_local_exemption(self) -> None:
+        """허용 출처(khanzyg.github.io) 페이지가 127.0.0.1 을 불러도 로컬 면제를 받으면 안 된다.
+
+        피어 IP 는 루프백이지만 브라우저 출처가 원격이면 Bearer 토큰이 필수다(제미나이 검수 지적).
+        """
+        status, body, _ = self._post("/run", self.TOPIC, {
+            "Origin": "https://khanzyg.github.io", "Content-Type": "application/json",
+            "X-Office-Client": pc_office_server.LOCAL_CLIENT_VALUE})
+        self.assertEqual(status, 401, body)
+        self.assertEqual(body.get("error"), "unauthorized")
+        self._assert_no_job()
+
+    def test_remote_allowed_origin_with_bearer_is_accepted(self) -> None:
+        status, body, _ = self._post("/run", self.TOPIC, {
+            "Origin": "https://khanzyg.github.io", "Content-Type": "application/json",
+            "Authorization": f"Bearer {self.TOKEN}"})
+        self.assertEqual(status, 202, body)
+        self.server.jobs.cancel(body["job_id"])
+
     def test_exec_requires_json_content_type(self) -> None:
         status, body, _ = self._post("/exec", "agent=codex", {
             "Content-Type": "application/x-www-form-urlencoded",

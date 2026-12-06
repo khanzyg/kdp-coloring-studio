@@ -121,6 +121,27 @@ class SlotReturnTests(unittest.TestCase):
         self.assertEqual(store.stats()["active"], 0)
 
 
+    def test_finish_job_for_unknown_id_does_not_steal_slot(self) -> None:
+        """200건 상한으로 정리된 잡의 늦은 finish_job 이 다른 잡의 슬롯을 깎으면 안 된다."""
+        store = pc_office_server.JobStore(max_kept=10, max_active=2)
+        job = store.create("run", "정상", ["codex"], 30)
+        self.assertEqual(store.stats()["active"], 1)
+        store.finish_job("job_doesnotexist")
+        self.assertEqual(store.stats()["active"], 1, "없는 잡의 finish_job 이 슬롯을 깎았습니다")
+        store.finish_job(job["job_id"])
+        self.assertEqual(store.stats()["active"], 0)
+
+    def test_abort_start_twice_releases_once(self) -> None:
+        store = pc_office_server.JobStore(max_kept=10, max_active=2)
+        other = store.create("run", "다른 잡", ["codex"], 30)
+        job = store.create("run", "실패할 잡", ["codex"], 30)
+        self.assertEqual(store.stats()["active"], 2)
+        store.abort_start(job["job_id"], "첫 실패")
+        store.abort_start(job["job_id"], "두 번째 호출")
+        self.assertEqual(store.stats()["active"], 1, "슬롯이 두 번 반환됐습니다")
+        self.assertIsNotNone(other)
+
+
 class DrainAndWatchdogTests(unittest.TestCase):
     """종료 정리와 고착 잡 회수 — 진짜 파이썬 자식 프로세스로 확인한다."""
 
@@ -187,6 +208,9 @@ class DrainAndWatchdogTests(unittest.TestCase):
         self.assertEqual(snap["phase"], "finished")
         self.assertEqual(self.server.jobs.stats()["active"], 0, "슬롯이 반환되지 않았습니다")
         self.assertIn("예기치 않게", snap["agents"]["codex"]["error"])
+        # 남은 에이전트가 새 CLI 를 띄우지 않도록 취소 신호가 켜져 있어야 한다
+        event = self.server.jobs.cancel_event(job["job_id"])
+        self.assertTrue(event is not None and event.is_set(), "회수했는데 취소 신호가 꺼져 있습니다")
 
     def test_watchdog_reaps_overtime_job(self) -> None:
         job = self.server.jobs.create("run", "시간 초과 시험", ["codex"], 5)
