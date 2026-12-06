@@ -1334,6 +1334,7 @@ class JobStore:
             "rev": int(job.get("rev") or 1),
             "phase": _job_phase(job),
             "outcome": _job_outcome(job),
+            "updated_at": iso_kst(end),
             "events": [dict(e) for e in (job.get("events") or [])],
             "job_id": job["job_id"],
             "kind": job["kind"],
