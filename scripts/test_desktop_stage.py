@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -69,6 +70,36 @@ class DesktopShellTests(unittest.TestCase):
                       "stage:snapshot", "loadFile", "preload.js"):
             with self.subTest(token=token):
                 self.assertIn(token, self.main)
+
+    def test_no_webcontents_method_on_browserwindow(self) -> None:
+        # stageWindow.setWindowOpenHandler is not a function — BrowserWindow 인스턴스에서
+        # webContents 전용 메서드를 직접 부르면 앱이 뜨자마자 런타임 예외로 죽는다(2026-12-06).
+        webcontents_only = (
+            "setWindowOpenHandler", "openDevTools", "closeDevTools", "send",
+            "reload", "insertCSS", "executeJavaScript", "getURL", "printToPDF",
+            "setZoomFactor", "capturePage", "loadFileAndWait",
+        )
+        pattern = re.compile(
+            r"\b(?:mainWindow|stageWindow)\s*\.\s*(" + "|".join(webcontents_only) + r")\s*\("
+        )
+        hits = pattern.findall(self.main)
+        self.assertEqual(
+            hits, [],
+            f"BrowserWindow 에 없는 webContents 메서드를 직접 불렀습니다: {hits}",
+        )
+
+    def test_stage_window_opens_on_launch(self) -> None:
+        # 사용자가 앱을 켜자마자 웹 화면(대시보드)만 보이던 것을 무대가 함께 뜨도록 고쳤다.
+        ready = self.main.split("app.whenReady()", 1)[1].split("app.on('window-all-closed'", 1)[0]
+        self.assertIn("createStageWindow()", ready)
+        self.assertLess(
+            ready.index("createMainWindow("),
+            ready.index("createStageWindow()"),
+            "무대는 대시보드 다음에 만들어져야 그 위에 선다",
+        )
+        self.assertIn("behindStage: true", ready)
+        # 단축키는 계속 살아 있어야 한다.
+        self.assertIn("CmdOrCtrl+Shift+S", self.main)
 
     def test_preload_exposes_only_read_apis(self) -> None:
         self.assertIn("contextBridge.exposeInMainWorld('officeStage'", self.preload)

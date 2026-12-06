@@ -178,7 +178,7 @@ function showMain() {
   mainWindow.focus();
 }
 
-function createMainWindow() {
+function createMainWindow({ behindStage = false } = {}) {
   mainWindow = new BrowserWindow({
     width: 1440, height: 900, minWidth: 900, minHeight: 620, show: false,
     title: 'AI 협업 사무실',
@@ -194,15 +194,22 @@ function createMainWindow() {
     event.preventDefault();
     mainWindow.hide();                        // X 는 트레이로 (서버는 계속 돈다)
   });
-  mainWindow.once('ready-to-show', () => mainWindow.show());
+  // 시작할 때는 무대 창이 앞에 서야 하므로, 대시보드는 포커스를 훔치지 않고 뒤에 깐다.
+  mainWindow.once('ready-to-show', () => {
+    if (!behindStage) { mainWindow.show(); return; }
+    mainWindow.showInactive();                       // 뒤에 깔고
+    if (stageWindow && !stageWindow.isDestroyed()) {  // 무대를 다시 앞으로 올린다
+      stageWindow.show();
+      stageWindow.focus();
+    }
+  });
   mainWindow.loadURL(`http://127.0.0.1:${port}/`);
 }
 
-function createStageWindow() {
+function createStageWindow({ focus = true } = {}) {
   if (stageWindow && !stageWindow.isDestroyed()) {
-    stageWindow.show();
-    stageWindow.focus();
-    return;
+    if (focus) { stageWindow.show(); stageWindow.focus(); }
+    return stageWindow;
   }
   stageWindow = new BrowserWindow({
     ...IDLE_STAGE_WINDOW,
@@ -215,14 +222,18 @@ function createStageWindow() {
       backgroundThrottling: true
     }
   });
-  stageWindow.setWindowOpenHandler(() => ({ action: 'deny' }));
-  stageWindow.once('ready-to-show', () => stageWindow.show());
-  stageWindow.webContents.once('did-finish-load', () => sendCast());
+  // BrowserWindow 에는 setWindowOpenHandler 가 없다 — webContents 를 거쳐야 한다.
   stageWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  stageWindow.once('ready-to-show', () => {
+    stageWindow.show();
+    if (focus) stageWindow.focus();
+  });
+  stageWindow.webContents.once('did-finish-load', () => sendCast());
   stageWindow.on('closed', () => { stageWindow = null; });
   stageWindow.loadFile(path.join(__dirname, 'stage', 'index.html'), {
     query: { port: String(port) }
   });
+  return stageWindow;
 }
 
 function sendCast() {
@@ -302,7 +313,9 @@ app.whenReady().then(async () => {
     app.quit();
     return;
   }
-  createMainWindow();
+  // 앱을 켜면 대시보드(웹 화면)만이 아니라 무대가 함께 열리고, 무대가 앞에 선다.
+  createMainWindow({ behindStage: true });
+  createStageWindow();
   createTray();
 
   const menu = Menu.getApplicationMenu();
@@ -310,7 +323,7 @@ app.whenReady().then(async () => {
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: '사무실', submenu: [
         { label: '무대 열기', accelerator: 'CmdOrCtrl+Shift+S', click: () => { createStageWindow(); sendCast(); } },
-        { label: '새로 고침', accelerator: 'CmdOrCtrl+R', click: () => mainWindow && mainWindow.reload() },
+        { label: '새로 고침', accelerator: 'CmdOrCtrl+R', click: () => mainWindow && mainWindow.webContents.reload() },
         { type: 'separator' },
         { role: 'quit', label: '종료' }
       ] },
