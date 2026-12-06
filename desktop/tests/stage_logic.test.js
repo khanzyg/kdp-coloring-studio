@@ -47,7 +47,7 @@ function loadStage() {
 }
 
 const stage = loadStage();
-const { normalizeSnapshot, mapAgentStatus, CueLedger, CAST } = stage;
+const { normalizeSnapshot, mapAgentStatus, CueLedger, CAST, castLine } = stage;
 
 let passed = 0;
 function test(name, fn) {
@@ -166,6 +166,16 @@ test('cast.json(그록 대본) 계약', () => {
   for (const id of ids) {
     assert.ok(cast.typing[id] && cast.typing[id].bps > 0, `${id} 타건 bps 없음`);
   }
+});
+
+test('대본에서 상태별 대사를 고른다(막힘 = 죽은 공기)', () => {
+  const cast = JSON.parse(fs.readFileSync(path.join(STAGE_DIR, 'cast.json'), 'utf8'));
+  for (const id of ['codex', 'claude', 'gemini', 'grok', 'mungchi']) {
+    const line = castLine(cast, 'blocked', id);
+    assert.ok(line && line.length >= 2, `${id} blocked 대사 없음`);
+  }
+  assert.strictEqual(castLine(null, 'blocked', 'codex'), '');
+  assert.strictEqual(castLine(cast, 'no-such-state', 'codex'), '');
 });
 
 console.log(`\n${passed} passed${process.exitCode ? ' (일부 실패)' : ''}`);

@@ -23,6 +23,16 @@
     token: (window.OFFICE_CONFIG && window.OFFICE_CONFIG.token) || ''
   }, window.STAGE_CONFIG || {});
 
+  /* ---- 대본(그록 cast.json)에서 상태별 한 마디를 고른다 ---- */
+  function castLine(script, state, agentId) {
+    if (!script || !script.lines) return '';
+    const table = script.lines[state];
+    if (!table) return '';
+    const lines = table[agentId];
+    if (!lines || !lines.length) return '';
+    return lines[Math.floor(Math.random() * lines.length)];
+  }
+
   /* ---- 멱등 큐 원장 (중복 재생 방지) ---- */
   class CueLedger {
     constructor(limit = 256) { this.limit = limit; this.set = new Set(); }
@@ -496,6 +506,11 @@
         if (prev === 'running' && a.status === 'ok' && ledger.claim(`${snap.jobId}:arrive:${a.id}`)) {
           playArriveCut(el, a.bubble || '응답 도착', ctx);
         }
+        if (a.status === 'error' && !a.bubble) {
+          // 막힌 캐릭터는 대본의 '죽은 공기' 대사로 말을 건다(그록 cast.json).
+          const blockedLine = castLine(ctx.castScript, 'blocked', a.id);
+          if (blockedLine) playArriveCut(el, blockedLine, ctx);
+        }
         prevAgents.set(`${snap.jobId}:${a.id}`, a.status);
       }
 
@@ -583,5 +598,5 @@
   document.addEventListener('DOMContentLoaded', bootStage);
 
   // 단위 검증용(브라우저에서는 읽기 전용 훅) — tests/stage_logic.test.js 가 쓴다.
-  window.MungchiStageDebug = { normalizeSnapshot, mapAgentStatus, CueLedger, CAST };
+  window.MungchiStageDebug = { normalizeSnapshot, mapAgentStatus, CueLedger, CAST, castLine };
 })();

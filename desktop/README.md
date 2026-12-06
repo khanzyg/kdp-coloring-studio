@@ -105,3 +105,9 @@ python -m unittest test_office_bridge test_office_hardening test_desktop_stage -
 | 창이 안 열림 | 8765~8768 이 다른 프로그램에 잡혔는지(`netstat -ano | findstr 8765`) |
 | 401/403 | 로컬 POST 헤더 또는 토큰 확인(위 4번) |
 | 무대가 조용함 | 회의가 돌고 있지 않으면 idle(램프 꺼짐)이 정상 |
+
+## 8. 개발 도구
+
+- Context7 MCP(라이브러리 최신 문서) 붙이는 절차: [`docs/context7-setup.md`](docs/context7-setup.md)
+  (회의 CLI 에는 붙이지 않고 개발·감사 세션에만)
+- 정적 검사(설치돼 있을 때): `python -m ruff check scripts`, `python -m bandit -r scripts -ll`
