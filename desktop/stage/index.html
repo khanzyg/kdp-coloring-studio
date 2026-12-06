@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mungchi Night Studio — Stage</title>
+  <link rel="stylesheet" href="./stage.css" />
+</head>
+<body>
+  <main id="stage" class="stage-root" data-act="idle" data-perf="normal" data-paused="0" aria-label="AI 협업 무대">
+    <div class="stage-camera" id="stage-camera">
+      <!-- 색온도 4500K -> 3200K (opacity 크로스페이드 전용) -->
+      <div class="temp-layer temp-cool" aria-hidden="true"></div>
+      <div class="temp-layer temp-warm" aria-hidden="true"></div>
+
+      <!-- ON AIR 램프 -->
+      <header class="onair-sign" id="onair-sign" role="status" aria-live="polite">
+        <span class="onair-glow" aria-hidden="true"></span>
+        <span class="onair-dot" aria-hidden="true"></span>
+        <strong class="onair-label" id="onair-label">OFF AIR</strong>
+        <span class="onair-sub" id="onair-sub">대기 중</span>
+      </header>
+
+      <!-- 중앙 회의 테이블 -->
+      <svg class="studio-table" viewBox="0 0 1280 720" aria-hidden="true" focusable="false">
+        <ellipse cx="640" cy="490" rx="370" ry="96" class="table-shadow" />
+        <ellipse cx="640" cy="472" rx="350" ry="86" class="table-top" />
+        <ellipse cx="640" cy="472" rx="310" ry="68" class="table-ring" />
+      </svg>
+
+      <!-- 5인 계층 SVG 캐릭터 (stage.js가 주입) -->
+      <section class="actors-layer" id="actors-layer" aria-label="참여 AI"></section>
+
+      <!-- Act 3 교차 검수 레이저 슬롯 (1단계 스펙 전용·비활성) -->
+      <svg id="laser-layer" class="laser-layer" viewBox="0 0 1280 720" data-stage-phase="2-spec-only" aria-hidden="true" focusable="false"></svg>
+
+      <!-- 피날레 회의록 플라이 카드 -->
+      <article id="minutes-card" class="minutes-card" aria-hidden="true">
+        <span class="mc-tag">MINUTES</span>
+        <strong id="minutes-title">회의록 정리 완료</strong>
+      </article>
+    </div>
+
+    <!-- 콘페티 레이어 (상한 MAX_PARTICLES=40) -->
+    <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
+
+    <!-- 아카이브 도착 독 -->
+    <aside id="archive-dock" class="archive-dock" aria-label="회의록 아카이브">
+      <span class="dock-icon" aria-hidden="true">▤</span>
+      <span class="dock-label">ARCHIVE</span>
+      <b id="archive-count">0</b>
+    </aside>
+
+    <!-- 성능/상태 배지 -->
+    <footer class="stage-hud" aria-live="off">
+      <span id="hud-act">ACT: IDLE</span>
+      <span id="hud-perf">PERF: NORMAL</span>
+    </footer>
+  </main>
+
+  <!-- Electron preload 또는 로컬 서버가 주입(미주입 시 기본값 사용) -->
+  <!-- 무대 설정 — Electron 셸은 window.STAGE_CONFIG 를 주입하고, 브라우저로 열면 주소의 ?port= 를 읽는다. -->
+  <script>
+    window.STAGE_CONFIG = window.STAGE_CONFIG || (function () {
+      try {
+        var q = new URLSearchParams(location.search);
+        var port = q.get('port');
+        return port ? { apiBase: 'http://127.0.0.1:' + port } : {};
+      } catch (e) { return {}; }
+    })();
+  </script>
+  <script defer src="./stage.js"></script>
+</body>
+</html>

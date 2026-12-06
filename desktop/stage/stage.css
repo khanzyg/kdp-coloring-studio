@@ -1,0 +1,236 @@
+:root {
+  /* 기존 scripts/pc_office_ui.html:735-743, 4398-4404 계승 */
+  --bg-void: #05070c;
+  --wall-top: #0a0f18;
+  --wall-bot: #111827;
+  --booth-top: #1b2434;
+  --booth-edge: #28344a;
+  --sil-fill: #131b28;
+
+  --st-idle: #93a5bd;
+  --st-running: #22d3ee;
+  --st-done: #34d399;
+  --st-blocked: #ff7a6b;
+
+  --c-codex: #2dd4a7;
+  --c-claude: #fb923c;
+  --c-gemini: #7c9dff;
+  --c-grok: #c084fc;
+  --c-mungchi: #38bdf8;
+
+  --temp-4500k: rgba(196, 224, 255, 0.14);
+  --temp-3200k: rgba(255, 178, 102, 0.20);
+  --onair-red: #ff4d4f;
+
+  /* 생명감 호흡 BPM 버스 (15 BPM = 4000ms) */
+  --breath-dur: 4000ms;
+  --cam-zoom: 1.15;
+  --cam-y: -18px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 100%; height: 100%; overflow: hidden;
+  background: var(--bg-void); color: #e5eef8;
+  font-family: "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+}
+
+.stage-root {
+  position: relative; width: 100vw; height: 100vh; overflow: hidden;
+  background: linear-gradient(180deg, var(--wall-top) 0%, var(--wall-bot) 58%, var(--bg-void) 100%);
+  contain: layout paint style;
+}
+
+/* 카메라 래퍼: transform 전용 */
+.stage-camera {
+  position: relative; width: 100%; height: 100%;
+  transform-origin: 50% 56%;
+  transform: translate3d(0, 0, 0) scale(1);
+  will-change: transform;
+}
+
+/* 색온도 레이어: opacity 전용 크로스페이드 */
+.temp-layer {
+  position: absolute; inset: 0; pointer-events: none;
+  will-change: opacity;
+}
+.temp-cool {
+  background: radial-gradient(72% 60% at 50% 18%, var(--temp-4500k), transparent 72%);
+  opacity: 1;
+}
+.temp-warm {
+  background: radial-gradient(76% 62% at 50% 28%, var(--temp-3200k), transparent 74%);
+  opacity: 0;
+}
+
+/* ON AIR 사인 */
+.onair-sign {
+  position: absolute; top: 24px; left: 50%;
+  transform: translate3d(-50%, 0, 0);
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 8px 18px; border-radius: 999px;
+  background: rgba(12, 18, 32, 0.92);
+  border: 1px solid #26324a; z-index: 20;
+}
+.onair-glow {
+  position: absolute; inset: -14px; border-radius: 999px; pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 77, 79, 0.42), transparent 68%);
+  opacity: 0; transform: scale(0.88); will-change: opacity, transform;
+}
+.onair-dot {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: #516075; opacity: 0.6;
+}
+.onair-sign[data-live="1"] .onair-dot { background: var(--onair-red); opacity: 1; }
+.onair-label { font-size: 13px; letter-spacing: 0.16em; }
+.onair-sub { font-size: 12px; color: #9fb2c8; }
+
+/* 테이블 */
+.studio-table {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4;
+}
+.table-shadow { fill: rgba(0, 0, 0, 0.48); }
+.table-top { fill: var(--booth-top); stroke: var(--booth-edge); stroke-width: 2; }
+.table-ring { fill: none; stroke: rgba(147, 165, 189, 0.16); stroke-width: 1.5; }
+
+/* 캐릭터 5인 배치 */
+.actors-layer {
+  position: absolute; inset: 0; z-index: 10; pointer-events: none;
+}
+.actor {
+  position: absolute; width: 156px; height: 196px;
+  transform: translate3d(-50%, -50%, 0);
+  --rim: var(--st-idle);
+  --breath-phase: 0s;
+  --type-dur: 420ms;
+  will-change: transform;
+}
+.actor[data-agent="codex"]   { left: 22%; top: 56%; --agent-color: var(--c-codex);   --breath-phase: 0s; }
+.actor[data-agent="claude"]  { left: 36%; top: 44%; --agent-color: var(--c-claude);  --breath-phase: -0.9s; }
+.actor[data-agent="mungchi"] { left: 50%; top: 38%; --agent-color: var(--c-mungchi); --breath-phase: -1.7s; }
+.actor[data-agent="gemini"]  { left: 64%; top: 44%; --agent-color: var(--c-gemini);  --breath-phase: -2.5s; }
+.actor[data-agent="grok"]    { left: 78%; top: 56%; --agent-color: var(--c-grok);    --breath-phase: -3.2s; }
+
+.actor[data-state="running"] { --rim: var(--agent-color); }
+.actor[data-state="ok"]      { --rim: var(--st-done); }
+.actor[data-state="error"],
+.actor[data-state="canceled"] { --rim: var(--st-blocked); }
+
+/* 상태별 호흡 리듬 — 작업 중엔 짧아지고, 막힘('죽은 공기')엔 포즈를 얼린다 */
+.actor[data-state="running"] { --breath-dur: 2800ms; }
+.actor[data-state="error"] .actor-torso,
+.actor[data-state="canceled"] .actor-torso { animation-play-state: paused; }
+.actor[data-state="error"] .arm-l,
+.actor[data-state="error"] .arm-r { animation: none; }
+
+.actor-svg { width: 100%; height: 100%; overflow: visible; }
+.actor-torso {
+  transform-box: fill-box; transform-origin: 50% 85%;
+  animation: stageBreath var(--breath-dur) ease-in-out var(--breath-phase) infinite alternate;
+  will-change: transform;
+}
+.rim-halo {
+  fill: none; stroke: var(--rim); stroke-width: 5;
+  opacity: 0.14; transform-box: fill-box; transform-origin: 50% 50%;
+  transition: opacity 240ms ease-out, transform 240ms ease-out;
+}
+.actor[data-state="running"] .rim-halo { opacity: 0.92; transform: scale(1.03); }
+.actor[data-state="ok"] .rim-halo      { opacity: 0.65; transform: scale(1.01); }
+
+.sil-body { fill: var(--sil-fill); stroke: var(--rim); stroke-width: 2; }
+.eye-l, .eye-r { transform-box: fill-box; transform-origin: 50% 50%; }
+.pupils { will-change: transform; transition: transform 180ms ease-out; }
+
+.arm-l, .arm-r {
+  transform-box: fill-box; transform-origin: 50% 15%;
+  will-change: transform;
+}
+.actor[data-state="running"] .arm-l {
+  animation: stageTypeL var(--type-dur) ease-in-out infinite alternate;
+}
+.actor[data-state="running"] .arm-r {
+  animation: stageTypeR var(--type-dur) ease-in-out calc(var(--type-dur) * -0.5) infinite alternate;
+}
+
+.actor-name {
+  position: absolute; bottom: 2px; left: 50%; transform: translate3d(-50%, 0, 0);
+  padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  background: rgba(9, 14, 24, 0.9); border: 1px solid #2b3a51; white-space: nowrap;
+}
+.actor-bubble {
+  position: absolute; bottom: 174px; left: 50%;
+  transform: translate3d(-50%, 8px, 0) scale(0.9);
+  max-width: 190px; padding: 6px 10px; border-radius: 10px;
+  background: #101929; border: 1px solid var(--rim);
+  font-size: 11px; line-height: 1.35; color: #eaf2ff;
+  opacity: 0; pointer-events: none; will-change: transform, opacity;
+}
+.actor-bubble[data-show="1"] { opacity: 1; transform: translate3d(-50%, 0, 0) scale(1); }
+
+/* 레이저 슬롯(1단계 비활성) */
+.laser-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 15; }
+.review-laser { fill: none; stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+
+/* 회의록 플라이 카드 + 아카이브 독 */
+.minutes-card {
+  position: absolute; left: 50%; top: 54%; z-index: 25;
+  transform: translate3d(-50%, -50%, 0) scale(0.85);
+  padding: 12px 18px; border-radius: 12px;
+  background: #121c2d; border: 1px solid #34d399;
+  opacity: 0; pointer-events: none; will-change: transform, opacity;
+}
+.mc-tag { display: block; font-size: 10px; letter-spacing: 0.14em; color: #34d399; }
+
+.archive-dock {
+  position: absolute; top: 22px; right: 24px; z-index: 30;
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 14px; border-radius: 10px;
+  background: rgba(12, 18, 32, 0.92); border: 1px solid #26324a;
+  font-size: 12px; will-change: transform;
+}
+
+/* 콘페티 */
+.fx-layer { position: absolute; inset: 0; pointer-events: none; z-index: 28; overflow: hidden; }
+.confetti-bit {
+  position: absolute; left: 50%; top: 48%; width: 8px; height: 14px; border-radius: 2px;
+  will-change: transform, opacity;
+}
+
+.stage-hud {
+  position: absolute; left: 16px; bottom: 12px; z-index: 30;
+  display: flex; gap: 12px; font-size: 11px; color: #7f95b0;
+}
+
+/* Keyframes: transform 전용 */
+@keyframes stageBreath {
+  from { transform: translate3d(0, 0, 0) scaleY(1); }
+  to   { transform: translate3d(0, -2.5px, 0) scaleY(1.015); }
+}
+@keyframes stageTypeL {
+  from { transform: translate3d(0, 0, 0) rotate(0deg); }
+  to   { transform: translate3d(0, -3px, 0) rotate(-14deg); }
+}
+@keyframes stageTypeR {
+  from { transform: translate3d(0, 0, 0) rotate(0deg); }
+  to   { transform: translate3d(0, -3px, 0) rotate(14deg); }
+}
+
+/* document.hidden 일시 정지 */
+.stage-root[data-paused="1"] *,
+.stage-root[data-paused="1"] *::before,
+.stage-root[data-paused="1"] *::after {
+  animation-play-state: paused !important;
+}
+
+/* 45fps 미만 2초 -> 라이트 모드 강등 */
+.stage-root[data-perf="lite"] .onair-glow,
+.stage-root[data-perf="lite"] .temp-layer,
+.stage-root[data-perf="lite"] .fx-layer { display: none; }
+.stage-root[data-perf="lite"] .actor-torso { animation: none; }
+
+/* 접근성: 모션 축소 */
+@media (prefers-reduced-motion: reduce) {
+  .actor-torso, .arm-l, .arm-r { animation: none !important; }
+  .stage-camera, .temp-layer, .rim-halo, .pupils, .actor-bubble { transition: none !important; }
+  .fx-layer { display: none !important; }
+}
