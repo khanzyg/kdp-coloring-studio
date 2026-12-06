@@ -40,6 +40,12 @@ ngrok 무료 고정 도메인 (한 번만 설정)
   python scripts/launch_office.py --no-tunnel --no-open   # PC 안에서만 쓸 때
   python scripts/launch_office.py --no-update             # 자동 git pull 없이 실행
   python scripts/launch_office.py --smoke-test            # 개발용 자동 검사(배너 후 바로 종료)
+  python scripts/launch_office.py 8765 --tunnel-only      # 서버는 그대로, 터널만 (Electron 셸용)
+
+Electron 셸(desktop/main.js)
+  데스크톱 앱은 브리지 서버(pc_office_server.py)를 직접 띄우고, 위의 터널 로직을 그대로 쓰려고
+  `--tunnel-only` 로 이 파일을 자식 프로세스로 하나 더 띄운다. 앱이 종료되어 stdin 이 닫히면
+  터널(ngrok)과 `.office_bridge.tunnel` 을 스스로 정리하고 끝난다.
 
 의존성: 파이썬 3.9+ 표준 라이브러리만.
 """
@@ -51,6 +57,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -926,15 +933,89 @@ def remove_own_token_file(token: str) -> None:
         pass
 
 
-def remove_own_tunnel_file(url: Optional[str]) -> None:
+def remove_own_tunnel_file(url: Optional[str], path: Optional[Path] = None) -> None:
     """내가 받은 터널 주소일 때만 터널 파일을 지운다(죽은 주소가 남지 않게)."""
     if not url:
         return
+    target = Path(path or TUNNEL_FILE)
     try:
-        if TUNNEL_FILE.is_file() and TUNNEL_FILE.read_text(encoding="utf-8", errors="replace").strip() == url:
-            TUNNEL_FILE.unlink()
+        if target.is_file() and target.read_text(encoding="utf-8", errors="replace").strip() == url:
+            target.unlink()
     except OSError:
         pass
+
+
+# --------------------------------------------------------------------- 터널만 모드
+
+
+def _watch_stream_close(stream, stop: threading.Event) -> None:
+    """stream(부모 앱의 stdin 파이프)이 닫히면 stop 을 켠다."""
+    try:
+        reader = getattr(stream, "buffer", stream)
+        reader.read()
+    except (OSError, ValueError, AttributeError):
+        pass
+    stop.set()
+
+
+def run_tunnel_only(port: int, tunnel_file: Optional[Path] = None,
+                    log_path: Optional[Path] = None, config: Optional[dict] = None,
+                    stdin=None) -> int:
+    """서버는 그대로 두고 **터널만** 연다 — Electron 셸이 브리지를 직접 띄웠을 때 쓴다.
+
+    터널을 여는 코드는 원클릭 런처와 같은 `open_tunnel()` 을 그대로 쓴다(ngrok 고정 도메인 →
+    cloudflared → ssh 폴백, authtoken 등록, `.office_bridge.tunnel` 기록까지 동일).
+
+    결과는 기계가 읽기 쉬운 한 줄로 알린다:
+      `TUNNEL_OK <주소> <ngrok|cloudflared|ssh>` · `TUNNEL_FAILED <사유>`
+    부모 앱이 종료되어 stdin 이 닫히면 터널 프로세스를 정리하고 끝난다(앱 종료 시 ngrok 잔존 방지).
+
+    돌려주는 값: 0 = 터널을 열고 정상 종료 · 1 = 터널을 열지 못함
+    """
+    tunnel_file = Path(tunnel_file or TUNNEL_FILE)
+    log_path = Path(log_path or TUNNEL_LOG)
+    emit(f"[tunnel-only] 127.0.0.1:{port} 로 터널을 엽니다.")
+    result = open_tunnel(port, config=config, log_path=log_path, tunnel_file=tunnel_file)
+    proc = result.get("proc")
+    url = result.get("url") or ""
+    method = result.get("method") or ""
+    if url:
+        emit(f"TUNNEL_OK {url} {method}")
+    else:
+        emit(f"TUNNEL_FAILED {result.get('reason') or 'unknown'}")
+        stop_process(proc)
+        remove_own_tunnel_file(url, tunnel_file)
+        return 1
+
+    stop = threading.Event()
+    stream = stdin if stdin is not None else sys.stdin
+    if stream is not None:
+        threading.Thread(target=_watch_stream_close, args=(stream, stop),
+                         name="office-tunnel-stdin", daemon=True).start()
+    # 부모가 SIGTERM/SIGBREAK 로 끊겨도 ngrok 을 남기지 않는다(윈도우는 앱이 taskkill /T 로도 조인다).
+    def _raise_interrupt(_signum, _frame):
+        raise KeyboardInterrupt
+
+    for _name in ("SIGTERM", "SIGBREAK"):
+        _sig = getattr(signal, _name, None)
+        if _sig is None:
+            continue
+        try:
+            signal.signal(_sig, _raise_interrupt)
+        except (AttributeError, ValueError, OSError):
+            pass
+    try:
+        while not stop.is_set():
+            if proc is not None and proc.poll() is not None:
+                emit("[tunnel-only] 터널 프로세스가 끝났습니다.")
+                break
+            time.sleep(POLL_SECONDS)
+    except KeyboardInterrupt:
+        emit("[tunnel-only] Ctrl+C — 터널을 정리합니다.")
+    finally:
+        stop_process(proc)
+        remove_own_tunnel_file(url, tunnel_file)
+    return 0
 
 
 def run(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool,
@@ -1128,6 +1209,12 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
                         help="시작할 때 git pull --ff-only 자동 업데이트를 하지 않는다")
     parser.add_argument("--no-proxy", action="store_true",
                         help="피클 데스크 대리 초안 워커(코덱스 read-only)를 띄우지 않는다")
+    parser.add_argument("--tunnel-only", action="store_true",
+                        help="서버는 띄우지 않고 터널만 연다(Electron 셸이 브리지를 직접 띄울 때)")
+    parser.add_argument("--tunnel-file", default=str(TUNNEL_FILE),
+                        help="터널 공개 주소를 적어 둘 파일(기본 .office_bridge.tunnel)")
+    parser.add_argument("--tunnel-log", default=str(TUNNEL_LOG),
+                        help="터널 프로세스 로그 파일(기본 .office_bridge_tunnel.log)")
     parser.add_argument("--version", action="version", version=f"%(prog)s {LAUNCHER_VERSION}")
     args = parser.parse_args(argv)
 
@@ -1148,6 +1235,10 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
 def main(argv: Optional[list] = None) -> int:
     setup_console()
     args = parse_args(argv)
+    if args.tunnel_only:
+        # 서버는 이미 부모 앱이 띄웠다 — 포트 점유·런처 잠금 검사를 하지 않고 터널만 연다.
+        return run_tunnel_only(args.port, tunnel_file=Path(args.tunnel_file),
+                               log_path=Path(args.tunnel_log))
     return run(args.port, not args.no_tunnel, not args.no_open, args.smoke_test,
                auto_update_enabled=not args.no_update, start_proxy=not args.no_proxy)
 

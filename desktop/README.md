@@ -13,7 +13,7 @@ npm install
 npm start
 ```
 
-- `npm start` 하면 ① 사무실 브리지 서버를 직접 띄우고(이미 떠 있으면 그대로 붙음) ② **대시보드와 무대 창이 함께 열리고 무대가 앞에 섭니다**(대시보드는 뒤에 깔림) ③ 트레이에 상주합니다.
+- `npm start` 하면 ① 사무실 브리지 서버를 직접 띄우고(이미 떠 있으면 그대로 붙임) ② **대시보드와 무대 창이 함께 열리고 무대가 앞에 섭니다**(대시보드는 뒤에 깔림) ③ **외부 ngrok 터널도 같이 열립니다**(아래 3-1) ④ 트레이에 상주합니다.
 - 창의 X 는 **트레이로 숨기기**입니다. 서버는 계속 돕니다. 진짜 종료는 트레이 우클릭 → **종료**.
 - 무대(5막 연출)는 시작할 때 자동으로 열리고, 닫았다면 트레이 → **무대 열기** 또는 단축키 **Ctrl+Shift+S** 로 다시 엽니다.
 
@@ -36,10 +36,35 @@ npm run dist
 | 사무실 열기 | 대시보드 창 표시 |
 | 무대 열기 | 5막 무대 창(소집·발언·피날레·생명감) |
 | 브라우저로 열기 | 기본 브라우저로 `http://127.0.0.1:8765/` |
-| 서버 다시 시작 | 자식 서버 정리 후 재기동 |
-| 로그 폴더 열기 | `%APPDATA%/mungchi-ai-office/server.log` |
+| 외부 주소 복사 — … | 켜져 있는 ngrok 주소(`https://…ngrok-free.dev`)를 클립보드로 |
+| 터널 다시 시작 | 터널만 끄고 다시 연다(서버·창은 그대로) |
+| 서버 다시 시작 | 자식 서버·터널 정리 후 재기동 |
+| 로그 폴더 열기 | `%APPDATA%/mungchi-ai-office/server.log` · `tunnel.log` |
 | Windows 시작 시 실행 | 로그인 시 자동 실행(체크) |
-| 종료 | 서버 자식 CLI까지 정리하고 종료 |
+| 종료 | 터널(ngrok)·서버 자식 CLI까지 정리하고 종료 |
+
+## 3-1. 외부 터널(ngrok) — 앱이 같이 켭니다
+
+2026-12-06 이전에는 앱이 브리지 서버만 띄워서, 밖(뭉치·피클 데스크)에서 `https://<고정도메인>` 으로
+접속하면 **`ERR_NGROK_3200`**(터널 없음)이 났습니다. 지금은 앱을 켜면 터널이 함께 뜹니다.
+
+- 앱은 터널 로직을 새로 쓰지 않고 **`start_office.bat` 과 같은 `scripts/launch_office.py`** 를
+  `--tunnel-only` 로 자식 실행합니다 — `.office_ngrok.json`(고정 도메인·authtoken) → cloudflared →
+  `ssh -R` 폴백, `.office_bridge.tunnel` 기록까지 원클릭 런처와 **완전히 같은 코드**입니다.
+- 고정 도메인 설정은 한 번만 (런처와 공통):
+  ```bat
+  winget install -e --id ngrok.ngrok
+  rem 저장소 루트의 .office_ngrok.json (0600, gitignore)
+  rem {"domain": "judo-schilling-carport.ngrok-free.dev", "authtoken": "NGROK_AUTHTOKEN"}
+  ```
+  PC 대시보드 ⚙ 연결 정보에서도 저장할 수 있습니다(`POST /api/ngrok-config`, PC 로컬 전용).
+- 터널 상태는 **트레이 툴팁/메뉴**에 나옵니다(`터널 여는 중` → `외부 주소 복사 — …`). 열지 못하면
+  `터널 실패` 로 표시되고 20초 뒤 한 번 더 시도합니다. 20초 이상 걸릴 수 있으니 창은 먼저 뜹니다.
+- 이미 `start_office.bat` 이 띄운 서버·터널이 살아 있으면 **그 터널을 그대로 씁니다**(고정 도메인을
+  두 번 열면 ngrok 이 실패하기 때문). 판단은 `.office_bridge.tunnel` 주소로 `/health` 를 한 번 찔러 봅니다.
+- 앱을 끄면 터널도 같이 꺼집니다 — 런처는 부모 stdin 이 닫히면 스스로 정리하고, 윈도우에서는
+  앱이 `taskkill /T /F` 로 한 번 더 조입니다. (끄고 나면 `.office_bridge.tunnel` 도 지워집니다.)
+- 터널을 끄고 PC 안에서만 쓰려면: `set OFFICE_NO_TUNNEL=1` 후 실행.
 
 ## 4. 이번 PR에서 바뀐 서버 동작 (중요)
 
@@ -71,7 +96,9 @@ curl -X POST http://127.0.0.1:8765/run ^
 
 ```
 desktop/
-  main.js            Electron 메인: 서버 spawn·health·포트·트레이·창·종료 정리
+  main.js            Electron 메인: 서버 spawn·health·포트·트레이·창·종료 정리·터널 기동
+  tunnel.js          터널 보조(순수 함수): 결과 줄 파싱·주소 파일·상태 문구 (launch_office.py --tunnel-only)
+  tests/             stage_logic.test.js · tunnel_logic.test.js (Node 만으로 실행)
   preload.js         무대 렌더러에 스냅숏(IPC)만 노출 — 토큰·파일 접근 없음
   stage/
     index.html       무대 DOM(카메라·색온도·ON AIR·캐릭터·콘페티·아카이브 독)

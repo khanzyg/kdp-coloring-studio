@@ -106,3 +106,24 @@ sources:
 
 - 이 PR 은 서버 1파일 + UI 1줄 + 테스트 3파일 + `desktop/` 신규 폴더다. 문제가 생기면 `desktop/` 폴더를 지우고 서버 3개 커밋을 revert 하면 기존 동작으로 돌아간다.
 - 로컬 POST 헤더가 불편하면 `OFFICE_LOCAL_CLIENT_HEADER=off` 로 끌 수 있다(권장하지 않음).
+
+## 8. 후속 수정 (2026-12-06 14:xx) — 앱이 외부 터널까지 켠다
+
+**증상**: 앱을 켜면 브리지 서버(`127.0.0.1:8765`)는 떴지만, 밖에서 `https://judo-schilling-carport.ngrok-free.dev` 로 붙으면 `ERR_NGROK_3200`(endpoint 없음). 원인은 `desktop/main.js` 가 `pc_office_server.py` 만 띄우고 `ngrok` 터널은 띄우지 않은 것 — `pc_office_server.py` 에는 터널 내장 플래그가 없고, 터널은 원클릭 런처(`scripts/launch_office.py`)가 담당한다.
+
+**수정**
+- `launch_office.py`: `--tunnel-only` 모드 추가 — 서버는 그대로 두고 `open_tunnel()`(ngrok 고정 도메인 `.office_ngrok.json` → cloudflared → `ssh -R` 폴백)만 실행. 결과를 `TUNNEL_OK <주소> <방식>` / `TUNNEL_FAILED <사유>` 한 줄로 알리고, 부모(Electron)의 stdin 이 닫히거나 SIGTERM 이 오면 터널 프로세스와 `.office_bridge.tunnel` 을 정리한다. 시험용 `--tunnel-file`/`--tunnel-log` 경로 옵션.
+- `desktop/main.js`: 앱 기동 시 `launch_office.py <포트> --tunnel-only` 를 자식으로 띄우고(`pythonCandidates()` 재사용), 종료 시 `stopTunnel()`(stdin EOF → 8초 뒤 `taskkill /T /F`)을 `stopServer()` 와 함께 기다린다. `.office_bridge.tunnel` 주소로 `/health` 를 찔러 **이미 살아 있는 터널은 재사용**(고정 도메인 중복 실행 방지 — `start_office.bat` 과 같이 켠 경우). 실패는 20초 뒤 1회 재시도. 트레이에 `외부 주소 복사`·`터널 다시 시작` 추가, 툴팁에 터널 상태.
+- `desktop/tunnel.js`(신규, 순수 함수): 자식 출력 줄 파싱(`TUNNEL_` 이벤트, 파이프 청크 경계 carry 처리), `.office_bridge.tunnel` 주소 추출, 트레이 상태 문구, `shouldOpenTunnel`.
+
+**검증**
+| 층 | 명령 | 결과 |
+|---|---|---|
+| 서버·데스크톱 계약 | `cd scripts && python -m unittest test_office_bridge test_office_hardening test_office_reliability test_local_council test_ngrok_tunnel test_self_update test_desktop_stage` | 211 pass (skip 1) |
+| 저장소 테스트 | `python -m unittest discover -s tests` | 78 pass |
+| 무대·터널 로직(Node) | `node desktop/tests/stage_logic.test.js` · `node desktop/tests/tunnel_logic.test.js` | 11 · 9 pass |
+| 구문 | `node --check desktop/main.js` · `node --check desktop/tunnel.js` | 통과 |
+| 실서버 스모크 | 서버(8899) + `--tunnel-only`(가짜 ngrok) → `/api/live.tunnel_url` = `https://judo-schilling-carport.ngrok-free.dev`, 런처 stdin 닫으면 exit 0·터널 파일 삭제·ngrok 잔존 0 | 통과 |
+
+- **아직 못 한 것**: 실제 PC 에서의 ngrok 실측(Electron 창·트레이·winget ngrok)은 PC 에서 `git pull` 후 아이콘 재실행으로 확인 필요. 이 환경에는 Electron/디스플레이가 없다.
+- **되돌리기**: `desktop/tunnel.js` 를 지우고 `main.js` 의 `startTunnel/stopTunnel` 호출 3곳(`app.whenReady`, `before-quit`, 트레이)을 빼면 이전 동작(서버만)으로 돌아간다.

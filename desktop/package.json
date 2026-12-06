@@ -16,7 +16,7 @@
   "build": {
     "appId": "io.github.khanzyg.aioffice",
     "productName": "AI Office",
-    "files": ["main.js", "preload.js", "assets/**", "stage/**"],
+    "files": ["main.js", "preload.js", "tunnel.js", "assets/**", "stage/**"],
     "win": { "target": "portable", "icon": "assets/icon.ico" },
     "portable": { "artifactName": "AI-Office-${version}-portable.exe" }
   }

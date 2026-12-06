@@ -4,6 +4,8 @@
 검사하는 것
   · 데스크톱 셸이 서버와 같은 식별자·헤더·기동 인자를 쓴다(서비스 이름, X-Office-Client,
     --exit-on-stdin-close, 단일 인스턴스, taskkill 정리)
+  · 앱을 켜면 외부 터널도 함께 뜨고(launch_office.py --tunnel-only), 종료 시 터널까지 정리된다
+    (2026-12-06: 앱이 서버만 띄워 ngrok 터널이 없어 외부 접속이 ERR_NGROK_3200 으로 끊겼다)
   · 무대(stage) DOM·CSS 계약: 5막 슬롯, 호흡·타건·눈깜빡임 키프레임, reduced-motion, 라이트 모드
   · 무대 JS: IPC 브리지 사용, 멱등 큐, 파티클 상한, 외부 CDN 없음
   · 대본(cast.json): 캐릭터·상태·큐 계약
@@ -178,9 +180,71 @@ class StageContractTests(unittest.TestCase):
         node = shutil.which("node")
         if not node:
             self.skipTest("node 없음 — PC 에서 `npm run test:stage` 로 실행하세요")
-        result = subprocess.run([node, str(DESKTOP / "tests" / "stage_logic.test.js")],
-                                capture_output=True, text=True, timeout=120)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for name in ("stage_logic.test.js", "tunnel_logic.test.js"):
+            with self.subTest(name=name):
+                result = subprocess.run([node, str(DESKTOP / "tests" / name)],
+                                        capture_output=True, text=True, timeout=120)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class DesktopTunnelTests(unittest.TestCase):
+    """앱이 켜질 때 외부 ngrok 터널도 같이 떠야 한다(2026-12-06 ERR_NGROK_3200 회귀).
+
+    앱은 터널 로직을 새로 쓰지 않고 원클릭 런처(launch_office.py)를 `--tunnel-only` 로 띄우고,
+    종료할 때 그 자식(과 ngrok)을 같이 정리한다. 이미 살아 있는 터널이 있으면 두 번 열지 않는다.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.main = (DESKTOP / "main.js").read_text(encoding="utf-8")
+        cls.tunnel = (DESKTOP / "tunnel.js").read_text(encoding="utf-8")
+        cls.package = json.loads((DESKTOP / "package.json").read_text(encoding="utf-8"))
+
+    def test_app_starts_the_same_tunnel_launcher(self) -> None:
+        for token in ("launch_office.py", "'--tunnel-only'", "pythonCandidates", "tunnelChild"):
+            with self.subTest(token=token):
+                self.assertIn(token, self.main)
+        # 터널 결과 줄은 자식 런처와 같은 형식이어야 한다
+        self.assertIn("TUNNEL_", self.tunnel)
+        self.assertIn("parseTunnelOutput", self.main)
+
+    def test_tunnel_launcher_is_started_at_launch(self) -> None:
+        ready = self.main.split("app.whenReady()", 1)[1].split("app.on('window-all-closed'", 1)[0]
+        self.assertIn("startTunnel()", ready, "앱을 켜도 터널이 안 뜨면 밖에서 못 붙는다")
+        self.assertLess(ready.index("createTray()"), ready.index("startTunnel()"),
+                        "터널 진행 상태는 트레이에 표시된다")
+
+    def test_tunnel_is_cleaned_up_on_quit(self) -> None:
+        quit_block = self.main.split("app.on('before-quit'", 1)[1].split("for (const sig of", 1)[0]
+        self.assertIn("stopTunnel()", quit_block, "앱을 끌 때 ngrok 이 남으면 다음 실행이 고정 도메인에서 막힌다")
+        self.assertIn("stopServer()", quit_block)
+        self.assertIn("'/T'", self.main)
+        self.assertIn("proc.stdin.end()", self.main)
+
+    def test_existing_live_tunnel_is_reused(self) -> None:
+        # start_office.bat 이 띄운 서버에 붙었을 때 고정 도메인을 두 번 열면 ngrok 이 실패한다.
+        for token in (".office_bridge.tunnel", "ngrok-skip-browser-warning", "shouldOpenTunnel"):
+            with self.subTest(token=token):
+                self.assertIn(token, self.main)
+
+    def test_tray_exposes_the_tunnel_address(self) -> None:
+        for token in ("터널 다시 시작", "clipboard.writeText", "tunnelStatusLabel"):
+            with self.subTest(token=token):
+                self.assertIn(token, self.main)
+
+    def test_tunnel_helper_is_shipped(self) -> None:
+        self.assertIn("tunnel.js", self.package["build"]["files"])
+        self.assertIn("require('./tunnel')", self.main)
+        # 헬퍼는 Electron 없이 Node 로 시험된다(순수 함수만 둔다)
+        self.assertNotIn("require('electron')", self.tunnel)
+
+    def test_launcher_accepts_tunnel_only(self) -> None:
+        import launch_office  # noqa: PLC0415 - 시험할 때만 필요하다
+
+        args = launch_office.parse_args(["8765", "--tunnel-only"])
+        self.assertTrue(args.tunnel_only)
+        self.assertFalse(launch_office.parse_args(["8765"]).tunnel_only)
+        self.assertTrue(hasattr(launch_office, "run_tunnel_only"))
 
 
 if __name__ == "__main__":
