@@ -17,6 +17,22 @@
 
 ---
 
+## 0.5 두 개의 작업장 (2026-12-08)
+
+이 저장소는 **도안 공장**과 **5인 작업실** 두 곳을 담는다.
+
+| 작업장 | 위치 | 무엇 | 규칙 |
+| --- | --- | --- | --- |
+| **도안 공장** | `books/` `samples/` `scripts/` `docs/` | 컬러링북 도안·PDF·표지·KDP 등록 | 이 문서(루트) |
+| **5인 작업실** | `studio/` | 기획·상품DB·카피·프롬프트·채널·발행 캘린더·브리프·자산 색인·간부 노트 | [`studio/AGENTS.md`](studio/AGENTS.md) |
+
+- **실템로그(@siltem.log)·쿠팡 파트너스·광고 카피·발행 캘린더·상품 링크 작업은 `studio/`에서만** 한다. `books/`를 건드리지 않는다.
+- 작업을 이어받으면 이 문서 다음으로 **`studio/STATUS.md` → `studio/board.md`**를 읽는다. 지금 상태와 우선순위가 거기 있다.
+- 뭉치 ↔ PC 4대장 호출·파일 교환 방법은 [`studio/protocol.md`](studio/protocol.md).
+- `studio/` 안에서는 새 최상위 폴더를 만들지 않는다.
+
+---
+
 ## 1. 읽는 순서 (처음 이어받았다면 이 순서대로)
 
 1. `README.md` — 레포 역할, 노션 링크, KDP 규격, 현재 상태
@@ -46,10 +62,11 @@ docs/05-reviews/          반박, 교차 검증, 출판 전 안전 검수(저작
 samples/<날짜>-<실험명>/   스타일·판형·선굵기 실험용 이미지 (책에 안 들어감)
 books/<책 폴더>/           실제 출간할 책. pages/ 안에 최종 도안
 scripts/                  합본·검수 자동화 스크립트
+studio/                   5인 작업실 — 기획·상품DB·카피·채널·브리프 (규칙: studio/AGENTS.md)
 output/                   생성물(PDF 등). .gitignore 대상
 ```
 
-- **새 최상위 폴더를 만들지 마세요.** 정말 필요하면 `docs/README.md`에 이유를 적고 회장 결정을 받은 뒤 만듭니다.
+- **새 최상위 폴더를 만들지 마세요.** 정말 필요하면 `docs/README.md`에 이유를 적고 회장 결정을 받은 뒤 만듭니다. (`studio/`는 2026-12-08 회장 지시로 만든 작업실이다 — [`studio/decisions/2026-12-08-workroom-setup.md`](studio/decisions/2026-12-08-workroom-setup.md))
 - 각 폴더의 세부 규칙은 그 폴더의 `README.md`에 있습니다.
 
 ### 파일명 규칙
