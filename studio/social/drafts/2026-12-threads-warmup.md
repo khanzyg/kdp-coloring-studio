@@ -1,7 +1,7 @@
 # 스레드 소재 — 12월 워밍업 (링크 없는 글)
 
 출처: `coupang-partners-threads-kit-2026-12-07.md` (4대장 회의 결정) · 실제 발행분은 [`../posted-log.md`](../posted-log.md)
-쓰는 법: 그대로 복붙하지 말고 **그날 확인한 사실**로 숫자를 바꾼다. 링크 글은 [`../copy/threads-tone.md`](../copy/threads-tone.md) 8단계를 따른다.
+쓰는 법: 그대로 복붙하지 말고 **그날 확인한 사실**로 숫자를 바꾼다. 링크 글은 [`../../copy/threads-tone.md`](../../copy/threads-tone.md) 8단계를 따른다.
 
 ## 워밍업 6편 (링크 금지, 12/9~12/11 하루 2~3건)
 
