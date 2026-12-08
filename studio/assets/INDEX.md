@@ -47,7 +47,18 @@
 | 「17」 타겟 세분화 회의록 | `42cc6bd5-994e-810d-9dc2-e81419b0147e` |
 | 「18」 시범 3권 기획·140장 장면표 | `42cc6bd5-994e-81fd-b2d0-e60eae746c31` |
 
-## 5. 도구
+## 5. 코드
+
+| 어디 | 무엇 |
+| --- | --- |
+| 이 저장소 `scripts/` | 도안 합본·PDF·표지·검수·오피스 런처 (`build_kdp_pdf.py`, `build_cover.py`, `pc_office_server.py` …) |
+| 이 저장소 `tests/` | 윈도우 단위 테스트 |
+| 뭉치 작업공간 `*/mini-app`, `*-mini/` | 미니앱 소스(비서실·쿠팡 관제실·출판 관제실·쌀먹) |
+| `khanzyg/building-merge-toss` | 게임 프로토타입 |
+
+새 코드는 **어디에 넣을지 먼저 정한다**: 도안·PDF면 `scripts/`, 미니앱이면 뭉치 작업공간, 공용 도구면 `studio/`에 두지 말고 뭉치에게 묻는다(이 폴더는 문서 방이다).
+
+## 6. 도구
 
 | 도구 | 쓰임 |
 | --- | --- |
@@ -61,7 +72,7 @@
 | `device` | 위치·걸음·캘린더·알림·연락처 |
 | PC 브리지 `/run` `/exec` | 코덱스·클로드·제미나이·그록 실행 ([protocol](../protocol.md)) |
 
-## 6. 계정 (핸들만)
+## 7. 계정 (핸들만)
 
 GitHub `khanzyg` · Google `yong0032@gmail.com` · 네이버 `gari4548@naver.com` · Notion `KimBrian` 워크스페이스 · Slack `YG Space` · 인스타/스레드 `@siltem.log` · 쿠팡 파트너스 `AF4921824` · 출판사 `Warm Page Press`.
 로그인 정보는 뭉치의 **금고(vault)** 에 있고, 저장소·노션에는 쓰지 않는다.
