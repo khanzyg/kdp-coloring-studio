@@ -4,6 +4,7 @@
 | --- | --- |
 | [channels.md](channels.md) | 채널별 주소·상태·무엇을 올리나 |
 | [calendar.md](calendar.md) | 스레드 발행 순번표 (12/8~12/25, 하루 3편) |
+| [drafts/](drafts/) | 실제 소재 — 워밍업 6편·링크 글 템플릿·아직 안 쓴 소재 |
 | [posted-log.md](posted-log.md) | 실제 발행 기록 + 게시물 URL + 배운 것 |
 
 ## 원칙
