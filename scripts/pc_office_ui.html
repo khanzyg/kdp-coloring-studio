@@ -3713,13 +3713,14 @@
     display:flex;align-items:center;gap:10px;width:236px;flex-shrink:0;
   }
   #app[data-office-theme="nano-studio"] .ns-prog-rail{
-    position:relative;flex:1;height:6px;border-radius:999px;overflow:hidden;
-    background:rgba(255,255,255,.08);border:1px solid rgba(230,197,135,.2);
+    position:relative;flex:1;height:7px;border-radius:999px;overflow:hidden;
+    background:rgba(6,10,20,.82);border:1px solid rgba(230,197,135,.34);
+    box-shadow:inset 0 1px 2px rgba(0,0,0,.68);
   }
   #app[data-office-theme="nano-studio"] .ns-prog-rail i{
     display:block;height:100%;width:0%;border-radius:999px;
-    background:linear-gradient(90deg,var(--ns-gold),var(--ns-cyan));
-    box-shadow:0 0 12px rgba(82,233,255,.55);transition:width .45s ease;
+    background:linear-gradient(90deg,#f4d699 0%,#72f0ff 72%,#cffcff 100%);
+    box-shadow:0 0 14px rgba(82,233,255,.78),0 0 4px rgba(255,255,255,.45);transition:width .45s ease;
   }
   #app[data-office-theme="nano-studio"] .ns-okof{
     font-size:12px;font-weight:700;color:var(--ns-gold);white-space:nowrap;min-width:58px;text-align:right;
@@ -3791,17 +3792,18 @@
   }
   #app[data-office-theme="nano-studio"] .ns-c-foot b{color:#e8eef8;font-weight:600}
   #app[data-office-theme="nano-studio"] .ns-c-meter{
-    position:relative;height:3px;width:100%;margin-top:5px;border-radius:999px;overflow:hidden;
-    background:rgba(255,255,255,.08);
+    position:relative;height:4px;width:100%;margin-top:5px;border-radius:999px;overflow:hidden;
+    background:rgba(255,255,255,.14);box-shadow:inset 0 1px 1px rgba(0,0,0,.55);
   }
   #app[data-office-theme="nano-studio"] .ns-c-meter i{
     position:relative;display:block;height:100%;width:0%;border-radius:999px;
-    background:linear-gradient(90deg,var(--ns-gold),var(--ns-cyan));transition:width .4s ease;
+    background:linear-gradient(90deg,#f3d494,#6ef0ff);
+    box-shadow:0 0 8px rgba(82,233,255,.55);transition:width .4s ease;
   }
   #app[data-office-theme="nano-studio"] .ns-c-meter::after{
     content:"";position:absolute;inset:0;width:54%;border-radius:999px;opacity:0;
-    background:linear-gradient(90deg,transparent,var(--ns-cyan) 45%,#d6fcff 65%,transparent);
-    box-shadow:0 0 10px rgba(82,233,255,.65);
+    background:linear-gradient(90deg,transparent,var(--ns-cyan) 42%,#e6fdff 64%,transparent);
+    box-shadow:0 0 12px rgba(82,233,255,.85);
   }
   /* 완료 스탬프 (done 시 1회 찍힘 + 잔광 — 하단 글자수 영역과 분리된 중앙 우측 배치) */
   #app[data-office-theme="nano-studio"] .ns-stamp{
@@ -3818,7 +3820,7 @@
     border-color:rgba(230,197,135,.22);
   }
   #app[data-office-theme="nano-studio"] .ns-card[data-state="idle"] .ns-c-meter i{
-    opacity:.22;
+    opacity:.34;
   }
   #app[data-office-theme="nano-studio"] .ns-card[data-state="running"]{
     border-color:rgba(82,233,255,.62);
@@ -3839,7 +3841,7 @@
   }
   #app[data-office-theme="nano-studio"] .ns-card[data-state="running"] .ns-c-line{color:var(--ns-cyan)}
   #app[data-office-theme="nano-studio"] .ns-card[data-state="running"] .ns-c-meter{
-    background:rgba(82,233,255,.18);
+    background:rgba(82,233,255,.24);
   }
   #app[data-office-theme="nano-studio"] .ns-card[data-state="running"] .ns-c-meter::after{
     opacity:1;animation:ns-meter-fill 1.75s cubic-bezier(.4,0,.2,1) infinite;
@@ -3858,7 +3860,8 @@
   #app[data-office-theme="nano-studio"] .ns-card[data-state="done"] .ns-c-line{color:var(--ns-done)}
   #app[data-office-theme="nano-studio"] .ns-card[data-state="done"] .ns-c-task{padding-right:38px}
   #app[data-office-theme="nano-studio"] .ns-card[data-state="done"] .ns-c-meter i{
-    width:100%!important;background:linear-gradient(90deg,var(--ns-gold),var(--ns-done));
+    width:100%!important;background:linear-gradient(90deg,#f3d494 0%,#5ef2b6 76%,#baffe3 100%);
+    box-shadow:0 0 10px rgba(78,227,168,.72);
   }
   #app[data-office-theme="nano-studio"] .ns-card[data-state="done"] .ns-stamp{
     animation:ns-stamp-in .55s cubic-bezier(.18,.9,.32,1.15) forwards;
@@ -3877,10 +3880,10 @@
   }
   #app[data-office-theme="nano-studio"] .ns-card[data-state="blocked"] .ns-c-line{color:var(--ns-warn)}
   #app[data-office-theme="nano-studio"] .ns-card[data-state="blocked"] .ns-c-meter{
-    background:rgba(255,93,116,.16);
+    background:rgba(255,93,116,.24);
   }
   #app[data-office-theme="nano-studio"] .ns-card[data-state="blocked"] .ns-c-meter i{
-    background:linear-gradient(90deg,rgba(255,93,116,.55),var(--ns-warn));
+    background:linear-gradient(90deg,#ff8597,#ff4967);box-shadow:0 0 10px rgba(255,93,116,.72);
   }
 
   /* 3. 중앙 디렉터 뭉치(MC) HUD (데스크 골드 언더글로우 바로 아래, y: 624..704) */
@@ -3943,13 +3946,26 @@
     color:#ffd0d7;background:rgba(255,93,116,.22);border-color:rgba(255,93,116,.65);
   }
 
-  /* 4. 하단 타임라인 콘솔 (y: 718..834, 대리석 바닥 영역) */
+  /* 4. 하단 타임라인 콘솔 (y: 716..836, 대리석 바닥 영역 · 유리 HUD 통일 마감) */
   #app[data-office-theme="nano-studio"] .ns-feed-dock{
-    position:absolute;left:18px;top:718px;width:998px;height:116px;z-index:8;
-    border-radius:12px;padding:10px 14px;display:flex;align-items:stretch;gap:14px;overflow:hidden;
+    position:absolute;left:18px;top:716px;width:998px;height:120px;z-index:8;
+    border-radius:12px;padding:10px 15px;display:flex;align-items:stretch;gap:14px;overflow:hidden;
+    background:
+      linear-gradient(180deg,rgba(255,244,218,.085) 0%,rgba(22,31,50,.56) 24%,rgba(11,16,28,.78) 100%),
+      radial-gradient(520px 84px at 50% 0%,rgba(82,233,255,.085),transparent 72%),
+      var(--ns-glass);
+    border-color:rgba(230,197,135,.34);
+    box-shadow:
+      inset 0 1px 0 rgba(255,244,218,.28),
+      inset 0 -1px 0 rgba(82,233,255,.14),
+      0 14px 32px rgba(0,0,0,.58);
+  }
+  #app[data-office-theme="nano-studio"] .ns-feed-dock::before{
+    content:"";position:absolute;left:18px;right:18px;top:0;height:1px;pointer-events:none;
+    background:linear-gradient(90deg,transparent,rgba(230,197,135,.76) 24%,rgba(82,233,255,.64) 50%,rgba(125,142,255,.56) 76%,transparent);
   }
   #app[data-office-theme="nano-studio"] .ns-feed-side{
-    width:134px;flex-shrink:0;padding-right:12px;border-right:1px solid rgba(230,197,135,.2);
+    width:136px;flex-shrink:0;padding-right:13px;border-right:1px solid rgba(230,197,135,.16);
     display:flex;flex-direction:column;justify-content:space-between;
   }
   #app[data-office-theme="nano-studio"] .ns-feed-h{
@@ -3968,17 +3984,24 @@
   #app[data-office-theme="nano-studio"] .ns-feed-kv div{display:flex;justify-content:space-between;gap:6px}
   #app[data-office-theme="nano-studio"] .ns-feed-kv b{color:var(--ns-ink);font-weight:600}
   #app[data-office-theme="nano-studio"] .ns-feed{
-    flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;overflow:hidden;justify-content:center;
+    flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;overflow:hidden;justify-content:center;
   }
   #app[data-office-theme="nano-studio"] .ns-feed .feed-row{
     display:grid;grid-template-columns:62px 58px 1fr;align-items:center;gap:8px;
-    height:21px;padding:0 8px;border-radius:6px;font-size:11.5px;
-    background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.05);
+    height:22px;padding:0 9px;border-radius:6px;font-size:11.5px;
+    background:rgba(255,255,255,.022);
+    border:1px solid transparent;border-bottom-color:rgba(230,197,135,.065);
     min-width:0;overflow:hidden;
+  }
+  #app[data-office-theme="nano-studio"] .ns-feed .feed-row:nth-child(4),
+  #app[data-office-theme="nano-studio"] .ns-feed .feed-row:last-child{
+    border-bottom-color:transparent;
   }
   #app[data-office-theme="nano-studio"] .ns-feed .feed-row:nth-child(n+5){display:none}
   #app[data-office-theme="nano-studio"] .ns-feed .feed-row:first-child{
-    background:rgba(82,233,255,.07);border-color:rgba(82,233,255,.22);
+    background:linear-gradient(90deg,rgba(82,233,255,.11) 0%,rgba(82,233,255,.035) 62%,rgba(230,197,135,.04) 100%);
+    border-color:rgba(82,233,255,.22);
+    box-shadow:inset 0 1px 0 rgba(180,248,255,.12);
   }
   #app[data-office-theme="nano-studio"] .ns-feed .feed-row time{
     font-size:10.5px;color:var(--ns-muted);white-space:nowrap;
@@ -5821,7 +5844,7 @@
      ================================================================= */
   const THEME_KEY = 'mungchi_office_theme';
   /* 4대장 자율 테마 — 각자 콘셉트·무대·모션을 스스로 설계한 번들(data-office-theme). */
-  const THEME_IDS = ['codex','claude','gemini','grok'].concat(['nano-studio']);
+  const THEME_IDS = ['codex','claude','gemini','grok','nano-studio'];
   const THEMES = {
     'night-studio': {brand:'뭉치 야간 방송국', sub:'NIGHT STUDIO · 4 AI 무과금 브리지', logo:'🏢', ic:'🌙', short:'야간 방송국',
       title:'뭉치 야간 방송국 · PC 협업 사무실'},
@@ -5831,7 +5854,7 @@
     'claude': {brand:"뭉치 편집국 활판 인쇄소", sub:"LETTERPRESS · NEWSROOM · LIVE PROOF", logo:"🗞️", ic:"🗞️", short:"활판 협업일보", shortSub:"🗞️ 활판 협업일보", title:"🗞️ 활판 협업일보 · 뭉치 편집국 활판 인쇄소"},
     'gemini': {brand:"황동 천문 협업 공방", sub:"SUNLIT ASTROLABE · EDITORIAL ATELIER", logo:"🧭", ic:"🧭", short:"황동 천문 공방", shortSub:"🧭 황동 천문 공방", title:"🧭 황동 천문 공방 · 황동 천문 협업 공방"},
     'grok': {brand:"뭉치 온실 교정소", sub:"GREENHOUSE PROOF · MORNING LIGHT", logo:"🌿", ic:"🌿", short:"온실 교정지", shortSub:"🌿 온실 교정지", title:"🌿 온실 교정지 · 뭉치 온실 교정소"},
-    'nano-studio': {brand:"뭉치 스카이라인 아틀리에", sub:"SKYLINE ATELIER · HOLOGRAPHIC COMMAND SUITE", logo:"🏛️", ic:"🏛️", short:"스카이라인 아틀리에", shortSub:"🏛️ 야경 펜트하우스 · 홀로그램 HUD", title:"🏛️ 스카이라인 아틀리에 · 뭉치 협업 스튜디오"},
+    'nano-studio': {brand:"뭉치 스카이라인 아틀리에", sub:"SKYLINE ATELIER · HOLOGRAM HUD", logo:"🏛️", ic:"🏛️", short:"스카이라인 아틀리에", shortSub:"🏛️ 야경 펜트하우스 · 홀로그램 HUD", title:"🏛️ 스카이라인 아틀리에 · 뭉치 협업 스튜디오"},
   };
   const ORG_ROLE = {codex:'구현 · 코드 리뷰', claude:'기획 · 문장', gemini:'리서치 · 자료', grok:'비평 · 검증'};
   const ORG_MODEL = {codex:'CODEX', claude:'CLAUDE', gemini:'GEMINI', grok:'GROK'};

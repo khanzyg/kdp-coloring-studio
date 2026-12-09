@@ -538,7 +538,7 @@ class OfficeUiContractTests(unittest.TestCase):
             with self.subTest(target=target):
                 self.assertIn(f'data-theme-target="{target}"', self.html)
         # 테마마다 자기 스코프(data-office-theme)와 무대를 갖는다.
-        self.assertIn("const THEME_IDS = ['codex','claude','gemini','grok']", self.html)
+        self.assertIn("const THEME_IDS = ['codex','claude','gemini','grok','nano-studio']", self.html)
         for key in ('codex', 'claude', 'gemini', 'grok'):
             with self.subTest(key=key):
                 self.assertIn(f'data-theme-stage="{key}"', self.html)
