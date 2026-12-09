@@ -538,7 +538,7 @@ class OfficeUiContractTests(unittest.TestCase):
             with self.subTest(target=target):
                 self.assertIn(f'data-theme-target="{target}"', self.html)
         # 테마마다 자기 스코프(data-office-theme)와 무대를 갖는다.
-        self.assertIn("const THEME_IDS = ['codex','claude','gemini','grok']", self.html)
+        self.assertIn("const THEME_IDS = ['codex','claude','gemini','grok','nano-studio']", self.html)
         for key in ('codex', 'claude', 'gemini', 'grok'):
             with self.subTest(key=key):
                 self.assertIn(f'data-theme-stage="{key}"', self.html)
@@ -559,6 +559,26 @@ class OfficeUiContractTests(unittest.TestCase):
         self.assertIn('id="tunnel-url"', self.html)
         self.assertIn('id="token-val"', self.html)
         # 외부 리소스(폰트·이미지) 없이 CSS·인라인 SVG 로만 그린다.
+        self.assertNotIn('url(http', self.html)
+        self.assertNotIn('@import', self.html)
+
+    def test_nano_studio_theme(self) -> None:
+        """2026-12-09 — 7번째 테마 'nano-studio' 등록·슬롯·인라인 아트 계약."""
+        for token in (
+            'data-theme-target="nano-studio"',
+            'data-theme-stage="nano-studio"',
+            "'nano-studio': {brand:",
+            '#app[data-office-theme="nano-studio"]',
+            'data-agent="codex"',
+            'data-agent="claude"',
+            'data-agent="gemini"',
+            'data-agent="grok"',
+            'data-agent="mungchi"',
+            'data:image/jpeg;base64,',
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, self.html)
+        self.assertIn('THEME <i>7</i>', self.html)
         self.assertNotIn('url(http', self.html)
         self.assertNotIn('@import', self.html)
 
