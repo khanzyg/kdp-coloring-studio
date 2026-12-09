@@ -167,6 +167,12 @@ NGROK_FILE_NAME = ".office_ngrok.json"   # ngrok 무료 고정 도메인·authto
 
 # 회의 종류를 화면에 그대로 쓴다(1명 지시를 "4대장 회의"로 부르던 문제).
 KIND_LABELS = {"run": "4대장 회의", "local-run": "PC 즉시 지시", "exec": "단건 지시"}
+# 실행 위임(/exec)은 도구가 열려 있으니 "설명만 하지 말고 실행하라"를 지시문 끝에 붙인다.
+# (회의·PC 즉시 지시에는 붙이지 않는다 — 읽기전용이라 실행을 요구하면 실패로 끝난다)
+EXEC_NOTICE = (
+    "\n\n[실행 모드] 이 지시는 인증된 실행 위임입니다. 작업 폴더에서 파일 수정과 "
+    "셸(node·npx·git 등)·브라우저 실행이 허용되어 있습니다. 어떻게 하면 되는지 설명만 하지 말고 "
+    "실제로 실행하고, 실행한 명령과 결과(성공/실패·오류 원문)를 적으세요.")
 IMAGE_EXTS = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
               ".webp": "image/webp"}
 
@@ -1504,12 +1510,25 @@ def _job_outcome(job: Dict[str, Any]) -> Optional[str]:
 # --------------------------------------------------------------------- 작업 실행
 
 
+def job_spec(server: "OfficeBridgeServer", key: str, kind: str) -> Dict[str, Any]:
+    """작업 종류에 맞는 CLI 사본을 고른다.
+
+    `/exec`(인증된 단건 실행 위임)만 실행 플래그를 더한 사본을 쓴다. 회의(`/run`)와
+    PC 즉시 지시(`local-run`)는 네 명이 같은 폴더를 동시에 고치지 않도록 읽기전용 그대로다.
+    """
+    spec = server.presets[key]
+    if str(kind or "") == "exec":
+        return local_council.exec_spec(key, spec)
+    return spec
+
+
 def run_agent(job_store: JobStore, job_id: str, key: str, spec: Dict[str, Any],
               prompt: str, timeout: int, cwd: str = "") -> None:
     """CLI 한 개를 비대화형으로 실행하고 결과를 작업에 기록한다.
 
     자식 프로세스 핸들을 job_id 목록에 등록해 두었다가 뺀다 — 사용자 '작업 중단' 이
     오면 JobStore.cancel() 이 그 핸들로 프로세스 트리를 죽인다.
+    `spec` 이 `/exec` 용 사본(local_council.exec_spec)이면 파일 쓰기·셸·터미널이 열린 채로 돈다.
     """
     tmp_path = ""
     work_dir = Path(cwd) if cwd else REPO_ROOT
@@ -1599,7 +1618,8 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
                 server.jobs.mark_running(job_id, key)
                 futures[key] = pool.submit(
                     run_agent, server.jobs, job_id, key,
-                    server.presets[key], prompts[key], job["timeout"], job.get("cwd", ""),
+                    job_spec(server, key, str(job.get("kind") or "")),
+                    prompts[key], job["timeout"], job.get("cwd", ""),
                 )
             for key, future in futures.items():
                 try:
@@ -2542,6 +2562,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "timeout_default": DEFAULT_TIMEOUT,
             "clis": clis,
             "installed": len(installed),
+            # /exec(실행 위임)에서 CLI 별로 실제 붙는 플래그 — PC 가 이 패치를 받았는지 확인용
+            "exec_permissions": local_council.exec_permission_summary(),
             "projects": len(self.server.projects.list_public(local=False)),
             "default_project_id": self.server.projects.default_id(),
         }
@@ -2559,7 +2581,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "POST /jobs/<job_id>/cancel": "실행 중인 작업 즉시 중단(프로세스 트리 종료)",
                 "POST /api/local-cancel": "같은 중단 기능의 로컬 UI 별칭(job_id 생략 시 실행 중 작업)",
                 "GET /jobs": "최근 작업 목록",
-                "POST /exec": "특정 CLI 1명에게 단일 프롬프트",
+                "POST /exec": "특정 CLI 1명에게 단일 실행 지시(파일 쓰기·셸 권한 열림)",
                 "GET /api/live": "대시보드용 실시간 상태",
                 "GET /api/inbox?unread=1": "PC에서 남긴 메모(+images 목록)",
                 "GET /api/inbox/file/<name>": "첨부 이미지 내려받기(토큰 또는 로컬)",
@@ -2728,7 +2750,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self._busy()
             return
         where = f" · {project['label']}" if project else ""
-        self.server.add_timeline("job", f"{KIND_LABELS.get(kind, kind)} 요청({via}){where} · {topic[:80]}",
+        how = " · 실행권한" if kind == "exec" else ""
+        self.server.add_timeline("job", f"{KIND_LABELS.get(kind, kind)} 요청({via}){where}{how} · {topic[:80]}",
                                  agent="mungchi")
         worker = threading.Thread(target=run_job, args=(self.server, job, prompts), daemon=True)
         try:
@@ -2743,8 +2766,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
                              "job_id": job["job_id"], "detail": reason})
             return
         self.server.jobs.attach_worker(job["job_id"], worker)
+        exec_flags: List[str] = []
+        if kind == "exec":
+            for key in agents:
+                exec_flags += list(local_council.exec_spec(key, self.server.presets[key])
+                                   .get("exec_flags") or [])
         emit(f"[{clock_kst()}] {job['job_id']} 시작 · {', '.join(agents)} · {timeout}s · {via}"
-             f" · {job.get('cwd') or REPO_ROOT}")
+             f" · {job.get('cwd') or REPO_ROOT}"
+             + (f" · 실행권한 {' '.join(exec_flags)}" if kind == "exec" else ""))
         self._send_json(HTTPStatus.ACCEPTED, {
             "ok": True,
             "job_id": job["job_id"],
@@ -2754,6 +2783,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "agents": agents,
             "timeout": timeout,
             "topic": topic,
+            # 실행 위임이면 권한 열림 + 실제 붙는 플래그(회의·로컬 지시는 read-only)
+            "permissions": "exec" if kind == "exec" else "read-only",
+            "exec_flags": exec_flags,
             "project_id": job.get("project_id", ""),
             "project_label": job.get("project_label", ""),
             "context_chars": job.get("context_chars", 0),
@@ -2856,8 +2888,22 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if err:
             self._bad_request("bad_timeout", err)
             return
+        # 실행 위임은 그 폴더에서 실제로 파일을 고치고 node 를 돌리므로, 원하면 등록된
+        # 프로젝트를 지정할 수 있다(없으면 지금처럼 저장소 루트에서 돈다).
+        project: Optional[Dict[str, Any]] = None
+        if data.get("project_id"):
+            project, err = self._resolve_project(data)
+            if err:
+                self._bad_request("bad_project", err)
+                return
         topic = str(data.get("topic") or prompt.strip())[:200]
-        self._start_job("exec", topic, [key], timeout, {key: prompt.strip()}, "external")
+        command = prompt.strip() + EXEC_NOTICE
+        if len(command) > MAX_PROMPT_CHARS:
+            self._bad_request("prompt_too_long",
+                              f"프롬프트는 {MAX_PROMPT_CHARS:,}자 이하여야 합니다.")
+            return
+        self._start_job("exec", topic, [key], timeout, {key: command}, "external",
+                        project)
 
     def _handle_local_run(self) -> None:
         if not self._is_local_request() and not self._bearer_ok():

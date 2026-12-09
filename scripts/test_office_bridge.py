@@ -964,5 +964,127 @@ class DeskRelayConfigTests(unittest.TestCase):
         self.assertFalse((self.tmp / ".office_desk_relay.json").exists())
 
 
+class ExecPermissionBridgeTest(unittest.TestCase):
+    """`/exec`(실행 위임)만 도구 권한을 받는지 — 실제 HTTP·실제 자식 프로세스로 확인.
+
+    브리지의 `/exec` 는 형들이 파일을 고치고 `node`(Playwright)를 돌려야 하는 경로다.
+    반면 회의(`/run`)는 네 명이 같은 폴더를 동시에 고치지 않도록 읽기전용 그대로여야 한다.
+    여기서는 가짜 CLI 가 **자기 argv 를 파일로 남기게** 해서 두 경로를 구분한다.
+    """
+
+    LOG_SCRIPT = ("import json, pathlib, sys\n"
+                  "pathlib.Path(sys.argv[1]).write_text(json.dumps(sys.argv[2:], ensure_ascii=False))\n"
+                  "pathlib.Path(sys.argv[1] + '.stdin').write_text(sys.stdin.read(), encoding='utf-8')\n"
+                  "print('argv 기록 완료')\n")
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="mungchi-exec-test-"))
+        python = sys.executable
+        self.presets = {
+            "codex": {"label": "코덱스", "timeout": 60, "prompt_stdin": True,
+                      "cmd": [python, "-c", self.LOG_SCRIPT, str(self.tmp / "codex.json"),
+                              "--sandbox", "read-only", "-"]},
+            "claude": {"label": "클로드", "timeout": 60, "prompt_stdin": True,
+                       "cmd": [python, "-c", self.LOG_SCRIPT, str(self.tmp / "claude.json"),
+                               "--output-format", "text"]},
+        }
+        self.server = pc_office_server.OfficeBridgeServer(
+            ("127.0.0.1", 0), pc_office_server.BridgeHandler, token="exec-test-token",
+            presets=self.presets, token_file=None, tunnel_file=None, state_file=None,
+            save_minutes_enabled=False,
+            projects=pc_office_server.ProjectRegistry(None, None),
+            inbox_dir=self.tmp / "inbox")
+        self.port = self.server.server_address[1]
+        self.httpd = threading.Thread(target=self.server.serve_forever,
+                                      kwargs={"poll_interval": 0.05}, daemon=True)
+        self.httpd.start()
+        self.addCleanup(self._stop)
+
+    def _stop(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.httpd.join(timeout=5)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _post(self, path: str, payload: dict) -> tuple:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers = {"Authorization": "Bearer exec-test-token",
+                   "Content-Type": "application/json; charset=utf-8"}
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        try:
+            conn.request("POST", path, body=body, headers=headers)
+            response = conn.getresponse()
+            return response.status, json.loads(response.read().decode("utf-8") or "{}")
+        finally:
+            conn.close()
+
+    def _wait_done(self, job_id: str, seconds: float = 20.0) -> dict:
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            snap = self.server.jobs.snapshot(job_id) or {}
+            if snap.get("status") in ("done", "failed", "canceled"):
+                return snap
+            time.sleep(0.05)
+        self.fail("작업이 시간 안에 끝나지 않았다: %s" % job_id)
+
+    def _argv_log(self, name: str) -> list:
+        path = self.tmp / f"{name}.json"
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
+
+    def _stdin_log(self, name: str) -> str:
+        path = self.tmp / f"{name}.json.stdin"
+        return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+    def test_exec_http_opens_codex_and_claude(self) -> None:
+        status, body = self._post("/exec", {"agent": "codex", "prompt": "파일 고쳐줘"})
+        self.assertEqual(status, 202, body)
+        self.assertEqual(body.get("permissions"), "exec")
+        self.assertIn("--sandbox danger-full-access", body.get("exec_flags") or [])
+        self._wait_done(body["job_id"])
+        self.assertEqual(self._argv_log("codex"), ["--sandbox", "danger-full-access", "-"],
+                         "/exec 에서는 코덱스가 파일을 쓸 수 있어야 합니다")
+        self.assertIn("[실행 모드]", self._stdin_log("codex"),
+                      "실행 위임에는 '설명만 하지 말고 실행하라'는 안내가 붙어야 합니다")
+
+        status, body = self._post("/exec", {"agent": "claude", "prompt": "node 로 올려줘"})
+        self.assertEqual(status, 202, body)
+        self._wait_done(body["job_id"])
+        self.assertEqual(self._argv_log("claude"),
+                         ["--output-format", "text", "--dangerously-skip-permissions"])
+
+    def test_meeting_job_keeps_read_only(self) -> None:
+        job = self.server.jobs.create("run", "읽기전용 확인", ["codex", "claude"], 60)
+        self.assertIsNotNone(job)
+        runner = threading.Thread(
+            target=pc_office_server.run_job,
+            args=(self.server, job, {"codex": "[안건] 확인", "claude": "[안건] 확인"}),
+            daemon=True)
+        runner.start()
+        self.addCleanup(lambda: runner.join(timeout=5))
+        self._wait_done(job["job_id"])
+        self.assertEqual(self._argv_log("codex"), ["--sandbox", "read-only", "-"],
+                         "회의는 예전처럼 읽기전용이어야 합니다")
+        self.assertEqual(self._argv_log("claude"), ["--output-format", "text"],
+                         "회의에는 승인무시 플래그가 붙으면 안 됩니다")
+        self.assertNotIn("[실행 모드]", self._stdin_log("codex"))
+
+    def test_job_spec_picks_by_kind(self) -> None:
+        preset = self.server.presets["codex"]
+        self.assertIs(pc_office_server.job_spec(self.server, "codex", "run"), preset)
+        self.assertIs(pc_office_server.job_spec(self.server, "codex", "local-run"), preset)
+        exec_copy = pc_office_server.job_spec(self.server, "codex", "exec")
+        self.assertIsNot(exec_copy, preset)
+        self.assertEqual(exec_copy["cmd"][exec_copy["cmd"].index("--sandbox") + 1],
+                         "danger-full-access")
+        self.assertEqual(preset["cmd"][preset["cmd"].index("--sandbox") + 1], "read-only",
+                         "사본을 만들어도 원본은 그대로여야 합니다")
+
+    def test_exec_can_target_a_registered_project(self) -> None:
+        status, body = self._post("/exec", {"agent": "claude", "prompt": "x",
+                                            "project_id": "없는프로젝트"})
+        self.assertEqual(status, 400, body)
+        self.assertEqual(body.get("error"), "bad_project")
+
+
 if __name__ == "__main__":
     unittest.main()

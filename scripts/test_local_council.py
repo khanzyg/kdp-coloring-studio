@@ -39,6 +39,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import stat
 import sys
@@ -158,6 +159,32 @@ if home and os.path.isdir(home):
 else:
     dump(".grokhome", {"path": home, "exists": False})
 
+def run_terminal():
+    """그록이 셸을 쓸 때 보내는 terminal/* 왕복을 흉내낸다(create→output→wait→release)."""
+    seq = [900]
+
+    def call(method, params):
+        seq[0] += 1
+        send({"jsonrpc": "2.0", "id": seq[0], "method": method,
+              "params": dict(params, sessionId=session)})
+        reply = read() or {}
+        note(".toolreply", json.dumps(reply, ensure_ascii=False))
+        return reply
+
+    created = call("terminal/create", {"command": sys.executable,
+                                       "args": ["-c", "print('터미널 실행 확인')"]})
+    if created.get("error"):
+        return "create-error:%s" % (created["error"] or {}).get("code")
+    tid = ((created.get("result") or {}).get("terminalId") or "")
+    call("terminal/output", {"terminalId": tid})
+    waited = call("terminal/wait_for_exit", {"terminalId": tid})
+    last = call("terminal/output", {"terminalId": tid})
+    call("terminal/release", {"terminalId": tid})
+    text = str(((last.get("result") or {}).get("output")) or "").strip()
+    code = (waited.get("result") or {}).get("exitCode")
+    return "%s|exit=%s" % (text, code)
+
+
 while True:
     msg = read()
     if msg is None:
@@ -212,6 +239,9 @@ while True:
             if isinstance(block, dict) and block.get("type") == "text":
                 prompt += block.get("text") or ""
         extra = ""
+        if mode == "terminal":
+            # 실행 모드(/exec)에서만 성공해야 하는 셸 왕복
+            extra = "[terminal:%s]" % run_terminal()
         if mode == "tooling":
             send({"jsonrpc": "2.0", "id": 900, "method": "fs/read_text_file",
                   "params": {"sessionId": session, "path": "note.txt"}})
@@ -975,6 +1005,148 @@ class OrchestrationHeaderTest(unittest.TestCase):
         self.assertIn("| CLI | 모델 | 상태 |", body)
         self.assertIn("claude-fable-5-2", body)
         self.assertIn("모델 폴백:", body)
+
+
+class ExecPermissionTest(FakeCliCase):
+    """`/exec`(실행 위임)만 도구 권한을 여는지 — 회의 프리셋은 그대로인지.
+
+    형들이 인스타·스레드에 직접 올리려면 파일 쓰기·`node`(Playwright) 실행이 되어야 한다.
+    브리지는 단건 지시(/exec)에만 exec_spec() 사본을 넘기므로, 여기서는 (1) 원본 회의
+    프리셋이 읽기전용 그대로인지 (2) 사본에만 실행 플래그가 붙는지 (3) 사용자가 통째로
+    바꾼 cmd 를 망가뜨리지 않는지를 고정한다.
+    """
+
+    def test_meeting_presets_stay_read_only(self) -> None:
+        codex = local_council.CLI_PRESETS["codex"]["cmd"]
+        self.assertIn("--sandbox", codex)
+        self.assertEqual(codex[codex.index("--sandbox") + 1], "read-only",
+                         "회의 프리셋은 읽기전용이어야 합니다")
+        for key in ("claude", "gemini"):
+            cmd = local_council.CLI_PRESETS[key]["cmd"]
+            self.assertNotIn("--dangerously-skip-permissions", cmd,
+                             f"{key} 회의 프리셋에 승인무시 플래그가 새면 안 됩니다")
+            fallback = (local_council.CLI_PRESETS[key].get("fallback") or {}).get("cmd") or []
+            self.assertNotIn("--yolo", fallback)
+
+    def test_codex_exec_swaps_sandbox_and_keeps_the_rest(self) -> None:
+        preset = local_council.CLI_PRESETS["codex"]
+        before = copy.deepcopy(preset)
+        spec = local_council.exec_spec("codex", preset)
+        cmd = spec["cmd"]
+        self.assertEqual(cmd[cmd.index("--sandbox") + 1], "danger-full-access")
+        self.assertIn("--skip-git-repo-check", cmd)
+        self.assertEqual(cmd[-1], "-", "표준입력 표시 `-` 는 마지막이어야 합니다")
+        self.assertEqual(cmd[cmd.index("--model") + 1], "gpt-6.2-astra")
+        self.assertEqual(preset, before, "실행용 사본이 원본 회의 프리셋을 바꾸면 안 됩니다")
+        self.assertTrue(spec["exec_permissions"])
+        self.assertIn("--sandbox danger-full-access", spec["exec_flags"])
+
+    def test_claude_exec_adds_skip_permissions(self) -> None:
+        preset = local_council.CLI_PRESETS["claude"]
+        before = copy.deepcopy(preset)
+        spec = local_council.exec_spec("claude", preset)
+        self.assertIn("--dangerously-skip-permissions", spec["cmd"])
+        self.assertEqual(spec["cmd"][-1], "--dangerously-skip-permissions")
+        self.assertEqual(preset, before)
+        # 사본은 두 번 만들어도 같은 결과여야 한다(플래그 중복 없음)
+        again = local_council.exec_spec("claude", preset)
+        self.assertEqual(again["cmd"].count("--dangerously-skip-permissions"), 1)
+
+    def test_gemini_exec_flags_agy_and_legacy_fallback(self) -> None:
+        preset = local_council.CLI_PRESETS["gemini"]
+        before = copy.deepcopy(preset)
+        spec = local_council.exec_spec("gemini", preset)
+        self.assertIn("--dangerously-skip-permissions", spec["cmd"])
+        self.assertEqual(spec["cmd"][:3], ["agy", "--model", "gemini-4-neon"],
+                         "agy 는 최상위 모델로 못박은 순서를 유지해야 합니다")
+        self.assertIn("--yolo", spec["fallback"]["cmd"],
+                      "예전 gemini CLI 로 폴백하면 --yolo 가 붙어야 합니다")
+        self.assertEqual(preset, before, "/exec 사본이 회의 프리셋을 바꾸면 안 됩니다")
+        # 이 PC 에 agy 가 있으면 실행 argv 에도 플래그가 붙는다
+        self.install("agy", FAKE_AGY)
+        self.install("gemini", FAKE_GEMINI)
+        argv = local_council.resolve_argv(spec, "안건", "/tmp/p.md")
+        self.assertTrue(argv[0].endswith("agy"))
+        self.assertIn("--dangerously-skip-permissions", argv)
+        # agy 가 없어 예전 gemini CLI 로 폴백해도 --yolo 로 열린다
+        (self.tmp / "agy").unlink()
+        fallback_argv = local_council.resolve_argv(spec, "안건", "/tmp/p.md")
+        self.assertTrue(fallback_argv[0].endswith("gemini"))
+        self.assertIn("--yolo", fallback_argv)
+
+    def test_custom_config_cmd_is_not_damaged(self) -> None:
+        custom = {"label": "클로드", "cmd": ["claude", "-p", "--output-format", "text"],
+                  "prompt_stdin": True, "model_id": "", "timeout": 60}
+        spec = local_council.exec_spec("claude", custom)
+        self.assertEqual(spec["cmd"], ["claude", "-p", "--output-format", "text",
+                                       "--dangerously-skip-permissions"])
+        codex_custom = {"label": "코덱스", "cmd": ["codex", "exec", "-"], "prompt_stdin": True}
+        kept = local_council.exec_spec("codex", codex_custom)
+        self.assertEqual(kept["cmd"], ["codex", "exec", "-"],
+                         "사용자가 직접 지정한 cmd 에 없는 플래그를 끼워 넣으면 안 됩니다")
+
+    def test_grok_exec_needs_no_flag_but_marks_permissions(self) -> None:
+        preset = local_council.CLI_PRESETS["grok"]
+        spec = local_council.exec_spec("grok", preset)
+        self.assertEqual(spec["cmd"], preset["cmd"], "그록은 --always-approve 로 이미 승인 없이 돕니다")
+        self.assertTrue(spec["exec_permissions"], "실행 모드 표시는 남아야 합니다(터미널 개방 조건)")
+
+    def test_health_summary_lists_flags(self) -> None:
+        summary = local_council.exec_permission_summary()
+        self.assertEqual(summary["codex"], ["--sandbox danger-full-access"])
+        self.assertIn("--dangerously-skip-permissions", summary["claude"])
+        self.assertIn("fallback:--yolo", summary["gemini"])
+        self.assertEqual(summary["grok"], ["acp terminal"])
+
+
+class ExecTerminalTest(FakeCliCase):
+    """그록의 셸 실행 — 회의에서는 막고, /exec 에서만 터미널을 열어 준다."""
+
+    PROMPT = "[안건]\n터미널 확인"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.install("grok", FAKE_GROK_ACP)
+        os.environ["FAKE_ACP_MODE"] = "terminal"
+        self.work = self.tmp / "work"
+        self.work.mkdir()
+
+    def run_grok(self, spec: dict) -> dict:
+        return local_council.run_one("grok", spec, self.PROMPT, "/tmp/p.md", 60, cwd=self.work)
+
+    def test_meeting_refuses_terminal(self) -> None:
+        res = self.run_grok(local_council.CLI_PRESETS["grok"])
+        self.assertEqual(res["status"], "ok", res["error"])
+        self.assertIn("create-error:-32601", res["output"],
+                      "회의 모드에서는 터미널 요청을 거절해야 합니다")
+        self.assertIn("회의 모드", self.read_log(".toolreply"))
+
+    def test_exec_mode_runs_the_command(self) -> None:
+        res = self.run_grok(local_council.exec_spec("grok", local_council.CLI_PRESETS["grok"]))
+        self.assertEqual(res["status"], "ok", res["error"])
+        self.assertIn("터미널 실행 확인", res["output"],
+                      "실행 모드에서는 고록이 실제 셸 출력을 받아야 합니다")
+        self.assertIn("exit=0", res["output"])
+        self.assertIn('"terminalId"', self.read_log(".toolreply"))
+
+    def test_terminal_cwd_outside_workdir_is_rejected(self) -> None:
+        # 작업 폴더 밖 cwd 로 명령을 돌리려 하면 오류로 답해야 한다(파일 접근과 같은 경계)
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        client = local_council._AcpProcess([sys.executable, "-c", "pass"], self.work, None,
+                                           allow_terminal=True)
+        try:
+            replies = []
+            client.respond = lambda rid, result: replies.append(("ok", result))
+            client.respond_error = lambda rid, code, msg: replies.append(("error", code, msg))
+            client.answer_client_request(
+                {"jsonrpc": "2.0", "id": 7, "method": "terminal/create",
+                 "params": {"command": sys.executable, "args": ["-c", "print(1)"],
+                            "cwd": str(outside)}})
+            self.assertEqual(replies[0][0], "error")
+            self.assertIn("-32000", str(replies[0][1]))
+        finally:
+            client.close(force=True)
 
 
 if __name__ == "__main__":

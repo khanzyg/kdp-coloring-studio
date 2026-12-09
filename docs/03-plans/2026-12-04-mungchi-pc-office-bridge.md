@@ -151,7 +151,7 @@ ngrok 이 없으면 `winget install -e --id ngrok.ngrok` / `brew install ngrok/n
 | `POST /run` | 4대장 회의 시작 → `202 {job_id, poll}` |
 | `GET /jobs/<job_id>` | 상태(`running`/`done`), 에이전트별 `pending`/`running`/`ok`/`error`/`timeout`, 답변 전문, 소요 시간, 회의록 |
 | `GET /jobs` | 최근 작업 목록 |
-| `POST /exec` | 특정 CLI 1명에게 단일 프롬프트 |
+| `POST /exec` | 특정 CLI 1명에게 단일 **실행** 지시 — 파일 쓰기·셸(node/Playwright) 권한 열림(2026-12-09) |
 | `GET /api/live` | 대시보드용 실시간 상태 |
 | `GET /api/inbox?unread=1` | PC에서 남긴 메모 목록 |
 | `POST /api/inbox/ack` | 읽음 처리 (`{"all":true}` 또는 `{"ids":["msg_..."]}`) |
@@ -197,7 +197,11 @@ curl -s $BASE/jobs/$JOB -H "Authorization: Bearer $TOKEN" | jq '{status, agents,
 - `timeout` 은 5~900초(기본 180).
 - `context` 를 주지 않고 `attach_context` 가 `true`(기본)이면 서버가 그 프로젝트의 AGENTS.md·최근 커밋·git status·(설정 시) 열린 이슈를 **회의 시작 순간에** 모아 붙인다. 응답의 `context_chars`·`context_digest` 로 몇 자가 붙었는지 확인할 수 있다.
 - `cwd` 와 회의록 저장 폴더는 그 프로젝트의 루트를 따른다.
-- `POST /exec`: `{"agent":"codex","prompt":"...","timeout":120}`
+- `POST /exec`: `{"agent":"codex","prompt":"...","timeout":120,"project_id":"(선택)"}`
+  · 실행 위임이므로 회의와 달리 도구 권한이 열린다 — 코덱스 `--sandbox danger-full-access`,
+    클로드·제미나이 `--dangerously-skip-permissions`, 그록은 ACP `terminal/*` 허용.
+    무엇이 붙었는지는 응답의 `permissions`·`exec_flags` 와 `/health` 의 `exec_permissions` 로 확인한다.
+    회의(`/run`)와 `/api/local-run` 은 읽기전용 그대로다. (`docs/04-decisions/2026-12-09-exec-run-permissions.md`)
 
 ---
 

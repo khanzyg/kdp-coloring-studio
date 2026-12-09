@@ -136,6 +136,25 @@ CLI를 비대화형(headless) 모드로 **동시에** 호출하고, 네 답변�
   적정 하위 모델 직원(서브에이전트)에게 단일 책임으로 나눠 맡긴다. `--no-orchestration`
   으로 끌 수 있다. AGENTS.md §8 과 같은 내용이다.
 
+실행 위임(/exec)의 권한 — 회의는 그대로, 단건 지시만 도구를 연다 (2026-12-09 회장 지시)
+  형들이 인스타·스레드에 직접 글을 올리려면 파일 쓰기와 `node`(Playwright) 실행이
+  필요하다. 그런데 지금까지 브리지의 단건 지시(`POST /exec`)도 회의와 똑같은
+  읽기전용 프리셋으로 돌아 네 CLI 모두 첫 도구에서 멈췄다(PC 실측):
+    codex  `--sandbox read-only` → `The sandbox only permits reading files.`
+    claude `Write`/`Bash` 가 `requires approval` — `-p` 헤드리스는 물어볼 사람이 없다
+    agy    `a tool required the "command" permission that headless mode cannot prompt for`
+    grok   클라이언트가 `terminal/*` 를 거절해 셸 실행 불가
+  그래서 **인증된 단건 지시에서만** `exec_spec(key, spec)` 이 실행 플래그를 더한 사본을
+  돌린다(EXEC_PRESETS):
+    codex  --sandbox read-only → danger-full-access
+    claude --dangerously-skip-permissions
+    agy    --dangerously-skip-permissions (예전 gemini CLI 로 폴백하면 --yolo)
+    grok   플래그는 그대로(`--always-approve`) — 대신 ACP `terminal/*` 를 받아 준다
+  회의(`/run`)와 PC 즉시 지시(`/api/local-run`)는 예전 설정 그대로다 — 네 명이 같은
+  폴더를 동시에 고치면 서로 덮어쓰기 때문이다. `/exec` 는 Bearer 토큰(또는 PC 로컬)이
+  있어야만 닿는 경로다.
+  `--check`·`/health` 의 `exec_permissions` 에 CLI 별로 실제 붙는 플래그가 보인다.
+
 작업 중단(cancel)
   run_one(cancel_event=…, on_spawn=…, on_exit=…) 으로 실행하면 자식 프로세스 핸들을
   밖으로 넘겨 준다. 브리지 서버(`pc_office_server.py`)는 이 핸들을 job_id 별로 보관하다가
@@ -310,6 +329,39 @@ CLI_PRESETS: dict[str, dict] = {
     },
 }
 
+# ------------------------------------------- 실행 위임(/exec) 전용 권한 (2026-12-09)
+# 회의(/run)는 읽기전용·도구 승인 없음 그대로 둔다. 인증된 단건 지시(/exec)만 아래처럼
+# 파일 쓰기·셸(node/Playwright)·터미널을 연다 — 형들이 인스타·스레드에 직접 올리려면 필요하다.
+#   "replace": [(플래그, 지금 값, 실행용 값)]  값을 바꿔치기(위치 그대로)
+#   "append":  [플래그]                        없으면 더한다(뒤쪽 `-`·`stdio` 위치인자 앞)
+# 사용자가 council.config.json 으로 cmd 를 통째로 바꿨으면 없는 플래그는 건드리지 않는다.
+EXEC_PRESETS: dict[str, dict] = {
+    "codex": {
+        # read-only 에서는 파일 저장도 `node` 실행도 안 된다. codex 의 샌드박스 값은
+        # read-only / workspace-write / danger-full-access 셋뿐이고, workspace-write 는
+        # 네트워크가 막혀 Playwright 가 인스타에 닿지 못한다.
+        "replace": [("--sandbox", "read-only", "danger-full-access")],
+    },
+    "claude": {
+        # `-p` 헤드리스는 승인을 물어볼 사람이 없어 Write·Bash 가 requires approval 로 막힌다.
+        "append": ["--dangerously-skip-permissions"],
+    },
+    "gemini": {
+        # agy 헤드리스는 "command" 권한을 스스로 승인하지 못해 도구를 자동 거부한다.
+        # (오류 문구가 직접 안내하는 플래그: --dangerously-skip-permissions)
+        "append": ["--dangerously-skip-permissions"],
+        # 예전 gemini CLI 는 같은 뜻의 플래그가 --yolo 다.
+        "fallback": {"append": ["--yolo"]},
+    },
+    # 그록은 이미 `--always-approve` + session/new 의 yoloMode 로 승인 없이 돈다.
+    # 막히던 것은 셸이다 — 클라이언트가 terminal/* 를 거절해 명령을 못 돌렸다.
+    # 그래서 실행 모드에서는 플래그 대신 _AcpProcess 가 터미널 요청을 받아 준다.
+    "grok": {},
+}
+
+# 새 플래그를 뒤에 그냥 붙이면 안 되는 위치인자 — 이 앞에 끼워 넣는다.
+POSITIONAL_TAIL = ("-", "stdio")
+
 ORDER = ["codex", "claude", "gemini", "grok"]
 
 # ------------------------------------------------------- 제미나이 agy ↔ gemini 선택
@@ -369,6 +421,65 @@ def effective_spec(spec: dict) -> tuple[dict, str]:
         merged["fallback_of"] = primary
         return merged, fallback["cmd"][0]
     return spec, primary
+
+
+def _exec_cmd(cmd: list[str], conf: dict, applied: list[str]) -> list[str]:
+    """프리셋 cmd 사본에 실행용 플래그를 반영한다(원본 리스트는 건드리지 않는다)."""
+    parts = [str(item) for item in cmd]
+    for flag, old, new in conf.get("replace") or ():
+        if flag not in parts:
+            continue
+        index = parts.index(flag) + 1
+        if index < len(parts) and parts[index] == old:
+            parts[index] = str(new)
+            applied.append(f"{flag} {new}")
+    for flag in conf.get("append") or ():
+        if flag in parts:
+            continue
+        at = len(parts) - 1 if parts and parts[-1] in POSITIONAL_TAIL else len(parts)
+        parts.insert(at, str(flag))
+        applied.append(str(flag))
+    return parts
+
+
+def exec_spec(key: str, spec: dict) -> dict:
+    """같은 CLI 를 '/exec 실행 위임'용으로 바꾼 **사본**을 돌려준다.
+
+    회의(`/run`)·PC 즉시 지시(`/api/local-run`)는 이 함수를 쓰지 않으므로 예전처럼
+    읽기전용으로 돈다. 돌려준 사본에는 `exec_permissions=True` 와 실제로 붙은
+    `exec_flags` 가 남아 결과·/health 에서 확인할 수 있다.
+    """
+    out = dict(spec)
+    fallback = spec.get("fallback")
+    if isinstance(fallback, dict):
+        out["fallback"] = dict(fallback)
+    conf = EXEC_PRESETS.get(key) or {}
+    applied: list[str] = []
+    out["cmd"] = _exec_cmd(list(spec.get("cmd") or []), conf, applied)
+    if isinstance(out.get("fallback"), dict):
+        fb_applied: list[str] = []
+        out["fallback"]["cmd"] = _exec_cmd(list(out["fallback"].get("cmd") or []),
+                                           conf.get("fallback") or {}, fb_applied)
+        if fb_applied:
+            out["fallback"]["exec_flags"] = fb_applied
+    out["exec_permissions"] = True
+    out["exec_flags"] = applied
+    return out
+
+
+def exec_permission_summary() -> dict[str, list[str]]:
+    """CLI 별 실행용 플래그 — `--check`·`/health` 가 "이 PC에 패치가 붙었는지" 확인한다."""
+    rows: dict[str, list[str]] = {}
+    for key in ORDER:
+        conf = EXEC_PRESETS.get(key) or {}
+        flags = [f"{flag} {new}" for flag, _old, new in conf.get("replace") or ()]
+        flags += [str(flag) for flag in conf.get("append") or ()]
+        fallback = conf.get("fallback") or {}
+        flags += [f"fallback:{flag}" for flag in fallback.get("append") or ()]
+        if not flags and str((CLI_PRESETS.get(key) or {}).get("protocol") or "") == ACP_STDIO:
+            flags = ["acp terminal"]
+        rows[key] = flags
+    return rows
 
 
 def model_id(spec: dict) -> str:
@@ -768,17 +879,103 @@ def _acp_chunk_text(content) -> str:
     return ""
 
 
+ACP_TERMINAL_OUTPUT_LIMIT = 200_000   # ACP 터미널 한 개가 보관하는 출력 상한(글자)
+ACP_TERMINAL_WAIT_SECONDS = 600       # terminal/wait_for_exit 한 번에 기다리는 최대(초)
+
+
+class _AcpTerminal:
+    """ACP `terminal/*` 요청 하나를 실제 자식 프로세스로 받쳐 준다.
+
+    그록은 클라이언트가 터미널을 열어 주면 자기 셸 대신 이 통로로 명령을 돌린다.
+    실행 모드(/exec)에서만 열리고, 작업 폴더 밖 cwd 는 거절한다(파일 접근과 같은 경계).
+    출력은 상한까지만 보관하고 넘치면 truncated 로 알린다.
+    """
+
+    def __init__(self, argv: list[str], cwd: Path, env: dict, limit: int = 0):
+        self.limit = int(limit) if limit and limit > 0 else ACP_TERMINAL_OUTPUT_LIMIT
+        self._chunks: list[str] = []
+        self._size = 0
+        self.truncated = False
+        self._lock = threading.Lock()
+        self.proc = subprocess.Popen(
+            argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+            bufsize=1, cwd=str(cwd), env=env, **_spawn_kwargs())
+        self._reader = threading.Thread(target=self._read, daemon=True)
+        self._reader.start()
+
+    def _read(self) -> None:
+        stream = self.proc.stdout
+        if stream is None:
+            return
+        try:
+            for line in stream:
+                with self._lock:
+                    if self._size >= self.limit:
+                        self.truncated = True
+                        continue
+                    piece = line[: self.limit - self._size]
+                    self._chunks.append(piece)
+                    self._size += len(piece)
+                    if len(piece) < len(line):
+                        self.truncated = True
+        except (OSError, ValueError):
+            pass
+
+    def output(self) -> str:
+        with self._lock:
+            return "".join(self._chunks)
+
+    def exit_status(self) -> dict | None:
+        code = self.proc.poll()
+        if code is None:
+            return None
+        return {"exitCode": code} if code >= 0 else {"signal": f"signal {abs(code)}"}
+
+    def wait(self, seconds: float, cancel_event=None) -> dict | None:
+        """끝나면 exitStatus, 시간이 다 되면 None(멈춘 채로라고 알린다)."""
+        deadline = time.monotonic() + max(0.1, float(seconds))
+        while True:
+            if self.proc.poll() is not None:
+                self._reader.join(timeout=1)
+                return self.exit_status()
+            if cancel_event is not None and cancel_event.is_set():
+                self.kill()
+            if time.monotonic() >= deadline:
+                return None
+            time.sleep(0.05)
+
+    def kill(self) -> None:
+        if self.proc.poll() is None:
+            kill_process_tree(self.proc, grace=1.0)
+
+    def close(self) -> None:
+        self.kill()
+        self._reader.join(timeout=1)
+        try:
+            if self.proc.stdout is not None:
+                self.proc.stdout.close()
+        except OSError:
+            pass
+
+
 class _AcpProcess:
     """자식 프로세스 하나와 JSON-RPC 줄 단위 대화를 관리한다.
 
     stdout 은 스레드가 읽어 큐에 넣고, 요청은 마감 시각(deadline)까지만 기다린다.
     stderr 는 따로 읽어 마지막 줄들을 보관한다 — 타임아웃·오류 때 그대로 보여 주기 위해서다.
+    allow_terminal 이 참이면(실행 모드) 자식이 보내는 `terminal/*` 요청을 실제 프로세스로
+    받쳐 준다. 회의 모드에서는 예전처럼 거절한다 — 네 명이 같은 폴더를 동시에 고치지 않게.
     """
 
     def __init__(self, argv: list[str], work_dir: Path | str, env: dict | None,
-                 cancel_event=None, on_spawn=None, on_exit=None):
+                 cancel_event=None, on_spawn=None, on_exit=None,
+                 allow_terminal: bool = False):
         self.work_dir = Path(work_dir)
         self.cancel_event = cancel_event
+        self.allow_terminal = bool(allow_terminal)
+        self._terminals: dict[str, _AcpTerminal] = {}
+        self._terminal_seq = 0
         self._on_exit = on_exit
         self.stderr_tail: deque[str] = deque(maxlen=20)
         self.stdout_noise: deque[str] = deque(maxlen=10)
@@ -953,11 +1150,87 @@ class _AcpProcess:
                 path.write_text(str(params.get("content") or ""), encoding="utf-8")
                 self.respond(rid, None)
             elif method.startswith("terminal/"):
-                self.respond_error(rid, -32601, "터미널 실행은 이 클라이언트가 지원하지 않습니다.")
+                self.answer_terminal(method, params, rid)
             else:
                 self.respond_error(rid, -32601, f"{method} 는 지원하지 않습니다.")
         except Exception as exc:  # noqa: BLE001 - 요청 하나 실패로 대화 전체를 끊지 않는다
             self.respond_error(rid, -32000, f"{type(exc).__name__}: {exc}")
+
+    # ------------------------------------------------------------ 터미널(실행 모드)
+    def _terminal(self, params: dict) -> _AcpTerminal:
+        tid = str(params.get("terminalId") or "")
+        terminal = self._terminals.get(tid)
+        if terminal is None:
+            raise KeyError(f"모르는 terminalId 입니다: {tid or '(없음)'}")
+        return terminal
+
+    def _terminal_argv(self, command: str, args: list[str]) -> list[str]:
+        """ACP 의 command(+args) → 실제 argv.
+
+        args 가 있고 command 가 실행 파일이면 그대로 argv 로 뜨다. 셈 명령(`&&`·파이프)을
+        한 줄로 보내거나 command 가 PATH 에 없으면 셈을 거쳐 돌린다(윈도우는 cmd /c).
+        """
+        if args and shutil.which(command):
+            return [command] + args
+        if not args and shutil.which(command) and not any(ch in command for ch in "|&<>"):
+            return [command]
+        joined = " ".join([command] + args).strip()
+        if os.name == "nt":
+            return [os.environ.get("COMSPEC") or "cmd", "/c", joined]
+        return ["/bin/sh", "-c", joined]
+
+    def answer_terminal(self, method: str, params: dict, rid) -> None:
+        """그록의 터미널 요청 — 회의 모드에서는 예전처럼 거절한다."""
+        if not self.allow_terminal:
+            self.respond_error(rid, -32601, "터미널 실행은 이 클라이언트가 지원하지 않습니다"
+                                            "(회의 모드). /exec 실행 지시에서만 허용됩니다.")
+            return
+        if method == "terminal/create":
+            command = str(params.get("command") or "").strip()
+            if not command:
+                raise ValueError("terminal/create 에 command 가 없습니다")
+            args = [str(item) for item in (params.get("args") or [])]
+            cwd = self._inside_workdir(params.get("cwd")) if params.get("cwd") else self.work_dir
+            env = os.environ.copy()
+            for key, value in (params.get("env") or {}).items():
+                env[str(key)] = str(value)
+            limit = params.get("outputByteLimit")
+            self._terminal_seq += 1
+            tid = f"term-{self._terminal_seq}"
+            self._terminals[tid] = _AcpTerminal(
+                self._terminal_argv(command, args), cwd, env,
+                limit=int(limit) if isinstance(limit, int) else 0)
+            self.respond(rid, {"terminalId": tid})
+        elif method == "terminal/output":
+            terminal = self._terminal(params)
+            payload = {"output": terminal.output(), "truncated": terminal.truncated}
+            status = terminal.exit_status()
+            if status is not None:
+                payload["exitStatus"] = status
+            self.respond(rid, payload)
+        elif method == "terminal/wait_for_exit":
+            terminal = self._terminal(params)
+            status = terminal.wait(ACP_TERMINAL_WAIT_SECONDS, self.cancel_event)
+            if status is None:
+                self.respond_error(rid, -32000,
+                                   f"{ACP_TERMINAL_WAIT_SECONDS}초 안에 명령이 끝나지 않았습니다")
+            else:
+                self.respond(rid, status)
+        elif method == "terminal/kill":
+            self._terminal(params).kill()
+            self.respond(rid, None)
+        elif method == "terminal/release":
+            tid = str(params.get("terminalId") or "")
+            terminal = self._terminals.pop(tid, None)
+            if terminal is not None:
+                terminal.close()
+            self.respond(rid, None)
+        else:
+            self.respond_error(rid, -32601, f"{method} 는 지원하지 않습니다")
+
+    def close_terminals(self) -> None:
+        for tid in list(self._terminals):
+            self._terminals.pop(tid).close()
 
     # ------------------------------------------------------------ 정리
     def close(self, force: bool = False) -> None:
@@ -981,6 +1254,7 @@ class _AcpProcess:
         finally:
             for thread in (self._stdout_thread, self._stderr_thread):
                 thread.join(timeout=1)
+            self.close_terminals()
             if self._on_exit is not None:
                 try:
                     self._on_exit(self.proc)
@@ -991,16 +1265,18 @@ class _AcpProcess:
 def acp_stdio_converse(argv: list[str], prompt: str, work_dir: Path | str, timeout: int,
                        env: dict | None, cancel_event=None,
                        on_spawn=None, on_exit=None,
-                       expect_model: str = GROK_MODEL) -> tuple[str, str]:
+                       expect_model: str = GROK_MODEL,
+                       allow_terminal: bool = False) -> tuple[str, str]:
     """그록 ACP 4단계를 돌려 (답변 텍스트, stderr 마지막 줄) 을 돌려준다.
 
     단계마다 마감 시각을 두고, 멈추면 AcpError(step=…) 로 알린다.
     expect_model 이 비어 있으면(모델 폴백 실행) 세션 모델 확인을 건너뛴다.
+    allow_terminal 이 참이면(실행 모드 /exec) 그록의 terminal/* 요청을 받쳐 셸을 돌린다.
     """
     start = time.monotonic()
     hard_deadline = start + max(1, int(timeout))
     client = _AcpProcess(argv, work_dir, env, cancel_event=cancel_event,
-                         on_spawn=on_spawn, on_exit=on_exit)
+                         on_spawn=on_spawn, on_exit=on_exit, allow_terminal=allow_terminal)
     chunks: list[str] = []
     force_close = False
     try:
@@ -1321,6 +1597,8 @@ def _run_once(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
     """
     t0 = time.time()
     work_dir = Path(cwd) if cwd else REPO_ROOT
+    # 실행 모드(/exec)로 넘어온 사본만 터미널을 열어 준다 — 회의 사본에는 이 값이 없다.
+    allow_terminal = bool(spec.get("exec_permissions"))
     res = {"key": key, "label": spec.get("label", key), "status": "ok", "output": "",
            "error": "", "seconds": 0.0}
     eff, binary = effective_spec(spec)
@@ -1353,13 +1631,15 @@ def _run_once(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
                     text, tail = acp_stdio_converse(argv, prompt, work_dir, timeout, env,
                                                     cancel_event=cancel_event,
                                                     on_spawn=on_spawn, on_exit=on_exit,
-                                                    expect_model=str(eff.get("model_id") or ""))
+                                                    expect_model=str(eff.get("model_id") or ""),
+                                                    allow_terminal=allow_terminal)
             else:
                 text, tail = acp_stdio_converse(argv, prompt, work_dir, timeout,
                                                 grok_subscription_env(preset_env(eff)),
                                                 cancel_event=cancel_event,
                                                 on_spawn=on_spawn, on_exit=on_exit,
-                                                expect_model=str(eff.get("model_id") or ""))
+                                                expect_model=str(eff.get("model_id") or ""),
+                                                allow_terminal=allow_terminal)
             res["output"] = text
             if not text:
                 res["status"] = "empty"
@@ -1626,6 +1906,9 @@ def do_check(presets: dict[str, dict], strict: bool) -> int:
         if str(info.get("model_source") or "").startswith("env:"):
             model_note += f" · {info['model_source']}"
         print(f"{_pad('', 18)}└ 모델: {model_note}  (`--list-models` 로 목록, `--verify-models` 로 확인)")
+        exec_flags = exec_permission_summary().get(key) or []
+        print(f"{_pad('', 18)}└ /exec 실행권한: "
+              + (" ".join(exec_flags) if exec_flags else "(없음 — 회의와 같은 권한)"))
     print()
     if missing:
         print(f"[!] 없는 CLI: {', '.join(missing)} — 설치/로그인 후 다시 --check")
