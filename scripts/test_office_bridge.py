@@ -562,6 +562,26 @@ class OfficeUiContractTests(unittest.TestCase):
         self.assertNotIn('url(http', self.html)
         self.assertNotIn('@import', self.html)
 
+    def test_nano_studio_theme(self) -> None:
+        """2026-12-09 — 7번째 테마 'nano-studio' 등록·슬롯·인라인 아트 계약."""
+        for token in (
+            'data-theme-target="nano-studio"',
+            'data-theme-stage="nano-studio"',
+            "'nano-studio': {brand:",
+            '#app[data-office-theme="nano-studio"]',
+            'data-agent="codex"',
+            'data-agent="claude"',
+            'data-agent="gemini"',
+            'data-agent="grok"',
+            'data-agent="mungchi"',
+            'data:image/jpeg;base64,',
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, self.html)
+        self.assertIn('THEME <i>7</i>', self.html)
+        self.assertNotIn('url(http', self.html)
+        self.assertNotIn('@import', self.html)
+
 
 class LivePayloadStudioTests(unittest.TestCase):
     """실서버 /api/live 가 studio 블록을 함께 내려주는지(하위 호환 포함)."""
