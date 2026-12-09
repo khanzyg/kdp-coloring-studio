@@ -232,6 +232,46 @@ class RunOnceTests(unittest.TestCase):
             with self.assertRaises(w.RelayError):
                 w.run_once({"relay_url": "x"}, make_opts(), log=lambda m: None)
 
+    def test_failed_row_is_retried_after_cooldown(self):
+        """두 번 실패한 줄도 10분 뒤에는 다시 시도한다 — 예전엔 프로세스가 살아있는 한 영구 스킵."""
+        rows = [task(2, "안녕")]
+
+        def fake_relay(cfg, payload, timeout=25.0):
+            if payload["action"] == "proxy_poll":
+                return {"ok": True, "rows": rows, "digest": []}
+            if payload["action"] == "proxy_claim":
+                return {"ok": True, "claimed": True}
+            return {"ok": True}
+
+        runner = mock.Mock(return_value={"ok": False, "text": "", "detail": "timeout"})
+        opts = make_opts()
+        with mock.patch.object(w, "relay_call", fake_relay):
+            for _ in range(3):
+                w.run_once({"relay_url": "x"}, opts, runner=runner, log=lambda m: None)
+            self.assertEqual(runner.call_count, 2, "상한 안에서는 다시 부르지 않는다")
+            # 쿨다운이 지난 것으로 위장
+            for rec in opts._attempts.values():
+                rec["at"] = 0.0
+            w.run_once({"relay_url": "x"}, opts, runner=runner, log=lambda m: None)
+            self.assertEqual(runner.call_count, 3, "쿨다운 뒤에는 다시 시도한다")
+
+    def test_one_row_exception_does_not_kill_the_poll(self):
+        rows = [task(2, "안녕")]
+
+        def fake_relay(cfg, payload, timeout=25.0):
+            if payload["action"] == "proxy_poll":
+                return {"ok": True, "rows": rows, "digest": []}
+            if payload["action"] == "proxy_claim":
+                return {"ok": True, "claimed": True}
+            return {"ok": True}
+
+        def boom(prompt, timeout):
+            raise OSError("CLI 깨짐")
+
+        with mock.patch.object(w, "relay_call", fake_relay):
+            stats = w.run_once({"relay_url": "x"}, make_opts(), runner=boom, log=lambda m: None)
+        self.assertEqual(stats["failed"], 1)
+
 
 class MainTests(unittest.TestCase):
     def test_no_config_exits_zero_quiet_off(self):

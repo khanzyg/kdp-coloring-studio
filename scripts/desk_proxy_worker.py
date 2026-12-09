@@ -48,6 +48,9 @@ DEFAULT_INTERVAL = 10
 DEFAULT_TIMEOUT = 40
 MAX_DRAFT_CHARS = 2000
 MAX_ATTEMPTS_PER_ROW = 2
+RETRY_COOLDOWN_SEC = 600          # 두 번 실패한 줄도 10분 뒤에는 다시 시도한다(영구 스킵 금지)
+MAX_BACKOFF_SEC = 120             # 연속 실패 시 최대 대기
+HEARTBEAT_SEC = 300               # 조용한 동안에도 5분에 한 줄 — 워커 생존을 로그로 확인
 
 # 정규식 하드 가드 — AI 판단이 아니라 글자로 막는다.
 GUARD_PATTERN = re.compile(
@@ -309,7 +312,11 @@ def handle_task(task: Dict[str, Any], cfg: Dict[str, Any], digest: list,
 
     log(f"[row {row}] 코덱스 초안 생성 중… ({task.get('room_name') or '-'})")
     started = time.time()
-    out = runner(prompt, int(opts.timeout))
+    try:
+        out = runner(prompt, int(opts.timeout))
+    except Exception as exc:  # noqa: BLE001 — CLI 자체가 터져도 이 줄만 실패로 남긴다
+        log(f"[row {row}] 초안 실행 오류({type(exc).__name__}): {exc}")
+        return "failed"
     elapsed = round(time.time() - started, 1)
     if not out.get("ok"):
         log(f"[row {row}] 초안 실패({elapsed}s): {out.get('detail')}")
@@ -346,32 +353,48 @@ def run_once(cfg: Dict[str, Any], opts: argparse.Namespace,
     if attempts is None:
         attempts = {}
         setattr(opts, "_attempts", attempts)
+    now_ts = time.time()
     for task in rows:
         row = task.get("row")
         key = str(task.get("id") or row)
-        if attempts.get(key, 0) >= MAX_ATTEMPTS_PER_ROW:
-            stats["skipped"] += 1
-            continue
-        attempts[key] = attempts.get(key, 0) + 1
+        rec = attempts.get(key) or {"n": 0, "at": 0.0}
+        if rec.get("n", 0) >= MAX_ATTEMPTS_PER_ROW:
+            if now_ts - float(rec.get("at") or 0) < RETRY_COOLDOWN_SEC:
+                stats["skipped"] += 1
+                continue
+            rec = {"n": 0, "at": rec.get("at") or 0.0}   # 쿨다운이 지났으면 다시
+        rec["n"] = int(rec.get("n", 0)) + 1
+        rec["at"] = now_ts
+        attempts[key] = rec
         try:
             outcome = handle_task(task, cfg, digest, opts, runner=runner, log=log)
         except RelayError as exc:
             log(f"[row {row}] 릴레이 오류: {exc}")
             outcome = "failed"
+        except Exception as exc:  # noqa: BLE001  — 한 줄의 예외로 워커 전체를 죽이지 않는다
+            log(f"[row {row}] 예상치 못한 오류({type(exc).__name__}): {exc}")
+            outcome = "failed"
+        if outcome in ("drafted", "guard", "skipped", "dry"):
+            # 이미 처리된 줄은 시트 상태가 바뀌어 다음 폴링에 안 온다. 셈은 남겨 둔다 —
+            # 상한에 걸려도 RETRY_COOLDOWN_SEC 뒤에는 다시 시도한다.
+            rec["done"] = outcome
         stats[outcome] = stats.get(outcome, 0) + 1
     return stats
 
 
 def clock() -> str:
-    return datetime.now(KST).strftime("%H:%M:%S")
+    return datetime.now(KST).strftime("%m-%d %H:%M:%S")
 
 
-def make_logger(path: Optional[Path] = None) -> Callable[[str], None]:
+def make_logger(path: Optional[Path] = None, to_file: bool = True) -> Callable[[str], None]:
+    """로그 함수. 런처가 stdout 을 같은 파일로 돌릴 땐 to_file=False 로 중복 기록을 막는다."""
     target = Path(path) if path else LOG_PATH
 
     def _log(message: str) -> None:
         line = f"[{clock()}] {message}"
         print(line, flush=True)
+        if not to_file:
+            return
         try:
             with open(target, "a", encoding="utf-8") as handle:
                 handle.write(line + "\n")
@@ -405,7 +428,8 @@ def main(argv: Optional[list] = None) -> int:
     opts = parse_args(argv)
     opts.timeout = max(10, min(120, int(opts.timeout)))
     opts.interval = max(3, int(opts.interval))
-    log = make_logger(Path(opts.log_file) if opts.log_file else None)
+    # --log-file "" 이면 파일에 쓰지 않는다 — 런처가 stdout 을 같은 로그로 돌릴 때 중복 기록 방지
+    log = make_logger(Path(opts.log_file) if opts.log_file else None, to_file=bool(opts.log_file))
 
     cfg = load_config(REPO_ROOT)
     if opts.relay_url:
@@ -422,20 +446,28 @@ def main(argv: Optional[list] = None) -> int:
 
     log(f"대리 초안 워커 시작 · {cfg['relay_url']} · {opts.interval}초마다 · "
         f"코덱스 read-only {opts.timeout}초 제한")
+    fail_streak = 0
+    last_beat = time.time()
     while True:
         try:
             stats = run_once(cfg, opts, log=log)
+            fail_streak = 0
             if stats["pending"] or not opts.quiet:
                 log("확인: " + " · ".join(f"{k}={v}" for k, v in stats.items() if v))
-        except RelayError as exc:
-            log(f"릴레이 확인 실패: {exc}")
         except KeyboardInterrupt:
             log("종료합니다.")
             return 0
+        except Exception as exc:  # noqa: BLE001 — 릴레이·JSON·CLI 장애로 워커가 죽지 않게
+            fail_streak = min(fail_streak + 1, 4)
+            log(f"확인 실패({type(exc).__name__}): {exc} — 생존 유지, 연속 {fail_streak}회")
         if opts.once:
             return 0
+        if time.time() - last_beat >= HEARTBEAT_SEC:
+            log(f"살아 있음 · 주기 {opts.interval}초 · 연속 실패 {fail_streak}회")
+            last_beat = time.time()
+        wait = opts.interval if not fail_streak else min(MAX_BACKOFF_SEC, opts.interval * (2 ** fail_streak))
         try:
-            time.sleep(opts.interval)
+            time.sleep(wait)
         except KeyboardInterrupt:
             log("종료합니다.")
             return 0

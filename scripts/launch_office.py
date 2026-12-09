@@ -824,7 +824,7 @@ def start_proxy_worker() -> Optional[subprocess.Popen]:
     env = dict(os.environ)
     env["PYTHONUNBUFFERED"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
-    cmd = [sys.executable, str(PROXY_SCRIPT), "--quiet"]
+    cmd = [sys.executable, str(PROXY_SCRIPT), "--quiet", "--log-file", ""]
     try:
         return subprocess.Popen(  # noqa: S603
             cmd,
@@ -1082,6 +1082,7 @@ def _run_office(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool
     server_proc: Optional[subprocess.Popen] = None
     tunnel_proc: Optional[subprocess.Popen] = None
     proxy_proc: Optional[subprocess.Popen] = None
+    proxy_started_at = 0.0
     token = ""
     tunnel_url: Optional[str] = None
     proxy_state = "off"
@@ -1111,6 +1112,7 @@ def _run_office(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool
                 relay = {}
             if relay.get("relay_url") and relay.get("enabled", True):
                 proxy_proc = start_proxy_worker()
+                proxy_started_at = time.time()
                 proxy_state = "on" if proxy_proc else "unset"
                 emit("      대리 초안 워커: 켜짐 (코덱스 read-only)")
             else:
@@ -1158,6 +1160,7 @@ def _run_office(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool
             return 0 if ok else 2
 
         emit("   창을 닫지 말고 두세요. Ctrl+C 로 종료할 수 있습니다.")
+        proxy_restarts = 0
         while True:
             time.sleep(1.0)
             if tunnel_proc is not None and tunnel_proc.poll() is not None:
@@ -1165,6 +1168,21 @@ def _run_office(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool
                 tunnel_proc = None
                 tunnel_url = None
                 emit("[!] 터널이 종료되었습니다. 로컬 오피스는 계속 실행됩니다.")
+            # 대리 초안 워커는 조용히 죽어도 아무도 모른다 — 여기서 감시하고 다시 띄운다.
+            if proxy_proc is not None and proxy_proc.poll() is not None:
+                code = proxy_proc.returncode
+                alive_for = time.time() - proxy_started_at
+                proxy_proc = None
+                if alive_for > 120:
+                    proxy_restarts = 0
+                proxy_restarts += 1
+                delay = min(60, 5 * proxy_restarts)
+                emit(f"[!] 대리 초안 워커가 멈췄습니다(코드 {code}, {int(alive_for)}초 생존)"
+                     f" — {delay}초 뒤 다시 띄웁니다. (연속 {proxy_restarts}회)")
+                time.sleep(delay)
+                proxy_proc = start_proxy_worker()
+                proxy_started_at = time.time()
+                emit("      대리 초안 워커: 재시작" if proxy_proc else "      대리 초안 워커: 재시작 실패")
             if server_proc.poll() is not None:
                 emit()
                 emit(f"[!] 브리지 서버가 종료되었습니다(코드 {server_proc.returncode}). 로그:")
