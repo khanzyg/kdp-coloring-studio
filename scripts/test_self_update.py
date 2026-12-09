@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -33,6 +34,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import launch_office  # noqa: E402
+import office_proc  # noqa: E402
 import pc_office_server  # noqa: E402
 
 GIT_ENV = {
@@ -267,6 +269,134 @@ class SelfUpdateTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             pc_office_server.REPO_ROOT = original
+
+
+class UpdateNeverHangsTests(unittest.TestCase):
+    """2026-12-09 버그 — 저장소 업데이트가 '확인 중' 에서 영원히 멈추지 않게.
+
+    원인: 예전 실행기는 `subprocess.run(capture_output=True, timeout=…)` 로 출력을 파이프로
+    받았다. Windows 에서는 타임아웃 뒤에도 `communicate()` 가 파이프 EOF 를 다시 기다리므로,
+    git 이 띄운 손자 프로세스가 파이프를 물고 있으면 타임아웃이 무시되고 호출이 영원히 멈춘다.
+    → HTTP 응답이 안 나가 화면 버튼이 `⏳ 확인 중…` 에서 고정된다.
+
+    여기서는 (1) 출력이 임시 파일로 가고 (2) 타임아웃이면 프로세스 tree 가 죽어 (3) 서버가
+    deadline 안에 반드시 답한다는 것을 확인한다.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="mungchi-nohang-test-"))
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_run_capture_timeout_returns_and_kills_grandchildren(self) -> None:
+        """손자 프로세스가 살아남아도 호출은 timeout 근처에서 돌아오고, tree 는 정리된다."""
+        marker = self.tmp / "grandchild-survived.txt"
+        child_code = (
+            "import subprocess, sys, time\n"
+            f"subprocess.Popen([sys.executable, '-c', \"import time; time.sleep(4); "
+            f"open(r'{marker}', 'w').write('x')\" ])\n"
+            "time.sleep(30)\n"
+        )
+        started = time.time()
+        code, out, err = office_proc.run_capture([sys.executable, "-c", child_code],
+                                                 cwd=self.tmp, timeout=1.5)
+        elapsed = time.time() - started
+        self.assertEqual(code, office_proc.TIMEOUT_CODE)
+        self.assertIn("초 안에 끝나지 않았습니다", err)
+        self.assertLess(elapsed, 15.0, f"timeout 을 무시하고 {elapsed:.1f}초나 매달렸습니다")
+        # 손자 프로세스가 죽었으면 4초 뒤에도 marker 파일이 만들어지지 않는다.
+        time.sleep(4.5)
+        self.assertFalse(marker.exists(), "타임아웃 뒤에도 손자 프로세스가 살아 있었습니다")
+
+    def test_run_capture_reports_missing_binary(self) -> None:
+        code, _, err = office_proc.run_capture(["mungchi-no-such-binary-xyz"], cwd=self.tmp, timeout=5)
+        self.assertEqual(code, office_proc.SPAWN_ERROR_CODE)
+        self.assertTrue(err)
+
+    @unittest.skipIf(os.name == "nt", "가짜 git 셸 스크립트는 POSIX 에서만 만든다")
+    def test_self_update_says_timeout_when_pull_hangs(self) -> None:
+        fx = RepoFixture(self.tmp / "hang")
+        fake_bin = self.tmp / "fakebin"
+        fake_bin.mkdir()
+        fake_git = fake_bin / "git"
+        fake_git.write_text(
+            "#!/bin/sh\n"
+            "case \"$1\" in\n"
+            "  status) exit 0 ;;\n"
+            "  rev-parse) echo 1111111; exit 0 ;;\n"
+            "  pull) sleep 30 ;;\n"
+            "  *) exit 0 ;;\n"
+            "esac\n", encoding="utf-8")
+        fake_git.chmod(0o755)
+
+        old_path = os.environ.get("PATH", "")
+        old_timeout = pc_office_server.SELF_UPDATE_TIMEOUT
+        os.environ["PATH"] = f"{fake_bin}{os.pathsep}{old_path}"
+        pc_office_server.SELF_UPDATE_TIMEOUT = 1.0
+        try:
+            started = time.time()
+            result = pc_office_server.self_update(fx.work)
+            elapsed = time.time() - started
+        finally:
+            os.environ["PATH"] = old_path
+            pc_office_server.SELF_UPDATE_TIMEOUT = old_timeout
+        self.assertEqual(result["state"], "timeout", result)
+        self.assertFalse(result["ok"])
+        self.assertLess(elapsed, 15.0, f"git 이 멈췄는데 {elapsed:.1f}초나 매달렸습니다")
+
+    def test_endpoint_always_answers_within_deadline(self) -> None:
+        """self_update 가 영원히 안 끝나도 POST /api/self-update 는 deadline 안에 답한다."""
+        fx = RepoFixture(self.tmp / "endpoint-hang")
+        original_root = pc_office_server.REPO_ROOT
+        original_update = pc_office_server.self_update
+        original_deadline = pc_office_server.SELF_UPDATE_HTTP_DEADLINE
+
+        def stuck_update(root=None):  # noqa: ANN001 - 서버 핸들러를 흉내낸다
+            time.sleep(30)
+            return {"ok": True, "state": "updated"}
+
+        pc_office_server.REPO_ROOT = fx.work
+        pc_office_server.self_update = stuck_update
+        pc_office_server.SELF_UPDATE_HTTP_DEADLINE = 1.5
+        server = pc_office_server.OfficeBridgeServer(
+            ("127.0.0.1", 0), pc_office_server.BridgeHandler,
+            token="test-token-123456", presets={},
+            token_file=None, tunnel_file=None, state_file=None,
+            save_minutes_enabled=False,
+            projects=pc_office_server.ProjectRegistry(None, None),
+            inbox_dir=self.tmp / "inbox",
+        )
+        thread = threading.Thread(target=server.serve_forever,
+                                  kwargs={"poll_interval": 0.1}, daemon=True)
+        thread.start()
+        port = server.server_address[1]
+        try:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/self-update", method="POST",
+                headers={pc_office_server.LOCAL_CLIENT_HEADER: pc_office_server.LOCAL_CLIENT_VALUE})
+            started = time.time()
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                payload = __import__("json").loads(resp.read().decode("utf-8"))
+            elapsed = time.time() - started
+        finally:
+            server.shutdown()
+            server.server_close()
+            pc_office_server.REPO_ROOT = original_root
+            pc_office_server.self_update = original_update
+            pc_office_server.SELF_UPDATE_HTTP_DEADLINE = original_deadline
+        self.assertEqual(payload["state"], "timeout", payload)
+        self.assertLess(elapsed, 10.0, f"deadline(1.5s)을 한참 넘겨 {elapsed:.1f}초 만에 답했습니다")
+        self.assertTrue(payload["message"])
+
+    def test_ui_has_abort_and_timeout_state(self) -> None:
+        """화면도 '확인 중' 에서 영원히 멈추지 않게 스스로 끊고 시간 초과를 표시해야 한다."""
+        html = (SCRIPTS_DIR / "pc_office_ui.html").read_text(encoding="utf-8")
+        self.assertIn("SELF_UPDATE_WAIT_MS", html)
+        self.assertIn("AbortController", html)
+        self.assertIn("timeout:['시간 초과'", html)
+        self.assertIn("d.state==='timeout'", html)
+        self.assertIn("clearInterval(tick); clearTimeout(abortTimer);", html)
 
 
 if __name__ == "__main__":

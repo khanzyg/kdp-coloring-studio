@@ -69,8 +69,10 @@ from typing import Callable, Optional, Tuple
 
 if __package__:
     from .office_permissions import restrict_to_owner
+    from .office_proc import TIMEOUT_CODE as PROC_TIMEOUT_CODE, run_capture
 else:
     from office_permissions import restrict_to_owner
+    from office_proc import TIMEOUT_CODE as PROC_TIMEOUT_CODE, run_capture
 
 LAUNCHER_VERSION = "1.5.0"
 
@@ -644,28 +646,19 @@ def open_tunnel(port: int, config: Optional[dict] = None, log_path: Optional[Pat
 def git_run(args: list, timeout: float) -> Tuple[int, str, str]:
     """정해진 git 인자만 짧게 실행한다(임의 셸 명령 금지).
 
-    자격 증명 창이 떠서 멈추지 않게 대화형 프롬프트를 꺼 둔다.
+    office_proc.run_capture 가
+      · 출력을 파이프가 아니라 임시 파일로 받고(손자 프로세스가 파이프를 물고 있어도 안 멈춤),
+      · 타임아웃이면 프로세스 트리를 강제 종료하며,
+      · 자격 증명 창이 뜨지 않게 대화형 프롬프트를 꺼 둔다.
+    2026-12-09 수정 전에는 subprocess.run(capture_output=True, timeout) 이라 Windows 에서
+    git 손자 프로세스가 파이프를 잡고 있으면 타임아웃이 무시되고 `[0/4] 자동 업데이트 확인 중...`
+    에서 영원히 멈췄다.
     """
     env = dict(os.environ)
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GCM_INTERACTIVE"] = "never"
-    try:
-        proc = subprocess.run(
-            ["git", *args],
-            cwd=str(REPO_ROOT),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            env=env,
-        )
-        return proc.returncode, (proc.stdout or ""), (proc.stderr or "")
-    except subprocess.TimeoutExpired:
-        return -1, "", f"{int(timeout)}초 안에 끝나지 않았습니다."
-    except OSError as exc:
-        return -1, "", f"{type(exc).__name__}: {exc}"
+    env["GCM_GUI_PROMPT"] = "0"
+    return run_capture(["git", *args], cwd=REPO_ROOT, timeout=timeout, env=env)
 
 
 def auto_update(enabled: bool = True) -> str:
@@ -686,6 +679,9 @@ def auto_update(enabled: bool = True) -> str:
     emit("[0/4] 자동 업데이트 확인 중...")
     # -uno: 추적 중인 파일의 변경만 본다. 회의록(untracked)은 pull 을 막지 않는다.
     code, out, err = git_run(["status", "--porcelain", "-uno"], STATUS_TIMEOUT_SECONDS)
+    if code == PROC_TIMEOUT_CODE:
+        emit(f"[update] git status 가 {int(STATUS_TIMEOUT_SECONDS)}초 안에 응답하지 않아 건너뜁니다 — 이 버전 그대로 시작합니다.")
+        return "failed"
     if code != 0:
         emit(f"[update] git status 를 읽지 못했습니다 — 그대로 시작합니다. ({(err or '').strip()[:160]})")
         return "failed"
@@ -699,6 +695,10 @@ def auto_update(enabled: bool = True) -> str:
     before = before_out.strip() if before_code == 0 else ""
 
     code, out, err = git_run(["pull", "--ff-only"], UPDATE_TIMEOUT_SECONDS)
+    if code == PROC_TIMEOUT_CODE:
+        emit(f"[update] git pull 이 {int(UPDATE_TIMEOUT_SECONDS)}초 안에 끝나지 않아 중단했습니다 — 이 버전 그대로 시작합니다.")
+        emit("         (자격 증명 창이나 네트워크를 확인해 주세요. 멈춘 git 프로세스는 종료했습니다)")
+        return "failed"
     if code != 0:
         detail = (err or out or "").strip().splitlines()
         emit("[update] 자동 pull 실패 — 이 버전 그대로 시작합니다.")

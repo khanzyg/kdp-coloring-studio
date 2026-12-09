@@ -43,6 +43,16 @@ V2 3단계 (2026-12-04)
     아직 끝나지 않은 에이전트는 status=error·canceled=True·사유 "사용자 요청으로 중단됨" 으로
     남기고, 이미 끝난 답변은 보존한다. job.status="canceled", studio.on_air=False 즉시 반영.
 
+2026-12-09 · 저장소 업데이트가 '확인 중' 에서 멈추던 문제 (v2.5.1)
+  · 원인: 자동 업데이트가 `subprocess.run(capture_output=True, timeout=…)` 로 git 출력을 파이프로
+    받았다. Windows 는 타임아웃 뒤에도 파이프 EOF 를 다시 기다리므로, git 이 띄운 손자
+    프로세스(git-remote-https·자격 증명 창)가 파이프를 물고 있으면 타임아웃이 무시되고
+    핸들러가 영원히 멈춘다 → 응답이 안 나가 화면이 `⏳ 확인 중…` 에서 고정됨.
+  · 수정: office_proc.run_capture (임시 파일로 출력 → EOF 대기 없음 + 타임아웃 시 프로세스
+    트리 강제 종료), POST /api/self-update 는 워커 스레드 + deadline(SELF_UPDATE_HTTP_DEADLINE,
+    기본 60초)으로 **반드시** 답하며 미완료면 state="timeout". 화면도 AbortController 로
+    스스로 끊고 경과 초를 표시한다(scripts/pc_office_ui.html).
+
 실행
   python scripts/pc_office_server.py                 # 기본 포트 8765
   python scripts/pc_office_server.py --port 9000 --open
@@ -98,10 +108,11 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import desk_proxy_worker  # noqa: E402  (피클 데스크 대리 초안 — 릴레이 설정 공용)
 import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
+import office_proc  # noqa: E402  (git 실행 — 매달리지 않는 실행기)
 from office_permissions import restrict_to_owner
 
 SERVICE_NAME = "mungchi-pc-office-bridge"
-SERVICE_VERSION = "2.5.0"
+SERVICE_VERSION = "2.5.1"
 
 DEFAULT_PORT = 8765
 DEFAULT_TIMEOUT = 180
@@ -343,15 +354,13 @@ def slug_id(text: str, limit: int = 40) -> str:
 
 def run_fixed(argv: List[str], cwd: Path, timeout: float = 15.0,
               env: Optional[Dict[str, str]] = None) -> Tuple[int, str, str]:
-    """정해진 인자만으로 외부 명령을 짧게 돌린다(임의 셸 금지 원칙)."""
-    try:
-        proc = subprocess.run(argv, cwd=str(cwd), capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=timeout, env=env)
-        return proc.returncode, (proc.stdout or ""), (proc.stderr or "")
-    except subprocess.TimeoutExpired:
-        return -1, "", f"{int(timeout)}초 안에 끝나지 않았습니다."
-    except OSError as exc:
-        return -1, "", f"{type(exc).__name__}: {exc}"
+    """정해진 인자만으로 외부 명령을 짧게 돌린다(임의 셸 금지 원칙).
+
+    실행은 office_proc.run_capture 에 맡긴다 — 출력을 파이프가 아니라 임시 파일로 받고
+    타임아웃이면 프로세스 트리를 통째로 죽이므로, git 이 손자 프로세스를 남기고 멈춰도
+    호출이 영원히 매달리지 않는다(2026-12-09 `저장소 업데이트 확인 중…` 무한 대기 수정).
+    """
+    return office_proc.run_capture(argv, cwd=cwd, timeout=timeout, env=env)
 
 
 # --------------------------------------------------------------------- 자체 업데이트
@@ -359,6 +368,8 @@ def run_fixed(argv: List[str], cwd: Path, timeout: float = 15.0,
 SELF_UPDATE_TIMEOUT = 20.0
 SELF_UPDATE_STATUS_TIMEOUT = 10.0
 SELF_UPDATE_FILE_LIMIT = 40
+#: 화면이 응답을 기다리는 최대 시간. git 이 어떻게 멈춰도 이 시간이 지나면 'timeout' 으로 답한다.
+SELF_UPDATE_HTTP_DEADLINE = float(os.environ.get("OFFICE_SELF_UPDATE_DEADLINE", "60") or 60)
 _self_update_lock = threading.Lock()
 
 
@@ -367,6 +378,9 @@ def _git_env() -> Dict[str, str]:
     env = dict(os.environ)
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GCM_INTERACTIVE"] = "never"
+    # GCM 2.x 는 GCM_INTERACTIVE 를 무시하고 GUI 창을 띄울 수 있다 — 그 창이 뜨면 pull 이
+    # 사람 입력을 기다리며 멈춘다. 알려진 이름들을 함께 꺼 둔다(모르는 값은 무시될 뿐이다).
+    env["GCM_GUI_PROMPT"] = "0"
     return env
 
 
@@ -396,6 +410,11 @@ def self_update(root: Optional[Path] = None) -> Dict[str, Any]:
         # 그것 때문에 자동 업데이트가 영영 'dirty' 로 막히면 안 된다.
         code, out, err = run_fixed(["git", "status", "--porcelain", "-uno"], root,
                                    SELF_UPDATE_STATUS_TIMEOUT, env=_git_env())
+        if code == office_proc.TIMEOUT_CODE:
+            return {"ok": False, "state": "timeout",
+                    "message": (f"git status 가 {int(SELF_UPDATE_STATUS_TIMEOUT)}초 안에 응답하지 않아 "
+                                "확인을 멈췄습니다. 잠시 뒤 다시 눌러 주세요."),
+                    "detail": (err or "").strip()[:300]}
         if code != 0:
             return {"ok": False, "state": "error",
                     "message": "git status 를 읽지 못했습니다. git 이 설치돼 있는지 확인해 주세요.",
@@ -411,6 +430,11 @@ def self_update(root: Optional[Path] = None) -> Dict[str, Any]:
         before = _git_head(root)
         code, out, err = run_fixed(["git", "pull", "--ff-only"], root, SELF_UPDATE_TIMEOUT,
                                    env=_git_env())
+        if code == office_proc.TIMEOUT_CODE:
+            return {"ok": False, "state": "timeout", "before": before[:12],
+                    "message": (f"git pull 이 {int(SELF_UPDATE_TIMEOUT)}초 안에 끝나지 않아 중단했습니다. "
+                                "네트워크·자격 증명 창을 확인하고 다시 눌러 주세요."),
+                    "detail": "끝나지 않은 git 프로세스는 강제로 종료했습니다."}
         if code != 0:
             tail = [ln for ln in (err or out or "").strip().splitlines() if ln.strip()][-3:]
             return {"ok": False, "state": "failed", "before": before[:12],
@@ -443,6 +467,42 @@ def self_update(root: Optional[Path] = None) -> Dict[str, Any]:
             _self_update_lock.release()
         except RuntimeError:
             pass
+
+
+def self_update_with_deadline(root: Optional[Path] = None,
+                              deadline: Optional[float] = None) -> Dict[str, Any]:
+    """`self_update` 를 워커 스레드에서 돌리고, deadline 안에 안 끝나면 'timeout' 으로 답한다.
+
+    git 이 어떤 이유로든(손자 프로세스가 출력 파일을 붙잡기·자격 증명 창·네트워크 정지)
+    멈춰도 **HTTP 응답은 반드시** 나가야 한다. 예전에는 이 핸들러가 `git pull` 을 그 스레드에서
+    직접 돌려, pull 이 멈추면 응답이 영영 안 나가고 화면 버튼이 `⏳ 확인 중…` 에서 멈췄다.
+    """
+    limit = float(deadline if deadline is not None else SELF_UPDATE_HTTP_DEADLINE)
+    box: Dict[str, Any] = {}
+    done = threading.Event()
+
+    def work() -> None:
+        try:
+            box["result"] = self_update(root)
+        except Exception as exc:  # noqa: BLE001 - 핸들러는 어떤 경우에도 답해야 한다
+            traceback.print_exc()
+            box["result"] = {"ok": False, "state": "error",
+                             "message": f"업데이트 확인 중 오류가 났습니다: {type(exc).__name__}"}
+        finally:
+            done.set()
+
+    worker = threading.Thread(target=work, name="pc-office-self-update", daemon=True)
+    worker.start()
+    if not done.wait(limit):
+        return {"ok": False, "state": "timeout",
+                "message": (f"{int(limit)}초 안에 git 이 응답하지 않아 확인을 멈췄습니다. "
+                            "지금 버전 그대로 쓸 수 있습니다."),
+                "detail": ("PC 오피스 콘솔 창에 git 오류가 떠 있는지 확인하고, 필요하면 창을 닫았다 "
+                           "다시 실행해 주세요. (자격 증명 창이 떠 있으면 닫아 주세요)")}
+    result = box.get("result")
+    if not isinstance(result, dict):
+        return {"ok": False, "state": "error", "message": "업데이트 결과를 받지 못했습니다."}
+    return result
 
 
 # --------------------------------------------------------------------- ngrok 고정 도메인
@@ -2920,7 +2980,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self._body_read = True
                 except (OSError, ValueError):
                     self.close_connection = True
-        result = self_update(REPO_ROOT)
+        result = self_update_with_deadline(REPO_ROOT)
         self._send_json(HTTPStatus.OK, result)
 
     # -- ngrok 고정 도메인 설정 ----------------------------------------------
