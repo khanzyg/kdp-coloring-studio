@@ -16,6 +16,12 @@ Thumbs.db
 .idea/
 .vscode/
 
+# 데스크톱 셸(Electron) — 설치물·빌드 산출물
+desktop/node_modules/
+desktop/dist/
+desktop/package-lock.json.bak
+npm-debug.log*
+
 # 비밀 — 절대 올리지 않음 (있으면 즉시 삭제)
 .env
 .env.*

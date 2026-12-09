@@ -43,6 +43,16 @@ V2 3단계 (2026-12-04)
     아직 끝나지 않은 에이전트는 status=error·canceled=True·사유 "사용자 요청으로 중단됨" 으로
     남기고, 이미 끝난 답변은 보존한다. job.status="canceled", studio.on_air=False 즉시 반영.
 
+2026-12-09 · 저장소 업데이트가 '확인 중' 에서 멈추던 문제 (v2.5.1)
+  · 원인: 자동 업데이트가 `subprocess.run(capture_output=True, timeout=…)` 로 git 출력을 파이프로
+    받았다. Windows 는 타임아웃 뒤에도 파이프 EOF 를 다시 기다리므로, git 이 띄운 손자
+    프로세스(git-remote-https·자격 증명 창)가 파이프를 물고 있으면 타임아웃이 무시되고
+    핸들러가 영원히 멈춘다 → 응답이 안 나가 화면이 `⏳ 확인 중…` 에서 고정됨.
+  · 수정: office_proc.run_capture (임시 파일로 출력 → EOF 대기 없음 + 타임아웃 시 프로세스
+    트리 강제 종료), POST /api/self-update 는 워커 스레드 + deadline(SELF_UPDATE_HTTP_DEADLINE,
+    기본 60초)으로 **반드시** 답하며 미완료면 state="timeout". 화면도 AbortController 로
+    스스로 끊고 경과 초를 표시한다(scripts/pc_office_ui.html).
+
 실행
   python scripts/pc_office_server.py                 # 기본 포트 8765
   python scripts/pc_office_server.py --port 9000 --open
@@ -98,10 +108,11 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import desk_proxy_worker  # noqa: E402  (피클 데스크 대리 초안 — 릴레이 설정 공용)
 import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
+import office_proc  # noqa: E402  (git 실행 — 매달리지 않는 실행기)
 from office_permissions import restrict_to_owner
 
 SERVICE_NAME = "mungchi-pc-office-bridge"
-SERVICE_VERSION = "2.4.0"
+SERVICE_VERSION = "2.5.1"
 
 DEFAULT_PORT = 8765
 DEFAULT_TIMEOUT = 180
@@ -116,6 +127,13 @@ MAX_PROMPT_CHARS = 200_000
 MAX_OUTPUT_CHARS = 120_000
 MAX_ACTIVE_JOBS = 4
 MAX_JOBS_KEPT = 200
+# 잡 상태 계약(모바일·데스크톱·PC 화면이 같은 스냅숏을 읽는다).
+SCHEMA_VERSION = 1
+MAX_JOB_EVENTS = 60
+# 잡이 제한 시간을 이만큼 넘기고도 running 이면 워치독이 강제 회수한다.
+STALE_JOB_GRACE_SECONDS = 60.0
+WATCHDOG_INTERVAL_SECONDS = 20.0
+_STDIN_INTERRUPTED = False
 MAX_IMAGES_PER_MESSAGE = 6
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_INBOX_BODY_BYTES = MAX_IMAGE_BYTES * MAX_IMAGES_PER_MESSAGE + 4_000_000
@@ -164,10 +182,27 @@ PROXY_HEADERS = ("CF-Connecting-IP", "CF-Ray", "CDN-Loop", "X-Forwarded-For", "X
 # /health·/api/live·/exec·/jobs/<id> 를 직접 부를 수 있게 한다(인증은 Bearer 토큰).
 #   · 원본은 * 로 열어도 된다: 쿠키 자격증명을 쓰지 않고 Authorization 헤더로만 인증한다.
 #   · ngrok-skip-browser-warning 은 무료 터널의 안내 HTML 을 건너뛰는 헤더다.
-CORS_ALLOW_ORIGIN = "*"
 CORS_ALLOW_METHODS = "GET, POST, OPTIONS"
-CORS_ALLOW_HEADERS = "Authorization, Content-Type, ngrok-skip-browser-warning"
+CORS_ALLOW_HEADERS = ("Authorization, Content-Type, ngrok-skip-browser-warning, "
+                      "X-Office-Client")
 CORS_MAX_AGE = "86400"
+# 브라우저에서 직접 불러도 되는 출처 목록(와일드카드 금지).
+#   · 로컬 UI(http://127.0.0.1:<포트>·localhost) 는 서버가 포트를 알고 있어 자동 포함한다.
+#   · 피클 데스크 단톡방·로컬 대시보드는 https://khanzyg.github.io 에서 Bearer 토큰으로 부른다.
+#   · ngrok 고정 도메인은 터널 주소를 읽어 자동으로 넣는다.
+DEFAULT_ALLOWED_ORIGINS = ("https://khanzyg.github.io",)
+# 로컬(127.0.0.1) 요청도 상태를 바꾸는 POST 에는 이 헤더를 요구한다.
+#   커스텀 헤더는 브라우저가 preflight 없이 붙일 수 없어, 악성 웹페이지의 '드라이브바이' 호출을 막는다.
+#   Bearer 토큰이 있으면 헤더 없이도 통과한다(외부 스크립트·피클 데스크 호환).
+LOCAL_CLIENT_HEADER = "X-Office-Client"
+LOCAL_CLIENT_VALUE = "mungchi-office"
+REQUIRE_LOCAL_CLIENT_HEADER = os.environ.get("OFFICE_LOCAL_CLIENT_HEADER", "on").strip().lower() \
+    not in ("0", "off", "false", "no")
+# 본문이 JSON 이어야 하는 POST 경로(폼 text/plain 으로 보내는 CSRF 를 막는다).
+JSON_ONLY_PATHS = frozenset({
+    "/run", "/exec", "/api/local-run", "/api/self-update", "/api/ngrok-config",
+    "/api/desk-relay-config", "/api/projects", "/api/mungchi-reply", "/api/inbox/ack",
+})
 
 
 # --------------------------------------------------------------------- 공용 유틸
@@ -245,14 +280,40 @@ def validate_timeout(raw: Any) -> Tuple[int, str]:
 
 
 def write_private_text(path: Path, text: str) -> None:
+    """고유 임시파일 + fsync + os.replace 로 원자적으로 쓴다.
+
+    - 임시 이름을 고정하면 두 스레드가 같은 .tmp 를 동시에 써서 서로 덮어썼다.
+    - fsync 없이 replace 하면 전원이 나갈 때 0바이트 파일이 남을 수 있었다.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
+    fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+    tmp = Path(tmp_name)
     try:
-        restrict_to_owner(tmp)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            restrict_to_owner(tmp)
+        except OSError:
+            pass
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+    try:  # 디렉터리 엔트리까지 디스크로(윈도우에서는 지원하지 않아 조용히 넘어간다)
+        dir_fd = os.open(str(path.parent), os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(dir_fd)
     except OSError:
         pass
-    os.replace(tmp, path)
+    finally:
+        os.close(dir_fd)
 
 
 def load_or_create_secret(path: Path) -> Tuple[str, bool]:
@@ -293,15 +354,13 @@ def slug_id(text: str, limit: int = 40) -> str:
 
 def run_fixed(argv: List[str], cwd: Path, timeout: float = 15.0,
               env: Optional[Dict[str, str]] = None) -> Tuple[int, str, str]:
-    """정해진 인자만으로 외부 명령을 짧게 돌린다(임의 셸 금지 원칙)."""
-    try:
-        proc = subprocess.run(argv, cwd=str(cwd), capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=timeout, env=env)
-        return proc.returncode, (proc.stdout or ""), (proc.stderr or "")
-    except subprocess.TimeoutExpired:
-        return -1, "", f"{int(timeout)}초 안에 끝나지 않았습니다."
-    except OSError as exc:
-        return -1, "", f"{type(exc).__name__}: {exc}"
+    """정해진 인자만으로 외부 명령을 짧게 돌린다(임의 셸 금지 원칙).
+
+    실행은 office_proc.run_capture 에 맡긴다 — 출력을 파이프가 아니라 임시 파일로 받고
+    타임아웃이면 프로세스 트리를 통째로 죽이므로, git 이 손자 프로세스를 남기고 멈춰도
+    호출이 영원히 매달리지 않는다(2026-12-09 `저장소 업데이트 확인 중…` 무한 대기 수정).
+    """
+    return office_proc.run_capture(argv, cwd=cwd, timeout=timeout, env=env)
 
 
 # --------------------------------------------------------------------- 자체 업데이트
@@ -309,6 +368,8 @@ def run_fixed(argv: List[str], cwd: Path, timeout: float = 15.0,
 SELF_UPDATE_TIMEOUT = 20.0
 SELF_UPDATE_STATUS_TIMEOUT = 10.0
 SELF_UPDATE_FILE_LIMIT = 40
+#: 화면이 응답을 기다리는 최대 시간. git 이 어떻게 멈춰도 이 시간이 지나면 'timeout' 으로 답한다.
+SELF_UPDATE_HTTP_DEADLINE = float(os.environ.get("OFFICE_SELF_UPDATE_DEADLINE", "60") or 60)
 _self_update_lock = threading.Lock()
 
 
@@ -317,6 +378,9 @@ def _git_env() -> Dict[str, str]:
     env = dict(os.environ)
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GCM_INTERACTIVE"] = "never"
+    # GCM 2.x 는 GCM_INTERACTIVE 를 무시하고 GUI 창을 띄울 수 있다 — 그 창이 뜨면 pull 이
+    # 사람 입력을 기다리며 멈춘다. 알려진 이름들을 함께 꺼 둔다(모르는 값은 무시될 뿐이다).
+    env["GCM_GUI_PROMPT"] = "0"
     return env
 
 
@@ -346,6 +410,11 @@ def self_update(root: Optional[Path] = None) -> Dict[str, Any]:
         # 그것 때문에 자동 업데이트가 영영 'dirty' 로 막히면 안 된다.
         code, out, err = run_fixed(["git", "status", "--porcelain", "-uno"], root,
                                    SELF_UPDATE_STATUS_TIMEOUT, env=_git_env())
+        if code == office_proc.TIMEOUT_CODE:
+            return {"ok": False, "state": "timeout",
+                    "message": (f"git status 가 {int(SELF_UPDATE_STATUS_TIMEOUT)}초 안에 응답하지 않아 "
+                                "확인을 멈췄습니다. 잠시 뒤 다시 눌러 주세요."),
+                    "detail": (err or "").strip()[:300]}
         if code != 0:
             return {"ok": False, "state": "error",
                     "message": "git status 를 읽지 못했습니다. git 이 설치돼 있는지 확인해 주세요.",
@@ -361,6 +430,11 @@ def self_update(root: Optional[Path] = None) -> Dict[str, Any]:
         before = _git_head(root)
         code, out, err = run_fixed(["git", "pull", "--ff-only"], root, SELF_UPDATE_TIMEOUT,
                                    env=_git_env())
+        if code == office_proc.TIMEOUT_CODE:
+            return {"ok": False, "state": "timeout", "before": before[:12],
+                    "message": (f"git pull 이 {int(SELF_UPDATE_TIMEOUT)}초 안에 끝나지 않아 중단했습니다. "
+                                "네트워크·자격 증명 창을 확인하고 다시 눌러 주세요."),
+                    "detail": "끝나지 않은 git 프로세스는 강제로 종료했습니다."}
         if code != 0:
             tail = [ln for ln in (err or out or "").strip().splitlines() if ln.strip()][-3:]
             return {"ok": False, "state": "failed", "before": before[:12],
@@ -393,6 +467,42 @@ def self_update(root: Optional[Path] = None) -> Dict[str, Any]:
             _self_update_lock.release()
         except RuntimeError:
             pass
+
+
+def self_update_with_deadline(root: Optional[Path] = None,
+                              deadline: Optional[float] = None) -> Dict[str, Any]:
+    """`self_update` 를 워커 스레드에서 돌리고, deadline 안에 안 끝나면 'timeout' 으로 답한다.
+
+    git 이 어떤 이유로든(손자 프로세스가 출력 파일을 붙잡기·자격 증명 창·네트워크 정지)
+    멈춰도 **HTTP 응답은 반드시** 나가야 한다. 예전에는 이 핸들러가 `git pull` 을 그 스레드에서
+    직접 돌려, pull 이 멈추면 응답이 영영 안 나가고 화면 버튼이 `⏳ 확인 중…` 에서 멈췄다.
+    """
+    limit = float(deadline if deadline is not None else SELF_UPDATE_HTTP_DEADLINE)
+    box: Dict[str, Any] = {}
+    done = threading.Event()
+
+    def work() -> None:
+        try:
+            box["result"] = self_update(root)
+        except Exception as exc:  # noqa: BLE001 - 핸들러는 어떤 경우에도 답해야 한다
+            traceback.print_exc()
+            box["result"] = {"ok": False, "state": "error",
+                             "message": f"업데이트 확인 중 오류가 났습니다: {type(exc).__name__}"}
+        finally:
+            done.set()
+
+    worker = threading.Thread(target=work, name="pc-office-self-update", daemon=True)
+    worker.start()
+    if not done.wait(limit):
+        return {"ok": False, "state": "timeout",
+                "message": (f"{int(limit)}초 안에 git 이 응답하지 않아 확인을 멈췄습니다. "
+                            "지금 버전 그대로 쓸 수 있습니다."),
+                "detail": ("PC 오피스 콘솔 창에 git 오류가 떠 있는지 확인하고, 필요하면 창을 닫았다 "
+                           "다시 실행해 주세요. (자격 증명 창이 떠 있으면 닫아 주세요)")}
+    result = box.get("result")
+    if not isinstance(result, dict):
+        return {"ok": False, "state": "error", "message": "업데이트 결과를 받지 못했습니다."}
+    return result
 
 
 # --------------------------------------------------------------------- ngrok 고정 도메인
@@ -875,14 +985,114 @@ class JobStore:
         self._lock = threading.Lock()
         self._jobs: Dict[str, Dict[str, Any]] = {}
         self._procs: Dict[str, List[Any]] = {}      # job_id → 살아 있는 Popen 핸들
+        self._threads: Dict[str, Any] = {}          # job_id → 실행 스레드(워치독 신호)
         self._max_kept = max_kept
         self._max_active = max_active
         self._active = 0
         self._total = 0
         self._latest_id: Optional[str] = None
+        self._closed = False          # 종료 정리 중 — 새 잡을 받지 않는다
         self._directory = directory
         if directory and directory.is_dir():
             self._restore()
+
+    def _event_locked(self, job: Dict[str, Any], kind: str, **payload: Any) -> None:
+        """상태 변화 이벤트를 남긴다 — 화면은 같은 이벤트를 두 번 재생하지 않는다.
+
+        이벤트 ID 는 (job_id, rev, index) 로 만든다: 스냅숏을 다시 받아도 같은 ID 면 과거 연출을 건너뛰게.
+        """
+        rev = int(job.get("rev", 1)) + 1
+        job["rev"] = rev
+        events = job.setdefault("events", [])
+        events.append({
+            "id": f"{job['job_id']}:{rev}:{len(events)}",
+            "type": kind,
+            "rev": rev,
+            "at": iso_kst(time.time()),
+            **payload,
+        })
+        if len(events) > MAX_JOB_EVENTS:
+            del events[:-MAX_JOB_EVENTS]
+
+    def attach_worker(self, job_id: str, thread: Any) -> None:
+        """잡을 돌리는 스레드를 등록한다 — 워치독이 '스레드는 죽었는데 running' 을 찾는다.
+
+        스레드를 띄우자마자 잡이 끝나는 경합에서는 등록하지 않는다(죽은 스레드 누적 방지).
+        """
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job or job.get("status") != "running":
+                return
+            self._threads[job_id] = thread
+
+    def _release_slot_locked(self, job: Optional[Dict[str, Any]]) -> bool:
+        """슬롯을 정확히 한 번만 돌려준다(워치독·종료·늦은 후처리 경합 방지)."""
+        if not job or job.get("slot_released"):
+            return False
+        job["slot_released"] = True
+        self._active = max(0, self._active - 1)
+        return True
+
+    def abort_start(self, job_id: str, reason: str) -> None:
+        """잡을 실행할 스레드를 띄우지 못했을 때: 슬롯을 돌려주고 실패로 남긴다."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                return
+            now = time.time()
+            for key, agent in job["agents"].items():
+                if agent.get("status") in ("pending", "running"):
+                    agent.update(status="error", error=reason)
+                    job["errors"][key] = reason
+            if job.get("status") == "running":
+                job["status"] = "error"
+                job["finished_at"] = now
+                job["minutes"] = {"status": "failed", "path": "", "markdown": ""}
+                self._event_locked(job, "job.finished", outcome="failed", reason=reason)
+            self._release_slot_locked(job)
+            self._threads.pop(job_id, None)
+            self._save_job_locked(job)
+
+    def reap_stale(self, grace: float = STALE_JOB_GRACE_SECONDS) -> List[str]:
+        """running 에 고착된 잡을 회수한다(스레드 사망·제한 시간 초과).
+
+        반환: 회수한 job_id 목록. 프로세스 정리는 lock 밖에서 한다.
+        """
+        now = time.time()
+        reaped: List[str] = []
+        procs_to_kill: List[Any] = []
+        with self._lock:
+            for job in list(self._jobs.values()):
+                if job.get("status") != "running":
+                    continue
+                worker = self._threads.get(job["job_id"])
+                dead = worker is not None and not worker.is_alive()
+                limit = float(job.get("timeout") or 0)
+                over = limit > 0 and (now - float(job.get("started_at") or now)) > limit + grace
+                if not (dead or over):
+                    continue
+                reason = ("작업 스레드가 예기치 않게 끝났습니다." if dead
+                          else f"제한 시간({int(limit)}s)을 넘겨 강제 회수했습니다.")
+                event = job.get("cancel_event")
+                if isinstance(event, threading.Event):
+                    event.set()          # 남은 에이전트가 새 CLI 를 띄우지 않게
+                for key, agent in job["agents"].items():
+                    if agent.get("status") in ("pending", "running"):
+                        agent.update(status="error", error=reason)
+                        job["errors"][key] = reason
+                job["status"] = "error"
+                job["finished_at"] = now
+                job["reaped"] = True
+                job["minutes"] = {"status": "failed", "path": "", "markdown": ""}
+                self._event_locked(job, "job.finished", outcome="failed", reason=reason)
+                self._release_slot_locked(job)
+                self._threads.pop(job["job_id"], None)
+                procs_to_kill.extend(self._procs.pop(job["job_id"], []))
+                self._save_job_locked(job)
+                reaped.append(job["job_id"])
+        for proc in procs_to_kill:
+            local_council.kill_process_tree(proc)
+        return reaped
 
     def _save_job_locked(self, job: Dict[str, Any], *, required: bool = False) -> None:
         if self._directory is None:
@@ -926,7 +1136,7 @@ class JobStore:
                project_id: str = "", project_label: str = "", cwd: str = "",
                context_digest: str = "", context_chars: int = 0) -> Optional[Dict[str, Any]]:
         with self._lock:
-            if self._active >= self._max_active:
+            if self._closed or self._active >= self._max_active:
                 return None
             job_id = "job_" + uuid.uuid4().hex[:12]
             now = time.time()
@@ -959,7 +1169,14 @@ class JobStore:
                 "minutes": {"status": "pending", "path": "", "markdown": ""},
                 "cancel_event": threading.Event(),
                 "canceled_at": None,
+                # 상태 계약 — 스냅숏마다 같은 이름으로 나간다.
+                "schema_version": SCHEMA_VERSION,
+                "rev": 1,
+                "events": [],
+                "reaped": False,
+                "slot_released": False,
             }
+            self._event_locked(job, "job.started")
             self._save_job_locked(job, required=True)
             self._active += 1
             self._total += 1
@@ -975,6 +1192,7 @@ class JobStore:
             agent = job["agents"].get(key)
             if agent and agent["status"] == "pending":
                 agent["status"] = "running"
+                self._event_locked(job, "agent.changed", agent=key, status="running")
 
     def finish_agent(self, job_id: str, key: str, status: str, output: str,
                      error: str, seconds: float,
@@ -1010,24 +1228,33 @@ class JobStore:
                 short = (error or f"status={status}")[:2000]
                 agent["error"] = short
                 job["errors"][key] = short
+            self._event_locked(job, "agent.changed", agent=key, status=agent["status"])
             self._save_job_locked(job)
 
     def finish_job(self, job_id: str) -> None:
         with self._lock:
-            self._active = max(0, self._active - 1)
             job = self._jobs.get(job_id)
-            if job:
-                if job["status"] == "canceled":
-                    # cancel() 이 이미 canceled·finished_at 을 남겼다 — 'done' 으로 덮지 않는다.
-                    job["canceled_finished"] = True
-                else:
-                    job["status"] = "done"
-                    job["finished_at"] = time.time()
-                if job["minutes"].get("status") == "failed":
-                    self._save_job_locked(job)
-                else:
-                    self._remove_checkpoint(job_id)
-                self._prune_locked()
+            if job and job.get("reaped"):
+                # 워치독이 이미 회수(슬롯 반환·실패 기록)했다 — 늦은 스레드가 덮어쓰지 않는다.
+                return
+            if not job:
+                # 이미 정리된 잡(200건 상한 초과 등) — 다른 잡의 슬롯을 깎지 않는다.
+                self._threads.pop(job_id, None)
+                return
+            self._release_slot_locked(job)
+            if job["status"] == "canceled":
+                # cancel() 이 이미 canceled·finished_at 을 남겼다 — 'done' 으로 덮지 않는다.
+                job["canceled_finished"] = True
+            elif job["status"] == "running":
+                job["status"] = "done"
+                job["finished_at"] = time.time()
+            self._event_locked(job, "job.finished", outcome=_job_outcome(job))
+            if job["minutes"].get("status") == "failed" or job["status"] == "error":
+                self._save_job_locked(job)
+            else:
+                self._remove_checkpoint(job_id)
+            self._prune_locked()
+            self._threads.pop(job_id, None)
 
     # -- 사용자 중단 -------------------------------------------------------
     def cancel_event(self, job_id: str) -> Optional[threading.Event]:
@@ -1073,6 +1300,19 @@ class JobStore:
                 return ""
             return max(running, key=lambda j: j["created_at"])["job_id"]
 
+    def running(self) -> List[Dict[str, Any]]:
+        """살아 있는 running 잡 + 그 스레드(종료 시 일괄 정리에 쓴다)."""
+        with self._lock:
+            return [{"job_id": j["job_id"], "worker": self._threads.get(j["job_id"])}
+                    for j in self._jobs.values() if j["status"] == "running"]
+
+    def close(self) -> List[Dict[str, Any]]:
+        """신규 접수를 닫고, 정리해야 할 running 잡(id+스레드)을 락 안에서 확보해 돌려준다."""
+        with self._lock:
+            self._closed = True
+            return [{"job_id": j["job_id"], "worker": self._threads.get(j["job_id"])}
+                    for j in self._jobs.values() if j["status"] == "running"]
+
     def cancel(self, job_id: str) -> Tuple[str, Optional[Dict[str, Any]]]:
         """실행 중인 작업을 즉시 중단한다.
 
@@ -1111,6 +1351,7 @@ class JobStore:
                     blocked.append(key)
             job["canceled_keys"] = blocked
             job["minutes"] = {"status": "canceled", "path": "", "markdown": ""}
+            self._event_locked(job, "job.canceled", keys=blocked)
             self._save_job_locked(job)
             procs = list(self._procs.get(job_id, []))
             snapshot = self._snapshot_locked(job)
@@ -1123,12 +1364,14 @@ class JobStore:
         if len(self._jobs) <= self._max_kept:
             return
         done = sorted(
-            (j for j in self._jobs.values() if j["status"] in ("done", "canceled")),
+            (j for j in self._jobs.values()
+             if j["status"] in ("done", "canceled", "error")),
             key=lambda j: j["created_at"],
         )
         overflow = len(self._jobs) - self._max_kept
         for job in done[:overflow]:
             self._jobs.pop(job["job_id"], None)
+            self._threads.pop(job["job_id"], None)
             self._remove_checkpoint(job["job_id"])
 
     def _remove_checkpoint(self, job_id: str) -> None:
@@ -1172,6 +1415,12 @@ class JobStore:
         if not with_markdown:
             minutes.pop("markdown", None)
         return {
+            "schema_version": int(job.get("schema_version") or SCHEMA_VERSION),
+            "rev": int(job.get("rev") or 1),
+            "phase": _job_phase(job),
+            "outcome": _job_outcome(job),
+            "updated_at": iso_kst(end),
+            "events": [dict(e) for e in (job.get("events") or [])],
             "job_id": job["job_id"],
             "kind": job["kind"],
             "status": job["status"],
@@ -1221,6 +1470,35 @@ class JobStore:
     def stats(self) -> Dict[str, int]:
         with self._lock:
             return {"active": self._active, "total": self._total, "kept": len(self._jobs)}
+
+
+def _job_phase(job: Dict[str, Any]) -> str:
+    """계약 phase — queued/running/finished."""
+    return "running" if job.get("status") == "running" else "finished"
+
+
+def _job_outcome(job: Dict[str, Any]) -> Optional[str]:
+    """계약 outcome — null/success/partial/failed/canceled.
+
+    화면은 status 대신 이 값으로 피날레(성공 폭죽 / 실패 표시)를 고른다.
+    직원이 전원 실패해도 status 는 done 이던 문제(A5)를 여기서 갈라낸다.
+    """
+    if job.get("reaped"):
+        return "failed"
+    if job.get("status") == "canceled":
+        return "canceled"
+    if job.get("status") == "running":
+        return None
+    agents = job.get("agents") or {}
+    statuses = [str((info or {}).get("status") or "") for info in agents.values()]
+    if not statuses:
+        return None
+    if any(s in ("pending", "running", "") for s in statuses):
+        return None
+    ok = sum(1 for s in statuses if s == "ok")
+    if ok == len(statuses):
+        return "success"
+    return "partial" if ok else "failed"
 
 
 # --------------------------------------------------------------------- 작업 실행
@@ -1313,8 +1591,8 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
     job_id = job["job_id"]
     keys = list(job["agents"].keys())
     where = f" · {job['project_label']}" if job.get("project_label") else ""
-    server.add_timeline("job", f"회의 시작{where} · {job['topic'][:80]}", agent="mungchi")
     try:
+        server.add_timeline("job", f"회의 시작{where} · {job['topic'][:80]}", agent="mungchi")
         with ThreadPoolExecutor(max_workers=len(keys)) as pool:
             futures = {}
             for key in keys:
@@ -1330,40 +1608,49 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
                     server.jobs.finish_agent(job_id, key, "error", "",
                                              f"{type(exc).__name__}: {exc}", 0.0)
     finally:
-        snap = server.jobs.snapshot(job_id) or {}
-        agents = snap.get("agents", {})
-        ok_count = sum(1 for a in agents.values() if a.get("status") == "ok")
-        for key, agent in agents.items():
-            status = agent.get("status")
-            label = AGENT_LABELS.get(key, key)
-            if status == "ok":
-                server.add_timeline("agent", f"{label} 답변 도착 · {agent.get('seconds')}초 · "
-                                             f"{agent.get('chars'):,}자", agent=key)
-            elif agent.get("canceled"):
-                server.add_timeline("agent", f"{label} 중단됨 · 사용자 요청", agent=key)
+        # finalize_minutes 가 타어도 슬롯은 반드시 돌려준다(finish_job 이 active 를 내린다).
+        try:
+            snap = server.jobs.snapshot(job_id) or {}
+            agents = snap.get("agents", {})
+            ok_count = sum(1 for a in agents.values() if a.get("status") == "ok")
+            for key, agent in agents.items():
+                status = agent.get("status")
+                label = AGENT_LABELS.get(key, key)
+                if status == "ok":
+                    server.add_timeline("agent", f"{label} 답변 도착 · {agent.get('seconds')}초 · "
+                                                 f"{agent.get('chars'):,}자", agent=key)
+                elif agent.get("canceled"):
+                    server.add_timeline("agent", f"{label} 중단됨 · 사용자 요청", agent=key)
+                else:
+                    server.add_timeline("agent", f"{label} {status} · {agent.get('error', '')[:100]}",
+                                        agent=key)
+                model = agent.get("model") if isinstance(agent.get("model"), dict) else {}
+                if model.get("requested") and not model.get("applied"):
+                    # 최상위 모델이 이 PC의 CLI 에서 거부되면 숨기지 않고 화면에 남긴다.
+                    server.add_timeline(
+                        "system",
+                        f"{label}: 모델 {model.get('requested')} 거부({model.get('reason') or '?'}) "
+                        "→ CLI 기본값으로 실행",
+                        agent=key)
+            if snap.get("status") == "canceled":
+                # 중단된 회의는 회의록을 새로 쓰지 않는다 — 이미 끝난 답변은 스냅숏에 그대로 남아 있다.
+                server.jobs.set_minutes(job_id, "canceled")
+                server.add_timeline("done", f"⏹️ 사용자 요청으로 작업 중단 · {snap.get('elapsed', 0)}초",
+                                    agent="mungchi")
+                emit(f"[{clock_kst()}] {job_id} 중단 · {snap.get('elapsed', 0)}s")
+            elif snap.get("status") == "error" or snap.get("reaped"):
+                # 워치독이 회수했거나 실패로 끝난 잡 — 깨진 회의록을 저장하지 않는다.
+                server.jobs.set_minutes(job_id, "failed")
+                server.add_timeline("done", f"⚠️ 비정상 종료 · {snap.get('elapsed', 0)}초 "
+                                            "(회의록 저장 안 함)", agent="mungchi")
+                emit(f"[{clock_kst()}] {job_id} 비정상 종료 · {snap.get('elapsed', 0)}s")
             else:
-                server.add_timeline("agent", f"{label} {status} · {agent.get('error', '')[:100]}",
-                                    agent=key)
-            model = agent.get("model") if isinstance(agent.get("model"), dict) else {}
-            if model.get("requested") and not model.get("applied"):
-                # 최상위 모델이 이 PC의 CLI 에서 거부되면 숨기지 않고 화면에 남긴다.
-                server.add_timeline(
-                    "system",
-                    f"{label}: 모델 {model.get('requested')} 거부({model.get('reason') or '?'}) "
-                    "→ CLI 기본값으로 실행",
-                    agent=key)
-        if snap.get("status") == "canceled":
-            # 중단된 회의는 회의록을 새로 쓰지 않는다 — 이미 끝난 답변은 스냅숏에 그대로 남아 있다.
-            server.jobs.set_minutes(job_id, "canceled")
-            server.add_timeline("done", f"⏹️ 사용자 요청으로 작업 중단 · {snap.get('elapsed', 0)}초",
-                                agent="mungchi")
-            emit(f"[{clock_kst()}] {job_id} 중단 · {snap.get('elapsed', 0)}s")
-        else:
-            server.add_timeline("done", f"회의 종료 · 성공 {ok_count}/{len(agents)} · "
-                                        f"{snap.get('elapsed', 0)}초", agent="mungchi")
-            finalize_minutes(server, job_id)
-            emit(f"[{clock_kst()}] {job_id} 완료 · 성공 {ok_count}/{len(agents)} · {snap.get('elapsed', 0)}s")
-        server.jobs.finish_job(job_id)
+                server.add_timeline("done", f"회의 종료 · 성공 {ok_count}/{len(agents)} · "
+                                            f"{snap.get('elapsed', 0)}초", agent="mungchi")
+                finalize_minutes(server, job_id)
+                emit(f"[{clock_kst()}] {job_id} 완료 · 성공 {ok_count}/{len(agents)} · {snap.get('elapsed', 0)}s")
+        finally:
+            server.jobs.finish_job(job_id)
 
 
 # --------------------------------------------------------------------- 서버
@@ -1387,7 +1674,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                  tunnel_file: Optional[Path], state_file: Optional[Path],
                  save_minutes_enabled: bool = True,
                  projects: Optional[ProjectRegistry] = None,
-                 inbox_dir: Optional[Path] = None) -> None:
+                 inbox_dir: Optional[Path] = None,
+                 allowed_origins: Optional[List[str]] = None) -> None:
         super().__init__(address, handler)
         self.token = token
         self.presets = presets
@@ -1395,6 +1683,12 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         self.tunnel_file = tunnel_file
         self.state_file = state_file
         self.save_minutes_enabled = save_minutes_enabled
+        # 브라우저에서 브리지를 직접 부를 수 있는 추가 출처(로컬 포트·터널 도메인은 자동 포함).
+        self.allowed_origins = list(DEFAULT_ALLOWED_ORIGINS) + [
+            str(x).strip().rstrip("/") for x in (allowed_origins or []) if str(x).strip()
+        ]
+        self._watchdog_thread: Optional[threading.Thread] = None
+        self._watchdog_stop: Optional[threading.Event] = None
         self.projects = projects or ProjectRegistry(None, REPO_ROOT)
         self.inbox_dir = inbox_dir or (REPO_ROOT / INBOX_FILES_DIR_NAME)
         try:
@@ -1413,6 +1707,47 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         self._auth_lock = threading.Lock()
         self._auth_fail: Dict[str, List[float]] = {}
         self._load_state()
+
+    # -- 워치독·종료 정리 -------------------------------------------------
+    def start_watchdog(self, interval: float = WATCHDOG_INTERVAL_SECONDS) -> None:
+        """고착 running 잡을 주기적으로 회수하는 백그라운드 스레드."""
+        if self._watchdog_thread is not None and self._watchdog_thread.is_alive():
+            return
+        stop = threading.Event()
+        self._watchdog_stop = stop
+
+        def _loop() -> None:
+            while not stop.wait(max(1.0, float(interval))):
+                try:
+                    for job_id in self.jobs.reap_stale():
+                        self.add_timeline("system", f"고착 작업 회수 · {job_id}", agent="mungchi")
+                        emit(f"[{clock_kst()}] {job_id} 워치독 회수(슬롯 반환)")
+                except Exception as exc:  # noqa: BLE001 - 워치독이 서비스를 죽이면 안 된다
+                    emit(f"[warn] 워치독 오류: {type(exc).__name__}: {exc}")
+
+        thread = threading.Thread(target=_loop, name="office-watchdog", daemon=True)
+        thread.start()
+        self._watchdog_thread = thread
+
+    def stop_watchdog(self) -> None:
+        if self._watchdog_stop is not None:
+            self._watchdog_stop.set()
+
+    def drain_jobs(self, timeout: float = 8.0) -> int:
+        """종료 전 정리: 실행 중 잡을 모두 취소해 자식 CLI 프로세스 트리를 죽이고,
+        스레드가 끝날 때까지 제한 시간만큼 기다린다. 반환: 취소한 잡 수."""
+        running = self.jobs.close()          # 락 안에서 목록 확보 + 신규 접수 차단
+        workers = []
+        for entry in running:
+            self.jobs.cancel(entry["job_id"])
+            if entry.get("worker") is not None:
+                workers.append(entry["worker"])
+        deadline = time.time() + max(0.0, float(timeout))
+        for worker in workers:
+            worker.join(timeout=max(0.0, deadline - time.time()))
+        if running:
+            emit(f"[stop] 실행 중이던 작업 {len(running)}건 취소 · 자식 CLI 정리 완료")
+        return len(running)
 
     # -- 타임라인 ---------------------------------------------------------
     def add_timeline(self, kind: str, text: str, agent: str = "") -> None:
@@ -1817,7 +2152,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self._dispatch("POST")
 
     def do_OPTIONS(self) -> None:  # noqa: N802
-        # 브라우저 preflight — 인증 검사보다 먼저 CORS 헤더만 내려준다.
+        # 브라우저 preflight — 출처가 허용목록에 없으면 CORS 헤더 없이 거절한다.
+        if not self._origin_allowed():
+            self.close_connection = True
+            self._send_json(HTTPStatus.FORBIDDEN,
+                            {"ok": False, "error": "origin_not_allowed",
+                             "detail": "이 출처에서는 브리지를 부를 수 없습니다."})
+            return
         self.send_response(HTTPStatus.NO_CONTENT)
         self.send_header("Allow", CORS_ALLOW_METHODS)
         self._send_cors_headers()
@@ -1830,6 +2171,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
         path = parsed.path.rstrip("/") or "/"
         query = parse_qs(parsed.query)
         try:
+            # 출처 게이트 — 악성 웹페이지가 로컬 브리지를 '드라이브바이'로 부르는 길을 막는다.
+            # Bearer 인증을 이미 가진 호출은 브라우저 CSRF 가 아니므로 출처를 따지지 않는다.
+            if not self._origin_allowed() and not self._bearer_ok():
+                self.close_connection = True
+                self._send_json(HTTPStatus.FORBIDDEN,
+                                {"ok": False, "error": "origin_not_allowed",
+                                 "detail": "허용되지 않은 출처입니다. OFFICE_ALLOWED_ORIGINS 로 추가할 수 있습니다."})
+                return
             if path == "/health":
                 self._send_json(HTTPStatus.OK, self._health_payload())
                 return
@@ -1922,9 +2271,57 @@ class BridgeHandler(BaseHTTPRequestHandler):
                              "detail": "서버 내부 오류가 났습니다. 콘솔 로그를 확인하세요."})
 
     # -- 응답 -------------------------------------------------------------
+    def _request_origin(self) -> str:
+        return (self.headers.get("Origin") or "").strip()
+
+    def _allowed_origins(self) -> set:
+        """이 서버가 브라우저에 열어 주는 출처 — 로컬 포트·설정값·현재 터널 도메인."""
+        port = self.server.server_address[1] if self.server.server_address else DEFAULT_PORT
+        origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}", f"http://[::1]:{port}"}
+        for extra in getattr(self.server, "allowed_origins", ()) or ():
+            text = str(extra or "").strip().rstrip("/")
+            if text:
+                origins.add(text)
+        try:
+            tunnel = self.server.tunnel_url() or ""
+        except Exception:  # noqa: BLE001 - 터널 주소를 못 읽어도 서비스는 계속된다
+            tunnel = ""
+        if tunnel:
+            parsed = urlparse(tunnel)
+            if parsed.scheme and parsed.netloc:
+                origins.add(f"{parsed.scheme}://{parsed.netloc}")
+        return origins
+
+    def _origin_allowed(self) -> bool:
+        """Origin 헤더가 없으면(브라우저 아님) 통과, 있으면 허용목록만."""
+        origin = self._request_origin()
+        if not origin:
+            return True
+        if origin.lower() == "null":
+            return False
+        return origin.rstrip("/") in self._allowed_origins()
+
+    def _loopback_origin(self) -> bool:
+        """브라우저 출처가 이 PC 자신(127.0.0.1/localhost)인지.
+
+        원격 허용 출처(khanzyg.github.io·터널)로 열린 페이지가 127.0.0.1 을 부르면
+        피어 IP 는 루프백이라 `_is_local_request()` 가 참이 된다 — 그 구멍을 막려면
+        '로컬 = 토큰 면제' 를 **로컬에서 연 화면으로만** 제한해야 한다.
+        """
+        origin = self._request_origin().lower()
+        if not origin:
+            return True
+        parsed = urlparse(origin)
+        return parsed.scheme in ("http", "https") and parsed.hostname in (
+            "127.0.0.1", "localhost", "::1")
+
     def _send_cors_headers(self) -> None:
-        """모든 응답(JSON·HTML·이미지·에러)에 붙는 CORS 헤더."""
-        self.send_header("Access-Control-Allow-Origin", CORS_ALLOW_ORIGIN)
+        """허용된 출처에만 CORS 헤더를 붙인다(와일드카드 * 금지). Vary 는 항상 보낸다."""
+        self.send_header("Vary", "Origin")
+        origin = self._request_origin()
+        if not origin or origin.rstrip("/") not in self._allowed_origins():
+            return
+        self.send_header("Access-Control-Allow-Origin", origin)
         self.send_header("Access-Control-Allow-Methods", CORS_ALLOW_METHODS)
         self.send_header("Access-Control-Allow-Headers", CORS_ALLOW_HEADERS)
         self.send_header("Access-Control-Max-Age", CORS_MAX_AGE)
@@ -2000,11 +2397,24 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return False
         return same_token(parts[1].strip(), self.server.token)
 
+    def _local_client_ok(self) -> bool:
+        """로컬 UI 가 보내는 커스텀 헤더 — 브라우저 드라이브바이 POST 를 막는 최소 장치."""
+        return (self.headers.get(LOCAL_CLIENT_HEADER) or "").strip() == LOCAL_CLIENT_VALUE
+
     def _require_token(self) -> bool:
         if self._bearer_ok():
             return True
-        if self._is_local_request():
-            return True
+        if self._is_local_request() and self._loopback_origin():
+            # 로컬에서 연 화면만 토큰을 면제한다(원격 출처 페이지의 127.0.0.1 호출은 막힘).
+            if (self.command != "POST" or not REQUIRE_LOCAL_CLIENT_HEADER
+                    or self._local_client_ok()):
+                return True
+            self.close_connection = True
+            self._send_json(HTTPStatus.FORBIDDEN,
+                            {"ok": False, "error": "local_client_header_required",
+                             "detail": (f"로컬 POST 에는 {LOCAL_CLIENT_HEADER}: {LOCAL_CLIENT_VALUE} "
+                                        "헤더가 필요합니다(브라우저 드라이브바이 방지).")})
+            return False
         ip = self.client_address[0] if self.client_address else "?"
         if self.server.auth_blocked(ip):
             self.close_connection = True
@@ -2046,6 +2456,18 @@ class BridgeHandler(BaseHTTPRequestHandler):
         return body
 
     def _read_json(self, max_bytes: int = MAX_BODY_BYTES) -> Optional[Dict[str, Any]]:
+        path = urlparse(self.path).path.rstrip("/") or "/"
+        # Bearer 로 이미 인증된 요청(피클 데스크 등 외부 클라이언트)은 타입 검사를 건너뛴다 —
+        # 인증된 요청은 CSRF 가 아니고, 기존 클라이언트 호환을 깨지 않기 위해서다.
+        if path in JSON_ONLY_PATHS and not self._bearer_ok():
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype != "application/json":
+                # 폼(text/plain) 전송은 preflight 없이도 날아가므로 브라우저 CSRF 의 통로가 된다.
+                self.close_connection = True
+                self._send_json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                                {"ok": False, "error": "unsupported_media_type",
+                                 "detail": "Content-Type 은 application/json 이어야 합니다."})
+                return None
         body = self._read_body(max_bytes)
         if body is None:
             return None
@@ -2308,7 +2730,19 @@ class BridgeHandler(BaseHTTPRequestHandler):
         where = f" · {project['label']}" if project else ""
         self.server.add_timeline("job", f"{KIND_LABELS.get(kind, kind)} 요청({via}){where} · {topic[:80]}",
                                  agent="mungchi")
-        threading.Thread(target=run_job, args=(self.server, job, prompts), daemon=True).start()
+        worker = threading.Thread(target=run_job, args=(self.server, job, prompts), daemon=True)
+        try:
+            worker.start()
+        except RuntimeError as exc:
+            # 슬롯을 잡아 두고 스레드를 못 띄우면 4슬롯이 영구 고갈된다 — 바로 돌려준다.
+            reason = f"작업 스레드를 시작하지 못했습니다: {type(exc).__name__}: {exc}"
+            self.server.jobs.abort_start(job["job_id"], reason)
+            self.server.add_timeline("system", f"회의 시작 실패 · {reason}", agent="mungchi")
+            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE,
+                            {"ok": False, "error": "worker_start_failed",
+                             "job_id": job["job_id"], "detail": reason})
+            return
+        self.server.jobs.attach_worker(job["job_id"], worker)
         emit(f"[{clock_kst()}] {job['job_id']} 시작 · {', '.join(agents)} · {timeout}s · {via}"
              f" · {job.get('cwd') or REPO_ROOT}")
         self._send_json(HTTPStatus.ACCEPTED, {
@@ -2546,7 +2980,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self._body_read = True
                 except (OSError, ValueError):
                     self.close_connection = True
-        result = self_update(REPO_ROOT)
+        result = self_update_with_deadline(REPO_ROOT)
         self._send_json(HTTPStatus.OK, result)
 
     # -- ngrok 고정 도메인 설정 ----------------------------------------------
@@ -2841,6 +3275,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--open", action="store_true", help="시작 후 기본 브라우저로 대시보드를 연다")
     parser.add_argument("--no-minutes", action="store_true",
                         help="회의록을 docs/01-meeting-notes/ 에 자동 저장하지 않는다")
+    parser.add_argument("--allowed-origin", action="append", default=[],
+                        help="브라우저에서 브리지를 부를 수 있는 추가 출처(예: https://my.desk). 여러 번 쓸 수 있다")
+    parser.add_argument("--no-watchdog", action="store_true",
+                        help="고착 잡 회수 워치독을 켜지 않는다(시험용)")
+    parser.add_argument("--exit-on-stdin-close", action="store_true",
+                        help="부모 앱(데스크톱 셸)이 종료되어 stdin 이 닫히면 스스로 정리하고 끝낸다")
     parser.add_argument("--version", action="version", version=f"%(prog)s {SERVICE_VERSION}")
     args = parser.parse_args(argv)
 
@@ -2863,6 +3303,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         emit("[warn] 토큰이 짧습니다. 12자 이상을 권장합니다.")
 
     presets = local_council.load_config(argparse.Namespace(config=args.config))
+
+    # 환경변수로도 허용 출처를 더할 수 있다(쉼표 구분).
+    extra_origins = [x.strip() for x in os.environ.get("OFFICE_ALLOWED_ORIGINS", "").split(",") if x.strip()]
+    if extra_origins:
+        args.allowed_origin = list(args.allowed_origin or []) + extra_origins
 
     token_file = None if args.no_token_file else Path(args.token_file)
     tunnel_file = Path(args.tunnel_file) if args.tunnel_file else None
@@ -2888,7 +3333,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                                     state_file=state_file,
                                     save_minutes_enabled=not args.no_minutes,
                                     projects=projects,
-                                    inbox_dir=Path(args.inbox_dir) if args.inbox_dir else None)
+                                    inbox_dir=Path(args.inbox_dir) if args.inbox_dir else None,
+                                    allowed_origins=args.allowed_origin)
     except OSError as exc:
         emit()
         emit(f"[!] {args.host}:{args.port} 에 서버를 열지 못했습니다: {exc}")
@@ -2896,6 +3342,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 1
 
     server.add_timeline("system", "브리지 서버 시작", agent="mungchi")
+    if not args.no_watchdog:
+        server.start_watchdog()
     if token_file:
         try:
             write_private_text(token_file, token + "\n")
@@ -2913,16 +3361,27 @@ def main(argv: Optional[List[str]] = None) -> int:
     def _raise_interrupt(_signum, _frame):
         raise KeyboardInterrupt
 
-    try:
-        signal.signal(signal.SIGTERM, _raise_interrupt)
-    except (AttributeError, ValueError, OSError):
-        pass
+    # 윈도우는 Ctrl+C(SIGINT)·창 닫기(SIGBREAK), 유닉스는 SIGTERM 도 같은 길로 모은다.
+    for _name in ("SIGTERM", "SIGBREAK"):
+        _sig = getattr(signal, _name, None)
+        if _sig is None:
+            continue
+        try:
+            signal.signal(_sig, _raise_interrupt)
+        except (AttributeError, ValueError, OSError):
+            pass
+    if args.exit_on_stdin_close:
+        # 데스크톱 앱이 죽으면 stdin 파이프가 닫힌다 — 그때 자식 CLI 까지 정리하고 내려간다.
+        threading.Thread(target=_watch_stdin, name="office-stdin-watch", daemon=True).start()
 
     try:
         server.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
         emit("\n[stop] Ctrl+C — 브리지 서버를 종료합니다.")
     finally:
+        # 신규 접수는 serve_forever 종료로 막혔고, 실행 중이던 자식 CLI 를 정리한 뒤 소켓을 닫는다.
+        server.stop_watchdog()
+        server.drain_jobs()
         server.shutdown()
         server.server_close()
         if token_file and token_file.is_file():
@@ -2932,6 +3391,23 @@ def main(argv: Optional[List[str]] = None) -> int:
             except OSError:
                 pass
     return 0
+
+
+def _watch_stdin() -> None:
+    """표준입력이 닫히면(부모 프로세스 종료) 메인 스레드에 interrupt 를 건다."""
+    global _STDIN_INTERRUPTED
+    try:
+        sys.stdin.buffer.read()
+    except (OSError, ValueError, AttributeError):
+        return
+    if _STDIN_INTERRUPTED:
+        return                      # 종료 정리 중 재발생으로 finally 를 끊지 않는다
+    _STDIN_INTERRUPTED = True
+    try:
+        import _thread
+        _thread.interrupt_main()
+    except Exception:  # noqa: BLE001 - 이미 종료 중이면 조용히 지나간다
+        pass
 
 
 def _open_browser(url: str) -> None:

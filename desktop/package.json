@@ -1,0 +1,23 @@
+{
+  "name": "mungchi-ai-office",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI 협업 사무실 — PC 설치형 셸(Electron). scripts/pc_office_server.py 를 트레이에 품고 무대(stage)를 띄운다.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable --x64",
+    "test:stage": "node tests/stage_logic.test.js"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "io.github.khanzyg.aioffice",
+    "productName": "AI Office",
+    "files": ["main.js", "preload.js", "tunnel.js", "assets/**", "stage/**"],
+    "win": { "target": "portable", "icon": "assets/icon.ico" },
+    "portable": { "artifactName": "AI-Office-${version}-portable.exe" }
+  }
+}

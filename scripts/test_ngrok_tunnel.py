@@ -20,12 +20,15 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -324,6 +327,153 @@ class OpenTunnelOrderTests(TempDirTest):
         self.assertFalse(self.tunnel_file.exists())
 
 
+# --------------------------------------------------------------------- 터널만 모드(Electron 셸)
+
+
+class TunnelOnlyModeTests(TempDirTest):
+    """`--tunnel-only` — Electron 앱이 서버를 직접 띄울 때 앱이 부르는 경로.
+
+    앱은 터널 로직을 새로 쓰지 않고 원클릭 런처를 자식으로 띄우므로,
+    이 모드가 (1) 터널만 열고 (2) 부모(stdin)가 닫히면 스스로 정리하는지가 계약이다.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.tunnel_file = self.tmp / ".office_bridge.tunnel"
+        self.log = self.tmp / "tunnel.log"
+        self.config = {"domain": "judo-schilling-carport.ngrok-free.dev", "authtoken": "tok",
+                       "source": "file", "path": ""}
+
+    def test_tunnel_only_flag_is_parsed(self) -> None:
+        args = launch_office.parse_args(["8765", "--tunnel-only"])
+        self.assertTrue(args.tunnel_only)
+        self.assertEqual(args.port, 8765)
+        self.assertFalse(launch_office.parse_args(["8765"]).tunnel_only)
+        self.assertEqual(Path(args.tunnel_file).name, ".office_bridge.tunnel")
+
+    def test_opens_fixed_domain_then_cleans_up_when_parent_closes_stdin(self) -> None:
+        exe = self.fake_exe("ngrok", [
+            'lvl=info msg="started tunnel" url=https://judo-schilling-carport.ngrok-free.dev',
+        ])
+        with mock.patch.object(launch_office, "find_ngrok", return_value=exe), \
+             mock.patch.object(launch_office, "apply_ngrok_authtoken", return_value=True):
+            code = launch_office.run_tunnel_only(
+                8765, tunnel_file=self.tunnel_file, log_path=self.log,
+                config=self.config, stdin=io.BytesIO(b""))   # 부모 앱이 바로 닫은 것과 같다
+        self.assertEqual(code, 0)
+        self.assertIn("started tunnel", launch_office._read_log(self.log))
+        self.assertFalse(self.tunnel_file.exists(),
+                         "앱이 끝났는데 터널 파일이 남으면 뭉치가 죽은 주소를 본다")
+
+    def test_tunnel_file_stays_while_running_then_is_removed(self) -> None:
+        # stdin(부모 앱)이 살아 있는 동안에는 주소 파일이 남아 있어야 뭉치·피클 데스크가 읽는다.
+        exe = self.fake_exe("ngrok", [
+            'lvl=info msg="started tunnel" url=https://judo-schilling-carport.ngrok-free.dev',
+        ])
+        read_fd, write_fd = os.pipe()
+        stdin = os.fdopen(read_fd, "rb", buffering=0)   # 앱이 넘기는 stdin 파이프와 같은 모양
+        result: dict = {}
+
+        def worker() -> None:
+            result["code"] = launch_office.run_tunnel_only(
+                8765, tunnel_file=self.tunnel_file, log_path=self.log,
+                config=self.config, stdin=stdin)
+
+        with mock.patch.object(launch_office, "find_ngrok", return_value=exe), \
+             mock.patch.object(launch_office, "apply_ngrok_authtoken", return_value=True):
+            thread = threading.Thread(target=worker, name="tunnel-only-test")
+            thread.start()
+            try:
+                self.assertTrue(launch_office.wait_until(
+                    lambda: self.tunnel_file.is_file(), 15.0, ()),
+                    self.tunnel_file)
+                self.assertIn("ngrok-free.dev", self.tunnel_file.read_text(encoding="utf-8"))
+            finally:
+                os.close(write_fd)                       # 앱 종료 → stdin EOF
+                thread.join(timeout=20)
+                stdin.close()
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(result.get("code"), 0)
+        self.assertFalse(self.tunnel_file.exists(), "앱이 끝나면 죽은 주소가 남지 않아야 한다")
+
+    def test_failure_returns_1_and_leaves_no_tunnel_file(self) -> None:
+        with mock.patch.object(launch_office, "find_ngrok", return_value=None), \
+             mock.patch.object(launch_office, "find_cloudflared", return_value=None), \
+             mock.patch.object(launch_office, "install_cloudflared", return_value=None), \
+             mock.patch.object(launch_office, "start_ssh_tunnel",
+                               return_value=(None, None, "timeout")):
+            code = launch_office.run_tunnel_only(
+                8765, tunnel_file=self.tunnel_file, log_path=self.log,
+                config={}, stdin=io.BytesIO(b""))
+        self.assertEqual(code, 1)
+        self.assertFalse(self.tunnel_file.exists())
+
+    @unittest.skipIf(os.name == "nt", "윈도우는 shebang 더미 실행 파일을 못 쓴다 — 위 in-process 시험이 같은 코드를 덮는다")
+    def test_process_exits_when_app_closes_stdin(self) -> None:
+        # 실제 프로세스로 확인: 앱이 stdin 을 닫으면 런처가 스스로 터널을 정리하고 0 으로 끝난다.
+        proc, lines = self._start_tunnel_process()
+        try:
+            self.assertTrue(self.tunnel_file.is_file())
+            proc.stdin.close()                       # 앱 종료와 같은 신호
+            self.assertIsNotNone(proc.wait(timeout=20), "앱이 끝나도 런처가 남았습니다")
+            self.assertEqual(proc.returncode, 0, "".join(lines[-10:]))
+            self.assertFalse(self.tunnel_file.exists())
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            if proc.stdout:
+                proc.stdout.close()
+
+    @unittest.skipIf(os.name == "nt", "윈도우는 앱이 taskkill /T 로 정리한다")
+    def test_sigterm_stops_the_tunnel_too(self) -> None:
+        # 앱이 강제 종료(SIGTERM)되어도 ngrok 이 남지 않아야 한다.
+        proc, lines = self._start_tunnel_process()
+        try:
+            proc.terminate()
+            self.assertIsNotNone(proc.wait(timeout=20), "SIGTERM 뒤에도 런처가 남았습니다")
+            self.assertEqual(proc.returncode, 0, "".join(lines[-10:]))
+            self.assertFalse(self.tunnel_file.exists())
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            for stream in (proc.stdin, proc.stdout):
+                try:
+                    if stream and not stream.closed:
+                        stream.close()
+                except OSError:
+                    pass
+
+    def _start_tunnel_process(self):
+        """앱이 하는 것과 같은 `--tunnel-only` 자식을 띄우고 TUNNEL_OK 까지 기다린다."""
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        exe = bin_dir / "ngrok"
+        exe.write_text(
+            f"#!{sys.executable}\nimport time\n"
+            "print('lvl=info msg=\"started tunnel\" "
+            "url=https://judo-schilling-carport.ngrok-free.dev', flush=True)\n"
+            "time.sleep(60)\n",
+            encoding="utf-8")
+        exe.chmod(0o755)
+        env = dict(os.environ)
+        env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
+        env["NGROK_DOMAIN"] = "judo-schilling-carport.ngrok-free.dev"
+        env.pop("NGROK_AUTHTOKEN", None)
+        proc = subprocess.Popen(
+            [sys.executable, str(launch_office.SERVER_SCRIPT.parent / "launch_office.py"),
+             "8765", "--tunnel-only", "--tunnel-file", str(self.tunnel_file),
+             "--tunnel-log", str(self.log)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            env=env, text=True, encoding="utf-8", errors="replace")
+        lines: list = []
+        threading.Thread(target=lambda: [lines.append(line) for line in proc.stdout],
+                         daemon=True).start()
+        self.assertTrue(launch_office.wait_until(
+            lambda: any("TUNNEL_OK" in line for line in lines), 30.0, (proc,)),
+            "터널이 열리지 않았습니다: %s" % "".join(lines[-10:]))
+        return proc, lines
+
+
 # --------------------------------------------------------------------- 설정 저장(서버 쪽)
 
 
@@ -403,7 +553,9 @@ class NgrokConfigEndpointTests(TempDirTest):
         data = json.dumps(body).encode("utf-8")
         req = urllib.request.Request(
             f"http://127.0.0.1:{self.port}/api/ngrok-config", data=data, method="POST",
-            headers={"Content-Type": "application/json", **(headers or {})})
+            headers={"Content-Type": "application/json",
+                     pc_office_server.LOCAL_CLIENT_HEADER: pc_office_server.LOCAL_CLIENT_VALUE,
+                     **(headers or {})})
         return urllib.request.urlopen(req, timeout=10)
 
     def test_local_save_and_read(self) -> None:
