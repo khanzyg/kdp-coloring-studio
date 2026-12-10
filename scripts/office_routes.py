@@ -80,6 +80,7 @@ ROUTES: Tuple[Route, ...] = (
     Route(("GET",), "exact", "/api/desk-relay-config", "_handle_desk_relay_config_get", "settings"),
     Route(("POST",), "exact", "/api/desk-relay-config", "_handle_desk_relay_config", "settings"),
     Route(("POST",), "exact", "/api/self-update", "_handle_self_update", "settings"),
+    Route(("POST",), "exact", "/api/tunnel/restart", "_handle_tunnel_restart", "system"),
 )
 
 

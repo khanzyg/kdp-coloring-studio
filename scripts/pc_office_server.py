@@ -122,6 +122,7 @@ import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
 import office_board  # noqa: E402  (공유 안건·메시지 보드)
 import office_callers  # noqa: E402  (외부 AI 호출자 명부·권한 등급)
 import office_proc  # noqa: E402  (git 실행 — 매달리지 않는 실행기)
+import office_tunnel  # noqa: E402  (터널 상태 감시 — 원격 구분 신호)
 from office_permissions import restrict_to_owner
 
 SERVICE_NAME = "mungchi-pc-office-bridge"
@@ -140,6 +141,7 @@ MAX_PROMPT_CHARS = 200_000
 MAX_OUTPUT_CHARS = 120_000
 MAX_ACTIVE_JOBS = 4
 MAX_JOBS_KEPT = 200
+TUNNEL_RESTART_COOLDOWN_SECONDS = 60
 DEFAULT_JOBS_LIMIT = 20
 RESTART_INTERRUPTED_REASON = "서버 재시작"
 # 잡 상태 계약(모바일·데스크톱·PC 화면이 같은 스냅숏을 읽는다).
@@ -1978,6 +1980,15 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         # 외부 AI 명부(없으면 기존 단일 토큰만 통한다)와 공유 안건 보드.
         self.callers = office_callers.CallerRegistry(callers_file)
         self.board = office_board.BoardStore(board_file)
+        # 원격/로컬 접점 시각 — "터널이 살아 있었다"는 마지막 증거(원격 구분 신호).
+        self._contact_lock = threading.Lock()
+        self._last_local_ok_at: Optional[float] = None
+        self._last_remote_ok_at: Optional[float] = None
+        self._tunnel_child: Optional[Any] = None
+        self._tunnel_restart_at: float = 0.0
+        self.tunnel_watch = office_tunnel.TunnelWatch(
+            self.tunnel_url, port=int(address[1]) if address and len(address) > 1 else None,
+            on_change=self._on_tunnel_change)
 
         self._lock = threading.Lock()
         self._timeline: List[Dict[str, Any]] = []
@@ -2015,6 +2026,113 @@ class OfficeBridgeServer(ThreadingHTTPServer):
     def stop_watchdog(self) -> None:
         if self._watchdog_stop is not None:
             self._watchdog_stop.set()
+
+    # -- 원격 접점·터널 상태(2026-12-11 뮤즈 제보 P1) -----------------------
+    def note_contact(self, is_local: bool) -> None:
+        """요청이 실제로 닿았다는 사실을 시각으로 남긴다.
+
+        터널이 끊기면 원격은 아무 응답도 못 받으므로, 서버가 아는 마지막 원격 접점이
+        "언제까지 정상이었는지"의 유일한 증거다. IP 는 저장하지 않는다.
+        """
+        now = time.time()
+        with self._contact_lock:
+            if is_local:
+                self._last_local_ok_at = now
+            else:
+                self._last_remote_ok_at = now
+
+    def _contact_snapshot(self) -> Dict[str, Any]:
+        now = time.time()
+        with self._contact_lock:
+            local = self._last_local_ok_at
+            remote = self._last_remote_ok_at
+        return {
+            "last_local_ok_at": iso_kst(local),
+            "last_remote_ok_at": iso_kst(remote),
+            "remote_gap_seconds": (round(now - remote, 1) if remote else None),
+        }
+
+    def _live_tunnel_health(self) -> Dict[str, Any]:
+        try:
+            return self.tunnel_health()
+        except Exception as exc:  # noqa: BLE001
+            return {"state": office_tunnel.STATE_UNKNOWN, "url": "",
+                    "reason": f"터널 상태를 읽지 못했습니다: {exc}"[:160],
+                    "last_remote_ok_at": None, "remote_gap_seconds": None}
+
+    def bridge_health(self) -> Dict[str, Any]:
+        """이 서버가 살아 있다는 블록 — 원격은 성공 응답만으로 '브리지 정상'을 안다."""
+        contact = self._contact_snapshot()
+        return {
+            "state": "up",
+            "version": SERVICE_VERSION,
+            "pid": os.getpid(),
+            "uptime": round(time.time() - self.started_at, 1),
+            "started_at": iso_kst(self.started_at),
+            "last_local_ok_at": contact["last_local_ok_at"],
+        }
+
+    def tunnel_health(self) -> Dict[str, Any]:
+        """터널 상태 블록 — ngrok 로컬 API 판정 + 공개 URL 자체 점검 + 마지막 원격 접점."""
+        contact = self._contact_snapshot()
+        snapshot = self.tunnel_watch.snapshot()
+        snapshot["last_remote_ok_at"] = contact["last_remote_ok_at"]
+        snapshot["remote_gap_seconds"] = contact["remote_gap_seconds"]
+        return snapshot
+
+    def _on_tunnel_change(self, previous: Dict[str, Any], current: Dict[str, Any]) -> None:
+        before = str(previous.get("state") or "?")
+        after = str(current.get("state") or "?")
+        reason = str(current.get("reason") or "")
+        kind = "system"
+        if after == office_tunnel.STATE_OK:
+            self.add_timeline(kind, f"터널 복구 · {after} ({before} → {after})", agent="mungchi")
+            emit(f"[tunnel] 복구 {before} → {after}")
+        else:
+            self.add_timeline(kind, f"터널 상태 {before} → {after} · {reason}"[:200], agent="mungchi")
+            emit(f"[tunnel] {before} → {after} · {reason}")
+
+    def start_tunnel_watch(self) -> None:
+        self.tunnel_watch.start()
+
+    def stop_tunnel_watch(self) -> None:
+        self.tunnel_watch.stop()
+        child = self._tunnel_child
+        self._tunnel_child = None
+        if child is not None:
+            try:
+                local_council.kill_process_tree(child)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def restart_tunnel(self) -> Dict[str, Any]:
+        """터널만 다시 연다(PC 로컬 전용). ngrok 에이전트가 살아 있는데 터널이 없을 때만.
+
+        자동 스폰을 감시 스레드에 넣지 않는 이유: 중복 터널·이중 기동이 원격을 더 어지럽힌다.
+        """
+        state = self.tunnel_watch.snapshot().get("state")
+        if state not in (office_tunnel.STATE_LOST, office_tunnel.STATE_MISMATCH):
+            return {"ok": False, "state": state, "detail":
+                    "터널을 다시 열 상황이 아닙니다(상태 " + str(state) + "). 폰이 아니라 PC 화면에서 확인하세요."}
+        now = time.time()
+        if now - self._tunnel_restart_at < TUNNEL_RESTART_COOLDOWN_SECONDS:
+            return {"ok": False, "state": state, "detail": "방금 다시 열었습니다. 1분 뒤에 확인하세요."}
+        if self._tunnel_child is not None and self._tunnel_child.poll() is None:
+            return {"ok": False, "state": state, "detail": "터널을 다시 여는 중입니다."}
+        script = REPO_ROOT / "scripts" / "launch_office.py"
+        port = int(self.server_address[1])
+        try:
+            child = subprocess.Popen(
+                [sys.executable, "-X", "utf8", str(script), str(port), "--tunnel-only"],
+                cwd=str(REPO_ROOT), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, creationflags=_detached_flags())
+        except OSError as exc:
+            return {"ok": False, "state": state, "detail": f"터널 실행기를 띄우지 못했습니다: {exc}"}
+        self._tunnel_child = child
+        self._tunnel_restart_at = now
+        self.add_timeline("system", "터널 다시 열기 요청(PC 화면)", agent="mungchi")
+        return {"ok": True, "state": state, "pid": child.pid,
+                "detail": "터널을 다시 여는 중입니다. 20~40초 뒤 /health 의 tunnel.state 를 확인하세요."}
 
     def drain_jobs(self, timeout: float = 8.0) -> int:
         """종료 전 정리: 실행 중 잡을 모두 취소해 자식 CLI 프로세스 트리를 죽이고,
@@ -2269,7 +2387,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
     def _live_rev(self, view: Tuple[Optional[str], Optional[str]],
                   job: Optional[Dict[str, Any]], recent_jobs: List[Dict[str, Any]],
                   board_stats: Dict[str, Any], callers: List[Dict[str, Any]],
-                  source_revs: List[Tuple[str, int]]) -> int:
+                  source_revs: List[Tuple[str, int]], tunnel_state: str = "") -> int:
         """화면 작업과 에이전트 원본 작업 rev, 보드 seq, 명부, 작업 목록 변경 때 rev를 올린다.
 
         화면(프로젝트·고정 작업)마다 마지막 digest와 rev를 기억한다. 처음 보는 화면은 작업 rev에서
@@ -2305,6 +2423,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 str(latest.get("status") or ""),
             ),
             "source_revs": source_revs,
+            # 시간값(checked_at·gap)은 넣지 않는다 — 상태가 바뀔 때만 rev 가 오른다.
+            "tunnel_state": str(tunnel_state or ""),
         }, ensure_ascii=False, separators=(",", ":"))
         digest = hashlib.sha1(basis.encode("utf-8")).hexdigest()
         with self._live_rev_lock:
@@ -2334,8 +2454,12 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         callers = self.callers.roster()
         board_stats = self.board.stats()
         pinned = requested_id if job and job["job_id"] == requested_id else None
+        try:
+            tunnel_state = self.tunnel_watch.snapshot().get("state") or ""
+        except Exception:  # noqa: BLE001 - 상태 읽기가 폴링을 막으면 안 된다
+            tunnel_state = ""
         current_rev = self._live_rev((project_id, pinned), job, recent_jobs, board_stats, callers,
-                                     view["source_revs"])
+                                     view["source_revs"], tunnel_state)
         as_of = iso_kst(now)
         clock = {"rev": current_rev, "phase": phase, "now": as_of, "clock": clock_kst(now),
                  "agents_as_of": as_of, "jobs_as_of": as_of}
@@ -2388,6 +2512,9 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             **clock,
             "server": {"uptime": round(now - self.started_at, 1), **view["stats"]},
             "tunnel_url": self.tunnel_url(),
+            # 원격 구분 신호(추가 칸). rev digest 에는 상태 문자열만 들어가 폴링으로는 오르지 않는다.
+            "bridge": self.bridge_health(),
+            "tunnel": self._live_tunnel_health(),
             "project": ({"id": active["id"], "label": active["label"]} if active else None),
             "projects": self.projects.list_public(local=False),
             "default_project_id": self.projects.default_id(),
@@ -2405,6 +2532,17 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             "callers": callers,
             "board": {**board_stats, "topics": self.board.list_topics("open", limit=8)},
         }
+
+
+def _detached_flags() -> int:
+    """터널 실행기를 별도 프로세스 그룹으로 띄운다(윈도우 전용 플래그).
+
+    DETACHED_PROCESS 는 쓰지 않는다 — stdin=PIPE 로 살려 두는 설계와 충돌한다.
+    터널 실행기는 서버가 들고 있는 stdin 파이프가 닫힐 때(서버 종료) 스스로 정리된다.
+    """
+    if os.name != "nt":
+        return 0
+    return getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 
 
 def _parse_iso(text: str) -> float:
@@ -2566,6 +2704,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
         query = parse_qs(parsed.query)
+        # 터널이 살아 있었다는 마지막 증거 — 인증 실패 요청도 "요청이 닿았다"는 사실은 남는다.
+        try:
+            self.server.note_contact(self._is_local_request())
+        except Exception:  # noqa: BLE001 - 접점 기록이 라우팅을 막으면 안 된다
+            pass
         try:
             # 출처 게이트 — 악성 웹페이지가 로컬 브리지를 '드라이브바이'로 부르는 길을 막는다.
             # Bearer 인증을 이미 가진 호출은 브라우저 CSRF 가 아니므로 출처를 따지지 않는다.
@@ -3002,7 +3145,19 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "exec_permissions": local_council.exec_permission_summary(),
             "projects": len(self.server.projects.list_public(local=False)),
             "default_project_id": self.server.projects.default_id(),
+            # 원격(인앱·피클 데스크·외부 AI)이 '터널 끊김'과 '브리지 다운'을 가르는 신호(2026-12-11).
+            "bridge": self.server.bridge_health(),
+            "tunnel": self._safe_tunnel_health(),
         }
+
+    def _safe_tunnel_health(self) -> Dict[str, Any]:
+        """터널 감시가 어떤 이유로 실패해도 /health 는 200 을 유지한다(신호는 덧붙이는 것)."""
+        try:
+            return self.server.tunnel_health()
+        except Exception as exc:  # noqa: BLE001
+            return {"state": office_tunnel.STATE_UNKNOWN, "url": "",
+                    "reason": f"터널 상태를 읽지 못했습니다: {exc}"[:160],
+                    "last_remote_ok_at": None, "remote_gap_seconds": None}
 
     def _info_payload(self) -> Dict[str, Any]:
         return {
@@ -3028,6 +3183,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "POST /api/mungchi-reply": "PC 화면에 뭉치 답장 말풍선",
                 "POST /api/local-run": "로컬 UI에서 4대장 즉시 실행",
                 "POST /api/self-update": "저장소 자체 업데이트(PC 로컬 전용, git pull --ff-only)",
+                "POST /api/tunnel/restart": "터널만 다시 열기(PC 로컬 전용, lost/mismatch 일 때)",
                 "POST /api/ngrok-config": "ngrok 고정 도메인·authtoken 저장(PC 로컬 전용)",
                 "GET /api/ngrok-config": "ngrok 설정 확인(토큰 제외, PC 로컬 전용)",
                 "POST /api/desk-relay-config": "대리 초안 릴레이 주소·키 저장(PC 로컬 전용)",
@@ -3486,6 +3642,22 @@ class BridgeHandler(BaseHTTPRequestHandler):
         result = self_update_with_deadline(REPO_ROOT)
         self._send_json(HTTPStatus.OK, result)
 
+    def _handle_tunnel_restart(self) -> None:
+        """POST /api/tunnel/restart — 터널만 다시 연다(PC 로컬 전용).
+
+        ngrok 에이전트가 살아 있는데 터널이 없거나(lost) 주소가 바뀐(mismatch) 경우에만,
+        60초 쿨다운으로 `launch_office.py --tunnel-only` 를 띄운다. 원격 요청은 403.
+        """
+        if not self._is_local_request():
+            self.close_connection = True
+            self._send_json(HTTPStatus.FORBIDDEN,
+                            {"ok": False, "error": "local_only",
+                             "detail": "터널 재개는 PC 화면(127.0.0.1/localhost)에서만 할 수 있습니다."})
+            return
+        self._discard_body()
+        result = self.server.restart_tunnel()
+        self._send_json(HTTPStatus.OK if result.get("ok") else HTTPStatus.CONFLICT, result)
+
     # -- ngrok 고정 도메인 설정 ----------------------------------------------
     def _handle_ngrok_config_get(self) -> None:
         """GET /api/ngrok-config — 저장된 ngrok 설정을 토큰 없이 보여 준다(PC 로컬 전용)."""
@@ -3786,6 +3958,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                         help="브라우저에서 브리지를 부를 수 있는 추가 출처(예: https://my.desk). 여러 번 쓸 수 있다")
     parser.add_argument("--no-watchdog", action="store_true",
                         help="고착 잡 회수 워치독을 켜지 않는다(시험용)")
+    parser.add_argument("--no-tunnel-watch", action="store_true",
+                        help="터널 상태 감시(20초 주기)를 켜지 않는다(시험용)")
     parser.add_argument("--exit-on-stdin-close", action="store_true",
                         help="부모 앱(데스크톱 셸)이 종료되어 stdin 이 닫히면 스스로 정리하고 끝낸다")
     parser.add_argument("--version", action="version", version=f"%(prog)s {SERVICE_VERSION}")
@@ -3859,6 +4033,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         emit(f"[warn] 호출자 명부: {problem}")
     if not args.no_watchdog:
         server.start_watchdog()
+    if not args.no_tunnel_watch:
+        try:
+            server.start_tunnel_watch()
+        except Exception as exc:  # noqa: BLE001 - 감시가 서버 기동을 막으면 안 된다
+            emit(f"[warn] 터널 감시를 켜지 못했습니다: {exc}")
     if token_file:
         try:
             write_private_text(token_file, token + "\n")
@@ -3896,6 +4075,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     finally:
         # 신규 접수는 serve_forever 종료로 막혔고, 실행 중이던 자식 CLI 를 정리한 뒤 소켓을 닫는다.
         server.stop_watchdog()
+        server.stop_tunnel_watch()
         server.drain_jobs()
         server.shutdown()
         server.server_close()
