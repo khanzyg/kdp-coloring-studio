@@ -3,72 +3,276 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Mungchi Night Studio — Stage</title>
+  <title>무대 — AI 협업 사무실</title>
   <link rel="stylesheet" href="./stage.css" />
 </head>
 <body>
-  <main id="stage" class="stage-root" data-act="idle" data-perf="normal" data-paused="0" aria-label="AI 협업 무대">
-    <div class="stage-camera" id="stage-camera">
-      <!-- 색온도 4500K -> 3200K (opacity 크로스페이드 전용) -->
-      <div class="temp-layer temp-cool" aria-hidden="true"></div>
-      <div class="temp-layer temp-warm" aria-hidden="true"></div>
+  <main id="stage" class="stage-root" data-act="idle" data-perf="normal" data-paused="0"
+        data-muted="1" data-inspector="closed" data-dock="closed" aria-label="AI 협업 무대">
 
-      <!-- ON AIR 램프 -->
-      <header class="onair-sign" id="onair-sign" role="status" aria-live="polite">
-        <span class="onair-glow" aria-hidden="true"></span>
-        <span class="onair-dot" aria-hidden="true"></span>
-        <strong class="onair-label" id="onair-label">OFF AIR</strong>
-        <span class="onair-sub" id="onair-sub">대기 중</span>
+    <!-- ── 커맨드 스트립 ───────────────────────────────────────────── -->
+    <header id="cmd-strip" class="cmd-strip">
+      <span id="mode-badge" class="mode-badge" data-mode="idle">STANDBY</span>
+      <div class="cmd-topic">
+        <span class="cmd-kicker">안건</span>
+        <strong id="cmd-topic">대기 중 — 다음 지시를 기다립니다</strong>
+      </div>
+      <span id="cmd-project" class="cmd-project">kdp-coloring-studio</span>
+      <span id="cmd-pin" class="cmd-pin" data-pin="live">● LIVE</span>
+      <span id="cmd-clock" class="cmd-clock">00:00</span>
+      <div class="cmd-actions">
+        <button id="btn-stop" class="cmd-btn cmd-stop" type="button" data-state="disabled"
+                title="핀 된 작업 중지">■ <span id="btn-stop-label">STOP</span></button>
+        <button id="btn-sound" class="cmd-btn" type="button" data-on="0" aria-pressed="false" title="사운드 (M)">♪</button>
+        <button id="btn-pin" class="cmd-btn" type="button" data-pin="live" title="LIVE 로 복귀">PIN</button>
+        <button id="btn-dock" class="cmd-btn" type="button" data-open="0" aria-pressed="false" title="텔레메트리 (D)">▤</button>
+        <button id="btn-full" class="cmd-btn" type="button" title="전체화면 (F)">F</button>
+      </div>
+    </header>
+
+    <!-- ── 3D 뷰포트 ───────────────────────────────────────────────── -->
+    <section id="viewport" class="viewport">
+      <div id="stage-rig" class="stage-rig" data-act="idle">
+        <div class="haze-layer" aria-hidden="true"></div>
+        <div class="beam beam-a" aria-hidden="true"></div>
+        <div class="beam beam-b" aria-hidden="true"></div>
+        <div class="beam beam-c" aria-hidden="true"></div>
+        <div class="floor-plane" aria-hidden="true"></div>
+        <div class="floor-glow" aria-hidden="true"></div>
+        <canvas id="fx-canvas" aria-hidden="true"></canvas>
+
+      <!-- 게스트 스트립 (뮤즈·키링) — 카메라 밖: 5막 카메라 스케일에도 잘리지 않는다 -->
+        <div id="guest-strip" class="guest-strip" aria-label="게스트 AI">
+          <button class="guest-chip" type="button" data-guest="muse" data-state="offline" data-slotted="1">
+            <span class="guest-ramp" aria-hidden="true"></span>
+            <span class="guest-name">MUSE · 뮤즈</span>
+            <span class="guest-ago">—</span>
+          </button>
+          <button class="guest-chip" type="button" data-guest="ai-a30f" data-state="offline" data-slotted="1">
+            <span class="guest-ramp" aria-hidden="true"></span>
+            <span class="guest-name">KEYRING · 키링</span>
+            <span class="guest-ago">—</span>
+          </button>
+        </div>
+
+        <div id="stage-camera" class="stage-camera">
+          <div class="temp-layer temp-cool" aria-hidden="true"></div>
+          <div class="temp-layer temp-warm" aria-hidden="true"></div>
+
+          <!-- 중앙 홀로그램 코어: 지금 안건·응답 수·모드 -->
+          <div id="core" class="hologram-core" aria-hidden="true">
+            <span id="core-mode" class="core-mode">IDLE</span>
+            <strong id="core-topic" class="core-topic">안건 없음</strong>
+            <span id="core-progress" class="core-progress">—</span>
+            <span class="core-ring" aria-hidden="true"></span>
+            <span class="core-ring core-ring-2" aria-hidden="true"></span>
+          </div>
+
+          <!-- 유리 원탁 -->
+          <div class="council-table" aria-hidden="true">
+            <span class="table-shadow"></span>
+            <span class="table-top"></span>
+            <span class="table-ring ring-outer"></span>
+            <span class="table-ring ring-inner"></span>
+          </div>
+
+          <!-- 좌석 → 테이블 빛줄 -->
+          <svg id="light-lines" class="light-lines" viewBox="0 0 1280 580"
+               preserveAspectRatio="none" aria-hidden="true" focusable="false">
+            <line class="light-line" data-agent="codex"   x1="282" y1="325" x2="626" y2="452"></line>
+            <line class="light-line" data-agent="claude"  x1="461" y1="255" x2="622" y2="446"></line>
+            <line class="light-line" data-agent="mungchi" x1="640" y1="220" x2="640" y2="440"></line>
+            <line class="light-line" data-agent="gemini"  x1="819" y1="255" x2="658" y2="446"></line>
+            <line class="light-line" data-agent="grok"    x1="998" y1="325" x2="654" y2="452"></line>
+          </svg>
+
+          <!-- 상시 5석 -->
+          <section id="seats" class="seats" aria-label="상시 5석">
+            <div class="seat" data-agent="codex" data-state="idle" data-speaking="0" data-selected="0"
+                 role="button" tabindex="0" aria-label="코덱스 좌석">
+              <span class="seat-spot" aria-hidden="true"></span>
+              <div class="seat-pod">
+                <svg class="seat-figure" viewBox="0 0 120 150" aria-hidden="true" focusable="false">
+                  <g class="fig-base"><ellipse cx="60" cy="141" rx="34" ry="7"></ellipse><ellipse cx="60" cy="136" rx="26" ry="5"></ellipse></g>
+                  <g class="fig-body"><path d="M24 132 C24 104 36 92 60 92 C84 92 96 104 96 132 Z"></path></g>
+                  <g class="fig-core"><circle cx="60" cy="104" r="9"></circle></g>
+                  <g class="fig-head"><rect x="40" y="34" width="40" height="46" rx="20"></rect><rect class="fig-visor" x="45" y="50" width="30" height="10" rx="5"></rect></g>
+                  <g class="fig-rim"><path d="M40 34 h40 a20 20 0 0 1 20 20 v6" fill="none"></path></g>
+                </svg>
+                <span class="pod-glass" aria-hidden="true"></span>
+              </div>
+              <div class="hud-plate">
+                <span class="hud-name">CODEX · 코덱스</span>
+                <span class="hud-model" data-model="—">—</span>
+                <span class="hud-elapsed" data-elapsed="—">—</span>
+                <span class="hud-chars" data-chars="—">—</span>
+                <span class="seat-bar"><i style="--fill:0%"></i></span>
+              </div>
+              <div class="seat-bubble" data-show="0"></div>
+            </div>
+
+            <div class="seat" data-agent="claude" data-state="idle" data-speaking="0" data-selected="0"
+                 role="button" tabindex="0" aria-label="클로드 좌석">
+              <span class="seat-spot" aria-hidden="true"></span>
+              <div class="seat-pod">
+                <svg class="seat-figure" viewBox="0 0 120 150" aria-hidden="true" focusable="false">
+                  <g class="fig-base"><ellipse cx="60" cy="141" rx="34" ry="7"></ellipse><ellipse cx="60" cy="136" rx="26" ry="5"></ellipse></g>
+                  <g class="fig-body"><path d="M24 132 C24 104 36 92 60 92 C84 92 96 104 96 132 Z"></path></g>
+                  <g class="fig-core"><circle cx="60" cy="104" r="9"></circle></g>
+                  <g class="fig-head"><rect x="40" y="34" width="40" height="46" rx="20"></rect><rect class="fig-visor" x="45" y="50" width="30" height="10" rx="5"></rect></g>
+                  <g class="fig-rim"><path d="M40 34 h40 a20 20 0 0 1 20 20 v6" fill="none"></path></g>
+                </svg>
+                <span class="pod-glass" aria-hidden="true"></span>
+              </div>
+              <div class="hud-plate">
+                <span class="hud-name">CLAUDE · 클로드</span>
+                <span class="hud-model" data-model="—">—</span>
+                <span class="hud-elapsed" data-elapsed="—">—</span>
+                <span class="hud-chars" data-chars="—">—</span>
+                <span class="seat-bar"><i style="--fill:0%"></i></span>
+              </div>
+              <div class="seat-bubble" data-show="0"></div>
+            </div>
+
+            <div class="seat seat-lead" data-agent="mungchi" data-state="idle" data-speaking="0" data-selected="0"
+                 role="button" tabindex="0" aria-label="뭉치 좌석">
+              <span class="seat-spot" aria-hidden="true"></span>
+              <span class="seat-crown" aria-hidden="true">COMMANDER</span>
+              <div class="seat-pod">
+                <svg class="seat-figure" viewBox="0 0 120 150" aria-hidden="true" focusable="false">
+                  <g class="fig-base"><ellipse cx="60" cy="141" rx="34" ry="7"></ellipse><ellipse cx="60" cy="136" rx="26" ry="5"></ellipse></g>
+                  <g class="fig-body"><path d="M24 132 C24 104 36 92 60 92 C84 92 96 104 96 132 Z"></path></g>
+                  <g class="fig-core"><circle cx="60" cy="104" r="9"></circle></g>
+                  <g class="fig-head"><rect x="40" y="34" width="40" height="46" rx="20"></rect><rect class="fig-visor" x="45" y="50" width="30" height="10" rx="5"></rect></g>
+                  <g class="fig-rim"><path d="M40 34 h40 a20 20 0 0 1 20 20 v6" fill="none"></path></g>
+                </svg>
+                <span class="pod-glass" aria-hidden="true"></span>
+              </div>
+              <div class="hud-plate">
+                <span class="hud-name">MUNGHI · 뭉치</span>
+                <span class="hud-model" data-model="—">—</span>
+                <span class="hud-elapsed" data-elapsed="—">—</span>
+                <span class="hud-chars" data-chars="—">—</span>
+                <span class="seat-bar"><i style="--fill:0%"></i></span>
+              </div>
+              <div class="seat-bubble" data-show="0"></div>
+            </div>
+
+            <div class="seat" data-agent="gemini" data-state="idle" data-speaking="0" data-selected="0"
+                 role="button" tabindex="0" aria-label="제미나이 좌석">
+              <span class="seat-spot" aria-hidden="true"></span>
+              <div class="seat-pod">
+                <svg class="seat-figure" viewBox="0 0 120 150" aria-hidden="true" focusable="false">
+                  <g class="fig-base"><ellipse cx="60" cy="141" rx="34" ry="7"></ellipse><ellipse cx="60" cy="136" rx="26" ry="5"></ellipse></g>
+                  <g class="fig-body"><path d="M24 132 C24 104 36 92 60 92 C84 92 96 104 96 132 Z"></path></g>
+                  <g class="fig-core"><circle cx="60" cy="104" r="9"></circle></g>
+                  <g class="fig-head"><rect x="40" y="34" width="40" height="46" rx="20"></rect><rect class="fig-visor" x="45" y="50" width="30" height="10" rx="5"></rect></g>
+                  <g class="fig-rim"><path d="M40 34 h40 a20 20 0 0 1 20 20 v6" fill="none"></path></g>
+                </svg>
+                <span class="pod-glass" aria-hidden="true"></span>
+              </div>
+              <div class="hud-plate">
+                <span class="hud-name">GEMINI · 제미나이</span>
+                <span class="hud-model" data-model="—">—</span>
+                <span class="hud-elapsed" data-elapsed="—">—</span>
+                <span class="hud-chars" data-chars="—">—</span>
+                <span class="seat-bar"><i style="--fill:0%"></i></span>
+              </div>
+              <div class="seat-bubble" data-show="0"></div>
+            </div>
+
+            <div class="seat" data-agent="grok" data-state="idle" data-speaking="0" data-selected="0"
+                 role="button" tabindex="0" aria-label="그록 좌석">
+              <span class="seat-spot" aria-hidden="true"></span>
+              <div class="seat-pod">
+                <svg class="seat-figure" viewBox="0 0 120 150" aria-hidden="true" focusable="false">
+                  <g class="fig-base"><ellipse cx="60" cy="141" rx="34" ry="7"></ellipse><ellipse cx="60" cy="136" rx="26" ry="5"></ellipse></g>
+                  <g class="fig-body"><path d="M24 132 C24 104 36 92 60 92 C84 92 96 104 96 132 Z"></path></g>
+                  <g class="fig-core"><circle cx="60" cy="104" r="9"></circle></g>
+                  <g class="fig-head"><rect x="40" y="34" width="40" height="46" rx="20"></rect><rect class="fig-visor" x="45" y="50" width="30" height="10" rx="5"></rect></g>
+                  <g class="fig-rim"><path d="M40 34 h40 a20 20 0 0 1 20 20 v6" fill="none"></path></g>
+                </svg>
+                <span class="pod-glass" aria-hidden="true"></span>
+              </div>
+              <div class="hud-plate">
+                <span class="hud-name">GROK · 그록</span>
+                <span class="hud-model" data-model="—">—</span>
+                <span class="hud-elapsed" data-elapsed="—">—</span>
+                <span class="hud-chars" data-chars="—">—</span>
+                <span class="seat-bar"><i style="--fill:0%"></i></span>
+              </div>
+              <div class="seat-bubble" data-show="0"></div>
+            </div>
+          </section>
+
+          <!-- 피날레 회의록 카드 -->
+          <article id="minutes-card" class="minutes-card" aria-hidden="true">
+            <span class="mc-tag">MINUTES</span>
+            <strong id="minutes-title">회의록</strong>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 인스펙터 (우 420px · 기본 닫힘) ─────────────────────────── -->
+    <aside id="inspector" class="inspector" data-open="0" aria-hidden="true" aria-label="좌석 상세">
+      <header class="insp-head">
+        <span class="insp-kicker">INSPECTOR<span class="insp-live">LIVE TELEMETRY</span></span>
+        <strong id="insp-name">—</strong>
+        <button id="insp-close" class="insp-x" type="button" aria-label="닫기">✕</button>
       </header>
-
-      <!-- 중앙 회의 테이블 -->
-      <svg class="studio-table" viewBox="0 0 1280 720" aria-hidden="true" focusable="false">
-        <ellipse cx="640" cy="490" rx="370" ry="96" class="table-shadow" />
-        <ellipse cx="640" cy="472" rx="350" ry="86" class="table-top" />
-        <ellipse cx="640" cy="472" rx="310" ry="68" class="table-ring" />
-      </svg>
-
-      <!-- 5인 계층 SVG 캐릭터 (stage.js가 주입) -->
-      <section class="actors-layer" id="actors-layer" aria-label="참여 AI"></section>
-
-      <!-- Act 3 교차 검수 레이저 슬롯 (1단계 스펙 전용·비활성) -->
-      <svg id="laser-layer" class="laser-layer" viewBox="0 0 1280 720" data-stage-phase="2-spec-only" aria-hidden="true" focusable="false"></svg>
-
-      <!-- 피날레 회의록 플라이 카드 -->
-      <article id="minutes-card" class="minutes-card" aria-hidden="true">
-        <span class="mc-tag">MINUTES</span>
-        <strong id="minutes-title">회의록 정리 완료</strong>
-      </article>
-    </div>
-
-    <!-- 콘페티 레이어 (상한 MAX_PARTICLES=40) -->
-    <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
-
-    <!-- 아카이브 도착 독 -->
-    <aside id="archive-dock" class="archive-dock" aria-label="회의록 아카이브">
-      <span class="dock-icon" aria-hidden="true">▤</span>
-      <span class="dock-label">ARCHIVE</span>
-      <b id="archive-count">0</b>
+      <div class="insp-meta">
+        <span>모델 <b id="insp-model">—</b></span>
+        <span>상태 <b id="insp-state">—</b></span>
+        <span>경과 <b id="insp-elapsed">—</b></span>
+        <span>글자 <b id="insp-chars">—</b></span>
+      </div>
+      <div id="insp-error" class="insp-error" hidden>
+        <b id="insp-error-code">ERR</b><span id="insp-error-detail"></span>
+      </div>
+      <div id="insp-answer" class="insp-answer"><p class="insp-empty">좌석을 선택하세요.</p></div>
+      <footer class="insp-actions">
+        <button id="insp-retry" type="button" class="insp-btn">재시도</button>
+        <button id="insp-cancel" type="button" class="insp-btn danger" data-state="disabled">■ 중지</button>
+      </footer>
     </aside>
 
-    <!-- 성능/상태 배지 -->
-    <footer class="stage-hud" aria-live="off">
-      <span id="hud-act">ACT: IDLE</span>
-      <span id="hud-perf">PERF: NORMAL</span>
+    <!-- ── 텔레메트리 독 ───────────────────────────────────────────── -->
+    <footer id="dock" class="dock" data-open="0" data-tab="log">
+      <div class="dock-tabs" role="tablist">
+        <button id="tab-log" class="dock-tab" type="button" role="tab" data-tab="log" aria-selected="true">라이브 로그</button>
+        <button id="tab-board" class="dock-tab" type="button" role="tab" data-tab="board" aria-selected="false">공유 보드</button>
+        <button id="tab-jobs" class="dock-tab" type="button" role="tab" data-tab="jobs" aria-selected="false">▤ 최근 작업</button>
+        <span id="dock-hint" class="dock-hint">대기 중</span>
+      </div>
+      <div id="panel-log" class="dock-panel" role="tabpanel">
+        <ol id="log-list" class="log-list"><li class="log-row" data-type="system"><time>--:--</time><b>무대</b><span>이벤트를 기다립니다.</span></li></ol>
+      </div>
+      <div id="panel-board" class="dock-panel" role="tabpanel" hidden>
+        <div id="board-list" class="board-list"></div>
+      </div>
+      <div id="panel-jobs" class="dock-panel" role="tabpanel" hidden>
+        <div id="jobs-list" class="jobs-list"></div>
+      </div>
     </footer>
   </main>
 
-  <!-- Electron preload 또는 로컬 서버가 주입(미주입 시 기본값 사용) -->
   <!-- 무대 설정 — Electron 셸은 window.STAGE_CONFIG 를 주입하고, 브라우저로 열면 주소의 ?port= 를 읽는다. -->
   <script>
     window.STAGE_CONFIG = window.STAGE_CONFIG || (function () {
       try {
         var q = new URLSearchParams(location.search);
         var port = q.get('port');
-        return port ? { apiBase: 'http://127.0.0.1:' + port } : {};
+        var cfg = port ? { apiBase: 'http://127.0.0.1:' + port } : {};
+        var act = q.get('act');
+        if (act) cfg.forceAct = act;      // 검수 하네스용(없으면 무시)
+        return cfg;
       } catch (e) { return {}; }
     })();
   </script>
+  <script defer src="./scene.js"></script>
+  <script defer src="./roster.js"></script>
+  <script defer src="./console.js"></script>
   <script defer src="./stage.js"></script>
 </body>
 </html>
