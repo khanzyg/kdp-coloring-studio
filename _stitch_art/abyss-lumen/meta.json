@@ -1,0 +1,174 @@
+{
+  "theme_name": "뭉치 심해 발광 관제소 / ABYSS LUMEN",
+  "stitch_project_id": "15084849332524012892",
+  "stitch_project_title": "MUNGCHI ABYSS LUMEN — Living Deep-Sea HQ",
+  "screen_id": "7fe8457e43104653989708c82eb38fd8",
+  "screen_name": "projects/15084849332524012892/screens/7fe8457e43104653989708c82eb38fd8",
+  "screen_title": "ABYSS LUMEN — 심해 4,000m AI 협업 관제소",
+  "device": "DESKTOP",
+  "stitch_canvas": {
+    "width": 2560,
+    "height": 2048
+  },
+  "png": {
+    "width": 2560,
+    "height": 2048,
+    "bytes": 2619637
+  },
+  "html_file": "projects/15084849332524012892/files/0caacd734cbf41b5be1807dca8cafe53",
+  "screenshot_file": "projects/15084849332524012892/files/4bf5e39f2dce4bd69891a7c2b7dd5fde",
+  "generated_by": "figaro_agent",
+  "generated_at_utc": "2026-12-10T01:24:57Z",
+  "saved_at_kst": "2026-12-10T10:26:24.490+09:00",
+  "prompt_excerpt": "Create a cinematic, ultra-detailed dark UI concept for a desktop \"AI collaboration office\" dashboard viewed at 1440x900, themed \"ABYSS LUMEN\" — a bioluminescent deep-sea command station at 4,000m depth. It must feel ALIVE with continuous CSS animations of water, light, and organisms.\n\nSTRICT LAYOUT (1440x900):\n1. Top slim HUD bar (height ~44px, full width):\n   - Left: small glowing jellyfish SVG glyph + brand \"뭉치 심해 발광 관제소 / ABYSS LUMEN\".\n   - Center: project chip + \"4대장 4/4 온라인\" chip with glowing aqua dot.\n   - Right: small status pills (\"DEPTH 4,000 m\", O2/current meter pill, bubble counter)",
+  "prompt_length": 3329,
+  "stitch_theme": {
+    "colorMode": "DARK",
+    "font": "SPACE_GROTESK",
+    "roundness": "ROUND_FOUR",
+    "customColor": "#4ff3e0",
+    "headlineFont": "SPACE_GROTESK",
+    "bodyFont": "INTER",
+    "labelFont": "JETBRAINS_MONO",
+    "namedColors": {
+      "surface_tint": "#2cddcb",
+      "inverse_on_surface": "#23323e",
+      "on_primary_fixed_variant": "#005049",
+      "tertiary_fixed_dim": "#ffaddf",
+      "tertiary_container": "#ffcee9",
+      "tertiary_fixed": "#ffd8ec",
+      "tertiary": "#fff6f8",
+      "on_primary_fixed": "#00201c",
+      "on_primary_container": "#006c62",
+      "surface": "#051520",
+      "background": "#051520",
+      "on_tertiary_container": "#b1118f",
+      "error": "#ffb4ab",
+      "primary_fixed_dim": "#2cddcb",
+      "surface_container": "#12212c",
+      "inverse_surface": "#d4e4f4",
+      "on_surface": "#d4e4f4",
+      "on_error_container": "#ffdad6",
+      "surface_container_lowest": "#01101a",
+      "secondary_fixed_dim": "#34d7fe",
+      "surface_dim": "#051520",
+      "error_container": "#93000a",
+      "on_error": "#690005",
+      "on_secondary_fixed_variant": "#004e5e",
+      "surface_container_highest": "#273642",
+      "outline_variant": "#3b4a47",
+      "surface_bright": "#2c3b47",
+      "primary": "#defff8",
+      "on_secondary_container": "#004e5f",
+      "outline": "#859490",
+      "on_secondary_fixed": "#001f27",
+      "primary_fixed": "#58fae7",
+      "on_secondary": "#003642",
+      "on_surface_variant": "#bacac6",
+      "secondary_container": "#00c6ed",
+      "on_tertiary": "#60004c",
+      "surface_container_low": "#0d1d28",
+      "surface_container_high": "#1c2c37",
+      "on_tertiary_fixed_variant": "#87006c",
+      "on_tertiary_fixed": "#3b002e",
+      "on_background": "#d4e4f4",
+      "inverse_primary": "#006a61",
+      "secondary_fixed": "#b2ebff",
+      "surface_variant": "#273642",
+      "primary_container": "#4ff3e0",
+      "secondary": "#75e0ff",
+      "on_primary": "#003732"
+    },
+    "colorVariant": "FIDELITY",
+    "overridePrimaryColor": "#4ff3e0",
+    "overrideSecondaryColor": "#35d8ff",
+    "overrideTertiaryColor": "#ff5fd2",
+    "overrideNeutralColor": "#071722",
+    "spacingScale": 2,
+    "typography": {
+      "body-md": {
+        "fontFamily": "Inter",
+        "fontSize": "14px",
+        "fontWeight": "400",
+        "lineHeight": "20px",
+        "letterSpacing": "0em"
+      },
+      "headline-lg-mobile": {
+        "fontFamily": "Space Grotesk",
+        "fontSize": "28px",
+        "fontWeight": "600",
+        "lineHeight": "34px",
+        "letterSpacing": "-0.02em"
+      },
+      "headline-lg": {
+        "fontFamily": "Space Grotesk",
+        "fontSize": "36px",
+        "fontWeight": "600",
+        "lineHeight": "44px",
+        "letterSpacing": "-0.02em"
+      },
+      "headline-sm": {
+        "fontFamily": "Space Grotesk",
+        "fontSize": "18px",
+        "fontWeight": "500",
+        "lineHeight": "24px",
+        "letterSpacing": "-0.01em"
+      },
+      "label-sm": {
+        "fontFamily": "JetBrains Mono",
+        "fontSize": "10px",
+        "fontWeight": "500",
+        "lineHeight": "14px",
+        "letterSpacing": "0.2em"
+      },
+      "telemetry-num": {
+        "fontFamily": "JetBrains Mono",
+        "fontSize": "20px",
+        "fontWeight": "500",
+        "lineHeight": "24px",
+        "letterSpacing": "0.02em"
+      },
+      "label-lg": {
+        "fontFamily": "JetBrains Mono",
+        "fontSize": "12px",
+        "fontWeight": "500",
+        "lineHeight": "16px",
+        "letterSpacing": "0.2em"
+      },
+      "body-lg": {
+        "fontFamily": "Inter",
+        "fontSize": "16px",
+        "fontWeight": "400",
+        "lineHeight": "24px",
+        "letterSpacing": "0em"
+      },
+      "body-sm": {
+        "fontFamily": "Inter",
+        "fontSize": "12px",
+        "fontWeight": "400",
+        "lineHeight": "18px",
+        "letterSpacing": "0.01em"
+      },
+      "headline-md": {
+        "fontFamily": "Space Grotesk",
+        "fontSize": "24px",
+        "fontWeight": "500",
+        "lineHeight": "32px",
+        "letterSpacing": "-0.015em"
+      }
+    },
+    "spacing": {
+      "gutter": "1rem",
+      "space-xl": "2rem",
+      "space-xs": "0.25rem",
+      "margin": "1.5rem",
+      "space-lg": "1.5rem",
+      "space-sm": "0.5rem",
+      "space-md": "1rem"
+    },
+    "headlineFontFamily": "Space Grotesk",
+    "bodyFontFamily": "Inter",
+    "labelFontFamily": "JetBrains Mono"
+  },
+  "note": "generate_screen_from_text MCP 호출은 타임아웃, 서버 생성은 COMPLETE. 별도 CSS 파일 없음(HTML 내 Tailwind CDN + inline style)."
+}
