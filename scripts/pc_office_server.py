@@ -992,6 +992,21 @@ def decode_image_payload(item: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]]
 # --------------------------------------------------------------------- 작업 저장소
 
 
+_HOME_PATH = r"(?:[a-z]:[\\/]users[\\/]|/home/)"
+_TAIL_PATH = re.compile(
+    rf"""(?i)(["']){_HOME_PATH}[^\r\n]*?\1|{_HOME_PATH}[^\s"'<>]*"""
+)
+_TAIL_SECRET = re.compile(
+    r"""(?ix)\b(?:sk-[\w.-]+|bearer[ \t]+[^\s"'<>]+|token=[^\s&"'<>]+)"""
+    r"|[\w.%+-]+@[\w.-]+\.[\w-]+"
+)
+
+
+def mask_tail(text: str) -> str:
+    tail = _TAIL_PATH.sub("…", text[-200:])
+    return _TAIL_SECRET.sub("***", tail)
+
+
 class JobStore:
     """진행 중·완료된 작업을 메모리에 보관한다(최근 MAX_JOBS_KEPT 개).
 
@@ -1027,12 +1042,16 @@ class JobStore:
         events.append({
             "id": f"{job['job_id']}:{rev}:{len(events)}",
             "type": kind,
-            "rev": rev,
+            **({} if kind == "agent.progress" else {"rev": rev}),
             "at": iso_kst(time.time()),
             **payload,
         })
+        # 진행 이벤트는 최근 20칸에서만 보관한다. 상태 전환 기록이 우선이다.
+        if len(events) > 20:
+            events[:-20] = [e for e in events[:-20] if e["type"] != "agent.progress"]
         if len(events) > MAX_JOB_EVENTS:
-            del events[:-MAX_JOB_EVENTS]
+            oldest_progress = next((i for i, e in enumerate(events) if e["type"] == "agent.progress"), 0)
+            del events[oldest_progress]
 
     def attach_worker(self, job_id: str, thread: Any) -> None:
         """잡을 돌리는 스레드를 등록한다 — 워치독이 '스레드는 죽었는데 running' 을 찾는다.
@@ -1118,7 +1137,7 @@ class JobStore:
         if self._directory is None:
             return
         path = self._directory / (job["job_id"] + ".json")
-        data = {k: v for k, v in job.items() if k != "cancel_event"}
+        data = {k: v for k, v in job.items() if k not in ("cancel_event", "_progress_clock")}
         try:
             write_private_text(path, json.dumps(data, ensure_ascii=False))
         except OSError as exc:
@@ -1217,7 +1236,36 @@ class JobStore:
             agent = job["agents"].get(key)
             if agent and agent["status"] == "pending":
                 agent["status"] = "running"
+                job.setdefault("_progress_clock", {})[key] = (time.monotonic(), None)
                 self._event_locked(job, "agent.changed", agent=key, status="running")
+
+    def note_progress(self, job_id: str, key: str, tail: str, chars: int, step: str) -> bool:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job or job["status"] != "running" or job.get("canceled_at") is not None:
+                return False
+            agent = job["agents"].get(key)
+            if not agent or agent["status"] not in ("pending", "running"):
+                return False
+            now = time.monotonic()
+            clocks = job.setdefault("_progress_clock", {})
+            started, last_event = clocks.setdefault(key, (now, None))
+            elapsed = max(0.0, now - started)
+            progress = {"chars": chars, "elapsed_ms": int(elapsed * 1000), "step": step}
+            tail = mask_tail(tail)
+            agent.update(progress=progress, stream_tail=tail[-180:], chars=chars,
+                         bps=round(chars / max(0.1, elapsed), 1), step=step)
+            if last_event is not None and now - last_event < 0.5:
+                job["rev"] += 1  # 이벤트를 생략해도 최신 레코드는 폴링할 수 있다.
+                return False
+            events = job["events"]
+            events[:] = [e for e in events if not (e["type"] == "agent.progress" and e["agent"] == key)]
+            if len(events) >= MAX_JOB_EVENTS and not any(e["type"] == "agent.progress" for e in events):
+                job["rev"] += 1
+                return False
+            clocks[key] = (started, now)
+            self._event_locked(job, "agent.progress", agent=key, tail=tail, **progress)
+            return True
 
     def finish_agent(self, job_id: str, key: str, status: str, output: str,
                      error: str, seconds: float,
@@ -1582,6 +1630,8 @@ def run_agent(job_store: JobStore, job_id: str, key: str, spec: Dict[str, Any],
             cancel_event=job_store.cancel_event(job_id),
             on_spawn=lambda proc: job_store.register_process(job_id, proc),
             on_exit=lambda proc: job_store.unregister_process(job_id, proc),
+            on_chunk=lambda chunk, meta: job_store.note_progress(
+                job_id, key, meta["tail"], meta["chars"], meta["step"]),
         )
     except Exception as exc:  # noqa: BLE001 - 어떤 실패든 상태로 남긴다
         job_store.finish_agent(job_id, key, "error", "", f"{type(exc).__name__}: {exc}", 0.0)
@@ -2044,7 +2094,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
 
     # -- 라이브 뷰 -------------------------------------------------------
     def live_payload(self, project_id: Optional[str] = None,
-                     job_id: Optional[str] = None) -> Dict[str, Any]:
+                     job_id: Optional[str] = None, rev: Optional[int] = None) -> Dict[str, Any]:
         job = None
         # 소속 없는 작업(/exec 에 project_id 생략)은 기본 프로젝트 화면에 함께 보인다.
         blank_ok = project_id == self.projects.default_id()
@@ -2054,8 +2104,13 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 job = None  # 다른 프로젝트 회의를 섞어 보여 주지 않는다
         if job is None:
             job = self.jobs.latest(project_id, blank_ok)
-        agents: Dict[str, Dict[str, Any]] = {}
         now = time.time()
+        current_rev = job["rev"] if job else 0
+        phase = _live_phase(job, now, DONE_HOLD_SECONDS)
+        clock = {"rev": current_rev, "phase": phase, "now": iso_kst(now), "clock": clock_kst(now)}
+        if rev == current_rev and (not job_id or (job and job["job_id"] == job_id)):
+            return {"ok": True, "unchanged": True, **clock}
+        agents: Dict[str, Dict[str, Any]] = {}
         for key in AGENT_ORDER:
             entry = {
                 "label": AGENT_LABELS.get(key, key),
@@ -2063,12 +2118,17 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 "status": "idle",
                 "seconds": None,
                 "chars": 0,
+                "stream_tail": "",
+                "bps": None,
+                "step": "",
                 "bubble": "",
                 "topic": "",
             }
             if job:
                 info = job["agents"].get(key)
                 if info:
+                    entry.update(stream_tail=info.get("stream_tail", ""), bps=info.get("bps"),
+                                 step=info.get("step", ""), chars=info.get("chars", 0))
                     status = info.get("status")
                     if status in ("pending", "running"):
                         entry.update(state="working", status=status)
@@ -2088,8 +2148,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         active = self.projects.get(project_id)
         return {
             "ok": True,
-            "now": iso_kst(now),
-            "clock": clock_kst(now),
+            **clock,
             "server": {"uptime": round(now - self.started_at, 1), **self.jobs.stats()},
             "tunnel_url": self.tunnel_url(),
             "project": ({"id": active["id"], "label": active["label"]} if active else None),
@@ -2126,6 +2185,17 @@ def _first_line(text: str, limit: int) -> str:
     return ""
 
 
+def _live_phase(job: Optional[Dict[str, Any]], now: float, hold: float) -> str:
+    if not job:
+        return "idle"
+    if job.get("status") == "running":
+        return "running"
+    finished = job.get("finished_at")
+    if finished and now - _parse_iso(finished) >= hold:
+        return "idle"
+    return "finished"
+
+
 def _studio_reason(info: Dict[str, Any], job: Dict[str, Any]) -> str:
     """blocked 한 줄 사유 — error 첫 줄 → 시간 초과 · Ns → 응답 없음 순서."""
     raw = _first_line(str(info.get("error") or ""), STUDIO_REASON_CHARS)
@@ -2155,11 +2225,8 @@ def build_studio(job: Optional[Dict[str, Any]], *, now_ts: float,
     states: Dict[str, Dict[str, Any]] = {key: blank() for key in AGENT_ORDER}
     job_id = job.get("job_id") if job else None
 
-    expired = False
-    if job and job.get("status") in ("done", "canceled") and job.get("finished_at"):
-        expired = (now_ts - _parse_iso(str(job["finished_at"]))) >= done_hold_seconds
-
-    if job and not expired:
+    agents = (job or {}).get("agents") or {}
+    if job and _live_phase(job, now_ts, done_hold_seconds) != "idle":
         running_job = job.get("status") == "running"
         for key, info in (job.get("agents") or {}).items():
             if key not in states:
@@ -2211,6 +2278,8 @@ def build_studio(job: Optional[Dict[str, Any]], *, now_ts: float,
     return {
         "job_id": job_id,
         "agents": states,
+        "progress": {key: dict(info["progress"]) for key, info in agents.items()
+                     if info and info.get("progress")},
         "counts": counts,
         "on_air": counts["running"] > 0,
         "blocked_line": blocked_line,
@@ -2351,7 +2420,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
     def route_live(self, query: Dict[str, List[str]]) -> None:
         pid = (query.get("project_id") or [""])[0] or None
         jid = (query.get("job_id") or [""])[0] or None
-        self._send_json(HTTPStatus.OK, self.server.live_payload(pid, jid))
+        try:
+            rev = int((query.get("rev") or [""])[0])
+        except ValueError:
+            rev = None
+        self._send_json(HTTPStatus.OK, self.server.live_payload(pid, jid, rev))
 
     def route_projects_list(self, query: Dict[str, List[str]]) -> None:
         local = self._is_local_request()
