@@ -143,6 +143,34 @@ MAX_JOBS_KEPT = 200
 # 잡 상태 계약(모바일·데스크톱·PC 화면이 같은 스냅숏을 읽는다).
 SCHEMA_VERSION = 1
 MAX_JOB_EVENTS = 60
+# 무대 V2 PR A — 실행 중 진행 계약(2026-12-10)
+PROGRESS_THROTTLE_MS = 500      # 같은 작업·에이전트의 progress 이벤트 최소 간격
+PROGRESS_TAIL_CHARS = 200       # stream_tail 상한(화면 표시용)
+
+_PATH_RE = re.compile(r"(?:[A-Za-z]:\\[^\s\"'<>]+|(?<![\w:/])/(?:home|Users|root|tmp|var|etc|mnt|opt|workspace)(?:/[^\s\"'<>]+)*)")
+_SECRET_RE = re.compile(r"\b(?:sk|pk|rk|ghp|gho|xox[abp])[-_][A-Za-z0-9_\-]{8,}")
+_BEARER_RE = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{8,}")
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]{2,}")
+_KV_RE = re.compile(r"(?i)\b(token|secret|password|passwd|api[_-]?key|authtoken)\s*[=:]\s*\S+")
+
+
+def mask_tail(text: str, limit: int = PROGRESS_TAIL_CHARS) -> str:
+    """실행 중 꼬리에서 경로·토큰·이메일·비밀값을 지운다(무대는 공유 화면이 될 수 있다).
+
+    200자 상한을 **먼저** 적용하고 마스킹을 나중에 한다 — 잘린 조각이 규칙을 벗어나
+    그대로 노출되는 것을 막기 위해서다.
+    """
+    clipped = str(text or "")[:limit]
+    masked = _PATH_RE.sub("…", clipped)
+    masked = _SECRET_RE.sub("***", masked)
+    masked = _BEARER_RE.sub("Bearer ***", masked)
+    masked = _EMAIL_RE.sub("***@***", masked)
+    masked = _KV_RE.sub(lambda m: f"{m.group(1)}=***", masked)
+    return masked
+
+
+# 알려진 상위 예외 — 스레드 안에서 로그만 남기고 실행을 막지 않는다.
+PROGRESS_THROTTLE_S = PROGRESS_THROTTLE_MS / 1000.0
 # 잡이 제한 시간을 이만큼 넘기고도 running 이면 워치독이 강제 회수한다.
 STALE_JOB_GRACE_SECONDS = 60.0
 WATCHDOG_INTERVAL_SECONDS = 20.0
@@ -1012,6 +1040,7 @@ class JobStore:
         self._total = 0
         self._latest_id: Optional[str] = None
         self._closed = False          # 종료 정리 중 — 새 잡을 받지 않는다
+        self._progress_seen: Dict[tuple, float] = {}   # (job_id, key) → 마지막 progress(monotonic)
         self._directory = directory
         if directory and directory.is_dir():
             self._restore()
@@ -1208,6 +1237,70 @@ class JobStore:
             self._jobs[job_id] = job
             self._latest_id = job_id
             return job
+
+    def set_agent_model(self, job_id: str, key: str, model: Dict[str, Any]) -> None:
+        """실행 전에 요청 모델을 붙여 둔다 — 무대 인스펙터가 실행 중에도 모델을 보여 준다.
+
+        최종 적용 여부는 finish_agent 가 실제 결과(사본·폴백)로 다시 덮어쓴다.
+        """
+        if not isinstance(model, dict) or not model:
+            return
+        with self._lock:
+            job = self._jobs.get(job_id)
+            agent = (job or {}).get("agents", {}).get(key)
+            if agent is not None:
+                agent["model"] = dict(model)
+
+    def note_progress(self, job_id: str, key: str, tail: str = "", chars: int = 0,
+                      step: str = "", elapsed_ms: Optional[int] = None) -> bool:
+        """실행 중 진행을 기록한다 — 500ms 쓰로틀 · 레코드 덮어쓰기 · 디스크 미기록.
+
+        - 이벤트는 에이전트당 1건만 유지한다(60칸을 토큰마다 밀지 않는다).
+        - 레코드(agent["progress"])는 매번 최신으로 덮어써 마지막 글자를 잃지 않는다.
+        - 취소·종료된 작업은 거부한다(늦게 도착한 청크가 화면을 되살리지 않게).
+        반환값: 이벤트를 실제로 만들었으면 True.
+        """
+        now = time.monotonic()
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                return False
+            if job.get("status") in ("done", "canceled") or job.get("canceled_at"):
+                return False
+            agent = job["agents"].get(key)
+            if not agent:
+                return False
+            if agent.get("status") not in ("pending", "running"):
+                return False
+            clean = mask_tail(str(tail or ""))
+            if elapsed_ms is None:
+                elapsed_ms = int(max(0.0, time.time() - float(job.get("started_at") or time.time())) * 1000)
+            record = agent.setdefault("progress", {})
+            record.update({"tail": clean, "chars": int(chars or 0),
+                           "elapsed_ms": int(elapsed_ms), "step": str(step or "")[:40],
+                           "at": iso_kst(time.time())})
+            last = self._progress_seen.get((job_id, key))
+            if last is not None and (now - last) < PROGRESS_THROTTLE_S:
+                return False
+            self._progress_seen[(job_id, key)] = now
+            job["rev"] = int(job.get("rev") or 1) + 1
+            events = job.setdefault("events", [])
+            events[:] = [e for e in events
+                        if not (e.get("type") == "agent.progress" and e.get("agent") == key)]
+            events.append({
+                "id": f"{job_id}:{job['rev']}:progress",
+                "type": "agent.progress",
+                "rev": job["rev"],
+                "at": iso_kst(time.time()),
+                "agent": key,
+                "chars": int(chars or 0),
+                "elapsed_ms": int(elapsed_ms),
+                "tail": clean,
+                "step": str(step or "")[:40],
+            })
+            if len(events) > MAX_JOB_EVENTS:
+                del events[:-MAX_JOB_EVENTS]
+            return True
 
     def mark_running(self, job_id: str, key: str) -> None:
         with self._lock:
@@ -1570,6 +1663,12 @@ def run_agent(job_store: JobStore, job_id: str, key: str, spec: Dict[str, Any],
     `spec` 이 `/exec` 용 사본(local_council.exec_spec)이면 파일 쓰기·셸·터미널이 열린 채로 돈다.
     """
     tmp_path = ""
+    requested_model = str(spec.get("model_id") or "")
+    if requested_model:
+        # 실행 전에 요청 모델을 적어 둔다 — 실행 중 인스펙터도 모델을 보여 줄 수 있게.
+        job_store.set_agent_model(job_id, key, {"requested": requested_model,
+                                              "applied": True, "source": "preset",
+                                              "pending": True})
     work_dir = Path(cwd) if cwd else REPO_ROOT
     try:
         if not work_dir.is_dir():
@@ -1578,10 +1677,12 @@ def run_agent(job_store: JobStore, job_id: str, key: str, spec: Dict[str, Any],
             fh.write(prompt)
             tmp_path = fh.name
         result = local_council.run_one(
-            key, spec, prompt, tmp_path, timeout, cwd=work_dir,
-            cancel_event=job_store.cancel_event(job_id),
+            key, spec, prompt, tmp_path, timeout, cwd=work_dir,            cancel_event=job_store.cancel_event(job_id),
             on_spawn=lambda proc: job_store.register_process(job_id, proc),
             on_exit=lambda proc: job_store.unregister_process(job_id, proc),
+            on_chunk=lambda meta: job_store.note_progress(
+                job_id, key, meta.get("tail", ""), meta.get("chars", 0),
+                meta.get("step", ""), meta.get("elapsed_ms")),
         )
     except Exception as exc:  # noqa: BLE001 - 어떤 실패든 상태로 남긴다
         job_store.finish_agent(job_id, key, "error", "", f"{type(exc).__name__}: {exc}", 0.0)
@@ -2065,10 +2166,26 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 "chars": 0,
                 "bubble": "",
                 "topic": "",
+                # 무대 V2 PR A — 실행 중 진행(없으면 빈 값/None)
+                "stream_tail": "",
+                "bps": None,
+                "step": "",
+                "model": "",
+                "model_applied": False,
             }
             if job:
                 info = job["agents"].get(key)
                 if info:
+                    progress = info.get("progress") if isinstance(info.get("progress"), dict) else {}
+                    model = info.get("model") if isinstance(info.get("model"), dict) else {}
+                    entry["model"] = str(model.get("requested") or "")
+                    entry["model_applied"] = bool(model.get("applied"))
+                    if progress:
+                        entry["stream_tail"] = str(progress.get("tail") or "")[:180]
+                        entry["step"] = str(progress.get("step") or "")
+                        ms = int(progress.get("elapsed_ms") or 0)
+                        entry["bps"] = (round(int(progress.get("chars") or 0) / (ms / 1000.0), 1)
+                                        if ms > 0 else None)
                     status = info.get("status")
                     if status in ("pending", "running"):
                         entry.update(state="working", status=status)
@@ -2086,6 +2203,15 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             agents[key] = entry
         stats = self.inbox_stats()
         active = self.projects.get(project_id)
+        studio_block = build_studio(job, now_ts=now)
+        # 에이전트별 진행 요약 — 화면이 좌석 HUD 에 바로 쓴다(없는 값은 넣지 않는다).
+        studio_block["progress"] = {
+            key: {"chars": int((info.get("progress") or {}).get("chars") or 0),
+                  "elapsed_ms": int((info.get("progress") or {}).get("elapsed_ms") or 0),
+                  "step": str((info.get("progress") or {}).get("step") or "")}
+            for key, info in ((job or {}).get("agents") or {}).items()
+            if isinstance(info, dict) and isinstance(info.get("progress"), dict)
+        }
         return {
             "ok": True,
             "now": iso_kst(now),
@@ -2100,7 +2226,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             "job": job,
             "agents": agents,
             # V2 2단계 — 야간 방송국(ON AIR 램프·실루엣·상태 콘솔)이 읽는 4상태 블록.
-            "studio": build_studio(job, now_ts=now),
+            "studio": studio_block,
             "timeline": self.timeline_tail(40),
             "inbox": {"pending": stats["pending"], "total": stats["total"],
                       "items": self.list_inbox(False, 30, local=False)},
@@ -2351,7 +2477,27 @@ class BridgeHandler(BaseHTTPRequestHandler):
     def route_live(self, query: Dict[str, List[str]]) -> None:
         pid = (query.get("project_id") or [""])[0] or None
         jid = (query.get("job_id") or [""])[0] or None
-        self._send_json(HTTPStatus.OK, self.server.live_payload(pid, jid))
+        rev_raw = (query.get("rev") or [""])[0]
+        payload = self.server.live_payload(pid, jid)
+        if rev_raw:
+            try:
+                wanted = int(rev_raw)
+            except ValueError:
+                wanted = None
+            if wanted is not None:
+                job = payload.get("job") or {}
+                current = int(job.get("rev") or 0)
+                if current == wanted:
+                    # 변화 없음 — 가바운 응답(무대는 전체 스냅숏을 다시 받지 않는다).
+                    # phase 를 같이 보내는 이유: 작업이 끝나 done_hold 가 지나면 rev 가
+                    # 그대로인 삐 idle 로 바뀌므로, 그것만은 놓치면 안 된다.
+                    self._send_json(HTTPStatus.OK, {
+                        "ok": True, "unchanged": True, "rev": current,
+                        "phase": (job.get("phase") or "idle") if job else "idle",
+                        "clock": payload.get("clock"), "now": payload.get("now"),
+                    })
+                    return
+        self._send_json(HTTPStatus.OK, payload)
 
     def route_projects_list(self, query: Dict[str, List[str]]) -> None:
         local = self._is_local_request()

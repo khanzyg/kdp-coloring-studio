@@ -153,6 +153,8 @@ class ReliabilityTests(unittest.TestCase):
     def test_default_claude_passes_long_multiline_prompt_intact(self):
         text = "긴 안건 & 문맥\n" * 4000
         spec = dict(council.CLI_PRESETS["claude"])
+        # 이 테스트는 프롬프트 전달만 본다 — 프리셋의 stream-json 파싱은 끄고 평문 출력으로 확인.
+        spec.pop("output_format", None)
         spec["cmd"] = [sys.executable, "-X", "utf8", "-c",
                        "import sys; print(len(sys.stdin.read()))"]
         with tempfile.TemporaryDirectory() as tmp:

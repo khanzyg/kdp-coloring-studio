@@ -237,10 +237,14 @@ CLI_PRESETS: dict[str, dict] = {
         # 로 추론 강도를 high 로 올린다(Astra 기본 effort 는 low).
         "cmd": ["codex", "exec", "--model", TOP_MODEL_IDS["codex"],
                 "-c", 'model_reasoning_effort="high"',
-                "--skip-git-repo-check", "--sandbox", "read-only", "-"],
+                "--skip-git-repo-check", "--sandbox", "read-only", "--json", "-"],
         "model_id": TOP_MODEL_IDS["codex"],
         "model_env": MODEL_ENV["codex"],
         "model_after": MODEL_AFTER["codex"],
+        # `--json` = JSONL 이벤트 스트림(2026-12-10 무대 V2 PR A). 이 플래그를 모르는
+        # 구버전 CLI 는 run_one 이 플래그만 빼고 한 번 더 돌린다.
+        "output_format": "stream-json",
+        "stream_flags": True,
         "prompt_stdin": True,
         "version": ["--version"],
         "timeout": 900,
@@ -250,10 +254,14 @@ CLI_PRESETS: dict[str, dict] = {
         # `--model` 은 alias(sonnet·opus·fable) 또는 전체 ID 를 받는다. 계정 기본값이
         # Opus 5.5 로 떨어지지 않게 Fable 5.2 전체 ID 로 못박는다(v2.1.321+ 필요).
         "cmd": ["claude", "-p", "--model", TOP_MODEL_IDS["claude"],
-                "--output-format", "text"],
+                "--output-format", "stream-json", "--include-partial-messages", "--verbose"],
         "model_id": TOP_MODEL_IDS["claude"],
         "model_env": MODEL_ENV["claude"],
         "model_after": MODEL_AFTER["claude"],
+        # 실행 중 글자(partial message)까지 받아 무대에 흘린다. 구버전이 플래그를
+        # 모르면 run_one 이 `--output-format text` 로 한 번 더 돌린다.
+        "output_format": "stream-json",
+        "stream_flags": True,
         "prompt_stdin": True,
         "version": ["--version"],
         "timeout": 900,
@@ -688,39 +696,191 @@ def kill_process_tree(proc, grace: float = 3.0) -> bool:
 
 def _run_capture(argv: list[str], stdin_text: str | None, timeout: int,
                  work_dir: Path | str, env: dict | None, *,
-                 cancel_event=None, on_spawn=None, on_exit=None):
+                 cancel_event=None, on_spawn=None, on_exit=None, on_line=None):
     """CLI 한 개를 띄워 (종료코드, 표준출력, 표준오류) 를 돌려준다.
 
     subprocess.run 대신 Popen 을 쓰는 이유: 실행 중인 자식 프로세스 핸들을 밖으로 넘겨
     사용자가 '작업 중단'을 누를 때 프로세스 트리를 즉시 죽일 수 있어야 하기 때문이다.
     on_spawn(proc) 으로 핸들을 등록하고, 프로세스가 끝나면 on_exit(proc) 로 뺀다.
     타임아웃은 예전과 동일하게 subprocess.TimeoutExpired 로 올리고 자식을 죽인다.
+
+    `communicate()` 는 프로세스가 끝날 때까지 표준출력을 한 글자도 넘겨주지 않는다.
+    무대가 실행 중 글자를 보려면 줄 단위 리더가 필요하므로 stdout·stderr 를 각각
+    스레드로 읽고, 출력 줄마다 on_line(줄) 을 부른다(실패해도 실행은 계속).
     """
     proc = subprocess.Popen(
         argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, encoding="utf-8", errors="replace",
+        text=True, encoding="utf-8", errors="replace", bufsize=1,
         cwd=str(work_dir), env=env, **_spawn_kwargs())
     if on_spawn is not None:
         try:
             on_spawn(proc)
         except Exception:  # noqa: BLE001 - 등록 실패로 실행을 막지 않는다
             pass
-    try:
-        stdout, stderr = proc.communicate(input=stdin_text, timeout=timeout)
-        return proc.returncode, stdout or "", stderr or ""
-    except subprocess.TimeoutExpired:
-        kill_process_tree(proc)
+    out_chunks: list[str] = []
+    err_chunks: list[str] = []
+
+    def pump(stream, sink: list, emit: bool) -> None:
         try:
-            proc.communicate(timeout=5)
-        except (subprocess.TimeoutExpired, OSError, ValueError):
+            while True:
+                line = stream.readline()
+                if not line:
+                    break
+                sink.append(line)
+                if emit and on_line is not None:
+                    try:
+                        on_line(line.rstrip("\r\n"))
+                    except Exception:  # noqa: BLE001 - 표시 실패로 실행을 막지 않는다
+                        pass
+        except (OSError, ValueError):
             pass
-        raise
+        finally:
+            try:
+                stream.close()
+            except (OSError, ValueError):
+                pass
+
+    def feed_stdin() -> None:
+        # 긴 프롬프트를 파이프 버퍼(64KB)보다 크게 쓰면 자식이 읽기 전까지 막힌다 —
+        # 메인 스레드가 아니라 별도 스레드에서 써야 타임아웃·중단 검사가 살아 있다.
+        try:
+            if stdin_text:
+                proc.stdin.write(stdin_text)
+            proc.stdin.close()
+        except (OSError, ValueError):
+            pass
+
+    readers = [
+        threading.Thread(target=pump, args=(proc.stdout, out_chunks, True), daemon=True),
+        threading.Thread(target=pump, args=(proc.stderr, err_chunks, False), daemon=True),
+        threading.Thread(target=feed_stdin, daemon=True),
+    ]
+    for thread in readers:
+        thread.start()
+
+    deadline = time.monotonic() + max(1, int(timeout))
+    timed_out = False
+    try:
+        while True:
+            if proc.poll() is not None:
+                break
+            if cancel_event is not None and cancel_event.is_set():
+                break
+            if time.monotonic() >= deadline:
+                timed_out = True
+                break
+            time.sleep(0.05)
+        if timed_out or (cancel_event is not None and cancel_event.is_set()
+                         and proc.poll() is None):
+            kill_process_tree(proc)
     finally:
+        # 리더가 마지막 줄을 정리할 시간을 준다(취소·타임아웃 뒤 늦은 줄은 버린다).
+        for thread in readers[:2]:
+            thread.join(timeout=2.0)
         if on_exit is not None:
             try:
                 on_exit(proc)
             except Exception:  # noqa: BLE001
                 pass
+    if timed_out:
+        raise subprocess.TimeoutExpired(argv, timeout)
+    return proc.returncode, "".join(out_chunks), "".join(err_chunks)
+
+
+def extract_stream_text(key: str, line: str) -> tuple[str, str]:
+    """스트리밍 한 줄에서 (보여줄 글자, 진행 단계) 를 뽑는다.
+
+    CLI 마다 JSON 모양이 다르므로 깊이 제한을 두고 `text·message·response·content·
+    delta·result` 만 훑는다. JSON 이 아니면(경고·원문 출력) 그 줄을 그대로 쓴다.
+    표시용이므로 정확한 최종 답 파싱(parse_stream_json)을 대신하지 않는다.
+    """
+    raw = (line or "").strip()
+    if not raw:
+        return "", ""
+    if raw[0] not in "{[":
+        return raw, ""
+    try:
+        obj = json.loads(raw)
+    except (ValueError, TypeError):
+        return raw, ""
+    return _deep_text(obj), _deep_step(obj)
+
+
+def _deep_text(obj, depth: int = 0) -> str:
+    if depth > 4:
+        return ""
+    if isinstance(obj, str):
+        return obj
+    if isinstance(obj, list):
+        return "".join(_deep_text(item, depth + 1) for item in obj)
+    if isinstance(obj, dict):
+        for field in ("text", "message", "response", "content", "delta", "output_text", "result"):
+            if field in obj:
+                text = _deep_text(obj[field], depth + 1)
+                if text:
+                    return text
+        # 이름이 다른 포장(예: {"event": {…}, "item": {…}})도 한 단계 내려가 찾는다.
+        for value in obj.values():
+            if isinstance(value, (dict, list)):
+                text = _deep_text(value, depth + 1)
+                if text:
+                    return text
+    return ""
+
+
+def _deep_step(obj, depth: int = 0) -> str:
+    if depth > 3:
+        return ""
+    if isinstance(obj, dict):
+        kind = str(obj.get("type") or obj.get("event") or "")
+        if any(word in kind for word in ("tool", "command", "write", "edit", "patch")):
+            return kind[:40]
+        for value in obj.values():
+            if isinstance(value, (dict, list)):
+                step = _deep_step(value, depth + 1)
+                if step:
+                    return step
+    if isinstance(obj, list):
+        for value in obj:
+            step = _deep_step(value, depth + 1)
+            if step:
+                return step
+    return ""
+
+
+class _LineTail:
+    """한 CLI 의 스트리밍 줄을 누적해 (tail, chars, elapsed, step) 를 만든다."""
+
+    def __init__(self, key: str, started: float, on_chunk=None, limit: int = 200):
+        self.key = key
+        self.started = started
+        self.on_chunk = on_chunk
+        self.limit = limit
+        self.chars = 0
+        self.tail = ""
+        self.step = ""
+
+    def __call__(self, line: str) -> None:
+        text, step = extract_stream_text(self.key, line)
+        if not text and not step:
+            return
+        if text:
+            self.chars += len(text)
+            self.tail = (self.tail + (" " if self.tail else "") + text)[-self.limit:]
+        if step:
+            self.step = step
+        if self.on_chunk is None:
+            return
+        try:
+            self.on_chunk({
+                "agent": self.key,
+                "chars": self.chars,
+                "elapsed_ms": int((time.time() - self.started) * 1000),
+                "step": self.step,
+                "tail": self.tail,
+            })
+        except Exception:  # noqa: BLE001 - 표시 실패로 실행을 막지 않는다
+            pass
 
 
 def _text_of(value) -> str:
@@ -773,6 +933,26 @@ def parse_stream_json(raw: str, *, allow_plain: bool = True) -> tuple[str, str, 
         if not isinstance(event, dict):
             continue
         name = str(event.get("event") or event.get("type") or "").lower()
+        # 코덱스 `--json` JSONL: item.completed(item.type=agent_message) · turn.completed
+        if name in ("item.completed", "item_completed", "item.updated", "item_updated"):
+            item = event.get("item") if isinstance(event.get("item"), dict) else {}
+            if str(item.get("type") or "") in ("agent_message", "assistant_message", "message"):
+                piece = _text_of(item.get("text") or item)
+                if piece:
+                    final_text = (final_text + piece) if name.endswith(("updated", "_updated")) else piece
+            continue
+        if name in ("turn.completed", "turn_completed", "turn.failed", "turn_failed"):
+            saw_result = True
+            if "failed" in name:
+                status = "error"
+            continue
+        if name in ("error", "thread.failed", "thread_failed"):
+            saw_result = True
+            status = "error"
+            message = _text_of(event.get("message") or event)
+            if message:
+                final_text = final_text or message
+            continue
         payload: dict = {}
         for key in (name, "result", "step_update", "message", "data"):
             value = event.get(key)
@@ -1266,7 +1446,8 @@ def acp_stdio_converse(argv: list[str], prompt: str, work_dir: Path | str, timeo
                        env: dict | None, cancel_event=None,
                        on_spawn=None, on_exit=None,
                        expect_model: str = GROK_MODEL,
-                       allow_terminal: bool = False) -> tuple[str, str]:
+                       allow_terminal: bool = False,
+                       on_chunk=None) -> tuple[str, str]:
     """그록 ACP 4단계를 돌려 (답변 텍스트, stderr 마지막 줄) 을 돌려준다.
 
     단계마다 마감 시각을 두고, 멈추면 AcpError(step=…) 로 알린다.
@@ -1328,6 +1509,15 @@ def acp_stdio_converse(argv: list[str], prompt: str, work_dir: Path | str, timeo
             text = _acp_chunk_text(update.get("content"))
             if text:
                 chunks.append(text)
+                if on_chunk is not None:
+                    # 무대가 실행 중 꼬리를 그릴 수 있게 청크마다 알린다(서버가 500ms 로 묶는다).
+                    try:
+                        on_chunk({"agent": "grok", "chars": sum(map(len, chunks)),
+                                  "elapsed_ms": int((time.monotonic() - start) * 1000),
+                                  "step": "session/prompt",
+                                  "tail": "".join(chunks)[-200:]})
+                    except Exception:  # noqa: BLE001
+                        pass
 
         try:
             result = client.request(
@@ -1588,7 +1778,7 @@ def version_of(spec: dict) -> tuple[str, str]:
 
 def _run_once(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
              cwd: Path | str | None = None, *, cancel_event=None,
-             on_spawn=None, on_exit=None) -> dict:
+             on_spawn=None, on_exit=None, on_chunk=None) -> dict:
     """CLI 한 개를 한 번 돌린다(모델 폴백 없이). 실제 작업은 `run_one` 이 감싼다.
 
     cancel_event 가 set 되면(사용자 '작업 중단') 실행 중인 자식 프로세스를 죽이고
@@ -1616,6 +1806,8 @@ def _run_once(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
         res.update(status="missing", error=message)
         return res
     stdin_text = build_stdin_text(eff, prompt)
+    # 실행 중 글자를 무대로 흰려보내는 줄 핸들(모델 폴백·CLI 폴백 때도 그대로 쓴다).
+    line_tail = _LineTail(key, t0, on_chunk=on_chunk)
     if cancel_event is not None and cancel_event.is_set():
         # 프로세스를 띄우기 전에 이미 중단된 경우 — 바로 canceled
         res.update(status="canceled", error=CANCEL_REASON)
@@ -1632,14 +1824,16 @@ def _run_once(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
                                                     cancel_event=cancel_event,
                                                     on_spawn=on_spawn, on_exit=on_exit,
                                                     expect_model=str(eff.get("model_id") or ""),
-                                                    allow_terminal=allow_terminal)
+                                                    allow_terminal=allow_terminal,
+                                                    on_chunk=on_chunk)
             else:
                 text, tail = acp_stdio_converse(argv, prompt, work_dir, timeout,
                                                 grok_subscription_env(preset_env(eff)),
                                                 cancel_event=cancel_event,
                                                 on_spawn=on_spawn, on_exit=on_exit,
                                                 expect_model=str(eff.get("model_id") or ""),
-                                                allow_terminal=allow_terminal)
+                                                allow_terminal=allow_terminal,
+                                                on_chunk=on_chunk)
             res["output"] = text
             if not text:
                 res["status"] = "empty"
@@ -1648,7 +1842,8 @@ def _run_once(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
         else:
             returncode, stdout, stderr = _run_capture(
                 argv, stdin_text, timeout, work_dir, preset_env(eff),
-                cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit)
+                cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit,
+                on_line=line_tail)
             raw = (stdout or "").strip()
             tail = (stderr or "").strip()
             saw_result = True
@@ -1699,10 +1894,48 @@ def _run_once(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
     return res
 
 
+STREAM_FLAG_HINTS = ("unexpected argument", "unknown option", "unrecognized argument",
+                     "unrecognized option", "invalid option", "flag provided but not defined",
+                     "no such option", "error: unknown", "unknown flag")
+STREAM_FLAG_NAMES = ("--json", "stream-json", "include-partial-messages", "--verbose",
+                     "output-format")
+
+
+def _stream_flags_rejected(res: dict) -> bool:
+    """CLI 가 스트리밍 플래그(`--json`·`--output-format stream-json`)를 모르는가.
+
+    오류가 스트리밍 플래그 자체를 가리킬 때만 참이다 — 모델 거부(`--model`)처럼
+    다른 원인의 실패로 플래그를 떨어내면 답변 형식이 조용히 바뀐다.
+    """
+    if res.get("status") == "ok":
+        return False
+    text = (str(res.get("error") or "") + " " + str(res.get("output") or "")).lower()
+    if not any(hint in text for hint in STREAM_FLAG_HINTS):
+        return False
+    return any(flag in text for flag in STREAM_FLAG_NAMES)
+
+
+def spec_without_stream_flags(spec: dict) -> dict:
+    """스트리밍 플래그만 때어낸 사본 — 구버전 CLI 폴백용(원본은 그대로 둔다)."""
+    plain = dict(spec)
+    drop = {"--json", "--include-partial-messages", "--verbose"}
+    cmd = [arg for arg in (spec.get("cmd") or []) if arg not in drop]
+    if "--output-format" in cmd:
+        idx = cmd.index("--output-format")
+        if idx + 1 < len(cmd) and cmd[idx + 1] != "text":
+            cmd[idx + 1] = "text"
+    plain["cmd"] = cmd
+    plain.pop("output_format", None)
+    plain.pop("input_format", None)
+    plain["stream_flags"] = False
+    return plain
+
+
 def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
             cwd: Path | str | None = None, *, cancel_event=None,
-            on_spawn=None, on_exit=None, model_fallback: bool | None = None) -> dict:
-    """CLI 한 개를 돌린다 — 최상위 모델을 박고, 거부되면 한 번만 기본값으로 물러난다.
+            on_spawn=None, on_exit=None, model_fallback: bool | None = None,
+            on_chunk=None) -> dict:
+    """CLI 한 개를 돌린다 — 스트리밍 → 모델/플래그 폴백 순서로 한 번씩만.
 
     cancel_event 가 set 되면(사용자 '작업 중단') 실행 중인 자식 프로세스를 죽이고
     status="canceled" 로 돌아간다. on_spawn/on_exit 는 자식 Popen 핸들을 브리지 서버의
@@ -1714,10 +1947,29 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
        "reason": "unexpected argument"}
     """
     model = str(spec.get("model_id") or "")
-    res = _run_once(key, spec, prompt, prompt_file, timeout, cwd,
-                    cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit)
+    effective = spec
+    res = _run_once(key, effective, prompt, prompt_file, timeout, cwd,
+                    cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit,
+                    on_chunk=on_chunk)
     res["model"] = {"requested": model, "applied": bool(model),
                     "source": model_env_source(spec)}
+    if _stream_flags_rejected(res):
+        # 이 PC의 CLI가 `--json`·`--output-format stream-json` 을 모른다 →
+        # 플래그만 때고 한 번 다시(모델은 그대로 둔다).
+        effective = spec_without_stream_flags(spec)
+        plain = _run_once(key, effective, prompt, prompt_file, timeout, cwd,
+                          cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit,
+                          on_chunk=on_chunk)
+        plain["model"] = res["model"]
+        plain["seconds"] = round(float(res.get("seconds") or 0.0)
+                                 + float(plain.get("seconds") or 0.0), 1)
+        plain["stream_fallback"] = "argv"
+        plain["first_error"] = str(res.get("error") or "")[:300]
+        if plain.get("status") == "ok":
+            plain["error"] = ""
+            plain["stream_note"] = ("이 PC의 CLI가 스트리밍 플래그를 모른다 — 종료 후 일괄 출력으로 "
+                                    "실행했습니다(무대는 경과 심박만 표시).")
+        res = plain
     if not model:
         return res
     enabled = model_fallback_enabled() if model_fallback is None else bool(model_fallback)
@@ -1728,8 +1980,9 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
         return res
 
     # 이 PC 의 CLI 버전이 모델·플래그를 모른다 → 모델 인자만 빼고 한 번만 다시 돌린다.
-    retry = _run_once(key, spec_without_model(spec), prompt, prompt_file, timeout, cwd,
-                      cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit)
+    retry = _run_once(key, spec_without_model(effective), prompt, prompt_file, timeout, cwd,
+                      cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit,
+                      on_chunk=on_chunk)
     retry["model"] = {"requested": model, "applied": False, "fallback": "cli_default",
                       "reason": reason, "first_error": str(res.get("error") or "")[:300]}
     retry["seconds"] = round(float(res.get("seconds") or 0.0)

@@ -40,6 +40,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 import stat
 import sys
@@ -870,7 +871,12 @@ sys.stdin.read()
 if "--model" in args:
     sys.stderr.write("error: unexpected argument '--model' found\\n")
     sys.exit(2)
-print("기본 모델로 답했습니다")
+# 프리셋이 stream-json 이면 그 형식(result 이벤트)으로, 아니면 평문으로 답한다.
+if "stream-json" in args:
+    print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "기본 모델로 답했습니다"}]}}, ensure_ascii=False))
+    print(json.dumps({"type": "result", "subtype": "success", "result": "기본 모델로 답했습니다"}, ensure_ascii=False))
+else:
+    print("기본 모델로 답했습니다")
 """
 
 
@@ -1147,6 +1153,113 @@ class ExecTerminalTest(FakeCliCase):
             self.assertIn("-32000", str(replies[0][1]))
         finally:
             client.close(force=True)
+
+
+FAKE_STREAMING = """#!@PYTHON@
+import json, os, sys, time
+
+args = sys.argv[1:]
+log = os.environ.get("FAKE_LOG", "")
+with open(log + ".calls", "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(args, ensure_ascii=False) + "\\n")
+sys.stdin.read()
+if "--json" in args:
+    for word in ("첫줄 ", "둘째줄 ", "셋째줄 "):
+        print(json.dumps({"type": "item.completed", "item": {"type": "agent_message",
+                                                            "text": word}}, ensure_ascii=False), flush=True)
+        time.sleep(0.05)
+    print(json.dumps({"type": "turn.completed"}, ensure_ascii=False), flush=True)
+else:
+    sys.stderr.write("error: unexpected argument '--json' found\\n")
+    sys.exit(2)
+"""
+
+FAKE_CLAUDE_STREAM = """#!@PYTHON@
+import json, os, sys
+
+args = sys.argv[1:]
+log = os.environ.get("FAKE_LOG", "")
+with open(log + ".calls", "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(args, ensure_ascii=False) + "\\n")
+sys.stdin.read()
+print(json.dumps({"type": "system", "subtype": "init"}, ensure_ascii=False))
+print(json.dumps({"type": "stream_event", "event": {"type": "content_block_delta",
+    "delta": {"type": "text_delta", "text": "클로드 조각"}}}, ensure_ascii=False))
+print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "클로드 최종"}]}}, ensure_ascii=False))
+print(json.dumps({"type": "result", "subtype": "success", "result": "클로드 최종"}, ensure_ascii=False))
+"""
+
+
+FAKE_CODEX_NO_JSON = """#!@PYTHON@
+import json, os, sys
+
+args = sys.argv[1:]
+with open(os.environ.get("FAKE_LOG", "") + ".calls", "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(args, ensure_ascii=False) + "\\n")
+sys.stdin.read()
+if "--json" in args:
+    sys.stderr.write("error: unexpected argument '--json' found\\n")
+    sys.exit(2)
+print("구버전 평문 답변")
+"""
+
+
+class StreamProgressTest(FakeCliCase):
+    """무대 V2 PR A — 실행 중 줄을 받아 on_chunk 로 넘기는가(종료 후 일괄 수신 아님)."""
+
+    def test_extract_stream_text_shapes(self) -> None:
+        codex = json.loads(json.dumps({"type": "item.completed",
+                                       "item": {"type": "agent_message", "text": "코덱스 글"}}))
+        self.assertEqual(local_council.extract_stream_text("codex", json.dumps(codex))[0], "코덱스 글")
+        claude = {"type": "stream_event", "event": {"type": "content_block_delta",
+                                                    "delta": {"text": "클로드 글"}}}
+        self.assertEqual(local_council.extract_stream_text("claude", json.dumps(claude))[0], "클로드 글")
+        gemini = {"event": "step_update", "step_update": {"text": "제미나이 글"}}
+        self.assertEqual(local_council.extract_stream_text("gemini", json.dumps(gemini))[0], "제미나이 글")
+        self.assertEqual(local_council.extract_stream_text("x", "평문 경고")[0], "평문 경고")
+
+    def test_run_one_streams_lines_before_exit(self) -> None:
+        self.install("codex", FAKE_STREAMING)
+        seen: list = []
+        res = local_council.run_one("codex", local_council.CLI_PRESETS["codex"], "안건",
+                                    str(self.tmp / "p.md"), 30, cwd=self.tmp,
+                                    on_chunk=lambda meta: seen.append(dict(meta)))
+        self.assertEqual(res["status"], "ok", res["error"])
+        self.assertIn("셋째줄", res["output"])
+        self.assertGreaterEqual(len(seen), 3, f"줄마다 on_chunk 가 와야 합니다: {seen}")
+        self.assertGreaterEqual(seen[-1]["chars"], 9)
+        self.assertLessEqual(len(seen[-1]["tail"]), 200)
+
+    def test_unknown_stream_flag_falls_back_to_plain_once(self) -> None:
+        # `--json` 을 모르는 구버전 코덱스: 에러 → 플래그만 빼고 한 번 더
+        body = FAKE_CODEX_NO_JSON
+        self.install("codex", body)
+        res = local_council.run_one("codex", local_council.CLI_PRESETS["codex"], "안건",
+                                    str(self.tmp / "p.md"), 30, cwd=self.tmp)
+        self.assertEqual(res["status"], "ok", res["error"])
+        self.assertEqual(res.get("stream_fallback"), "argv")
+        self.assertIn("구버전 평문", res["output"])
+        calls = [json.loads(line) for line in self.read_log(".calls").splitlines() if line.strip()]
+        self.assertEqual(len(calls), 2)
+        self.assertIn("--json", calls[0])
+        self.assertNotIn("--json", calls[1])
+
+    def test_claude_stream_json_flags_and_partial_text(self) -> None:
+        cmd = local_council.CLI_PRESETS["claude"]["cmd"]
+        self.assertEqual(cmd[cmd.index("--output-format") + 1], "stream-json")
+        self.assertIn("--include-partial-messages", cmd)
+        for preset in local_council.CLI_PRESETS.values():
+            self.assertNotIn("--dangerously-skip-permissions", preset.get("cmd") or [],
+                             "회의 프리셋에는 실행 권한 플래그를 넣지 않는다")
+            self.assertNotIn("--yolo", preset.get("cmd") or [])
+        self.install("claude", FAKE_CLAUDE_STREAM)
+        seen: list = []
+        res = local_council.run_one("claude", local_council.CLI_PRESETS["claude"], "안건",
+                                    str(self.tmp / "p.md"), 30, cwd=self.tmp,
+                                    on_chunk=lambda meta: seen.append(dict(meta)))
+        self.assertEqual(res["status"], "ok", res["error"])
+        self.assertEqual(res["output"], "클로드 최종")
+        self.assertTrue(seen, "부분 메시지 조각도 on_chunk 로 와야 합니다")
 
 
 if __name__ == "__main__":

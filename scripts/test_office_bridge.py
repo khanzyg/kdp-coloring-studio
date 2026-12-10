@@ -1151,5 +1151,130 @@ class ExecPermissionBridgeTest(unittest.TestCase):
         self.assertEqual(body.get("error"), "bad_project")
 
 
+class StageProgressContractTests(unittest.TestCase):
+    """무대 V2 PR A — rev 경량 응답 · agent.progress 쓰로틀 · 취소 후 갱신 거부."""
+
+    TOKEN = "progress-test-token"
+    SLOW = "import time; time.sleep(30)"
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="mungchi-progress-test-"))
+        python = sys.executable
+        self.server = pc_office_server.OfficeBridgeServer(
+            ("127.0.0.1", 0), pc_office_server.BridgeHandler, token=self.TOKEN,
+            presets={"codex": {"label": "코덱스", "cmd": [python, "-c", self.SLOW],
+                               "timeout": 60}},
+            token_file=None, tunnel_file=None, state_file=None,
+            save_minutes_enabled=False,
+            projects=pc_office_server.ProjectRegistry(None, pc_office_server.REPO_ROOT),
+            inbox_dir=self.tmp / "inbox")
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever,
+                                       kwargs={"poll_interval": 0.05}, daemon=True)
+        self.thread.start()
+        self.addCleanup(self._stop)
+
+    def _stop(self) -> None:
+        self.server.drain_jobs(timeout=3)
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _get(self, path: str):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.request("GET", path, headers={"Authorization": f"Bearer {self.TOKEN}",
+                                                "Host": f"127.0.0.1:{self.port}"})
+            response = conn.getresponse()
+            raw = response.read().decode("utf-8") or "{}"
+            return response.status, json.loads(raw)
+        finally:
+            conn.close()
+
+    def _job(self):
+        job = self.server.jobs.create("exec", "진행 계약 테스트", ["codex"], 60)
+        self.assertIsNotNone(job)
+        self.server.jobs.mark_running(job["job_id"], "codex")
+        return job
+
+    def test_live_same_rev_returns_lightweight_unchanged(self) -> None:
+        job = self._job()
+        status, full = self._get(f"/api/live?job_id={job['job_id']}")
+        self.assertEqual(status, 200)
+        rev = full["job"]["rev"]
+        status, light = self._get(f"/api/live?job_id={job['job_id']}&rev={rev}")
+        self.assertEqual(status, 200)
+        self.assertTrue(light.get("unchanged"))
+        self.assertEqual(light.get("rev"), rev)
+        self.assertIn("phase", light, "경량 응답에도 phase 는 있어야 상태 전환을 놓치지 않는다")
+        self.assertNotIn("job", light)
+        # rev 가 다르면 전체 페이로드
+        status, full2 = self._get(f"/api/live?job_id={job['job_id']}&rev={rev - 1}")
+        self.assertNotIn("unchanged", full2)
+        self.assertEqual(full2["job"]["job_id"], job["job_id"])
+
+    def test_progress_event_is_throttled_and_record_keeps_latest_tail(self) -> None:
+        job = self._job()
+        job_id = job["job_id"]
+        first = self.server.jobs.note_progress(job_id, "codex", "첫 줄입니다", 6, "write")
+        second = self.server.jobs.note_progress(job_id, "codex", "두 번째 줄입니다", 20, "test")
+        self.assertTrue(first, "첫 progress 는 이벤트를 만들어야 합니다")
+        self.assertFalse(second, "500ms 안의 두 번째 호출은 이벤트를 만들지 않습니다")
+        snap = self.server.jobs.snapshot(job_id)
+        agent = snap["agents"]["codex"]
+        self.assertEqual(agent["progress"]["tail"], "두 번째 줄입니다", "레코드는 최신으로 덮어쓴다")
+        self.assertEqual(agent["progress"]["chars"], 20)
+        progress_events = [e for e in snap["events"] if e.get("type") == "agent.progress"]
+        self.assertEqual(len(progress_events), 1, "에이전트당 progress 이벤트 1건만 유지")
+        self.assertEqual(progress_events[0]["tail"], "첫 줄입니다")
+        # 쓰로틀 창이 지나면 다시 만든다(기존 progress 는 교체, 누적되지 않음)
+        time.sleep(0.55)
+        third = self.server.jobs.note_progress(job_id, "codex", "세 번째", 30, "run")
+        self.assertTrue(third)
+        snap = self.server.jobs.snapshot(job_id)
+        progress_events = [e for e in snap["events"] if e.get("type") == "agent.progress"]
+        self.assertEqual(len(progress_events), 1, "progress 이벤트는 60칸을 밀지 않는다")
+        self.assertEqual(progress_events[0]["tail"], "세 번째")
+
+    def test_progress_rejects_after_cancel_and_after_finish(self) -> None:
+        job = self._job()
+        job_id = job["job_id"]
+        self.assertTrue(self.server.jobs.note_progress(job_id, "codex", "a", 1, "write"))
+        self.server.jobs.cancel(job_id)
+        rev_after_cancel = self.server.jobs.snapshot(job_id)["rev"]
+        self.assertFalse(self.server.jobs.note_progress(job_id, "codex", "늦은 청크", 99, "late"))
+        self.assertEqual(self.server.jobs.snapshot(job_id)["rev"], rev_after_cancel,
+                         "취소 뒤 늦은 청크는 rev 를 올리지 않는다")
+
+        done_job = self.server.jobs.create("exec", "끝난 작업", ["codex"], 60)
+        self.server.jobs.mark_running(done_job["job_id"], "codex")
+        self.server.jobs.finish_agent(done_job["job_id"], "codex", "ok", "답변", "", 1.0)
+        self.assertFalse(self.server.jobs.note_progress(done_job["job_id"], "codex", "x", 1, ""))
+
+    def test_progress_tail_is_masked_and_capped(self) -> None:
+        job = self._job()
+        leaky = (r"C:\Users\YongMin\Desktop\kdp-coloring-studio\scripts\x.py 에서 "
+                 "Bearer abcdefghijklmnop contact me@example.com api_key=SECRET123 " + "가" * 500)
+        self.server.jobs.note_progress(job["job_id"], "codex", leaky, 10, "")
+        tail = self.server.jobs.snapshot(job["job_id"])["agents"]["codex"]["progress"]["tail"]
+        self.assertLessEqual(len(tail), pc_office_server.PROGRESS_TAIL_CHARS)
+        for forbidden in ("YongMin", "abcdefghijklmnop", "me@example.com", "SECRET123"):
+            self.assertNotIn(forbidden, tail)
+
+    def test_live_agents_expose_stream_tail_and_model(self) -> None:
+        job = self._job()
+        self.server.jobs.set_agent_model(job["job_id"], "codex", {"requested": "gpt-6.2-astra",
+                                                             "applied": True})
+        self.server.jobs.note_progress(job["job_id"], "codex", "무대에 흐르는 중", 12, "write")
+        payload = self.server.live_payload(job_id=job["job_id"])
+        agent = payload["agents"]["codex"]
+        self.assertEqual(agent["stream_tail"], "무대에 흐르는 중")
+        self.assertEqual(agent["step"], "write")
+        self.assertEqual(agent["model"], "gpt-6.2-astra")
+        self.assertIn("progress", payload["studio"])
+        self.assertEqual(payload["studio"]["progress"]["codex"]["chars"], 12)
+
+
 if __name__ == "__main__":
     unittest.main()
