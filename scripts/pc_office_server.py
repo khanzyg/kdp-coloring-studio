@@ -2535,10 +2535,14 @@ class OfficeBridgeServer(ThreadingHTTPServer):
 
 
 def _detached_flags() -> int:
-    """부모(브리지)가 죽어도 터널 실행기를 죽이지 않는다(윈도우 전용 플래그)."""
+    """터널 실행기를 별도 프로세스 그룹으로 띄운다(윈도우 전용 플래그).
+
+    DETACHED_PROCESS 는 쓰지 않는다 — stdin=PIPE 로 살려 두는 설계와 충돌한다.
+    터널 실행기는 서버가 들고 있는 stdin 파이프가 닫힐 때(서버 종료) 스스로 정리된다.
+    """
     if os.name != "nt":
         return 0
-    return getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    return getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 
 
 def _parse_iso(text: str) -> float:
