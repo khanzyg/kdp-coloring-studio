@@ -2052,6 +2052,14 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             "remote_gap_seconds": (round(now - remote, 1) if remote else None),
         }
 
+    def _live_tunnel_health(self) -> Dict[str, Any]:
+        try:
+            return self.tunnel_health()
+        except Exception as exc:  # noqa: BLE001
+            return {"state": office_tunnel.STATE_UNKNOWN, "url": "",
+                    "reason": f"터널 상태를 읽지 못했습니다: {exc}"[:160],
+                    "last_remote_ok_at": None, "remote_gap_seconds": None}
+
     def bridge_health(self) -> Dict[str, Any]:
         """이 서버가 살아 있다는 블록 — 원격은 성공 응답만으로 '브리지 정상'을 안다."""
         contact = self._contact_snapshot()
@@ -2446,7 +2454,10 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         callers = self.callers.roster()
         board_stats = self.board.stats()
         pinned = requested_id if job and job["job_id"] == requested_id else None
-        tunnel_state = self.tunnel_watch.snapshot().get("state") or ""
+        try:
+            tunnel_state = self.tunnel_watch.snapshot().get("state") or ""
+        except Exception:  # noqa: BLE001 - 상태 읽기가 폴링을 막으면 안 된다
+            tunnel_state = ""
         current_rev = self._live_rev((project_id, pinned), job, recent_jobs, board_stats, callers,
                                      view["source_revs"], tunnel_state)
         as_of = iso_kst(now)
@@ -2503,7 +2514,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             "tunnel_url": self.tunnel_url(),
             # 원격 구분 신호(추가 칸). rev digest 에는 상태 문자열만 들어가 폴링으로는 오르지 않는다.
             "bridge": self.bridge_health(),
-            "tunnel": self.tunnel_health(),
+            "tunnel": self._live_tunnel_health(),
             "project": ({"id": active["id"], "label": active["label"]} if active else None),
             "projects": self.projects.list_public(local=False),
             "default_project_id": self.projects.default_id(),
@@ -3132,8 +3143,17 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "default_project_id": self.server.projects.default_id(),
             # 원격(인앱·피클 데스크·외부 AI)이 '터널 끊김'과 '브리지 다운'을 가르는 신호(2026-12-11).
             "bridge": self.server.bridge_health(),
-            "tunnel": self.server.tunnel_health(),
+            "tunnel": self._safe_tunnel_health(),
         }
+
+    def _safe_tunnel_health(self) -> Dict[str, Any]:
+        """터널 감시가 어떤 이유로 실패해도 /health 는 200 을 유지한다(신호는 덧붙이는 것)."""
+        try:
+            return self.server.tunnel_health()
+        except Exception as exc:  # noqa: BLE001
+            return {"state": office_tunnel.STATE_UNKNOWN, "url": "",
+                    "reason": f"터널 상태를 읽지 못했습니다: {exc}"[:160],
+                    "last_remote_ok_at": None, "remote_gap_seconds": None}
 
     def _info_payload(self) -> Dict[str, Any]:
         return {
@@ -4010,7 +4030,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not args.no_watchdog:
         server.start_watchdog()
     if not args.no_tunnel_watch:
-        server.start_tunnel_watch()
+        try:
+            server.start_tunnel_watch()
+        except Exception as exc:  # noqa: BLE001 - 감시가 서버 기동을 막으면 안 된다
+            emit(f"[warn] 터널 감시를 켜지 못했습니다: {exc}")
     if token_file:
         try:
             write_private_text(token_file, token + "\n")
