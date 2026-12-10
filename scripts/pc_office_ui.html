@@ -557,9 +557,11 @@
   .pill.stop{background:rgba(248,113,113,.18);color:#fecaca;border-color:rgba(248,113,113,.5)}
   /* 작업 카드 — 실행 중인 회의·단건 지시를 작업마다 한 장씩(동시 표시).
      카드가 여러 장 쌓이거나 결과를 펼쳐도 이 목록 안에서만 스크롤한다 —
-     목록이 자라면 아래 응답 영역과 입력창(.chat)이 패널 밖으로 밀려나기 때문. */
+     목록이 자라면 아래 응답 영역과 입력창(.chat)이 패널 밖으로 밀려나기 때문.
+     높이는 두 장이 보이는 만큼(112px)만 주고 나머지는 스크롤로 넘긴다 —
+     150px 로 두면 카드 3장에 답변 영역이 한 줄(약 19px)까지 줄어 읽기 어렵다. */
   .job-cards{display:flex;flex-direction:column;gap:6px;margin-top:8px;min-width:0;
-    max-height:150px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding-right:2px}
+    max-height:112px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding-right:2px}
   .job-cards:empty{display:none}
   .job-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;min-width:0;
     padding:7px 8px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1)}
