@@ -1068,22 +1068,28 @@ class DeskRelayConfigTests(unittest.TestCase):
     def test_saves_masked_and_loads(self) -> None:
         url = "https://script.google.com/macros/s/AAA/exec"
         status, saved = self._call("POST", "/api/desk-relay-config",
-                                   {"relay_url": url, "relay_key": "pickle-desk-0903"})
+                                   {"relay_url": url, "relay_key": "test-relay-key-1234"})
         self.assertEqual(status, 201, saved)
         self.assertTrue(saved.get("ok"))
         self.assertEqual(saved.get("relay_url"), url)
-        self.assertNotIn("pickle-desk-0903", json.dumps(saved, ensure_ascii=False))
+        self.assertNotIn("test-relay-key-1234", json.dumps(saved, ensure_ascii=False))
         conf = self.tmp / ".office_desk_relay.json"
         self.assertTrue(conf.is_file())
         data = json.loads(conf.read_text(encoding="utf-8"))
-        self.assertEqual(data["relay_key"], "pickle-desk-0903")
+        self.assertEqual(data["relay_key"], "test-relay-key-1234")
 
         status, got = self._call("GET", "/api/desk-relay-config")
         self.assertEqual(status, 200, got)
         self.assertEqual(got.get("relay_url"), url)
         self.assertTrue(got.get("enabled"))
-        self.assertNotIn("pickle-desk-0903", json.dumps(got, ensure_ascii=False))
+        self.assertNotIn("test-relay-key-1234", json.dumps(got, ensure_ascii=False))
         self.assertIn("relay_key_masked", got)
+
+    def test_rejects_missing_key(self) -> None:
+        status, out = self._call("POST", "/api/desk-relay-config",
+                                 {"relay_url": "https://script.google.com/macros/s/AAA/exec"})
+        self.assertEqual((status, out.get("error")), (400, "relay_key_required"))
+        self.assertFalse((self.tmp / ".office_desk_relay.json").exists())
 
     def test_rejects_bad_url(self) -> None:
         status, out = self._call("POST", "/api/desk-relay-config", {"relay_url": "nope"})
@@ -1200,6 +1206,28 @@ class ExecPermissionBridgeTest(unittest.TestCase):
         self.assertEqual(wrong_pin["job"]["job_id"], jid)
         self.assertEqual([j["job_id"] for j in wrong_pin["jobs"]], [jid])
         self.assertEqual(self._live(f"rev={two['rev']}")["phase"], "running")
+
+    def test_live_rev_is_integer_and_only_moves_forward_when_basis_changes(self):
+        jobs = self.server.jobs
+        jobs.create("exec", "first", ["codex"], 30, project_id="one")
+        first = self._live("project_id=one")["rev"]
+        self.assertIs(type(first), int)
+        self.assertTrue(self._live(f"project_id=one&rev={first}")["unchanged"])
+        # 같은 rev(1)로 시작하는 새 작업이 최신이 돼도 rev는 겹치지 않고 오른다.
+        jobs.create("exec", "second", ["codex"], 30, project_id="one")
+        second = self._live(f"project_id=one&rev={first}")
+        self.assertNotIn("unchanged", second)
+        self.assertEqual(second["rev"], first + 1)
+        # 보드 seq만 바뀌어도 오른다.
+        stats = dict(self.server.board.stats())
+        stats["seq"] = int(stats.get("seq") or 0) + 1
+        with mock.patch.object(self.server.board, "stats", return_value=stats):
+            third = self._live(f"project_id=one&rev={second['rev']}")
+            self.assertNotIn("unchanged", third)
+            self.assertEqual(third["rev"], second["rev"] + 1)
+            self.assertTrue(self._live(f"project_id=one&rev={third['rev']}")["unchanged"])
+        # 숫자가 아닌 옛 문자열 토큰은 전체 응답을 받는다.
+        self.assertNotIn("unchanged", self._live("project_id=one&rev=1-abcdef0123456789"))
 
     def test_live_progress_before_process_exits_for_both_routes(self):
         gate = self.tmp / "continue"

@@ -168,6 +168,7 @@ STUDIO_REASON_CHARS = 60
 # 작업이 만든 기계적 문구는 사유로 쓰지 않는다(실제 원인이 없을 때만 나온다).
 STUDIO_NOISE_REASONS = {"error", "timeout", "status=error", "status=timeout"}
 AUTH_FAIL_LIMIT = 20
+LIVE_REV_VIEWS_KEPT = 256  # /api/live rev를 기억해 둘 화면(프로젝트·고정 작업) 수
 AUTH_FAIL_WINDOW = 60.0
 
 TOKEN_FILE_NAME = ".office_bridge.token"
@@ -1839,6 +1840,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         self._health_lock = threading.Lock()
         self._health_cache: Tuple[float, Optional[Dict[str, Any]]] = (0.0, None)
         self._auth_lock = threading.Lock()
+        self._live_rev_lock = threading.Lock()
+        self._live_revs: Dict[Tuple[Optional[str], Optional[str]], Tuple[str, int]] = {}
         self._auth_fail: Dict[str, List[float]] = {}
         self._load_state()
 
@@ -2112,6 +2115,59 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             return len(hits) >= AUTH_FAIL_LIMIT
 
     # -- 라이브 뷰 -------------------------------------------------------
+    def _live_rev(self, view: Tuple[Optional[str], Optional[str]],
+                  job: Optional[Dict[str, Any]], recent_jobs: List[Dict[str, Any]],
+                  board_stats: Dict[str, Any], callers: List[Dict[str, Any]]) -> int:
+        """정수 단조 rev. 작업 rev·보드 seq·게스트 명부·작업 목록(길이/최신 id)이 바뀔 때만 오른다.
+
+        화면(프로젝트·고정 작업)마다 마지막 digest와 rev를 기억한다. 처음 보는 화면은 작업 rev에서
+        출발하고(예전 계약과 같은 값), 그 뒤로는 max(직전 rev + 1, 작업 rev)라 뒤로 가지 않는다.
+        """
+        job_id = str(job.get("job_id") or "") if job else ""
+        job_rev = int(job.get("rev") or 0) if job else 0
+        latest = recent_jobs[0] if recent_jobs else {}
+        caller_sig = [
+            (
+                str(c.get("id") or ""),
+                str(c.get("name") or ""),
+                str(c.get("role") or ""),
+                bool(c.get("enabled", True)),
+                str(c.get("state") or ""),
+                int(c.get("calls") or 0),
+                str(c.get("last_action") or ""),
+            )
+            for c in callers
+        ]
+        basis = json.dumps({
+            "job_id": job_id,
+            "job_rev": job_rev,
+            "board": (
+                int(board_stats.get("seq") or 0),
+                int(board_stats.get("open") or 0),
+                int(board_stats.get("total") or 0),
+            ),
+            "callers": caller_sig,
+            "jobs": (
+                len(recent_jobs),
+                str(latest.get("job_id") or ""),
+                str(latest.get("status") or ""),
+            ),
+        }, ensure_ascii=False, separators=(",", ":"))
+        digest = hashlib.sha1(basis.encode("utf-8")).hexdigest()
+        with self._live_rev_lock:
+            seen = self._live_revs.pop(view, None)
+            if seen is None:
+                rev = job_rev
+            elif seen[0] == digest:
+                rev = seen[1]
+            else:
+                rev = max(seen[1] + 1, job_rev)
+            self._live_revs[view] = (digest, rev)
+            # shortcut: 화면 256개를 넘으면 가장 오래된 것부터 잊는다(그 화면은 작업 rev에서 다시 출발). 화면 수가 그만큼 늘면 전역 카운터로 바꾼다.
+            while len(self._live_revs) > LIVE_REV_VIEWS_KEPT:
+                del self._live_revs[next(iter(self._live_revs))]
+        return rev
+
     def live_payload(self, project_id: Optional[str] = None,
                      job_id: Optional[str] = None, rev: Optional[int] = None) -> Dict[str, Any]:
         job = None
@@ -2124,8 +2180,12 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         if job is None:
             job = self.jobs.latest(project_id, blank_ok)
         now = time.time()
-        current_rev = job["rev"] if job else 0
         phase = _live_phase(job, now, DONE_HOLD_SECONDS)
+        recent_jobs = self.jobs.list_recent(20, project_id, blank_ok)
+        callers = self.callers.roster()
+        board_stats = self.board.stats()
+        pinned = job["job_id"] if job_id and job and job["job_id"] == job_id.strip() else None
+        current_rev = self._live_rev((project_id, pinned), job, recent_jobs, board_stats, callers)
         clock = {"rev": current_rev, "phase": phase, "now": iso_kst(now), "clock": clock_kst(now)}
         if rev == current_rev and (not job_id or (job and job["job_id"] == job_id)):
             return {"ok": True, "unchanged": True, **clock}
@@ -2179,7 +2239,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             "project": ({"id": active["id"], "label": active["label"]} if active else None),
             "projects": self.projects.list_public(local=False),
             "default_project_id": self.projects.default_id(),
-            "jobs": self.jobs.list_recent(20, project_id, blank_ok),
+            "jobs": recent_jobs,
             "done_hold_seconds": int(DONE_HOLD_SECONDS),
             "job": job,
             "agents": agents,
@@ -2190,8 +2250,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                       "items": self.list_inbox(False, 30, local=False)},
             "replies": self.list_replies(20),
             # 외부 AI 참여자 상태판과 공유 안건 요약(기존 칸은 그대로, 새 칸만 추가).
-            "callers": self.callers.roster(),
-            "board": {**self.board.stats(), "topics": self.board.list_topics("open", limit=8)},
+            "callers": callers,
+            "board": {**board_stats, "topics": self.board.list_topics("open", limit=8)},
         }
 
 
@@ -2448,7 +2508,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         try:
             rev = int((query.get("rev") or [""])[0])
         except ValueError:
-            rev = None
+            rev = None  # 숫자가 아닌 옛 토큰은 불일치로 보고 전체를 다시 준다
         self._send_json(HTTPStatus.OK, self.server.live_payload(pid, jid, rev))
 
     def route_projects_list(self, query: Dict[str, List[str]]) -> None:

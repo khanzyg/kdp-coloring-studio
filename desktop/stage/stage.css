@@ -30,6 +30,7 @@
 
   --strip-h: 56px;
   --dock-h: 44px;
+  --dock-open-h: 240px;
   --inspector-w: 420px;
 }
 
@@ -44,7 +45,7 @@ html, body {
 
 .stage-root {
   position: relative; width: 100vw; height: 100vh; overflow: hidden;
-  display: grid; grid-template-rows: var(--strip-h) 1fr var(--dock-h);
+  display: grid; grid-template-rows: var(--strip-h) minmax(0, 1fr) var(--dock-h);
   background:
     radial-gradient(120% 80% at 50% -20%, #0d3340 0%, transparent 55%),
     linear-gradient(180deg, #061019 0%, #04080f 60%, #020509 100%);
@@ -137,7 +138,7 @@ html, body {
 #btn-stop-label { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── 뷰포트 ─────────────────────────────────────────────────────────── */
-.viewport { position: relative; z-index: 1; overflow: hidden; }
+.viewport { position: relative; z-index: 1; min-height: 0; overflow: hidden; }
 
 .stage-rig {
   position: absolute; inset: 0;
@@ -480,6 +481,9 @@ html, body {
   transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
 }
 .inspector[data-open="1"] { transform: translateX(0); opacity: 1; pointer-events: auto; }
+.stage-root[data-dock="open"] .inspector {
+  height: calc(100vh - var(--strip-h) - var(--dock-open-h) - 24px);
+}
 
 .insp-head { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
 .insp-kicker { grid-column: 1; font: 700 9px/1 var(--font-mono); letter-spacing: 0.22em; color: var(--ink-mute); }
@@ -518,15 +522,16 @@ html, body {
 
 /* ── 텔레메트리 독 ──────────────────────────────────────────────────── */
 .dock {
-  position: relative; z-index: 50;
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 50;
   height: var(--dock-h);
+  max-height: calc(100vh - var(--strip-h));
   display: flex; flex-direction: column;
   background: linear-gradient(180deg, rgba(7, 22, 30, 0.96), rgba(3, 10, 15, 0.98));
   border-top: 1px solid var(--line);
   transition: height 240ms cubic-bezier(0.22, 1, 0.36, 1);
   overflow: hidden;
 }
-.dock[data-open="1"] { height: 240px; box-shadow: 0 -18px 50px rgba(0, 0, 0, 0.55); }
+.dock[data-open="1"] { height: min(var(--dock-open-h), calc(100vh - var(--strip-h))); box-shadow: 0 -18px 50px rgba(0, 0, 0, 0.55); }
 
 .dock-tabs { flex: 0 0 var(--dock-h); display: flex; align-items: center; gap: 4px; padding: 0 12px; }
 .dock-tab {
@@ -564,6 +569,9 @@ html, body {
 .board-item span, .job-item span { font-size: 11px; color: var(--ink-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .board-item .badge { color: var(--amber); font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.08em; }
 .board-empty, .jobs-empty { color: var(--ink-mute); font-size: 12px; padding: 10px; }
+.board-messages { display: flex; flex-direction: column; gap: 6px; }
+.board-reply-status { font-size: 11px; color: var(--error); min-height: 0; }
+.board-reply-status:empty { display: none; }
 
 /* ── 5막 연출 (같은 방의 조명·카메라 변화) ─────────────────────────── */
 .stage-rig[data-act="idle"] .stage-camera { transform: translate3d(0, 0, 0) scale(0.96); }
@@ -607,7 +615,7 @@ html, body {
 
 /* 접근성: 모션 최소화 — 카메라·파티클 정지, 정보는 그대로 */
 @media (prefers-reduced-motion: reduce) {
-  .stage-camera, .temp-layer, .seat-pod, .seat-bubble, .inspector { transition: none !important; }
+  .stage-camera, .temp-layer, .seat-pod, .seat-bubble, .inspector, .dock { transition: none !important; }
   .stage-rig[data-act] .stage-camera { transform: none !important; animation: none !important; }
   .core-ring, .ring-outer, .ring-inner, .beam, .cmd-clock::before, .cmd-stop[data-state="armed"] { animation: none !important; }
   .stage-rig[data-act="blocked"]::after, .stage-rig[data-act="finale"]::after { animation: none !important; }

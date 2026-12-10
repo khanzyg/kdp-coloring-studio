@@ -12,6 +12,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
@@ -20,6 +21,7 @@ if str(SCRIPTS) not in sys.path:
 import local_council  # noqa: E402
 import office_board  # noqa: E402
 import office_callers  # noqa: E402
+import office_permissions  # noqa: E402
 import pc_office_server  # noqa: E402
 from office_test_support import assert_private_file  # noqa: E402
 
@@ -78,11 +80,50 @@ class RegistryTests(unittest.TestCase):
         token, _ = self.registry.add("keyring")              # 명령줄에서 따로 등록
         self.assertEqual(running.identify(token)["id"], "keyring")
 
-    def test_broken_file_fails_closed(self) -> None:
+    def test_broken_file_keeps_last_good_roster_and_preserves_original(self) -> None:
         token, _ = self.registry.add("keyring")
         self.path.write_text("{not json", encoding="utf-8")
-        self.assertIsNone(self.registry.identify(token))
+        self.assertEqual(self.registry.identify(token)["id"], "keyring")   # 마지막 정상 명부 유지
         self.assertTrue(self.registry.problems)
+        copies = list(self.tmp.glob(".office_callers.json.corrupt-*"))
+        self.assertEqual(len(copies), 1)
+        self.assertRegex(copies[0].name, r"\.corrupt-\d{14}$")
+        self.assertEqual(copies[0].read_text(encoding="utf-8"), "{not json")
+        # 다음 저장은 정상 JSON 을 쓰고(기존 항목 포함), 손상 원본 사본은 그대로 남는다.
+        self.registry.add("muse")
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual([row["id"] for row in saved["callers"]], ["keyring", "muse"])
+        self.assertEqual(copies[0].read_text(encoding="utf-8"), "{not json")
+        self.assertEqual(self.registry.problems, [])
+
+    def test_broken_file_at_startup_knows_nobody(self) -> None:
+        self.path.write_text("[1, 2]", encoding="utf-8")        # JSON 이지만 명부가 아니다
+        fresh = office_callers.CallerRegistry(self.path)
+        self.assertEqual(fresh.entries(), [])                    # 정상 기억이 없으면 닫아 둔다
+        self.assertTrue(fresh.problems)
+        self.assertEqual(len(list(self.tmp.glob(".office_callers.json.corrupt-*"))), 1)
+
+    def test_unpreserved_corrupt_file_is_not_overwritten(self) -> None:
+        self.registry.add("keyring")
+        self.path.write_text("{not json", encoding="utf-8")
+        with mock.patch.object(office_callers, "preserve_corrupt", side_effect=OSError("disk full")):
+            self.registry.entries()                              # 보존 실패
+            with self.assertRaises(OSError):
+                self.registry.add("muse")                        # 그래서 저장도 거부
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "{not json")
+
+    def test_save_fsyncs_before_replace(self) -> None:
+        with mock.patch.object(office_permissions.os, "fsync",
+                               wraps=office_permissions.os.fsync) as synced, \
+             mock.patch.object(office_permissions.os, "replace",
+                               wraps=office_permissions.os.replace) as replaced:
+            calls = mock.Mock()
+            calls.attach_mock(synced, "fsync")
+            calls.attach_mock(replaced, "replace")
+            self.registry.add("keyring")
+        names = [call[0] for call in calls.mock_calls]
+        self.assertIn("fsync", names)
+        self.assertLess(names.index("fsync"), names.index("replace"))
 
     def test_role_table(self) -> None:
         need = office_callers.required_role
@@ -167,6 +208,76 @@ class BoardStoreTests(unittest.TestCase):
         self.assertEqual(len(self.board.list_topics("all")), 1)
         self.board.set_status(topic["id"], "open", self.KEYRING)
         self.board.add_message(topic["id"], "다시", self.KEYRING)
+
+    def test_corrupt_file_is_preserved_before_next_save(self) -> None:
+        self.board.create_topic("안건", None, self.KEYRING)
+        broken = self.path.read_text(encoding="utf-8")[:40]      # 쓰다 만 파일
+        self.path.write_text(broken, encoding="utf-8")
+        again = office_board.BoardStore(self.path)
+        self.assertEqual(again.list_topics("all"), [])           # 빈 보드로 시작
+        self.assertTrue(again.problems)
+        copies = list(self.tmp.glob(".office_board.json.corrupt-*"))
+        self.assertEqual(len(copies), 1)
+        self.assertRegex(copies[0].name, r"\.corrupt-\d{14}$")
+        office_board.BoardStore(self.path)                       # 다시 켜도 같은 사본을 또 만들지 않는다
+        self.assertEqual(len(list(self.tmp.glob(".office_board.json.corrupt-*"))), 1)
+        again.create_topic("새 안건", None, self.KEYRING)
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual([t["title"] for t in saved["topics"]], ["새 안건"])
+        self.assertEqual(copies[0].read_text(encoding="utf-8"), broken)   # 원본은 사본으로 남아 있다
+
+    def test_unpreserved_corrupt_file_is_not_overwritten(self) -> None:
+        self.path.write_text("{broken", encoding="utf-8")
+        with mock.patch.object(office_board, "preserve_corrupt", side_effect=OSError("disk full")):
+            again = office_board.BoardStore(self.path)
+            with self.assertRaises(OSError):
+                again.create_topic("안건", None, self.KEYRING)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "{broken")
+        again.create_topic("안건", None, self.KEYRING)           # 보존이 되면 그때 저장된다
+        self.assertEqual(len(list(self.tmp.glob(".office_board.json.corrupt-*"))), 1)
+        self.assertEqual(len(json.loads(self.path.read_text(encoding="utf-8"))["topics"]), 1)
+
+    def test_commit_fsyncs_before_replace(self) -> None:
+        with mock.patch.object(office_permissions.os, "fsync",
+                               wraps=office_permissions.os.fsync) as synced, \
+             mock.patch.object(office_permissions.os, "replace",
+                               wraps=office_permissions.os.replace) as replaced:
+            calls = mock.Mock()
+            calls.attach_mock(synced, "fsync")
+            calls.attach_mock(replaced, "replace")
+            self.board.create_topic("안건", None, self.KEYRING)
+        names = [call[0] for call in calls.mock_calls]
+        self.assertIn("fsync", names)
+        self.assertLess(names.index("fsync"), names.index("replace"))
+
+    def test_invited_topic_stays_in_inbox_until_answered(self) -> None:
+        muse, pc = {"id": "muse", "name": "뮤즈"}, {"id": "pc", "name": "PC"}
+        topic_id = self.board.create_topic("표지 색", None, pc)["id"]
+        self.board.invite(topic_id, ["muse", "pc"], pc)
+        self.board.mark_read(topic_id, muse)                     # 열어 보기만 함
+        row = self.board.inbox(muse)[0]
+        self.assertEqual((row["id"], row["invited_me"], row["unread_count"]), (topic_id, True, 0))
+        self.assertEqual(self.board.inbox(pc), [])               # 초대자·안건 주인은 자기 답을 기다리지 않는다
+        self.board.set_status(topic_id, "closed", muse)          # 시스템 알림 글은 답이 아니다
+        self.board.set_status(topic_id, "open", muse)
+        self.board.mark_read(topic_id, muse)
+        self.assertEqual(len(self.board.inbox(muse)), 1)
+        self.board.add_message(topic_id, "1안이 좋아요", muse)
+        self.assertEqual(self.board.inbox(muse), [])             # 답했으니 일반 읽음 규칙
+        self.board.add_message(topic_id, "추가 질문", pc)
+        self.assertEqual(self.board.inbox(muse)[0]["unread_count"], 1)
+        self.board.mark_read(topic_id, muse)
+        self.assertEqual(self.board.inbox(muse), [])
+
+    def test_uninvited_reader_follows_plain_read_rule_and_invited_sort_first(self) -> None:
+        muse, pc = {"id": "muse", "name": "뮤즈"}, {"id": "pc", "name": "PC"}
+        plain = self.board.create_topic("그냥 안건", None, pc)["id"]
+        invited = self.board.create_topic("초대 안건", None, pc)["id"]
+        self.board.invite(invited, ["muse"], pc)
+        self.assertEqual([r["id"] for r in self.board.inbox(muse)], [invited, plain])   # 초대 먼저
+        self.board.mark_read(plain, muse)
+        self.board.mark_read(invited, muse)
+        self.assertEqual([r["id"] for r in self.board.inbox(muse)], [invited])          # 초대 없는 건 읽으면 사라짐
 
     def test_failed_save_changes_nothing(self) -> None:
         topic = self.board.create_topic("안건", None, self.KEYRING)
@@ -446,7 +557,8 @@ class InviteAndInboxTests(HttpTests):
         self.call("GET", f"/api/board/{topic_id}", self.tokens["council"])   # 읽음 → 확인함
         topic = self.call("GET", "/api/board", LEGACY)[1]["topics"][0]
         self.assertEqual(topic["reads"]["keyring"]["seq"], topic["seq"])
-        self.assertEqual(self.call("GET", "/api/board/inbox", self.tokens["council"])[1]["count"], 0)
+        inbox = self.call("GET", "/api/board/inbox", self.tokens["council"])[1]   # 읽기만 해서는 안 사라진다
+        self.assertEqual((inbox["count"], inbox["topics"][0]["unread_count"]), (1, 0))
 
         self.call("POST", f"/api/board/{topic_id}/messages", "", {"text": "PC 추가 의견"}, remote=False)
         inbox = self.call("GET", "/api/board/inbox", self.tokens["council"])[1]
@@ -457,6 +569,21 @@ class InviteAndInboxTests(HttpTests):
         self.assertIn("keyring", topic["participants"])              # 답변함
         self.assertEqual(topic["reads"]["keyring"]["seq"], topic["seq"])
         self.assertEqual(self.call("GET", "/api/board/inbox", self.tokens["council"])[1]["count"], 0)
+
+    def test_muse_invited_only_topic_survives_reading_until_reply(self) -> None:
+        self.registry.update("muse", role="council")             # 답글을 쓸 수 있게
+        muse = self.tokens["read"]
+        topic_id = self.call("POST", "/api/board", LEGACY, {"title": "표지 색"})[1]["topic"]["id"]
+        self.assertEqual(self.call("POST", f"/api/board/{topic_id}/invite", LEGACY,
+                                   {"callers": ["muse"]})[0], 200)
+        self.assertEqual(self.call("GET", f"/api/board/{topic_id}", muse)[0], 200)   # GET = 읽음 처리
+        inbox = self.call("GET", "/api/board/inbox", muse)[1]
+        self.assertEqual((inbox["count"], inbox["topics"][0]["id"], inbox["topics"][0]["invited_me"]),
+                         (1, topic_id, True))
+        self.assertEqual(self.call("GET", "/api/board/inbox", LEGACY)[1]["count"], 0)   # 초대자 쪽은 그대로
+        self.assertEqual(self.call("POST", f"/api/board/{topic_id}/messages", muse,
+                                   {"text": "2안으로 가요"})[0], 201)
+        self.assertEqual(self.call("GET", "/api/board/inbox", muse)[1]["count"], 0)
 
     def test_pc_looking_is_not_counted_as_read(self) -> None:
         topic_id = self.call("POST", "/api/board", self.tokens["council"], {"title": "안건"})[1]["topic"]["id"]

@@ -132,9 +132,15 @@
     const list = Array.isArray(callers) ? callers : [];
     const byId = new Map(list.map((c) => [c.id, c]));
     const known = new Set(GUEST_ORDER);
+    const existing = new Map();
+    const existingNodes = strip.querySelectorAll ? strip.querySelectorAll('.guest-chip') : [];
+    for (let i = 0; i < existingNodes.length; i += 1) {
+      const gid = existingNodes[i].getAttribute && existingNodes[i].getAttribute('data-guest');
+      if (gid && !existing.has(gid)) existing.set(gid, existingNodes[i]);
+    }
 
     for (const id of GUEST_ORDER) {
-      const chip = strip.querySelector(`.guest-chip[data-guest="${id}"]`);
+      const chip = existing.get(id) || (strip.querySelector ? strip.querySelector(`.guest-chip[data-guest="${id}"]`) : null);
       if (!chip) continue;
       const caller = byId.get(id);
       const state = guestState(caller, nowMs);
@@ -148,22 +154,43 @@
       chip.setAttribute('title', caller ? `${caller.name || id} · ${caller.role_label || caller.role || ''}` : '명부에 없음');
     }
 
-    // 명부에 새로 온 게스트도 같은 마크업으로 붙인다(있으면 중복 생성하지 않는다).
+    // 명부에 새로 온 게스트도 같은 마크업으로 붙인다(같은 data-guest 칩은 재사용 — 멱등).
     for (const caller of list) {
-      if (!caller || known.has(caller.id)) continue;
+      if (!caller || !caller.id || known.has(caller.id)) continue;
       if (caller.role === 'exec' && caller.id === 'mungchi') continue;
       known.add(caller.id);
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'guest-chip';
-      chip.setAttribute('data-guest', caller.id);
-      chip.setAttribute('data-slotted', '0');
-      chip.innerHTML = '<span class="guest-ramp"></span><span class="guest-name"></span><span class="guest-ago"></span>';
-      chip.querySelector('.guest-name').textContent = caller.name || caller.id;
-      chip.querySelector('.guest-ago').textContent = agoLabel(caller);
+      let chip = existing.get(caller.id);
+      if (!chip) {
+        chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'guest-chip';
+        chip.setAttribute('data-guest', caller.id);
+        chip.setAttribute('data-slotted', '0');
+        chip.innerHTML = '<span class="guest-ramp"></span><span class="guest-name"></span><span class="guest-ago"></span>';
+        strip.appendChild(chip);
+        existing.set(caller.id, chip);
+      }
+      const nameEl = chip.querySelector('.guest-name');
+      if (nameEl) nameEl.textContent = caller.name || caller.id;
+      const agoEl = chip.querySelector('.guest-ago');
+      if (agoEl) agoEl.textContent = agoLabel(caller);
       chip.setAttribute('data-state', guestState(caller, nowMs));
-      strip.appendChild(chip);
+      chip.setAttribute('title', `${caller.name || caller.id} · ${caller.role_label || caller.role || ''}`);
     }
+  }
+
+  function findGuestChip(target, boundary) {
+    if (!target) return null;
+    if (typeof target.closest === 'function') {
+      const found = target.closest('.guest-chip');
+      if (found) return found;
+    }
+    let cur = target;
+    while (cur && cur !== boundary) {
+      if (cur.getAttribute && cur.getAttribute('data-guest')) return cur;
+      cur = cur.parentNode || cur.parentElement || null;
+    }
+    return null;
   }
 
   function bindSeats(handler, doc) {
@@ -180,14 +207,21 @@
         }
       });
     }
-    const guests = document.querySelectorAll('#guest-strip .guest-chip');
-    for (let i = 0; i < guests.length; i += 1) {
-      guests[i].addEventListener('click', () => handler(`guest:${guests[i].getAttribute('data-guest')}`));
-      guests[i].addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          handler(`guest:${guests[i].getAttribute('data-guest')}`);
-        }
+    const strip = document.getElementById('guest-strip');
+    if (strip) {
+      strip.addEventListener('click', (event) => {
+        const chip = findGuestChip(event && event.target, strip);
+        if (!chip) return;
+        const gid = chip.getAttribute('data-guest');
+        if (gid) handler(`guest:${gid}`);
+      });
+      strip.addEventListener('keydown', (event) => {
+        if (!event || (event.key !== 'Enter' && event.key !== ' ')) return;
+        const chip = findGuestChip(event.target, strip);
+        if (!chip) return;
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        const gid = chip.getAttribute('data-guest');
+        if (gid) handler(`guest:${gid}`);
       });
     }
   }

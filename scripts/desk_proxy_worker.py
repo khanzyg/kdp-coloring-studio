@@ -16,6 +16,8 @@
     3) 저장소 루트 `.office_desk_relay.json`  {"relay_url": ".../exec", "relay_key": "..."}
        (PC 오피스 대시보드 ⚙ 연결 정보 → 저장, 또는 POST /api/desk-relay-config)
 
+키는 기본값이 없다(공개 저장소라 소스에 두지 않는다). 키가 없으면 릴레이에 아무것도 보내지 않는다.
+
 안전 경계
   · 결제·예약·전송·삭제·로그인 같은 **외부 실행/금전** 문장은 정규식 하드 가드로 막고
     초안을 쓰지 않는다(status=pending 그대로 → 본체가 확인).
@@ -43,7 +45,6 @@ KST = timezone(timedelta(hours=9))
 DESK_RELAY_FILE_NAME = ".office_desk_relay.json"
 PROXY_LOG_FILE_NAME = ".office_desk_proxy_worker.log"
 PROMPT_FILE = REPO_ROOT / "_work" / "mungchi_proxy_prompt.md"
-DEFAULT_RELAY_KEY = "pickle-desk-0903"
 DEFAULT_INTERVAL = 10
 DEFAULT_TIMEOUT = 40
 MAX_DRAFT_CHARS = 2000
@@ -116,8 +117,6 @@ def load_config(root: Optional[Path] = None,
     environ = env if env is not None else os.environ
     url = normalize_relay_url(environ.get("DESK_RELAY_URL") or data.get("relay_url") or data.get("url") or "")
     key = normalize_relay_key(environ.get("DESK_RELAY_KEY") or data.get("relay_key") or data.get("key") or "")
-    if not key:
-        key = DEFAULT_RELAY_KEY
     enabled = data.get("enabled", True) is not False
     saved_key = normalize_relay_key(data.get("relay_key") or data.get("key") or "")
     return {"relay_url": url, "relay_key": key, "enabled": enabled, "path": str(path),
@@ -132,7 +131,7 @@ def save_config(root: Optional[Path], relay_url: Any, relay_key: Any = "",
         return {"ok": False, "error": "relay_url_required",
                 "detail": "Apps Script 웹앱 주소(https://script.google.com/macros/s/…/exec)를 넣어 주세요."}
     path = relay_config_path(root)
-    # 키를비워 두면 저장된 키를 유지한다 — URL 만 고치려다 키를 기본값으로 되돌리지 않게.
+    # 키를 비워 두면 저장된 키를 유지한다 — URL 만 고치려다 키를 지우지 않게.
     kept_existing_key = False
     key = normalize_relay_key(relay_key)
     if not key:
@@ -144,7 +143,8 @@ def save_config(root: Optional[Path], relay_url: Any, relay_key: Any = "",
             key = ""
         kept_existing_key = bool(key)
     if not key:
-        key = DEFAULT_RELAY_KEY
+        return {"ok": False, "error": "relay_key_required",
+                "detail": "릴레이 키를 넣어 주세요(Apps Script 에 설정한 값). 기본 키는 없습니다."}
     payload = {"relay_url": url, "relay_key": key, "enabled": bool(enabled)}
     tmp = None
     try:
@@ -178,8 +178,10 @@ def relay_call(cfg: Dict[str, Any], payload: Dict[str, Any], timeout: float = 25
     url = str(cfg.get("relay_url") or "")
     if not url:
         raise RelayError("relay_url_missing")
-    body = json.dumps(dict(payload, key=cfg.get("relay_key") or DEFAULT_RELAY_KEY),
-                      ensure_ascii=False).encode("utf-8")
+    key = str(cfg.get("relay_key") or "")
+    if not key:
+        raise RelayError("relay_key_missing")   # 키 없이는 아무것도 보내지 않는다
+    body = json.dumps(dict(payload, key=key), ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=body, method="POST", headers={
         "Content-Type": "text/plain;charset=utf-8",
         "User-Agent": "PickleDeskProxyWorker/1.0",
@@ -411,7 +413,7 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
         description="피클 데스크 — PC 대리 초안 워커(코덱스 read-only, 0원)",
     )
     parser.add_argument("--relay-url", default="", help="Apps Script 웹앱 주소(…/exec)")
-    parser.add_argument("--relay-key", default="", help=f"릴레이 키(기본 {DEFAULT_RELAY_KEY})")
+    parser.add_argument("--relay-key", default="", help="릴레이 키(필수 — 기본값 없음. DESK_RELAY_KEY 나 설정 파일로도 줄 수 있다)")
     parser.add_argument("--interval", type=int, default=DEFAULT_INTERVAL, help="확인 주기(초, 기본 10)")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="초안 생성 제한(초, 기본 40)")
     parser.add_argument("--max-tasks", type=int, default=3, help="한 번에 처리할 최대 건수(기본 3)")
@@ -431,11 +433,15 @@ def main(argv: Optional[list] = None) -> int:
     # --log-file "" 이면 파일에 쓰지 않는다 — 런처가 stdout 을 같은 로그로 돌릴 때 중복 기록 방지
     log = make_logger(Path(opts.log_file) if opts.log_file else None, to_file=bool(opts.log_file))
 
-    cfg = load_config(REPO_ROOT)
-    if opts.relay_url:
-        cfg["relay_url"] = normalize_relay_url(opts.relay_url)
-    if opts.relay_key:
-        cfg["relay_key"] = normalize_relay_key(opts.relay_key)
+    def read_config() -> Dict[str, Any]:
+        loaded = load_config(REPO_ROOT)
+        if opts.relay_url:
+            loaded["relay_url"] = normalize_relay_url(opts.relay_url)
+        if opts.relay_key:
+            loaded["relay_key"] = normalize_relay_key(opts.relay_key)
+        return loaded
+
+    cfg = read_config()
     if not cfg.get("relay_url"):
         log("릴레이 설정이 없습니다 — 대리 초안 꺼 둠. "
             f"(`{DESK_RELAY_FILE_NAME}` 에 relay_url·relay_key 를 저장하면 켜집니다)")
@@ -443,6 +449,20 @@ def main(argv: Optional[list] = None) -> int:
     if not cfg.get("enabled", True):
         log("대리 초안이 설정에서 꺼져 있습니다(.office_desk_relay.json enabled=false).")
         return 0
+    if not cfg.get("relay_key"):
+        log("[오류] 릴레이 키가 없습니다 — 릴레이에 아무것도 보내지 않습니다. "
+            f"`{DESK_RELAY_FILE_NAME}` 의 relay_key, 환경변수 DESK_RELAY_KEY, --relay-key 중 하나로 넣어 주세요.")
+        if opts.once:
+            return 1
+        # 런처가 죽은 워커를 다시 띄우므로 끝내지 않는다. 로그는 위 한 줄뿐, 조용히 기다리며 설정을 다시 본다.
+        while not cfg.get("relay_key"):
+            try:
+                time.sleep(MAX_BACKOFF_SEC)
+            except KeyboardInterrupt:
+                log("종료합니다.")
+                return 0
+            cfg = read_config()
+        log("릴레이 키를 확인했습니다.")
 
     log(f"대리 초안 워커 시작 · {cfg['relay_url']} · {opts.interval}초마다 · "
         f"코덱스 read-only {opts.timeout}초 제한")

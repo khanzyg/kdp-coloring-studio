@@ -133,7 +133,33 @@ class ConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = w.load_config(Path(tmp), env={})
             self.assertEqual(cfg["relay_url"], "")
-            self.assertEqual(cfg["relay_key"], w.DEFAULT_RELAY_KEY)
+            self.assertEqual(cfg["relay_key"], "")               # 기본 키는 없다
+
+    def test_no_default_key_anywhere_in_source(self):
+        self.assertFalse(hasattr(w, "DEFAULT_RELAY_KEY"))
+        self.assertNotIn("pickle-" + "desk", Path(w.__file__).read_text(encoding="utf-8"))
+
+    def test_save_without_any_key_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = w.save_config(Path(tmp), "https://script.google.com/macros/s/a/exec", "")
+            self.assertEqual((out["ok"], out["error"]), (False, "relay_key_required"))
+            self.assertFalse(w.relay_config_path(Path(tmp)).exists())
+
+    def test_legacy_saved_key_field_still_loads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            w.relay_config_path(Path(tmp)).write_text(
+                json.dumps({"url": "https://script.google.com/macros/s/a/exec", "key": "old-saved-key"}),
+                encoding="utf-8")
+            cfg = w.load_config(Path(tmp), env={})
+            self.assertEqual((cfg["relay_key"], cfg["has_saved_key"]), ("old-saved-key", True))
+
+    def test_relay_call_without_key_sends_nothing(self):
+        with mock.patch.object(w.urllib.request, "urlopen") as opened:
+            with self.assertRaises(w.RelayError) as ctx:
+                w.relay_call({"relay_url": "https://script.google.com/macros/s/a/exec", "relay_key": ""},
+                             {"action": "proxy_poll"})
+        self.assertIn("relay_key_missing", str(ctx.exception))
+        opened.assert_not_called()
 
     def test_blank_key_keeps_saved_key(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -293,11 +319,55 @@ class MainTests(unittest.TestCase):
                 seen.append(payload["action"])
                 return {"ok": True, "rows": [], "digest": []}
 
-            with mock.patch.object(w, "relay_call", fake_relay):
+            with mock.patch.object(w, "relay_call", fake_relay), \
+                 mock.patch.object(w, "REPO_ROOT", Path(tmp)), \
+                 mock.patch.dict(os.environ, {}, clear=True):
                 code = w.main(["--once", "--relay-url", "http://127.0.0.1:8711/relay",
-                               "--log-file", str(log_path), "--quiet"])
+                               "--relay-key", "test-key", "--log-file", str(log_path), "--quiet"])
             self.assertEqual(code, 0)
             self.assertEqual(seen, ["proxy_poll"])
+
+    def test_missing_key_logs_error_once_and_never_calls_relay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "worker.log"
+            with mock.patch.object(w, "relay_call") as relay, \
+                 mock.patch.object(w, "REPO_ROOT", Path(tmp)), \
+                 mock.patch.dict(os.environ, {}, clear=True):
+                code = w.main(["--once", "--relay-url", "http://127.0.0.1:8711/relay",
+                               "--log-file", str(log_path)])
+            self.assertEqual(code, 1)
+            relay.assert_not_called()
+            self.assertEqual(log_path.read_text(encoding="utf-8").count("릴레이 키가 없습니다"), 1)
+
+    def test_missing_key_waits_quietly_then_starts_when_key_is_saved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "worker.log"
+            url = "https://script.google.com/macros/s/a/exec"
+            w.relay_config_path(Path(tmp)).write_text(json.dumps({"relay_url": url}), encoding="utf-8")
+            sleeps = []
+
+            def fake_sleep(seconds):
+                sleeps.append(seconds)
+                if len(sleeps) == 3:                             # 세 번째 대기 중에 키가 저장됐다
+                    w.save_config(Path(tmp), url, "late-key")
+                if len(sleeps) > 3:
+                    raise KeyboardInterrupt
+
+            seen = []
+
+            def fake_relay(cfg, payload, timeout=25.0):
+                seen.append(cfg["relay_key"])
+                return {"ok": True, "rows": [], "digest": []}
+
+            with mock.patch.object(w, "relay_call", fake_relay), \
+                 mock.patch.object(w.time, "sleep", fake_sleep), \
+                 mock.patch.object(w, "REPO_ROOT", Path(tmp)), \
+                 mock.patch.dict(os.environ, {}, clear=True):
+                code = w.main(["--log-file", str(log_path), "--quiet"])
+            self.assertEqual(code, 0)
+            self.assertEqual(sleeps[:3], [w.MAX_BACKOFF_SEC] * 3)   # 백오프 간격으로만 다시 본다
+            self.assertEqual(seen, ["late-key"])
+            self.assertEqual(log_path.read_text(encoding="utf-8").count("릴레이 키가 없습니다"), 1)
 
 
 if __name__ == "__main__":

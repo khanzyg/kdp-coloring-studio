@@ -28,7 +28,14 @@
     muted: true,
     audio: null,
     lastLogKey: '',
-    busy: false
+    busy: false,
+    activeTopicId: null,
+    boardDrafts: Object.create(null),
+    boardListKey: '',
+    boardTopicSeq: 0,
+    boardLastMsgSeq: 0,
+    boardRefreshPending: false,
+    boardRefreshing: false
   };
 
   function api() {
@@ -358,14 +365,105 @@
     if (list.lastElementChild) list.scrollTop = list.scrollHeight;
   }
 
+  function formatLastMessage(last, maxLen = 80) {
+    let raw = '';
+    if (typeof last === 'string') {
+      raw = last;
+    } else if (last && typeof last === 'object') {
+      raw = last.text || (last.author && (last.author.name || last.author.id)) || '';
+    }
+    const clean = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return '—';
+    return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}…` : clean;
+  }
+
+  function isBoardComposing() {
+    if (!state.activeTopicId) return false;
+    const doc = root.document;
+    const area = el('board-reply-input');
+    const focused = Boolean(doc && area && doc.activeElement === area);
+    const hasDraft = Boolean((area && area.value.trim()) || (state.boardDrafts[state.activeTopicId] || '').trim());
+    return focused || hasDraft;
+  }
+
+  function createBoardMessageRow(message) {
+    const row = root.document.createElement('div');
+    row.className = 'board-item';
+    if (message && message.seq !== undefined) row.setAttribute('data-seq', String(message.seq));
+    row.innerHTML = '<strong></strong><span></span>';
+    row.querySelector('strong').textContent = `${(message.author && message.author.name) || '—'} · #${message.seq}`;
+    row.querySelector('span').textContent = String(message.text || '').replace(/\n/g, ' ').slice(0, 240);
+    return row;
+  }
+
+  async function syncActiveTopicMessages(topicId) {
+    const host = el('board-list');
+    if (!host || !topicId || state.activeTopicId !== topicId || state.boardRefreshing) return;
+    state.boardRefreshing = true;
+    let detail = null;
+    try {
+      if (api() && api().boardGet) detail = await api().boardGet(topicId);
+      else detail = await fetchJson(`/api/board/${encodeURIComponent(topicId)}`);
+    } catch (_) {
+      detail = null;
+    } finally {
+      state.boardRefreshing = false;
+    }
+    if (state.activeTopicId !== topicId) return;
+    const topic = detail && (detail.topic || detail);
+    if (!topic) {
+      state.boardRefreshPending = true;
+      return;
+    }
+    const messagesBox = host.querySelector('.board-messages');
+    if (!messagesBox) return;
+    const prevScroll = host.scrollTop;
+    const allMessages = Array.isArray(topic.messages) ? topic.messages : [];
+    const fresh = allMessages.filter((m) => Number(m && m.seq) > state.boardLastMsgSeq);
+    for (const message of fresh) {
+      messagesBox.appendChild(createBoardMessageRow(message));
+      const seq = Number(message.seq || 0);
+      if (seq > state.boardLastMsgSeq) state.boardLastMsgSeq = seq;
+    }
+    const topicSeq = Number(topic.seq || 0);
+    if (topicSeq > state.boardTopicSeq) state.boardTopicSeq = topicSeq;
+    if (state.boardLastMsgSeq > state.boardTopicSeq) state.boardTopicSeq = state.boardLastMsgSeq;
+    const meta = el('board-topic-meta');
+    if (meta) meta.textContent = `${topic.id} · 글 ${allMessages.length}건`;
+    state.boardRefreshPending = false;
+    host.scrollTop = prevScroll;
+  }
+
   function renderBoard() {
     const host = el('board-list');
     if (!host || !state.raw) return;
     const topics = ((state.raw.board || {}).topics || []).slice(0, 8);
-    if (!topics.length) {
-      host.innerHTML = '<p class="board-empty">열린 안건이 없습니다.</p>';
+    if (state.activeTopicId) {
+      const summary = topics.find((t) => t.id === state.activeTopicId);
+      const summarySeq = summary ? Number(summary.seq || 0) : 0;
+      if (summarySeq > state.boardTopicSeq) {
+        if (isBoardComposing()) {
+          state.boardRefreshPending = true;
+          syncActiveTopicMessages(state.activeTopicId);
+        } else {
+          syncActiveTopicMessages(state.activeTopicId);
+        }
+      }
       return;
     }
+    if (!topics.length) {
+      if (state.boardListKey !== '__empty__') {
+        state.boardListKey = '__empty__';
+        host.innerHTML = '<p class="board-empty">열린 안건이 없습니다.</p>';
+      }
+      return;
+    }
+    const listKey = topics
+      .map((t) => `${t.id}|${t.title || ''}|${t.seq || 0}|${t.message_count || 0}|${formatLastMessage(t.last_message)}|${(t.invited || []).length}`)
+      .join('~');
+    if (listKey === state.boardListKey && host.children && host.children.length > 0) return;
+    const prevScroll = host.scrollTop;
+    state.boardListKey = listKey;
     host.innerHTML = '';
     for (const topic of topics) {
       const invited = (topic.invited || []).length ? `<span class="badge">초대 ${topic.invited.length}</span>` : '';
@@ -375,53 +473,86 @@
       item.setAttribute('data-topic', topic.id);
       item.innerHTML = `<strong></strong><span></span>${invited}`;
       item.querySelector('strong').textContent = topic.title || topic.id;
-      item.querySelector('span').textContent = `${topic.last_message || ''} · 글 ${topic.message_count || 0}`;
+      item.querySelector('span').textContent = `${formatLastMessage(topic.last_message)} · 글 ${topic.message_count || 0}`;
       item.addEventListener('click', () => openTopic(topic.id));
       host.appendChild(item);
     }
+    host.scrollTop = prevScroll;
   }
 
   async function openTopic(topicId) {
     const host = el('board-list');
     if (!host || !topicId) return;
+    state.activeTopicId = topicId;
+    state.boardListKey = '';
+    state.boardRefreshPending = false;
     let detail = null;
     try {
       if (api() && api().boardGet) detail = await api().boardGet(topicId);
       else detail = await fetchJson(`/api/board/${encodeURIComponent(topicId)}`);
     } catch (_) { detail = null; }
+    if (state.activeTopicId !== topicId) return;
     const topic = detail && (detail.topic || detail);
-    if (!topic) return;
+    if (!topic) {
+      state.activeTopicId = null;
+      renderBoard();
+      return;
+    }
     host.innerHTML = '';
     const back = root.document.createElement('button');
     back.type = 'button';
     back.className = 'job-item';
     back.innerHTML = '<strong>← 목록으로</strong><span>안건 목록</span>';
-    back.addEventListener('click', renderBoard);
+    back.addEventListener('click', () => {
+      state.activeTopicId = null;
+      state.boardListKey = '';
+      state.boardTopicSeq = 0;
+      state.boardLastMsgSeq = 0;
+      state.boardRefreshPending = false;
+      renderBoard();
+    });
     host.appendChild(back);
 
     const head = root.document.createElement('div');
     head.className = 'board-item';
-    head.innerHTML = `<strong></strong><span></span>`;
+    head.innerHTML = '<strong></strong><span id="board-topic-meta"></span>';
     head.querySelector('strong').textContent = topic.title || topicId;
-    head.querySelector('span').textContent = `${topic.id} · 글 ${(topic.messages || []).length}건`;
+    const allMessages = Array.isArray(topic.messages) ? topic.messages : [];
+    head.querySelector('#board-topic-meta').textContent = `${topic.id} · 글 ${allMessages.length}건`;
     host.appendChild(head);
 
-    for (const message of (topic.messages || []).slice(-8)) {
-      const row = root.document.createElement('div');
-      row.className = 'board-item';
-      row.innerHTML = '<strong></strong><span></span>';
-      row.querySelector('strong').textContent = `${(message.author && message.author.name) || '—'} · #${message.seq}`;
-      row.querySelector('span').textContent = String(message.text || '').replace(/\n/g, ' ').slice(0, 240);
-      host.appendChild(row);
+    const messagesBox = root.document.createElement('div');
+    messagesBox.className = 'board-messages';
+    let lastMsgSeq = 0;
+    for (const message of allMessages.slice(-8)) {
+      messagesBox.appendChild(createBoardMessageRow(message));
+      const seq = Number(message && message.seq) || 0;
+      if (seq > lastMsgSeq) lastMsgSeq = seq;
     }
+    state.boardLastMsgSeq = lastMsgSeq;
+    state.boardTopicSeq = Math.max(Number(topic.seq || 0), lastMsgSeq);
+    host.appendChild(messagesBox);
 
     const form = root.document.createElement('div');
-    form.className = 'job-item';
+    form.className = 'job-item board-reply-form';
     form.innerHTML = '<strong>답글</strong>';
     const area = root.document.createElement('textarea');
+    area.id = 'board-reply-input';
     area.rows = 2;
     area.placeholder = 'PC 명의로 답글…';
+    area.value = state.boardDrafts[topicId] || '';
     area.style.cssText = 'width:100%;margin-top:4px;background:rgba(4,14,20,.9);color:#e6f2f4;border:1px solid rgba(79,243,224,.3);border-radius:6px;padding:6px;font:inherit;';
+    area.addEventListener('input', () => {
+      state.boardDrafts[topicId] = area.value;
+    });
+    area.addEventListener('blur', () => {
+      if (!isBoardComposing() && state.boardRefreshPending) {
+        syncActiveTopicMessages(topicId);
+      }
+    });
+    const statusEl = root.document.createElement('span');
+    statusEl.id = 'board-reply-status';
+    statusEl.className = 'board-reply-status';
     const send = root.document.createElement('button');
     send.type = 'button';
     send.className = 'insp-btn';
@@ -431,21 +562,27 @@
       const body = area.value.trim();
       if (!body) return;
       send.disabled = true;
+      statusEl.textContent = '';
       let result = null;
       try {
         if (api() && api().boardReply) result = await api().boardReply({ topicId, text: body });
         else result = { ok: false, code: 'no_bridge', detail: 'PC 앱에서만 답글을 달 수 있습니다.' };
+      } catch (err) {
+        result = { ok: false, code: 'error', detail: (err && err.message) || '전송 실패' };
       } finally {
         send.disabled = false;
       }
-      if (result && result.ok === false) {
-        area.value = `실패: ${result.detail || result.code}`;
+      if (!result || result.ok === false) {
+        statusEl.textContent = `실패: ${(result && (result.detail || result.code)) || '알 수 없는 오류'}`;
         return;
       }
+      delete state.boardDrafts[topicId];
       area.value = '';
-      openTopic(topicId);
+      statusEl.textContent = '';
+      await syncActiveTopicMessages(topicId);
     });
     form.appendChild(area);
+    form.appendChild(statusEl);
     form.appendChild(send);
     host.appendChild(form);
   }
@@ -561,7 +698,7 @@
 
   root.StageConsole = {
     init: bind, render, openSeat, close, setDock, cue, toggleSound,
-    openTopic, openArchive, renderInspector,
+    openTopic, openArchive, renderInspector, renderBoard, formatLastMessage,
     get selected() { return state.selected; },
     get dockTab() { return state.dockTab; },
     _state: state

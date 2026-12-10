@@ -1110,7 +1110,10 @@ def _run_office(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool
                 relay = desk_proxy_worker.load_config(REPO_ROOT)
             except Exception:  # noqa: BLE001  (설정을 못 읽어도 서버는 뜬다)
                 relay = {}
-            if relay.get("relay_url") and relay.get("enabled", True):
+            if relay.get("relay_url") and relay.get("enabled", True) and not relay.get("relay_key"):
+                proxy_state = "unset"
+                emit("      대리 초안 워커: 릴레이 키 없음 — PC 오피스 ⚙ 연결 정보에서 키 저장")
+            elif relay.get("relay_url") and relay.get("enabled", True):
                 proxy_proc = start_proxy_worker()
                 proxy_started_at = time.time()
                 proxy_state = "on" if proxy_proc else "unset"

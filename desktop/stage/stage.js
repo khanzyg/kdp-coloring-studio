@@ -43,14 +43,41 @@
     return Number.isFinite(ms) ? ms : (fallback || 0);
   }
 
+  function hasRev(rev) {
+    if (typeof rev === 'string') return rev.length > 0;
+    return Number.isFinite(rev);
+  }
+
+  function computeLiveRev(raw) {
+    if (!raw || typeof raw !== 'object') return '0';
+    const job = raw.job && typeof raw.job === 'object' ? raw.job
+      : (raw.job_id ? raw : null);
+    const jobId = job ? String(job.job_id || '') : '';
+    const jobRev = job ? (Number(job.rev) || 0) : 0;
+    const board = raw.board && typeof raw.board === 'object' ? raw.board : {};
+    const boardSeq = Number(board.seq) || 0;
+    const boardOpen = Number(board.open) || 0;
+    const boardTotal = Number(board.total) || (Array.isArray(board.topics) ? board.topics.length : 0);
+    const callers = Array.isArray(raw.callers) ? raw.callers : [];
+    const callersSig = callers
+      .map((c) => `${(c && c.id) || ''}:${(c && c.name) || ''}:${(c && c.role) || ''}:${c && c.enabled === false ? 0 : 1}:${(c && c.state) || ''}:${Number(c && c.calls) || 0}:${(c && c.last_action) || ''}`)
+      .join(',');
+    const jobs = Array.isArray(raw.jobs) ? raw.jobs : [];
+    const latest = jobs[0] || {};
+    const jobsSig = `${jobs.length}:${latest.job_id || ''}:${latest.status || ''}`;
+    return `${jobRev}|${jobId}|b:${boardSeq}:${boardOpen}:${boardTotal}|c:${callersSig}|j:${jobsSig}`;
+  }
+
   function normalizeSnapshot(raw) {
     if (!raw || typeof raw !== 'object') return null;
     // /api/live 는 {job, agents, studio…} 봉투지만, 과거 호출부는 작업 스냅숏을 그대로 넘겼다.
     const job = raw.job && typeof raw.job === 'object' ? raw.job
       : (raw.job_id ? raw : null);
+    const topRev = hasRev(raw.rev) ? raw.rev : null;
+    const liveRev = computeLiveRev(raw);
     if (!job) {
       return {
-        jobId: null, rev: 0, phase: 'idle', kind: null, kindLabel: '', outcome: null,
+        jobId: null, rev: topRev !== null ? topRev : 0, liveRev, phase: 'idle', kind: null, kindLabel: '', outcome: null,
         topic: '', project: (raw.project && raw.project.label) || '', elapsed: 0, timeout: 0,
         finishedAt: 0, startedAt: 0, doneHold: Number(raw.done_hold_seconds) || 120,
         agents: CAST.map(c => ({ id: c.id, label: c.label, status: 'idle', chars: 0, seconds: null,
@@ -112,7 +139,8 @@
 
     return {
       jobId: job.job_id || null,
-      rev: Number(job.rev) || 0,
+      rev: topRev !== null ? topRev : (Number(job.rev) || 0),
+      liveRev,
       phase,
       kind: job.kind || null,
       kindLabel: job.kind_label || '',
@@ -135,24 +163,32 @@
   function actFromSnapshot(snapshot, nowMs) {
     if (!snapshot) return 'idle';
     const now = Number(nowMs) || Date.now();
-    // 사용자가 멈춘 작업은 '막힘'이 아니다 — 지시를 내리지 않은 것과 같다.
-    if (snapshot.phase === 'finished' && snapshot.outcome === 'canceled') return 'idle';
-    const errCount = Object.keys(snapshot.errors || {}).length
-      + snapshot.agents.filter(a => a.status === 'error' && !(a.status === 'canceled')).length;
-    if (errCount > 0 || (snapshot.studio && snapshot.studio.mc_state === 'blocked')) return 'blocked';
+    const holdMs = (Number(snapshot.doneHold) || 120) * 1000;
+    const withinHold = !snapshot.finishedAt || (now - snapshot.finishedAt) < holdMs;
+
+    if (snapshot.phase === 'finished') {
+      // 사용자가 멈춘 작업은 '막힘'이 아니다 — 지시를 내리지 않은 것과 같다.
+      if (snapshot.outcome === 'canceled') return 'idle';
+      // hold 가 지난 과거 작업(실패 포함)은 대기로 복귀 — 적색 글리치에 영구 고정되지 않는다.
+      if (!withinHold) return 'idle';
+      // 성공·부분성공 마감은 오류 흔적이 있어도 hold 안에서 finale.
+      if (snapshot.outcome === 'success' || snapshot.outcome === 'partial') return 'finale';
+      if (snapshot.outcome === 'failed') return 'blocked';
+      const finErr = Object.keys(snapshot.errors || {}).length
+        + snapshot.agents.filter(a => a.status === 'error').length;
+      if (finErr > 0 || (snapshot.studio && snapshot.studio.mc_state === 'blocked')) return 'blocked';
+      return 'idle';
+    }
 
     if (snapshot.phase === 'running') {
+      const errCount = Object.keys(snapshot.errors || {}).length
+        + snapshot.agents.filter(a => a.status === 'error').length;
+      if (errCount > 0 || (snapshot.studio && snapshot.studio.mc_state === 'blocked')) return 'blocked';
       const participants = snapshot.agents.filter(a => a.status !== 'idle').length || 1;
       if (snapshot.kind === 'run' && participants >= 2) return 'council';
       return 'exec';
     }
-    if (snapshot.phase === 'finished') {
-      if (snapshot.outcome === 'failed') return 'blocked';
-      if (snapshot.outcome === 'success' || snapshot.outcome === 'partial') {
-        const holdMs = (Number(snapshot.doneHold) || 120) * 1000;
-        if (!snapshot.finishedAt || (now - snapshot.finishedAt) < holdMs) return 'finale';
-      }
-    }
+
     return 'idle';
   }
 
@@ -335,7 +371,7 @@
     function liveUrl(rev) {
       const params = [];
       if (state.pinned) params.push(`job_id=${encodeURIComponent(state.pinned)}`);
-      if (Number.isFinite(rev)) params.push(`rev=${rev}`);
+      if (hasRev(rev)) params.push(`rev=${encodeURIComponent(String(rev))}`);
       return `${CFG.apiBase}${CFG.endpoint}${params.length ? `?${params.join('&')}` : ''}`;
     }
 
@@ -358,7 +394,7 @@
       try {
         const data = await fetchSnapshot(state.rev === null ? undefined : state.rev);
         if (data && data.unchanged) {
-          state.rev = Number.isFinite(data.rev) ? data.rev : state.rev;
+          state.rev = hasRev(data.rev) ? data.rev : state.rev;
           state.snapshotAt = state.snapshotAt || Date.now();
           if (data.phase && state.snapshot && data.phase !== state.snapshot.phase) {
             const full = await fetchSnapshot(undefined);
@@ -431,7 +467,7 @@
 
   root.MungchiStageDebug = {
     normalizeSnapshot, mapAgentStatus, CueLedger, CAST, deriveAct, actFromSnapshot,
-    MAX_PARTICLES, POLL_ACTIVE_MS, POLL_IDLE_MS
+    computeLiveRev, MAX_PARTICLES, POLL_ACTIVE_MS, POLL_IDLE_MS
   };
 
   if (root.document) {

@@ -34,7 +34,7 @@
     $('#mute').addEventListener('click',()=>{
       state.sound=!state.sound;
       $('#mute').textContent = state.sound?'🔊':'🔇';
-      syncTicking();
+      if(state.sound) unlockAudio();
       toast(state.sound?'소리 켜짐':'소리 꺼짐');
     });
     $$('[data-copy]').forEach(b=>b.addEventListener('click',()=>{
