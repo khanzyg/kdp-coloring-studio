@@ -538,7 +538,7 @@ class OfficeUiContractTests(unittest.TestCase):
             with self.subTest(target=target):
                 self.assertIn(f'data-theme-target="{target}"', self.html)
         # 테마마다 자기 스코프(data-office-theme)와 무대를 갖는다.
-        self.assertIn("const THEME_IDS = ['codex','claude','gemini','grok','nano-studio']", self.html)
+        self.assertIn("const THEME_IDS = ['codex','claude','gemini','grok','nano-studio','abyss-lumen']", self.html)
         for key in ('codex', 'claude', 'gemini', 'grok'):
             with self.subTest(key=key):
                 self.assertIn(f'data-theme-stage="{key}"', self.html)
@@ -578,7 +578,37 @@ class OfficeUiContractTests(unittest.TestCase):
         ):
             with self.subTest(token=token):
                 self.assertIn(token, self.html)
-        self.assertIn('THEME <i>7</i>', self.html)
+        self.assertIn('THEME <i>8</i>', self.html)
+        self.assertNotIn('url(http', self.html)
+        self.assertNotIn('@import', self.html)
+
+
+    def test_abyss_lumen_theme(self) -> None:
+        """2026-12-10 — 8번째 테마 'abyss-lumen'(Stitch 시안 · 심해 발광 관제소) 등록·슬롯·모션 계약."""
+        for token in (
+            'data-theme-target="abyss-lumen"',
+            'data-theme-stage="abyss-lumen"',
+            "'abyss-lumen': {brand:",
+            '#app[data-office-theme="abyss-lumen"]',
+            "window['initTheme_' + NS]",
+            "window['renderTheme_' + NS]",
+            'ab-abyss', 'ab-water', 'ab-pod', 'ab-card', 'ab-mc', 'ab-log',
+            'ab-sonar', 'ab-surface', 'ab-reef', 'ab-gauge', 'ab-mote', 'ab-bub',
+            'data-slot="topic"', 'data-count="running"', 'data-meter', 'data-feed',
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, self.html)
+        # 5인 전원이 무대에 등장한다(포드 4 + 뭉치 MC 콘솔).
+        for agent in ('codex', 'claude', 'gemini', 'grok', 'mungchi'):
+            with self.subTest(agent=agent):
+                self.assertIn(f'data-agent="{agent}"', self.html)
+        # 살아 숨 쉬는 모션 — 상태별(작동/완료/막힘) 연출과 저감 모션 대응이 있어야 한다.
+        for anim in ('ab-sonar', 'ab-jelly', 'ab-kelp', 'ab-whale', 'ab-scanline', 'ab-burst'):
+            with self.subTest(anim=anim):
+                self.assertIn('@keyframes ' + anim, self.html)
+        self.assertIn('#app[data-office-theme="abyss-lumen"] .ab-root.ab-busy', self.html)
+        self.assertIn('#app[data-office-theme="abyss-lumen"] .ab-root.ab-alert', self.html)
+        self.assertIn("#app[data-office-theme=\"abyss-lumen\"] .ab-needle,\n    #app[data-office-theme=\"abyss-lumen\"] .ab-g-bars i::after,", self.html)
         self.assertNotIn('url(http', self.html)
         self.assertNotIn('@import', self.html)
 

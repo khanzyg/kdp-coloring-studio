@@ -1796,7 +1796,8 @@
   #app[data-office-theme="claude"] .theme-stage[data-theme-stage="claude"],
   #app[data-office-theme="gemini"] .theme-stage[data-theme-stage="gemini"],
   #app[data-office-theme="grok"] .theme-stage[data-theme-stage="grok"],
-  #app[data-office-theme="nano-studio"] .theme-stage[data-theme-stage="nano-studio"]{display:block}
+  #app[data-office-theme="nano-studio"] .theme-stage[data-theme-stage="nano-studio"],
+  #app[data-office-theme="abyss-lumen"] .theme-stage[data-theme-stage="abyss-lumen"]{display:block}
   #app[data-office-theme="codex"] .wall,#app[data-office-theme="codex"] .floor,
   #app[data-office-theme="codex"] .floor-lines,#app[data-office-theme="codex"] .booths,
   #app[data-office-theme="codex"] .chars,#app[data-office-theme="codex"] .night-set,
@@ -1826,11 +1827,18 @@
   #app[data-office-theme="nano-studio"] .chars,#app[data-office-theme="nano-studio"] .night-set,
   #app[data-office-theme="nano-studio"] #studio-sign,#app[data-office-theme="nano-studio"] #onair,
   #app[data-office-theme="nano-studio"] #status-console,#app[data-office-theme="nano-studio"] #party,
-  #app[data-office-theme="nano-studio"] .lounge{display:none}
+  #app[data-office-theme="nano-studio"] .lounge,
+  #app[data-office-theme="abyss-lumen"] .wall,#app[data-office-theme="abyss-lumen"] .floor,
+  #app[data-office-theme="abyss-lumen"] .floor-lines,#app[data-office-theme="abyss-lumen"] .booths,
+  #app[data-office-theme="abyss-lumen"] .chars,#app[data-office-theme="abyss-lumen"] .night-set,
+  #app[data-office-theme="abyss-lumen"] #studio-sign,#app[data-office-theme="abyss-lumen"] #onair,
+  #app[data-office-theme="abyss-lumen"] #status-console,#app[data-office-theme="abyss-lumen"] #party,
+  #app[data-office-theme="abyss-lumen"] .lounge{display:none}
   /* 테마 배경 기본값(테마 CSS가 더 구체적으로 덮어쓴다) */
   #app[data-office-theme="codex"],#app[data-office-theme="claude"],
   #app[data-office-theme="gemini"],#app[data-office-theme="grok"],
   #app[data-office-theme="nano-studio"]{background:#080b12}
+  #app[data-office-theme="abyss-lumen"]{background:#04080f}
 
   /* ---- codex · 🧵 무늬직조소 ---- */
   #app[data-office-theme="codex"]{
@@ -4068,6 +4076,752 @@
     #app[data-office-theme="nano-studio"] .ns-card[data-state="done"] .ns-stamp{opacity:.96;transform:scale(1) rotate(0deg)}
   }
 
+  /* ===================================================================
+     abyss-lumen · 🌊 뭉치 심해 발광 관제소 (ABYSS LUMEN)
+     8번째 PC 테마 — Stitch 시안(MUNGCHI ABYSS LUMEN)의 팔레트·HUD 언어를
+     그대로 살리고, 실제 화면에서는 물·빛·생물이 계속 움직이는 무대로 만든다.
+     · 무대: .ab-root 1034×848 (우측 388px 컨트롤 패널은 건드리지 않는다)
+     · 계약: data-slot / data-agent / data-count / data-meter / data-feed 만 쓴다
+     · 외부 리소스 없음(CSS·인라인 SVG·JS 파티클만)
+     =================================================================== */
+  #app[data-office-theme="abyss-lumen"]{
+    --ab-abyss:#04080f;
+    --ab-deep:#071722;
+    --ab-teal:#0b2b35;
+    --ab-aqua:#4ff3e0;
+    --ab-cyan:#35d8ff;
+    --ab-magenta:#ff5fd2;
+    --ab-lamp:#ffb86b;
+    --ab-coral:#ff6a5e;
+    --ab-done:#3ee8b0;
+    --ab-ink:#e8fbff;
+    --ab-muted:#8fb2c4;
+    --ab-glass:rgba(4,18,26,.74);
+    --ab-glass-hi:rgba(7,28,38,.86);
+    --ab-line:rgba(79,243,224,.20);
+    background:#04080f;
+  }
+  #app[data-office-theme="abyss-lumen"] #topbar{
+    background:linear-gradient(180deg,rgba(5,20,29,.98),rgba(3,11,18,.96));
+    border-bottom-color:rgba(79,243,224,.30);
+    box-shadow:0 8px 26px rgba(0,20,30,.55),inset 0 -1px 0 rgba(79,243,224,.10);
+  }
+  #app[data-office-theme="abyss-lumen"] .brand .logo{
+    background:radial-gradient(circle at 50% 35%,rgba(79,243,224,.42),rgba(6,30,42,.9) 68%);
+    box-shadow:0 0 0 1px rgba(79,243,224,.44),0 0 22px rgba(79,243,224,.28);
+  }
+  #app[data-office-theme="abyss-lumen"] #stage{
+    background:radial-gradient(900px 460px at 50% -8%,rgba(79,243,224,.10),transparent 62%),
+               linear-gradient(180deg,#06131d 0%,#040c14 46%,#02060c 100%);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-root{
+    position:absolute;left:0;top:0;width:1034px;height:848px;overflow:hidden;isolation:isolate;
+    color:var(--ab-ink);
+    font:400 13px/1.4 Pretendard,"Apple SD Gothic Neo","Malgun Gothic",-apple-system,sans-serif;
+    font-variant-numeric:tabular-nums;text-align:left;letter-spacing:normal;
+    background:
+      radial-gradient(760px 300px at 50% 0%,rgba(120,255,244,.20),rgba(53,216,255,.07) 44%,transparent 74%),
+      radial-gradient(520px 240px at 12% 88%,rgba(255,95,210,.10),transparent 72%),
+      radial-gradient(620px 260px at 88% 90%,rgba(53,216,255,.12),transparent 74%),
+      linear-gradient(180deg,#0d2b3a 0%,#0c2a38 10%,#0a2432 32%,#081e2a 58%,#051722 80%,#030e16 100%);
+    box-shadow:inset 0 0 180px 40px rgba(2,8,14,.55);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-root *,
+  #app[data-office-theme="abyss-lumen"] .ab-root *::before,
+  #app[data-office-theme="abyss-lumen"] .ab-root *::after{box-sizing:border-box}
+
+  /* ---------- 1) 물: 광선·수면 카우스틱·심도 안개 ---------- */
+  #app[data-office-theme="abyss-lumen"] .ab-water{position:absolute;inset:0;z-index:1;pointer-events:none;overflow:hidden}
+  #app[data-office-theme="abyss-lumen"] .ab-ray{
+    position:absolute;top:-14%;width:300px;height:150%;
+    background:linear-gradient(94deg,transparent 0%,rgba(120,255,240,.08) 26%,rgba(170,255,252,.17) 48%,rgba(120,255,240,.06) 68%,transparent 100%);
+    filter:blur(9px);mix-blend-mode:screen;opacity:.75;transform-origin:50% 0;
+    animation:ab-ray 26s ease-in-out infinite;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-ray.r1{left:8%;animation-duration:24s;--tilt:-11deg}
+  #app[data-office-theme="abyss-lumen"] .ab-ray.r2{left:46%;width:360px;animation-duration:31s;animation-delay:-9s;--tilt:7deg;opacity:.55}
+  #app[data-office-theme="abyss-lumen"] .ab-ray.r3{left:74%;width:240px;animation-duration:37s;animation-delay:-19s;--tilt:15deg;opacity:.45}
+  #app[data-office-theme="abyss-lumen"] .ab-caustic{
+    position:absolute;left:-22%;top:-20%;width:150%;height:88%;
+    background:
+      radial-gradient(240px 90px at 30% 30%,rgba(126,255,246,.10),transparent 62%),
+      radial-gradient(320px 110px at 68% 22%,rgba(90,230,255,.09),transparent 64%),
+      radial-gradient(210px 80px at 48% 52%,rgba(180,255,250,.075),transparent 60%);
+    filter:blur(18px);mix-blend-mode:screen;opacity:.9;animation:ab-caustic 22s ease-in-out infinite alternate;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-veil{
+    position:absolute;inset:0;
+    background:
+      radial-gradient(120% 72% at 50% 44%,transparent 38%,rgba(2,8,14,.55) 82%,rgba(1,5,10,.86) 100%),
+      linear-gradient(180deg,rgba(3,10,16,.72) 0%,rgba(3,10,16,0) 14%,rgba(2,7,12,0) 74%,rgba(1,5,9,.72) 100%);
+  }
+  /* 수면에서 내려오는 물빛 띠 — 화면이 계속 흔들리며 살아 있게 */
+  #app[data-office-theme="abyss-lumen"] .ab-surface{
+    position:absolute;left:-4%;right:-4%;top:94px;height:86px;pointer-events:none;mix-blend-mode:screen;opacity:.85;
+    background:
+      linear-gradient(180deg,rgba(170,255,250,.42) 0%,rgba(90,230,255,.16) 32%,transparent 78%),
+      repeating-linear-gradient(102deg,rgba(190,255,250,.10) 0 2px,transparent 2px 26px);
+    mask:linear-gradient(180deg,#000,rgba(0,0,0,.4) 52%,transparent);
+    filter:blur(1px);
+    animation:ab-surface 15s ease-in-out infinite alternate;
+  }
+  /* 카드 아래 물길에 고이는 카우스틱 빛 웅덩이 */
+  #app[data-office-theme="abyss-lumen"] .ab-pool{
+    position:absolute;left:30px;top:462px;width:974px;height:96px;pointer-events:none;mix-blend-mode:screen;opacity:.9;
+    background:
+      radial-gradient(46% 42% at 26% 46%,rgba(126,255,246,.22),transparent 70%),
+      radial-gradient(38% 40% at 62% 40%,rgba(90,230,255,.16),transparent 72%),
+      radial-gradient(30% 36% at 84% 56%,rgba(255,160,230,.10),transparent 74%);
+    filter:blur(9px);animation:ab-pool 17s ease-in-out infinite alternate;
+  }
+  /* 카드 사이 물길로 솟는 버블 컬럼 */
+  #app[data-office-theme="abyss-lumen"] .ab-columns{position:absolute;inset:0;z-index:4;pointer-events:none}
+  #app[data-office-theme="abyss-lumen"] .ab-col{position:absolute;left:var(--x);top:96px;width:36px;height:590px;display:block}
+  #app[data-office-theme="abyss-lumen"] .ab-cbub{
+    position:absolute;left:var(--x);top:var(--y);width:var(--s);height:var(--s);border-radius:50%;
+    border:1px solid rgba(200,255,252,.62);
+    background:radial-gradient(circle at 34% 28%,rgba(240,255,255,.9),rgba(140,245,255,.14) 56%,transparent 72%);
+    opacity:0;animation:ab-column var(--t) linear infinite;animation-delay:var(--d);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-noise{
+    position:absolute;inset:0;opacity:.16;mix-blend-mode:overlay;
+    background:repeating-linear-gradient(0deg,rgba(150,255,250,.05) 0 1px,transparent 1px 3px);
+  }
+
+  /* ---------- 2) 원경 생물 · 해저 ---------- */
+  #app[data-office-theme="abyss-lumen"] .ab-fauna{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden}
+  #app[data-office-theme="abyss-lumen"] .ab-whale{position:absolute;left:0;top:470px;width:280px;height:86px;opacity:.5;
+    animation:ab-whale 74s linear infinite;animation-delay:-38s}
+  #app[data-office-theme="abyss-lumen"] .ab-fish{position:absolute;left:0;width:150px;height:44px;opacity:.30;
+    animation:ab-swim 58s linear infinite}
+  #app[data-office-theme="abyss-lumen"] .ab-fish.f1{top:196px;animation-duration:64s;animation-delay:-30s}
+  #app[data-office-theme="abyss-lumen"] .ab-fish.f2{top:492px;animation-duration:83s;animation-delay:-58s;opacity:.26}
+  #app[data-office-theme="abyss-lumen"] .ab-jelly{position:absolute;width:96px;height:150px;opacity:.5;
+    animation:ab-jelly 21s ease-in-out infinite}
+  #app[data-office-theme="abyss-lumen"] .ab-jelly.j1{left:226px;top:104px;width:84px;height:132px;animation-duration:23s}
+  #app[data-office-theme="abyss-lumen"] .ab-jelly.j2{left:474px;top:88px;width:66px;height:112px;animation-duration:29s;animation-delay:-7s;opacity:.46}
+  #app[data-office-theme="abyss-lumen"] .ab-jelly.j3{left:716px;top:112px;width:52px;height:92px;animation-duration:34s;animation-delay:-15s;opacity:.34}
+  #app[data-office-theme="abyss-lumen"] .ab-kelp{position:absolute;bottom:96px;width:120px;height:230px;opacity:.55;transform-origin:50% 100%;
+    animation:ab-kelp 13s ease-in-out infinite}
+  #app[data-office-theme="abyss-lumen"] .ab-kelp.k1{left:-26px;animation-duration:14s}
+  #app[data-office-theme="abyss-lumen"] .ab-kelp.k2{left:26px;height:180px;animation-duration:17s;animation-delay:-4s;opacity:.4}
+  #app[data-office-theme="abyss-lumen"] .ab-kelp.k3{right:-30px;left:auto;height:200px;animation-duration:15s;animation-delay:-8s;opacity:.46}
+  #app[data-office-theme="abyss-lumen"] .ab-seabed{position:absolute;left:0;right:0;bottom:0;height:190px;opacity:.9}
+  #app[data-office-theme="abyss-lumen"] .ab-vent{position:absolute;bottom:118px;width:180px;height:80px;
+    background:radial-gradient(60% 100% at 50% 100%,rgba(79,243,224,.22),rgba(53,216,255,.06) 56%,transparent 78%);
+    filter:blur(6px);animation:ab-breathe 7s ease-in-out infinite}
+  #app[data-office-theme="abyss-lumen"] .ab-vent.v1{left:104px}
+  #app[data-office-theme="abyss-lumen"] .ab-vent.v2{left:820px;animation-delay:-3.4s}
+
+  /* ---------- 3) 입자: 마린 스노 · 버블 (JS가 채운다) ---------- */
+  #app[data-office-theme="abyss-lumen"] .ab-motes,
+  #app[data-office-theme="abyss-lumen"] .ab-bubbles{position:absolute;inset:0;z-index:3;pointer-events:none;overflow:hidden}
+  #app[data-office-theme="abyss-lumen"] .ab-mote{
+    position:absolute;left:var(--x);top:var(--y);width:var(--s);height:var(--s);border-radius:50%;
+    background:radial-gradient(circle,rgba(190,255,250,.95),rgba(120,240,255,.28) 60%,transparent 72%);
+    box-shadow:0 0 6px rgba(140,255,245,.55);opacity:0;
+    animation:ab-drift var(--t) linear infinite;animation-delay:var(--d);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-bub{
+    position:absolute;left:var(--x);top:var(--y);width:var(--s);height:var(--s);border-radius:50%;
+    border:1px solid rgba(190,255,250,.55);
+    background:radial-gradient(circle at 32% 28%,rgba(230,255,255,.85),rgba(120,240,255,.10) 58%,transparent 72%);
+    opacity:0;animation:ab-bubble var(--t) linear infinite;animation-delay:var(--d);
+  }
+
+  /* ---------- 4) 포드 4척 + 인물 ---------- */
+  #app[data-office-theme="abyss-lumen"] .ab-pod{
+    position:absolute;top:142px;width:116px;height:116px;border-radius:50%;z-index:6;
+    background:radial-gradient(circle at 50% 34%,rgba(28,86,104,.62),rgba(5,20,30,.94) 62%,rgba(3,10,17,.98) 100%);
+    border:1px solid rgba(120,230,240,.26);
+    box-shadow:inset 0 0 26px rgba(79,243,224,.14),inset 0 10px 26px rgba(0,0,0,.6),
+               0 16px 30px rgba(0,10,18,.55),0 0 24px color-mix(in srgb,var(--c) 26%,transparent);
+    animation:ab-breathe 6.4s ease-in-out infinite;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-pod[data-agent="codex"]{left:87px;--c:#2dd4a7}
+  #app[data-office-theme="abyss-lumen"] .ab-pod[data-agent="claude"]{left:339px;--c:#fb923c;animation-delay:-1.6s}
+  #app[data-office-theme="abyss-lumen"] .ab-pod[data-agent="gemini"]{left:589px;--c:#7c9dff;animation-delay:-3.1s}
+  #app[data-office-theme="abyss-lumen"] .ab-pod[data-agent="grok"]{left:839px;--c:#c084fc;animation-delay:-4.5s}
+  #app[data-office-theme="abyss-lumen"] .ab-pod::before{
+    content:"";position:absolute;inset:5px;border-radius:50%;
+    background:
+      radial-gradient(38% 26% at 34% 22%,rgba(235,255,255,.30),transparent 68%),
+      radial-gradient(60% 42% at 68% 82%,color-mix(in srgb,var(--c) 18%,transparent),transparent 70%);
+    pointer-events:none;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-pod::after{
+    content:"";position:absolute;inset:-9px;border-radius:50%;pointer-events:none;
+    background:conic-gradient(from 210deg,transparent 0deg,rgba(190,255,250,.20) 26deg,transparent 62deg);
+    mask:radial-gradient(circle,transparent 62%,#000 64%,#000 74%,transparent 76%);
+    animation:ab-spin 13s linear infinite;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-pod-ring{
+    position:absolute;left:-4px;right:-4px;bottom:2px;height:14px;border-radius:50%;
+    background:radial-gradient(50% 100% at 50% 0%,color-mix(in srgb,var(--c) 40%,transparent),transparent 72%);
+    filter:blur(3px);opacity:.8;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-desk{
+    position:absolute;left:50%;bottom:16px;width:74px;height:13px;margin-left:-37px;border-radius:50%;
+    background:linear-gradient(180deg,rgba(120,240,255,.32),rgba(10,40,52,.9));
+    box-shadow:0 0 14px color-mix(in srgb,var(--c) 40%,transparent),inset 0 1px 0 rgba(230,255,252,.5);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-char{position:absolute;left:50%;bottom:24px;width:64px;height:58px;transform:translateX(-50%)}
+  #app[data-office-theme="abyss-lumen"] .ab-char::after{
+    content:"";position:absolute;left:50%;bottom:-10px;width:56px;height:10px;margin-left:-28px;border-radius:50%;
+    background:radial-gradient(50% 100% at 50% 0%,color-mix(in srgb,var(--c) 55%,transparent),transparent 76%);
+    filter:blur(2px);opacity:.9;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-char .head{
+    position:absolute;left:50%;top:0;width:30px;height:30px;margin-left:-15px;border-radius:50%;
+    background:radial-gradient(circle at 50% 30%,#0d3a44,#04141c 76%);
+    box-shadow:0 0 0 1.5px color-mix(in srgb,var(--c) 72%,transparent),inset 0 -5px 9px rgba(0,0,0,.65),
+               0 0 20px color-mix(in srgb,var(--c) 46%,transparent);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-char .head::before,
+  #app[data-office-theme="abyss-lumen"] .ab-char .head::after{
+    content:"";position:absolute;top:11px;width:3px;height:3px;border-radius:50%;
+    background:var(--ab-lamp);box-shadow:0 0 6px var(--ab-lamp);
+    animation:ab-blink 5.6s steps(1,end) infinite;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-char .head::before{left:7px}
+  #app[data-office-theme="abyss-lumen"] .ab-char .head::after{right:7px;animation-delay:.18s}
+  #app[data-office-theme="abyss-lumen"] .ab-char .body{
+    position:absolute;left:50%;bottom:0;width:50px;height:28px;margin-left:-25px;border-radius:25px 25px 7px 7px;
+    background:radial-gradient(circle at 50% 0%,#0c333c,#040f16 78%);
+    box-shadow:inset 0 1.5px 0 color-mix(in srgb,var(--c) 62%,transparent),0 0 22px color-mix(in srgb,var(--c) 24%,transparent);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-char .mon{
+    position:absolute;left:50%;bottom:9px;width:40px;height:4px;margin-left:-20px;border-radius:2px;
+    background:linear-gradient(90deg,color-mix(in srgb,var(--c) 20%,transparent),var(--ab-lamp),color-mix(in srgb,var(--c) 20%,transparent));
+    opacity:.85;animation:ab-mon 3.4s ease-in-out infinite;
+  }
+  /* 포드 상태 */
+  #app[data-office-theme="abyss-lumen"] .ab-pod[data-state="running"]{animation-duration:2.6s;
+    box-shadow:inset 0 0 30px color-mix(in srgb,var(--c) 30%,transparent),0 0 26px color-mix(in srgb,var(--c) 38%,transparent),0 16px 30px rgba(0,10,18,.55)}
+  #app[data-office-theme="abyss-lumen"] .ab-pod[data-state="running"] .ab-char .mon{animation-duration:.9s;opacity:1}
+  #app[data-office-theme="abyss-lumen"] .ab-pod[data-state="done"]{--c-glow:#3ee8b0}
+  #app[data-office-theme="abyss-lumen"] .ab-pod[data-state="done"]::after{
+    background:conic-gradient(from 0deg,rgba(62,232,176,.34),transparent 90deg,rgba(62,232,176,.24) 180deg,transparent 270deg);
+    animation-duration:5s;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-pod[data-state="blocked"]{
+    border-color:rgba(255,106,94,.55);
+    box-shadow:inset 0 0 26px rgba(255,106,94,.22),0 0 30px rgba(255,106,94,.32);
+    animation:ab-warn 1.5s ease-in-out infinite;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-pod[data-state="blocked"] .ab-char .head::before,
+  #app[data-office-theme="abyss-lumen"] .ab-pod[data-state="blocked"] .ab-char .head::after{background:var(--ab-coral);box-shadow:0 0 8px var(--ab-coral)}
+  #app[data-office-theme="abyss-lumen"] .ab-pod-ring.running{opacity:1}
+  #app[data-office-theme="abyss-lumen"] .ab-pod[data-state="idle"] .ab-pod-ring{opacity:.28}
+
+  /* ---------- 5) 데이터 필라멘트 (포드 → 뭉치 콘솔) ---------- */
+  #app[data-office-theme="abyss-lumen"] .ab-ribs{position:absolute;left:0;top:0;width:1034px;height:848px;z-index:12;pointer-events:none;opacity:.85}
+  #app[data-office-theme="abyss-lumen"] .ab-current{position:absolute;left:0;top:0;width:1034px;height:848px;z-index:3;pointer-events:none;opacity:.85}
+  #app[data-office-theme="abyss-lumen"] .ab-cur{animation:ab-dash 9s linear infinite}
+  #app[data-office-theme="abyss-lumen"] .ab-cur.c2{animation-duration:13s;animation-direction:reverse;stroke:rgba(120,230,255,.34)}
+  #app[data-office-theme="abyss-lumen"] .ab-cur.c3{animation-duration:16s;stroke:rgba(150,255,246,.28)}
+  #app[data-office-theme="abyss-lumen"] .ab-wires{position:absolute;left:0;top:0;width:1034px;height:848px;z-index:5;pointer-events:none}
+  #app[data-office-theme="abyss-lumen"] .ab-wire path{fill:none;stroke-linecap:round}
+  #app[data-office-theme="abyss-lumen"] .ab-wire .w-glow{stroke:var(--c);stroke-width:5;opacity:.10;filter:blur(3px)}
+  #app[data-office-theme="abyss-lumen"] .ab-wire .w-core{stroke:var(--c);stroke-width:1;opacity:.34}
+  #app[data-office-theme="abyss-lumen"] .ab-wire .w-flow{
+    stroke:#d8fffb;stroke-width:1.6;stroke-dasharray:2 16;opacity:0;
+    animation:ab-dash 3.2s linear infinite;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-wire .w-dot{fill:var(--c);filter:drop-shadow(0 0 5px var(--c))}
+  #app[data-office-theme="abyss-lumen"] .ab-wire[data-agent="codex"]{--c:#2dd4a7}
+  #app[data-office-theme="abyss-lumen"] .ab-wire[data-agent="claude"]{--c:#fb923c}
+  #app[data-office-theme="abyss-lumen"] .ab-wire[data-agent="gemini"]{--c:#7c9dff}
+  #app[data-office-theme="abyss-lumen"] .ab-wire[data-agent="grok"]{--c:#c084fc}
+  #app[data-office-theme="abyss-lumen"] .ab-wire[data-state="running"] .w-flow{opacity:.95;animation-duration:1.6s}
+  #app[data-office-theme="abyss-lumen"] .ab-wire[data-state="running"] .w-core{opacity:.6}
+  #app[data-office-theme="abyss-lumen"] .ab-wire[data-state="done"] .w-flow{opacity:.5;animation-duration:4s}
+  #app[data-office-theme="abyss-lumen"] .ab-wire[data-state="blocked"] .w-core{stroke:var(--ab-coral);opacity:.7}
+
+  /* ---------- 6) 상단 브리핑 (수심 계기 포함) ---------- */
+  #app[data-office-theme="abyss-lumen"] .ab-brief{
+    position:absolute;left:22px;top:10px;width:990px;height:88px;z-index:20;padding:11px 16px 12px;
+    border-radius:16px;border:1px solid var(--ab-line);
+    background:
+      linear-gradient(160deg,color-mix(in srgb,var(--ab-aqua) 9%,transparent),rgba(3,14,21,.84) 42%,rgba(2,10,16,.92)),
+      radial-gradient(320px 70px at 12% 0%,rgba(79,243,224,.13),transparent 70%);
+    box-shadow:inset 0 1px 0 rgba(190,255,250,.14),0 18px 40px rgba(0,10,18,.5);
+    backdrop-filter:blur(7px);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-brief::before{
+    content:"";position:absolute;inset:0;border-radius:16px;pointer-events:none;opacity:.5;
+    background:repeating-linear-gradient(0deg,rgba(150,255,250,.045) 0 1px,transparent 1px 4px);
+    mask:linear-gradient(180deg,#000,transparent 60%);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-brief-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  #app[data-office-theme="abyss-lumen"] .ab-brief-id{display:flex;align-items:center;gap:8px;min-width:0}
+  #app[data-office-theme="abyss-lumen"] .ab-runpill{
+    display:inline-flex;align-items:center;gap:6px;height:21px;padding:0 9px;border-radius:999px;
+    font-size:9.5px;font-weight:800;letter-spacing:.16em;color:#bff9f2;
+    background:rgba(79,243,224,.10);border:1px solid rgba(79,243,224,.30);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-runpill::before{
+    content:"";width:6px;height:6px;border-radius:50%;background:#6f8b96;box-shadow:0 0 0 rgba(79,243,224,0)
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-runpill.on{color:#04181a;background:linear-gradient(180deg,#8bfff1,#3fe3d2);border-color:#b6fff7}
+  #app[data-office-theme="abyss-lumen"] .ab-runpill.on::before{background:#04211f;animation:ab-ping 1.4s ease-out infinite;box-shadow:0 0 10px rgba(4,33,31,.6)}
+  #app[data-office-theme="abyss-lumen"] .ab-proj{font-size:12.5px;font-weight:700;color:#dff9fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:290px}
+  #app[data-office-theme="abyss-lumen"] .ab-chip{
+    font-size:10px;color:var(--ab-muted);padding:2px 8px;border-radius:6px;
+    border:1px solid rgba(143,178,196,.26);background:rgba(143,178,196,.08);white-space:nowrap
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-brief-stats{display:flex;align-items:center;gap:14px;flex:0 0 auto}
+  #app[data-office-theme="abyss-lumen"] .ab-counts{display:flex;align-items:center;gap:6px}
+  #app[data-office-theme="abyss-lumen"] .ab-cnt{
+    display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;
+    font-size:10px;color:var(--ab-muted);background:rgba(143,178,196,.07);border:1px solid rgba(143,178,196,.16)
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-cnt b{font-size:11px;font-weight:800;color:#eafdff}
+  #app[data-office-theme="abyss-lumen"] .ab-cnt[data-k="running"] b{color:var(--ab-aqua)}
+  #app[data-office-theme="abyss-lumen"] .ab-cnt[data-k="done"] b{color:var(--ab-done)}
+  #app[data-office-theme="abyss-lumen"] .ab-cnt[data-k="blocked"] b{color:var(--ab-coral)}
+  #app[data-office-theme="abyss-lumen"] .ab-clockbox{display:flex;align-items:baseline;gap:9px;font-size:10.5px;color:var(--ab-muted)}
+  #app[data-office-theme="abyss-lumen"] .ab-clockbox b{font-size:13px;font-weight:800;color:#eafdff;letter-spacing:.02em}
+  #app[data-office-theme="abyss-lumen"] .ab-clockbox time{font-size:11px;color:#9fc1d2}
+  #app[data-office-theme="abyss-lumen"] .ab-brief-main{display:flex;align-items:center;gap:14px;margin-top:9px}
+  #app[data-office-theme="abyss-lumen"] .ab-topic{
+    flex:1 1 auto;min-width:0;margin:0;font-size:17.5px;font-weight:800;letter-spacing:-.01em;color:#f2feff;
+    text-shadow:0 0 24px rgba(79,243,224,.28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-prog{display:flex;align-items:center;gap:9px;flex:0 0 190px}
+  #app[data-office-theme="abyss-lumen"] .ab-prog-rail{position:relative;flex:1;height:3px;border-radius:3px;background:rgba(120,200,215,.16);overflow:hidden}
+  #app[data-office-theme="abyss-lumen"] .ab-prog-rail i{
+    display:block;height:100%;width:0;border-radius:3px;
+    background:linear-gradient(90deg,#35d8ff,#8bfff1 60%,#4ff3e0);
+    box-shadow:0 0 10px rgba(79,243,224,.75);transition:width .5s ease;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-prog-rail i::after{
+    content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.75),transparent);
+    transform:translateX(-100%);animation:ab-meter 2.6s linear infinite;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-okof{font-size:10.5px;font-weight:800;color:#bff9f2;white-space:nowrap}
+  #app[data-office-theme="abyss-lumen"] .ab-depthtag{
+    position:absolute;left:22px;top:104px;z-index:20;display:flex;align-items:center;gap:9px;
+    font-size:10px;letter-spacing:.18em;color:#9fd8dd;text-transform:uppercase;pointer-events:none
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-depthtag b{font-size:12px;letter-spacing:.08em;color:#e9feff;font-weight:800}
+  #app[data-office-theme="abyss-lumen"] .ab-depthtag i{width:46px;height:1px;background:linear-gradient(90deg,rgba(79,243,224,.7),transparent);display:block}
+  #app[data-office-theme="abyss-lumen"] .ab-depths{
+    position:absolute;left:7px;top:128px;width:10px;height:520px;z-index:12;pointer-events:none;
+    background:
+      repeating-linear-gradient(180deg,rgba(150,230,235,.34) 0 1px,transparent 1px 26px),
+      linear-gradient(180deg,rgba(79,243,224,.28),rgba(79,243,224,.06) 60%,transparent);
+    mask:linear-gradient(180deg,transparent,#000 8%,#000 88%,transparent);
+  }
+
+  /* ---------- 7) 에이전트 카드 ---------- */
+  #app[data-office-theme="abyss-lumen"] .ab-card{
+    position:absolute;top:272px;width:222px;height:202px;z-index:16;padding:11px 12px 10px;
+    display:flex;flex-direction:column;gap:7px;border-radius:14px;overflow:hidden;
+    border:1px solid color-mix(in srgb,var(--c) 26%,rgba(120,200,215,.16));
+    background:
+      linear-gradient(160deg,color-mix(in srgb,var(--c) 11%,transparent),rgba(4,18,26,.58) 46%,rgba(2,10,16,.70)),
+      radial-gradient(180px 60px at 78% 0%,color-mix(in srgb,var(--c) 16%,transparent),transparent 72%);
+    box-shadow:inset 0 1px 0 rgba(200,255,252,.14),0 18px 34px rgba(0,10,18,.5);
+    backdrop-filter:blur(3px) saturate(1.08);
+    transition:box-shadow .3s,border-color .3s,transform .3s;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-card::before{
+    content:"";position:absolute;left:0;top:0;bottom:0;width:2px;
+    background:linear-gradient(180deg,transparent,var(--c) 22%,color-mix(in srgb,var(--c) 30%,transparent) 78%,transparent);
+    box-shadow:0 0 14px color-mix(in srgb,var(--c) 55%,transparent);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-card::after{
+    content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;border-radius:14px;
+    background:
+      radial-gradient(4px 4px at 7px 7px,rgba(190,255,250,.5),transparent 70%),
+      radial-gradient(4px 4px at calc(100% - 7px) 7px,rgba(190,255,250,.4),transparent 70%),
+      radial-gradient(4px 4px at 7px calc(100% - 7px),rgba(190,255,250,.4),transparent 70%),
+      radial-gradient(4px 4px at calc(100% - 7px) calc(100% - 7px),rgba(190,255,250,.5),transparent 70%),
+      repeating-linear-gradient(0deg,rgba(150,255,250,.035) 0 1px,transparent 1px 4px);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-card .ab-wet{
+    position:absolute;inset:0;border-radius:14px;pointer-events:none;mix-blend-mode:screen;opacity:.5;
+    background:
+      radial-gradient(140px 46px at 20% 12%,rgba(150,255,246,.20),transparent 68%),
+      radial-gradient(120px 40px at 84% 78%,rgba(90,220,255,.16),transparent 70%);
+    animation:ab-wet 11s ease-in-out infinite alternate;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-card[data-agent="claude"] .ab-wet{animation-delay:-3s}
+  #app[data-office-theme="abyss-lumen"] .ab-card[data-agent="gemini"] .ab-wet{animation-delay:-6s}
+  #app[data-office-theme="abyss-lumen"] .ab-card[data-agent="grok"] .ab-wet{animation-delay:-8.5s}
+  #app[data-office-theme="abyss-lumen"] .ab-card[data-agent="codex"]{left:34px;--c:#2dd4a7}
+  #app[data-office-theme="abyss-lumen"] .ab-card[data-agent="claude"]{left:286px;--c:#fb923c}
+  #app[data-office-theme="abyss-lumen"] .ab-card[data-agent="gemini"]{left:536px;--c:#7c9dff}
+  #app[data-office-theme="abyss-lumen"] .ab-card[data-agent="grok"]{left:786px;--c:#c084fc}
+  #app[data-office-theme="abyss-lumen"] .ab-c-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+  #app[data-office-theme="abyss-lumen"] .ab-c-id{display:flex;flex-direction:column;gap:1px;min-width:0}
+  #app[data-office-theme="abyss-lumen"] .ab-c-name{font-size:16.5px;font-weight:800;letter-spacing:-.01em;color:#f4feff;line-height:1.1}
+  #app[data-office-theme="abyss-lumen"] .ab-c-model{font-style:normal;font-size:9px;font-weight:700;letter-spacing:.22em;color:color-mix(in srgb,var(--c) 72%,#cfe9ee)}
+  #app[data-office-theme="abyss-lumen"] .ab-c-st{
+    flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;height:19px;padding:0 8px;border-radius:999px;
+    font-size:9px;font-weight:800;letter-spacing:.10em;color:#cfe9ee;
+    background:rgba(143,178,196,.10);border:1px solid rgba(143,178,196,.24);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-c-st::before{content:"";width:5px;height:5px;border-radius:50%;background:#7f9aa6}
+  #app[data-office-theme="abyss-lumen"] .ab-c-sub{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--ab-muted);min-width:0}
+  #app[data-office-theme="abyss-lumen"] .ab-c-role{flex:0 0 auto;color:#a9c8d4}
+  #app[data-office-theme="abyss-lumen"] .ab-c-line{font-size:9px;font-weight:800;letter-spacing:.14em;color:color-mix(in srgb,var(--c) 74%,#cfe9ee);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app[data-office-theme="abyss-lumen"] .ab-c-task{
+    flex:1 1 auto;margin:0;padding:8px 9px;border-radius:9px;font-size:11.5px;line-height:1.45;color:#dff5f8;
+    background:linear-gradient(180deg,rgba(120,240,255,.055),rgba(120,240,255,.015));
+    border:1px solid rgba(120,200,215,.12);
+    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-c-task::before{content:"› ";color:color-mix(in srgb,var(--c) 80%,#fff);font-weight:800}
+  #app[data-office-theme="abyss-lumen"] .ab-c-foot{display:flex;align-items:center;justify-content:space-between;font-size:10px;color:var(--ab-muted);margin-bottom:5px}
+  #app[data-office-theme="abyss-lumen"] .ab-c-foot b{font-size:11px;font-weight:800;color:#eafdff;letter-spacing:.02em}
+  #app[data-office-theme="abyss-lumen"] .ab-c-meter{position:relative;height:2px;border-radius:2px;background:rgba(120,200,215,.08);overflow:hidden}
+  #app[data-office-theme="abyss-lumen"] .ab-c-meter i{
+    display:block;height:100%;width:0;border-radius:2px;background:linear-gradient(90deg,var(--c),#e8fffb);
+    box-shadow:0 0 8px color-mix(in srgb,var(--c) 70%,transparent);transition:width .5s ease;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-card[data-state="running"]{
+    border-color:color-mix(in srgb,var(--c) 52%,rgba(120,200,215,.2));
+    box-shadow:inset 0 1px 0 rgba(230,255,252,.18),0 0 30px color-mix(in srgb,var(--c) 22%,transparent),0 18px 34px rgba(0,10,18,.5);
+    transform:translateY(-2px);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-card[data-state="running"] .ab-c-st{
+    color:#03191a;background:linear-gradient(180deg,#9bfff2,#45e5d3);border-color:#c8fff8;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-card[data-state="running"] .ab-c-st::before{background:#03191a;animation:ab-ping 1.3s ease-out infinite}
+  #app[data-office-theme="abyss-lumen"] .ab-card[data-state="running"] .ab-c-meter i::after{
+    content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.8),transparent);
+    transform:translateX(-100%);animation:ab-meter 1.8s linear infinite;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-card[data-state="done"] .ab-c-st{color:#022b21;background:linear-gradient(180deg,#8dffd8,#31d69e);border-color:#c4ffe9}
+  #app[data-office-theme="abyss-lumen"] .ab-card[data-state="done"] .ab-c-st::before{background:#04301f}
+  #app[data-office-theme="abyss-lumen"] .ab-card[data-state="blocked"] .ab-c-st{color:#3a0b07;background:linear-gradient(180deg,#ffb0a6,#ff6a5e);border-color:#ffd2cc}
+  #app[data-office-theme="abyss-lumen"] .ab-card[data-state="blocked"] .ab-c-st::before{background:#3a0b07}
+  #app[data-office-theme="abyss-lumen"] .ab-card[data-state="blocked"]{
+    border-color:rgba(255,106,94,.5);box-shadow:inset 0 1px 0 rgba(255,220,215,.18),0 0 26px rgba(255,106,94,.22),0 18px 34px rgba(0,10,18,.5);
+    animation:ab-warn 1.8s ease-in-out infinite;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-spark{
+    position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;
+    background:radial-gradient(circle,#effffd,var(--c) 55%,transparent 70%);opacity:0;pointer-events:none;z-index:18;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-card.ab-burst .ab-spark{animation:ab-burst 1.5s ease-out 3}
+
+  /* ---------- 8) 뭉치 MC 콘솔 (소나) ---------- */
+  #app[data-office-theme="abyss-lumen"] .ab-sonar{
+    position:absolute;left:517px;top:596px;width:0;height:0;z-index:8;pointer-events:none
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-sonar i{
+    position:absolute;left:0;top:0;width:420px;height:420px;margin:-210px 0 0 -210px;border-radius:50%;
+    border:1.5px solid rgba(79,243,224,.62);opacity:0;animation:ab-sonar 4.6s ease-out infinite;
+    box-shadow:0 0 18px rgba(79,243,224,.12) inset;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-sonar i:nth-child(2){animation-delay:1.4s}
+  #app[data-office-theme="abyss-lumen"] .ab-sonar i:nth-child(3){animation-delay:2.8s}
+  #app[data-office-theme="abyss-lumen"] .ab-sweep{
+    position:absolute;left:0;top:0;width:420px;height:420px;margin:-210px 0 0 -210px;border-radius:50%;
+    background:conic-gradient(from 0deg,rgba(79,243,224,.34),rgba(79,243,224,.06) 42deg,transparent 70deg,transparent 360deg);
+    mask:radial-gradient(circle,#000 6%,rgba(0,0,0,.5) 60%,transparent 70%);
+    animation:ab-spin 5.4s linear infinite;opacity:.9;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-sonar::after{
+    content:"";position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%;
+    background:#d9fffa;box-shadow:0 0 14px 4px rgba(79,243,224,.55)
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-mc{
+    position:absolute;left:282px;top:542px;width:470px;height:94px;z-index:19;padding:11px 15px;
+    display:flex;align-items:center;gap:12px;border-radius:16px;
+    border:1px solid rgba(79,243,224,.34);
+    background:
+      linear-gradient(150deg,rgba(79,243,224,.14),rgba(3,16,24,.9) 46%,rgba(2,10,17,.94)),
+      radial-gradient(220px 60px at 20% 0%,rgba(79,243,224,.16),transparent 72%);
+    box-shadow:inset 0 1px 0 rgba(210,255,252,.2),0 20px 44px rgba(0,10,18,.55),0 0 34px rgba(79,243,224,.14);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-mc-crest{
+    position:relative;flex:0 0 auto;width:48px;height:48px;border-radius:50%;
+    display:grid;place-items:center;
+    background:radial-gradient(circle at 50% 40%,rgba(79,243,224,.28),rgba(4,20,28,.9) 70%);
+    box-shadow:inset 0 0 0 1px rgba(79,243,224,.42),0 0 18px rgba(79,243,224,.24);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-mc-crest svg{width:32px;height:32px}
+  #app[data-office-theme="abyss-lumen"] .ab-mc-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:3px}
+  #app[data-office-theme="abyss-lumen"] .ab-mc-top{display:flex;align-items:center;gap:8px;min-width:0}
+  #app[data-office-theme="abyss-lumen"] .ab-mc-name{font-size:17px;font-weight:800;color:#f4feff;letter-spacing:-.01em}
+  #app[data-office-theme="abyss-lumen"] .ab-mc-tag{
+    font-size:9px;font-weight:800;letter-spacing:.2em;color:#bff9f2;padding:2px 7px;border-radius:5px;
+    background:rgba(79,243,224,.14);border:1px solid rgba(79,243,224,.32)
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-mc-st{
+    margin-left:auto;font-size:10px;font-weight:800;letter-spacing:.08em;color:#bff9f2;white-space:nowrap
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-mc-role{font-size:10.5px;color:var(--ab-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app[data-office-theme="abyss-lumen"] .ab-mc-meta{display:flex;align-items:center;gap:8px;font-size:11px;color:#dff5f8;min-width:0}
+  #app[data-office-theme="abyss-lumen"] .ab-mc-meta span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 auto}
+  #app[data-office-theme="abyss-lumen"] .ab-mc-meta b{flex:0 0 auto;font-size:9.5px;font-weight:800;letter-spacing:.14em;color:#8ff8ea}
+  #app[data-office-theme="abyss-lumen"] .ab-mc[data-state="running"]{box-shadow:inset 0 1px 0 rgba(210,255,252,.22),0 20px 44px rgba(0,10,18,.55),0 0 46px rgba(79,243,224,.26)}
+  #app[data-office-theme="abyss-lumen"] .ab-mc[data-state="blocked"]{border-color:rgba(255,106,94,.5)}
+
+  /* ---------- 8.5) 좌우 계기판 (수심·산소) ---------- */
+  #app[data-office-theme="abyss-lumen"] .ab-gauge{
+    position:absolute;top:552px;width:200px;height:128px;z-index:14;padding:10px 12px;border-radius:14px;
+    border:1px solid rgba(79,243,224,.18);
+    background:linear-gradient(160deg,rgba(6,26,36,.72),rgba(2,10,16,.82));
+    box-shadow:inset 0 1px 0 rgba(190,255,250,.12),0 14px 30px rgba(0,10,18,.45);
+    display:flex;flex-direction:column;gap:7px;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-gauge.g-depth{left:40px}
+  #app[data-office-theme="abyss-lumen"] .ab-gauge.g-o2{right:40px}
+  #app[data-office-theme="abyss-lumen"] .ab-g-dial{
+    position:relative;height:58px;border-radius:10px;overflow:hidden;
+    background:
+      repeating-conic-gradient(from 214deg at 50% 108%,rgba(150,240,245,.20) 0 .8deg,transparent .8deg 11deg),
+      radial-gradient(64% 92% at 50% 112%,rgba(79,243,224,.24),transparent 74%);
+    mask:radial-gradient(88% 120% at 50% 108%,#000 52%,rgba(0,0,0,.35) 74%,transparent 88%);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-g-dial b{
+    position:absolute;left:10px;bottom:1px;font-size:21px;font-weight:800;letter-spacing:-.02em;color:#eafdff;
+    text-shadow:0 0 16px rgba(79,243,224,.55)
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-g-dial em{position:absolute;left:66px;bottom:4px;font-style:normal;font-size:10px;color:#9fd8dd;letter-spacing:.04em}
+  #app[data-office-theme="abyss-lumen"] .ab-g-dial.o2 b{color:#eafff6}
+  #app[data-office-theme="abyss-lumen"] .ab-g-dial.o2 em{color:#9fe8c8}
+  #app[data-office-theme="abyss-lumen"] .ab-needle{
+    position:absolute;left:50%;bottom:-12px;width:1.6px;height:40px;border-radius:2px;transform-origin:50% 100%;
+    background:linear-gradient(180deg,#b6fff8,rgba(139,255,241,.12));
+    box-shadow:0 0 8px rgba(139,255,241,.9);transform:rotate(28deg);
+    animation:ab-needle 7.5s ease-in-out infinite alternate;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-needle::after{
+    content:"";position:absolute;left:50%;bottom:-4px;width:9px;height:9px;margin-left:-4.5px;border-radius:50%;
+    background:radial-gradient(circle,#effffd,#8bfff1 62%,transparent 74%);
+    box-shadow:0 0 12px rgba(139,255,241,.95)
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-needle.n2{background:linear-gradient(90deg,#8dffd8,rgba(141,255,216,.1));box-shadow:0 0 10px rgba(141,255,216,.7);
+    animation-duration:6.2s;animation-delay:-2.4s}
+  #app[data-office-theme="abyss-lumen"] .ab-g-cap{display:flex;align-items:baseline;justify-content:space-between;font-size:10px;color:#a9cddb}
+  #app[data-office-theme="abyss-lumen"] .ab-g-cap b{font-size:8.5px;letter-spacing:.18em;color:#6f97a6;font-weight:800}
+  #app[data-office-theme="abyss-lumen"] .ab-g-bars{display:flex;gap:4px;height:6px}
+  #app[data-office-theme="abyss-lumen"] .ab-g-bars i{
+    flex:1;border-radius:3px;background:rgba(120,200,215,.16);position:relative;overflow:hidden
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-g-bars i::after{
+    content:"";position:absolute;left:0;top:0;bottom:0;width:var(--v);
+    background:linear-gradient(90deg,rgba(79,243,224,.7),rgba(139,255,241,.95));
+    box-shadow:0 0 8px rgba(79,243,224,.5);animation:ab-bar 5.5s ease-in-out infinite alternate
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-g-bars i:nth-child(2)::after{animation-delay:-1.8s}
+  #app[data-office-theme="abyss-lumen"] .ab-g-bars i:nth-child(3)::after{animation-delay:-3.4s}
+
+  /* ---------- 9) 해류 로그 ---------- */
+  #app[data-office-theme="abyss-lumen"] .ab-log{
+    position:absolute;left:22px;top:690px;width:990px;height:146px;z-index:19;padding:11px 13px;
+    display:flex;gap:14px;border-radius:16px;border:1px solid var(--ab-line);
+    background:linear-gradient(160deg,rgba(6,26,36,.86),rgba(2,10,16,.92) 56%,rgba(2,8,13,.95));
+    box-shadow:inset 0 1px 0 rgba(190,255,250,.12),0 18px 40px rgba(0,10,18,.5);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-log::before{
+    content:"";position:absolute;left:0;right:0;top:0;height:1px;
+    background:linear-gradient(90deg,transparent,rgba(79,243,224,.6),transparent);
+    opacity:.7;animation:ab-scanline 6.5s linear infinite;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-log-side{flex:0 0 196px;display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+  #app[data-office-theme="abyss-lumen"] .ab-log-h{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:700;color:#dff9fb}
+  #app[data-office-theme="abyss-lumen"] .ab-log-dot{width:6px;height:6px;border-radius:50%;background:var(--ab-aqua);box-shadow:0 0 10px var(--ab-aqua);animation:ab-ping 2.2s ease-out infinite}
+  #app[data-office-theme="abyss-lumen"] .ab-log-sub{display:block;margin-top:1px;font-size:8.5px;letter-spacing:.22em;color:#6f97a6}
+  #app[data-office-theme="abyss-lumen"] .ab-log-kv{display:flex;flex-direction:column;gap:3px;font-size:10px;color:var(--ab-muted)}
+  #app[data-office-theme="abyss-lumen"] .ab-log-kv div{display:flex;justify-content:space-between;gap:8px}
+  #app[data-office-theme="abyss-lumen"] .ab-log-kv b{font-weight:700;color:#e9feff}
+  #app[data-office-theme="abyss-lumen"] .ab-feed{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:4px;overflow:hidden}
+  #app[data-office-theme="abyss-lumen"] .ab-feed .feed-row{
+    display:grid;grid-template-columns:64px 52px 1fr;align-items:center;gap:10px;height:24px;padding:0 10px;
+    border-radius:8px;font-size:11.5px;min-width:0;overflow:hidden;
+    background:rgba(120,240,255,.045);border:1px solid transparent;border-bottom-color:rgba(120,200,215,.14);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-feed .feed-row:nth-child(n+5){display:none}
+  #app[data-office-theme="abyss-lumen"] .ab-feed .feed-row:first-child{
+    background:linear-gradient(90deg,rgba(79,243,224,.14),rgba(79,243,224,.03) 62%,rgba(53,216,255,.05));
+    border-color:rgba(79,243,224,.26);box-shadow:inset 0 1px 0 rgba(200,255,252,.14);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-feed .feed-row time{font-size:10.5px;color:#a9cddb;white-space:nowrap}
+  #app[data-office-theme="abyss-lumen"] .ab-feed .feed-row b{
+    font-size:9px;font-weight:800;letter-spacing:.06em;text-align:center;padding:2px 0;border-radius:5px;
+    color:#9bf7ec;background:rgba(79,243,224,.13);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-feed .feed-row[data-kind="done"] b{color:#8dffd8;background:rgba(62,232,176,.16)}
+  #app[data-office-theme="abyss-lumen"] .ab-feed .feed-row[data-kind="agent"] b{color:#a9e9ff;background:rgba(53,216,255,.16)}
+  #app[data-office-theme="abyss-lumen"] .ab-feed .feed-row[data-kind="reply"] b{color:#ffc9f2;background:rgba(255,95,210,.16)}
+  #app[data-office-theme="abyss-lumen"] .ab-feed .feed-row span{color:#e7f8fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  #app[data-office-theme="abyss-lumen"] .ab-feed .feed-empty{grid-template-columns:1fr;color:var(--ab-muted);background:transparent;border-style:dashed}
+
+  /* ---------- 9.5) 해저 군락 · 선체 그림자 · 포드 조명 ---------- */
+  #app[data-office-theme="abyss-lumen"] .ab-hull{
+    position:absolute;inset:0;z-index:11;pointer-events:none;
+    background:
+      linear-gradient(90deg,rgba(1,6,11,.72) 0%,rgba(1,6,11,.18) 2.4%,transparent 5.6%,
+                      transparent 94.4%,rgba(1,6,11,.2) 97.6%,rgba(1,6,11,.74) 100%),
+      radial-gradient(120% 40% at 50% 100%,rgba(1,5,9,.9),transparent 62%);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-hull::before,
+  #app[data-office-theme="abyss-lumen"] .ab-hull::after{
+    content:"";position:absolute;top:0;bottom:0;width:12px;opacity:.5;
+    background:repeating-linear-gradient(180deg,rgba(150,240,245,.22) 0 2px,transparent 2px 34px);
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-hull::before{left:3px}
+  #app[data-office-theme="abyss-lumen"] .ab-hull::after{right:3px}
+  #app[data-office-theme="abyss-lumen"] .ab-floorlight{
+    position:absolute;left:0;top:300px;width:1034px;height:420px;z-index:4;pointer-events:none;
+    background:
+      radial-gradient(120px 90px at 145px 40px,rgba(45,212,167,.14),transparent 72%),
+      radial-gradient(120px 90px at 397px 40px,rgba(251,146,60,.13),transparent 72%),
+      radial-gradient(120px 90px at 647px 40px,rgba(124,157,255,.14),transparent 72%),
+      radial-gradient(120px 90px at 897px 40px,rgba(192,132,252,.13),transparent 72%);
+    filter:blur(6px);mix-blend-mode:screen;animation:ab-breathe 9s ease-in-out infinite;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-reef{
+    position:absolute;bottom:118px;width:250px;height:120px;z-index:6;pointer-events:none;opacity:.55;
+    animation:ab-kelp 17s ease-in-out infinite;transform-origin:50% 100%;
+  }
+  #app[data-office-theme="abyss-lumen"] .ab-reef.r-left{left:18px}
+  #app[data-office-theme="abyss-lumen"] .ab-reef.r-right{right:16px;animation-delay:-7s}
+
+  /* ---------- 10) 전체 상태 연출 ---------- */
+  #app[data-office-theme="abyss-lumen"] .ab-root.ab-busy .ab-ray{animation-duration:15s}
+  #app[data-office-theme="abyss-lumen"] .ab-root.ab-busy .ab-caustic{animation-duration:13s}
+  #app[data-office-theme="abyss-lumen"] .ab-root.ab-busy .ab-sweep{animation-duration:3.1s;opacity:1}
+  #app[data-office-theme="abyss-lumen"] .ab-root.ab-alert .ab-veil{
+    background:
+      radial-gradient(120% 72% at 50% 44%,transparent 34%,rgba(60,10,12,.30) 78%,rgba(40,4,6,.62) 100%),
+      linear-gradient(180deg,rgba(3,10,16,.72) 0%,rgba(3,10,16,0) 14%,rgba(2,7,12,0) 74%,rgba(1,5,9,.72) 100%);
+  }
+
+  /* ---------- 키프레임 (ab- 접두사) ---------- */
+  @keyframes ab-ray{
+    0%,100%{transform:translateX(-18px) rotate(var(--tilt,-8deg)) scaleY(1);opacity:.55}
+    50%{transform:translateX(26px) rotate(calc(var(--tilt,-8deg) + 3deg)) scaleY(1.04);opacity:.85}
+  }
+  @keyframes ab-caustic{
+    0%{transform:translate3d(-2%,-1%,0) scale(1.02) rotate(-2deg)}
+    50%{transform:translate3d(3%,2%,0) scale(1.08) rotate(1.5deg)}
+    100%{transform:translate3d(-1%,3%,0) scale(1.04) rotate(-1deg)}
+  }
+  @keyframes ab-drift{
+    0%{transform:translate3d(0,-14px,0);opacity:0}
+    12%{opacity:.85}
+    82%{opacity:.55}
+    100%{transform:translate3d(22px,120px,0);opacity:0}
+  }
+  @keyframes ab-bubble{
+    0%{transform:translate3d(0,0,0) scale(.7);opacity:0}
+    14%{opacity:.9}
+    70%{opacity:.7}
+    100%{transform:translate3d(12px,-150px,0) scale(1.15);opacity:0}
+  }
+  @keyframes ab-whale{
+    1%{transform:translateX(-280px) scaleX(1);opacity:0}
+    6%{opacity:.5}
+    92%{opacity:.35}
+    99%{transform:translateX(1060px) scaleX(1);opacity:0}
+    100%{transform:translateX(1060px);opacity:0}
+  }
+  @keyframes ab-swim{
+    1%{transform:translateX(-170px);opacity:0}
+    10%{opacity:.5}
+    90%{opacity:.28}
+    99%{transform:translateX(1050px);opacity:0}
+    100%{transform:translateX(1050px);opacity:0}
+  }
+  @keyframes ab-jelly{
+    0%,100%{transform:translate3d(0,0,0) rotate(-2deg)}
+    33%{transform:translate3d(12px,-16px,0) rotate(2deg)}
+    66%{transform:translate3d(-10px,-6px,0) rotate(-1deg)}
+  }
+  @keyframes ab-kelp{
+    0%,100%{transform:rotate(-3.2deg) skewX(1.4deg)}
+    50%{transform:rotate(3.6deg) skewX(-1.8deg)}
+  }
+  @keyframes ab-breathe{0%,100%{opacity:.82;filter:brightness(.96)}50%{opacity:1;filter:brightness(1.10)}}
+  @keyframes ab-mon{0%,100%{opacity:.6;transform:scaleX(.86)}50%{opacity:1;transform:scaleX(1)}}
+  @keyframes ab-blink{0%,96%,100%{transform:scaleY(1)}97%,99%{transform:scaleY(.12)}}
+  @keyframes ab-spin{to{transform:rotate(360deg)}}
+  @keyframes ab-sonar{
+    0%{transform:scale(.18);opacity:.75}
+    70%{opacity:.16}
+    100%{transform:scale(1);opacity:0}
+  }
+  @keyframes ab-dash{to{stroke-dashoffset:-72}}
+  @keyframes ab-ping{0%{box-shadow:0 0 0 0 currentColor;opacity:1}70%{box-shadow:0 0 0 6px transparent;opacity:.85}100%{box-shadow:0 0 0 0 transparent;opacity:1}}
+  @keyframes ab-meter{0%{transform:translateX(-110%)}100%{transform:translateX(210%)}}
+  @keyframes ab-warn{
+    0%,100%{filter:brightness(1)}
+    50%{filter:brightness(1.14) saturate(1.1)}
+  }
+  @keyframes ab-burst{
+    0%{opacity:0;transform:scale(.2);box-shadow:0 0 0 0 color-mix(in srgb,var(--c) 60%,transparent)}
+    22%{opacity:1}
+    100%{opacity:0;transform:scale(5.2);box-shadow:0 0 26px 12px transparent}
+  }
+  @keyframes ab-rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  @keyframes ab-needle{0%{transform:rotate(22deg)}50%{transform:rotate(34deg)}100%{transform:rotate(27deg)}}
+  @keyframes ab-bar{0%{opacity:.7;transform:scaleX(.94)}100%{opacity:1;transform:scaleX(1)}}
+  @keyframes ab-surface{
+    0%{transform:translate3d(-10px,0,0) scaleY(1);opacity:.55}
+    50%{transform:translate3d(12px,4px,0) scaleY(1.06);opacity:.9}
+    100%{transform:translate3d(-6px,2px,0) scaleY(1.02);opacity:.7}
+  }
+  @keyframes ab-pool{
+    0%{transform:translate3d(-14px,0,0) scale(1.02);opacity:.7}
+    100%{transform:translate3d(16px,-4px,0) scale(1.06);opacity:1}
+  }
+  @keyframes ab-wet{
+    0%{transform:translate3d(-6px,-3px,0) scale(1);opacity:.35}
+    100%{transform:translate3d(8px,4px,0) scale(1.05);opacity:.62}
+  }
+  @keyframes ab-column{
+    0%{transform:translate3d(0,0,0) scale(.62);opacity:0}
+    10%{opacity:.9}
+    78%{opacity:.6}
+    100%{transform:translate3d(14px,-520px,0) scale(1.1);opacity:0}
+  }
+  @keyframes ab-scanline{0%{transform:translateX(-40%);opacity:0}18%{opacity:.8}82%{opacity:.6}100%{transform:translateX(40%);opacity:0}}
+
+  @media (prefers-reduced-motion:reduce){
+    #app[data-office-theme="abyss-lumen"] .ab-ray,
+    #app[data-office-theme="abyss-lumen"] .ab-caustic,
+    #app[data-office-theme="abyss-lumen"] .ab-mote,
+    #app[data-office-theme="abyss-lumen"] .ab-bub,
+    #app[data-office-theme="abyss-lumen"] .ab-whale,
+    #app[data-office-theme="abyss-lumen"] .ab-fish,
+    #app[data-office-theme="abyss-lumen"] .ab-jelly,
+    #app[data-office-theme="abyss-lumen"] .ab-kelp,
+    #app[data-office-theme="abyss-lumen"] .ab-pod,
+    #app[data-office-theme="abyss-lumen"] .ab-pod::after,
+    #app[data-office-theme="abyss-lumen"] .ab-char .head::before,
+    #app[data-office-theme="abyss-lumen"] .ab-char .head::after,
+    #app[data-office-theme="abyss-lumen"] .ab-char .mon,
+    #app[data-office-theme="abyss-lumen"] .ab-sweep,
+    #app[data-office-theme="abyss-lumen"] .ab-sonar i,
+    #app[data-office-theme="abyss-lumen"] .ab-wire .w-flow,
+    #app[data-office-theme="abyss-lumen"] .ab-runpill.on::before,
+    #app[data-office-theme="abyss-lumen"] .ab-c-st::before,
+    #app[data-office-theme="abyss-lumen"] .ab-prog-rail i::after,
+    #app[data-office-theme="abyss-lumen"] .ab-c-meter i::after,
+    #app[data-office-theme="abyss-lumen"] .ab-log-dot,
+    #app[data-office-theme="abyss-lumen"] .ab-log::before,
+    #app[data-office-theme="abyss-lumen"] .ab-surface,
+    #app[data-office-theme="abyss-lumen"] .ab-pool,
+    #app[data-office-theme="abyss-lumen"] .ab-card .ab-wet,
+    #app[data-office-theme="abyss-lumen"] .ab-cbub,
+    #app[data-office-theme="abyss-lumen"] .ab-cur,
+    #app[data-office-theme="abyss-lumen"] .ab-needle,
+    #app[data-office-theme="abyss-lumen"] .ab-g-bars i::after,
+    #app[data-office-theme="abyss-lumen"] .ab-card[data-state="blocked"],
+    #app[data-office-theme="abyss-lumen"] .ab-pod[data-state="blocked"],
+    #app[data-office-theme="abyss-lumen"] .ab-card.ab-burst .ab-spark{animation:none!important}
+    #app[data-office-theme="abyss-lumen"] .ab-mote,
+    #app[data-office-theme="abyss-lumen"] .ab-bub{opacity:.5}
+  }
+
 </style>
 </head>
 <body>
@@ -4091,13 +4845,13 @@
     <div class="health" id="health"><span class="dot"></span><span id="health-text">연결 중…</span></div>
     <div id="theme-switch" role="group" aria-label="화면 테마 전환">
       <button type="button" id="theme-btn" aria-haspopup="menu" aria-expanded="false"
-        title="화면 테마 고르기 — 7가지 테마">
+        title="화면 테마 고르기 — 8가지 테마">
         <span class="t-ic" id="theme-btn-ic">🌙</span>
         <span class="t-lb" id="theme-btn-lb">야간 방송국</span>
         <b class="caret">▾</b>
       </button>
       <div id="theme-menu" role="menu" hidden>
-        <div class="tm-head">THEME <i>7</i></div>
+        <div class="tm-head">THEME <i>8</i></div>
         <button type="button" role="menuitemradio" data-theme-target="night-studio" aria-pressed="true">
           <em>🌙</em><span class="tm-txt"><b>야간 방송국</b><small>부스에서 일하는 4대장</small></span><i class="tm-chk">✓</i></button>
         <button type="button" role="menuitemradio" data-theme-target="org-command" aria-pressed="false">
@@ -4112,6 +4866,8 @@
           <em>⚡</em><span class="tm-txt"><b>그록</b><small id="tm-sub-grok">그록이 설계한 테마</small></span><i class="tm-chk">✓</i></button>
         <button type="button" role="menuitemradio" data-theme-target="nano-studio" aria-pressed="false">
           <em>🏛️</em><span class="tm-txt"><b>스카이라인 아틀리에</b><small id="tm-sub-nano-studio">야경 펜트하우스 · 홀로그램 HUD</small></span><i class="tm-chk">✓</i></button>
+        <button type="button" role="menuitemradio" data-theme-target="abyss-lumen" aria-pressed="false">
+          <em>🌊</em><span class="tm-txt"><b>심해 발광 관제소</b><small id="tm-sub-abyss-lumen">Stitch 시안 · 살아 숨 쉬는 심해 무대</small></span><i class="tm-chk">✓</i></button>
       </div>
     </div>
     <div class="copybar">
@@ -5124,6 +5880,391 @@
     <div class="ns-feed" data-feed></div>
   </footer>
 </div></div>
+
+    <div class="theme-stage" data-theme-stage="abyss-lumen"><div class="ab-root" aria-label="뭉치 심해 발광 관제소">
+  <div class="ab-water" aria-hidden="true">
+    <i class="ab-ray r1"></i><i class="ab-ray r2"></i><i class="ab-ray r3"></i>
+    <i class="ab-caustic"></i>
+    <i class="ab-surface"></i>
+    <i class="ab-veil"></i>
+    <i class="ab-noise"></i>
+  </div>
+
+  <div class="ab-fauna" aria-hidden="true">
+    <svg class="ab-seabed" viewBox="0 0 1034 190" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="ab-seabed-g" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#08202b" stop-opacity=".1"/>
+          <stop offset="46%" stop-color="#06161f" stop-opacity=".92"/>
+          <stop offset="100%" stop-color="#020a10"/>
+        </linearGradient>
+        <radialGradient id="ab-reef-g" cx="50%" cy="100%" r="70%">
+          <stop offset="0" stop-color="#4ff3e0" stop-opacity=".30"/>
+          <stop offset="60%" stop-color="#35d8ff" stop-opacity=".07"/>
+          <stop offset="100%" stop-color="#35d8ff" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <path d="M0 96 C 90 78 150 104 226 92 C 320 78 372 112 470 100 C 566 88 618 116 706 102 C 790 90 860 116 940 100 C 986 92 1014 96 1034 92 L1034 190 L0 190 Z" fill="url(#ab-seabed-g)"/>
+      <path d="M0 120 C 120 104 210 128 320 118 C 430 108 520 132 640 122 C 760 112 850 134 1034 118 L1034 190 L0 190 Z" fill="#03101a" opacity=".78"/>
+      <g fill="#7ffff0">
+        <circle cx="86" cy="132" r="1.6" opacity=".55"/><circle cx="104" cy="126" r="1" opacity=".4"/>
+        <circle cx="212" cy="140" r="1.3" opacity=".45"/><circle cx="330" cy="128" r="1.1" opacity=".5"/>
+        <circle cx="462" cy="136" r="1.7" opacity=".45"/><circle cx="598" cy="126" r="1" opacity=".35"/>
+        <circle cx="742" cy="140" r="1.4" opacity=".5"/><circle cx="884" cy="130" r="1.2" opacity=".4"/>
+        <circle cx="960" cy="138" r="1.6" opacity=".45"/>
+      </g>
+      <g>
+        <path d="M150 190 C 152 150 140 132 128 120 C 150 126 162 144 166 168 L 172 190 Z" fill="#0a2c33" opacity=".8"/>
+        <path d="M240 190 C 246 156 238 138 224 128 C 250 132 262 156 264 190 Z" fill="#0b3038" opacity=".7"/>
+        <path d="M828 190 C 830 154 820 136 808 124 C 832 130 842 152 846 190 Z" fill="#0a2c33" opacity=".75"/>
+        <path d="M916 190 C 920 160 912 142 900 132 C 924 138 934 160 936 190 Z" fill="#0b3038" opacity=".65"/>
+      </g>
+      <ellipse cx="200" cy="188" rx="120" ry="16" fill="url(#ab-reef-g)"/>
+      <ellipse cx="880" cy="188" rx="130" ry="18" fill="url(#ab-reef-g)"/>
+    </svg>
+
+    <svg class="ab-whale" viewBox="0 0 250 78" fill="none">
+      <defs>
+        <linearGradient id="ab-whale-g" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#0d3444"/><stop offset="100%" stop-color="#051621"/>
+        </linearGradient>
+      </defs>
+      <path d="M14 44 C 34 20 78 10 116 16 C 148 21 172 32 190 40 C 202 45 210 40 216 28 C 222 40 220 54 212 62 C 204 70 194 66 186 61 C 160 74 112 82 74 74 C 42 67 20 56 14 44 Z" fill="url(#ab-whale-g)" stroke="#1f5d70" stroke-width="1" stroke-opacity=".7"/>
+      <path d="M96 62 C 108 58 122 58 134 62 C 126 70 110 72 96 68 Z" fill="#061a26" stroke="#1a5060" stroke-width=".8" stroke-opacity=".55"/>
+      <path d="M186 61 C 190 68 196 72 204 74 C 198 66 192 62 186 61 Z" fill="#061a26"/>
+      <circle cx="46" cy="38" r="2" fill="#7ffff0" opacity=".55"/>
+    </svg>
+
+    <svg class="ab-fish f1" viewBox="0 0 150 44" fill="none" stroke="#9beef2" stroke-width="1.4" stroke-linecap="round" opacity=".8">
+      <g opacity=".9">
+        <path d="M4 22 c8-5 16-5 24 0 c-8 5-16 5-24 0 Z"/><path d="M28 22 l-5-4 M28 22 l-5 4"/>
+      </g>
+      <g opacity=".7"><path d="M40 12 c7-4 14-4 21 0 c-7 4-14 4-21 0 Z"/><path d="M61 12 l-5-4 M61 12 l-5 4"/></g>
+      <g opacity=".55"><path d="M54 32 c7-4 14-4 21 0 c-7 4-14 4-21 0 Z"/><path d="M75 32 l-5-4 M75 32 l-5 4"/></g>
+      <g opacity=".45"><path d="M96 20 c8-4 16-4 24 0 c-8 4-16 4-24 0 Z"/><path d="M120 20 l-5-4 M120 20 l-5 4"/></g>
+      <g opacity=".35"><path d="M118 34 c6-3 12-3 18 0 c-6 3-12 3-18 0 Z"/></g>
+    </svg>
+    <svg class="ab-fish f2" viewBox="0 0 150 44" fill="none" stroke="#8fe2ff" stroke-width="1.3" stroke-linecap="round" opacity=".7">
+      <g opacity=".85"><path d="M10 24 c9-5 18-5 27 0 c-9 5-18 5-27 0 Z"/><path d="M37 24 l-6-5 M37 24 l-6 5"/></g>
+      <g opacity=".6"><path d="M50 10 c7-4 14-4 21 0 c-7 4-14 4-21 0 Z"/></g>
+      <g opacity=".5"><path d="M70 32 c8-4 16-4 24 0 c-8 4-16 4-24 0 Z"/><path d="M94 32 l-5-4 M94 32 l-5 4"/></g>
+    </svg>
+
+    <svg class="ab-jelly j1" viewBox="0 0 96 150">
+      <defs>
+        <radialGradient id="ab-jelly-g" cx="50%" cy="34%" r="66%">
+          <stop offset="0" stop-color="#d8fffb" stop-opacity=".85"/>
+          <stop offset="46%" stop-color="#4ff3e0" stop-opacity=".42"/>
+          <stop offset="100%" stop-color="#35d8ff" stop-opacity=".05"/>
+        </radialGradient>
+        <linearGradient id="ab-tent-g" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#9bfff2" stop-opacity=".8"/>
+          <stop offset="100%" stop-color="#4ff3e0" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <path d="M8 50 C 8 22 88 22 88 50 C 88 66 62 74 48 74 C 34 74 8 66 8 50 Z" fill="url(#ab-jelly-g)"/>
+      <path d="M8 50 C 8 22 88 22 88 50" fill="none" stroke="#b6fff7" stroke-opacity=".6" stroke-width="1.2"/>
+      <g stroke="url(#ab-tent-g)" stroke-width="1.6" fill="none" stroke-linecap="round">
+        <path d="M30 70 C 26 96 34 118 28 142"/>
+        <path d="M42 73 C 40 100 46 120 40 146"/>
+        <path d="M54 73 C 56 98 50 120 56 144"/>
+        <path d="M66 70 C 70 94 62 116 68 140"/>
+      </g>
+      <ellipse cx="48" cy="40" rx="13" ry="6" fill="#effffd" opacity=".14"/>
+    </svg>
+    <svg class="ab-jelly j2" viewBox="0 0 96 150">
+      <path d="M8 50 C 8 22 88 22 88 50 C 88 66 62 74 48 74 C 34 74 8 66 8 50 Z" fill="url(#ab-jelly-g)"/>
+      <g stroke="url(#ab-tent-g)" stroke-width="1.4" fill="none" stroke-linecap="round">
+        <path d="M34 72 C 30 98 38 116 32 140"/><path d="M48 74 C 46 100 52 118 46 144"/><path d="M62 72 C 66 96 58 116 64 138"/>
+      </g>
+    </svg>
+    <svg class="ab-jelly j3" viewBox="0 0 96 150">
+      <path d="M8 50 C 8 22 88 22 88 50 C 88 66 62 74 48 74 C 34 74 8 66 8 50 Z" fill="url(#ab-jelly-g)"/>
+      <g stroke="url(#ab-tent-g)" stroke-width="1.3" fill="none" stroke-linecap="round">
+        <path d="M38 72 C 34 96 42 112 36 132"/><path d="M58 72 C 62 96 54 112 60 134"/>
+      </g>
+    </svg>
+
+    <svg class="ab-kelp k1" viewBox="0 0 120 230" fill="none">
+      <defs>
+        <linearGradient id="ab-kelp-g" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#2ee6c0" stop-opacity=".05"/>
+          <stop offset="55%" stop-color="#1fb79b" stop-opacity=".55"/>
+          <stop offset="100%" stop-color="#0b3f43" stop-opacity=".9"/>
+        </linearGradient>
+      </defs>
+      <path d="M58 230 C 44 190 66 160 52 128 C 40 100 62 72 54 40" stroke="url(#ab-kelp-g)" stroke-width="7" stroke-linecap="round"/>
+      <path d="M78 230 C 88 196 72 168 86 138 C 96 114 84 92 92 66" stroke="url(#ab-kelp-g)" stroke-width="5" stroke-linecap="round" opacity=".8"/>
+      <path d="M40 230 C 30 200 42 178 30 152" stroke="url(#ab-kelp-g)" stroke-width="4" stroke-linecap="round" opacity=".62"/>
+    </svg>
+    <svg class="ab-kelp k2" viewBox="0 0 120 230" fill="none">
+      <path d="M58 230 C 46 196 64 170 50 140 C 40 116 58 92 50 64" stroke="url(#ab-kelp-g)" stroke-width="5" stroke-linecap="round"/>
+      <path d="M76 230 C 84 200 70 176 82 150" stroke="url(#ab-kelp-g)" stroke-width="4" stroke-linecap="round" opacity=".7"/>
+    </svg>
+    <svg class="ab-kelp k3" viewBox="0 0 120 230" fill="none">
+      <path d="M62 230 C 50 198 68 172 54 142 C 44 118 62 94 54 66" stroke="url(#ab-kelp-g)" stroke-width="6" stroke-linecap="round"/>
+      <path d="M84 230 C 92 202 78 178 90 152" stroke="url(#ab-kelp-g)" stroke-width="4" stroke-linecap="round" opacity=".72"/>
+      <path d="M42 230 C 34 204 44 186 34 166" stroke="url(#ab-kelp-g)" stroke-width="3.4" stroke-linecap="round" opacity=".55"/>
+    </svg>
+    <i class="ab-pool" aria-hidden="true"></i>
+    <i class="ab-vent v1"></i><i class="ab-vent v2"></i>
+  </div>
+
+  <div class="ab-columns" aria-hidden="true">
+    <i class="ab-col" style="--x:271px"></i>
+    <i class="ab-col" style="--x:521px"></i>
+    <i class="ab-col" style="--x:771px"></i>
+  </div>
+
+  <div class="ab-motes" aria-hidden="true"></div>
+  <div class="ab-bubbles" aria-hidden="true"></div>
+
+  <div class="ab-hull" aria-hidden="true"></div>
+  <div class="ab-floorlight" aria-hidden="true"></div>
+
+  <svg class="ab-reef r-left" viewBox="0 0 250 120" fill="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="ab-reef-st" x1="0" y1="1" x2="0" y2="0">
+        <stop offset="0" stop-color="#0a2f36" stop-opacity=".95"/>
+        <stop offset="70%" stop-color="#1c8f8a" stop-opacity=".75"/>
+        <stop offset="100%" stop-color="#8bfff1" stop-opacity=".9"/>
+      </linearGradient>
+    </defs>
+    <g stroke="url(#ab-reef-st)" stroke-linecap="round">
+      <path d="M28 120 C 26 92 34 74 28 52" stroke-width="7"/>
+      <path d="M52 120 C 54 96 46 78 54 58" stroke-width="5"/>
+      <path d="M76 120 C 74 100 82 86 76 68" stroke-width="4"/>
+      <path d="M112 120 C 110 98 118 82 112 62" stroke-width="6"/>
+      <path d="M138 120 C 140 102 132 88 140 72" stroke-width="4"/>
+      <path d="M186 120 C 184 96 192 80 186 58" stroke-width="5"/>
+      <path d="M212 120 C 214 100 206 86 214 70" stroke-width="3.6"/>
+    </g>
+    <g fill="#a9fff5">
+      <circle cx="28" cy="50" r="2.1" opacity=".7"/><circle cx="54" cy="56" r="1.7" opacity=".6"/>
+      <circle cx="76" cy="66" r="1.4" opacity=".55"/><circle cx="112" cy="60" r="2" opacity=".65"/>
+      <circle cx="140" cy="70" r="1.3" opacity=".5"/><circle cx="186" cy="56" r="1.8" opacity=".65"/>
+      <circle cx="214" cy="68" r="1.2" opacity=".5"/>
+    </g>
+  </svg>
+  <svg class="ab-reef r-right" viewBox="0 0 250 120" fill="none" aria-hidden="true">
+    <g stroke="url(#ab-reef-st)" stroke-linecap="round">
+      <path d="M42 120 C 40 96 48 80 42 58" stroke-width="6"/>
+      <path d="M70 120 C 72 98 64 84 70 66" stroke-width="4.4"/>
+      <path d="M108 120 C 106 94 114 78 108 54" stroke-width="7"/>
+      <path d="M136 120 C 138 100 130 86 138 70" stroke-width="3.8"/>
+      <path d="M178 120 C 176 100 184 84 178 64" stroke-width="5"/>
+      <path d="M206 120 C 208 102 200 88 208 72" stroke-width="3.4"/>
+    </g>
+    <g fill="#a9fff5">
+      <circle cx="42" cy="56" r="2" opacity=".65"/><circle cx="70" cy="64" r="1.4" opacity=".55"/>
+      <circle cx="108" cy="52" r="2.2" opacity=".7"/><circle cx="138" cy="68" r="1.2" opacity=".5"/>
+      <circle cx="178" cy="62" r="1.7" opacity=".6"/><circle cx="208" cy="70" r="1.2" opacity=".5"/>
+    </g>
+  </svg>
+
+  <div class="ab-depths" aria-hidden="true"></div>
+
+  <svg class="ab-ribs" viewBox="0 0 1034 848" fill="none" aria-hidden="true">
+    <g stroke="rgba(150,245,248,.30)" stroke-width="1.2">
+      <path d="M-4 236 C 66 120 168 40 300 -4"/>
+      <path d="M-4 286 C 82 152 196 62 348 0"/>
+      <path d="M1038 236 C 968 120 866 40 734 -4"/>
+      <path d="M1038 286 C 952 152 838 62 686 0"/>
+    </g>
+    <g stroke="rgba(150,245,248,.16)" stroke-width="1">
+      <path d="M-4 700 C 60 778 150 830 268 852"/>
+      <path d="M1038 700 C 974 778 884 830 766 852"/>
+    </g>
+  </svg>
+
+  <svg class="ab-current" viewBox="0 0 1034 848" fill="none" aria-hidden="true">
+    <g stroke="rgba(150,255,246,.42)" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="6 26">
+      <path class="ab-cur c1" d="M-20 128 C 180 108 300 152 520 132 C 720 114 880 150 1060 126"/>
+      <path class="ab-cur c2" d="M-20 512 C 220 496 340 528 560 510 C 760 494 900 524 1060 506"/>
+      <path class="ab-cur c3" d="M-20 668 C 200 650 320 686 560 664 C 760 646 920 678 1060 660"/>
+    </g>
+  </svg>
+
+  <svg class="ab-wires" viewBox="0 0 1034 848" aria-hidden="true">
+    <g class="ab-wire" data-agent="codex">
+      <path class="w-glow" d="M145 480 C 145 514 300 508 400 548"/>
+      <path class="w-core" d="M145 480 C 145 514 300 508 400 548"/>
+      <path class="w-flow" d="M145 480 C 145 514 300 508 400 548"/>
+      <circle class="w-dot" cx="145" cy="480" r="2.4"/>
+    </g>
+    <g class="ab-wire" data-agent="claude">
+      <path class="w-glow" d="M397 480 C 397 508 430 520 452 548"/>
+      <path class="w-core" d="M397 480 C 397 508 430 520 452 548"/>
+      <path class="w-flow" d="M397 480 C 397 508 430 520 452 548"/>
+      <circle class="w-dot" cx="397" cy="480" r="2.4"/>
+    </g>
+    <g class="ab-wire" data-agent="gemini">
+      <path class="w-glow" d="M647 480 C 647 508 610 520 584 548"/>
+      <path class="w-core" d="M647 480 C 647 508 610 520 584 548"/>
+      <path class="w-flow" d="M647 480 C 647 508 610 520 584 548"/>
+      <circle class="w-dot" cx="647" cy="480" r="2.4"/>
+    </g>
+    <g class="ab-wire" data-agent="grok">
+      <path class="w-glow" d="M897 480 C 897 514 740 508 636 548"/>
+      <path class="w-core" d="M897 480 C 897 514 740 508 636 548"/>
+      <path class="w-flow" d="M897 480 C 897 514 740 508 636 548"/>
+      <circle class="w-dot" cx="897" cy="480" r="2.4"/>
+    </g>
+  </svg>
+
+  <div class="ab-pod" data-agent="codex" aria-hidden="true">
+    <i class="ab-pod-ring"></i><i class="ab-desk"></i>
+    <span class="ab-char"><i class="head"></i><i class="body"></i><i class="mon"></i></span>
+  </div>
+  <div class="ab-pod" data-agent="claude" aria-hidden="true">
+    <i class="ab-pod-ring"></i><i class="ab-desk"></i>
+    <span class="ab-char"><i class="head"></i><i class="body"></i><i class="mon"></i></span>
+  </div>
+  <div class="ab-pod" data-agent="gemini" aria-hidden="true">
+    <i class="ab-pod-ring"></i><i class="ab-desk"></i>
+    <span class="ab-char"><i class="head"></i><i class="body"></i><i class="mon"></i></span>
+  </div>
+  <div class="ab-pod" data-agent="grok" aria-hidden="true">
+    <i class="ab-pod-ring"></i><i class="ab-desk"></i>
+    <span class="ab-char"><i class="head"></i><i class="body"></i><i class="mon"></i></span>
+  </div>
+
+  <header class="ab-brief" aria-label="현재 협업 안건">
+    <div class="ab-brief-top">
+      <div class="ab-brief-id">
+        <span class="ab-runpill" data-slot="runstate">STANDBY</span>
+        <span class="ab-proj" data-slot="project"></span>
+        <span class="ab-chip" data-slot="kind"></span>
+      </div>
+      <div class="ab-brief-stats">
+        <div class="ab-counts" aria-label="에이전트 상태 요약">
+          <span class="ab-cnt" data-k="running">작업 <b data-count="running">0</b></span>
+          <span class="ab-cnt" data-k="done">완료 <b data-count="done">0</b></span>
+          <span class="ab-cnt" data-k="idle">대기 <b data-count="idle">4</b></span>
+          <span class="ab-cnt" data-k="blocked">막힘 <b data-count="blocked">0</b></span>
+        </div>
+        <div class="ab-clockbox">
+          <span>경과 <b data-slot="elapsed">00:00</b></span>
+          <time data-slot="clock">--:--:--</time>
+        </div>
+      </div>
+    </div>
+    <div class="ab-brief-main">
+      <h1 class="ab-topic" data-slot="topic"></h1>
+      <div class="ab-prog" aria-label="응답 완료율">
+        <div class="ab-prog-rail"><i data-meter></i></div>
+        <strong class="ab-okof" data-slot="okof"></strong>
+      </div>
+    </div>
+  </header>
+  <div class="ab-depthtag" aria-hidden="true"><i></i><span>DEPTH</span> <b>4,000 m</b> <span>· CURRENT 1.2 kn</span></div>
+
+  <article class="ab-card" data-agent="codex" aria-label="코덱스 작업 포드">
+    <div class="ab-c-head">
+      <div class="ab-c-id"><b class="ab-c-name" data-slot="name"></b><em class="ab-c-model" data-slot="model"></em></div>
+      <span class="ab-c-st" data-slot="state"></span>
+    </div>
+    <div class="ab-c-sub"><span class="ab-c-role" data-slot="role"></span><span class="ab-c-line" data-slot="stateline"></span></div>
+    <p class="ab-c-task" data-slot="task"></p>
+    <div>
+      <div class="ab-c-foot"><span>경과 <b data-slot="time"></b></span><b data-slot="chars"></b></div>
+      <div class="ab-c-meter"><i data-meter></i></div>
+    </div>
+    <i class="ab-wet" aria-hidden="true"></i>
+    <i class="ab-spark" aria-hidden="true"></i>
+  </article>
+
+  <article class="ab-card" data-agent="claude" aria-label="클로드 작업 포드">
+    <div class="ab-c-head">
+      <div class="ab-c-id"><b class="ab-c-name" data-slot="name"></b><em class="ab-c-model" data-slot="model"></em></div>
+      <span class="ab-c-st" data-slot="state"></span>
+    </div>
+    <div class="ab-c-sub"><span class="ab-c-role" data-slot="role"></span><span class="ab-c-line" data-slot="stateline"></span></div>
+    <p class="ab-c-task" data-slot="task"></p>
+    <div>
+      <div class="ab-c-foot"><span>경과 <b data-slot="time"></b></span><b data-slot="chars"></b></div>
+      <div class="ab-c-meter"><i data-meter></i></div>
+    </div>
+    <i class="ab-wet" aria-hidden="true"></i>
+    <i class="ab-spark" aria-hidden="true"></i>
+  </article>
+
+  <article class="ab-card" data-agent="gemini" aria-label="제미나이 작업 포드">
+    <div class="ab-c-head">
+      <div class="ab-c-id"><b class="ab-c-name" data-slot="name"></b><em class="ab-c-model" data-slot="model"></em></div>
+      <span class="ab-c-st" data-slot="state"></span>
+    </div>
+    <div class="ab-c-sub"><span class="ab-c-role" data-slot="role"></span><span class="ab-c-line" data-slot="stateline"></span></div>
+    <p class="ab-c-task" data-slot="task"></p>
+    <div>
+      <div class="ab-c-foot"><span>경과 <b data-slot="time"></b></span><b data-slot="chars"></b></div>
+      <div class="ab-c-meter"><i data-meter></i></div>
+    </div>
+    <i class="ab-wet" aria-hidden="true"></i>
+    <i class="ab-spark" aria-hidden="true"></i>
+  </article>
+
+  <article class="ab-card" data-agent="grok" aria-label="그록 작업 포드">
+    <div class="ab-c-head">
+      <div class="ab-c-id"><b class="ab-c-name" data-slot="name"></b><em class="ab-c-model" data-slot="model"></em></div>
+      <span class="ab-c-st" data-slot="state"></span>
+    </div>
+    <div class="ab-c-sub"><span class="ab-c-role" data-slot="role"></span><span class="ab-c-line" data-slot="stateline"></span></div>
+    <p class="ab-c-task" data-slot="task"></p>
+    <div>
+      <div class="ab-c-foot"><span>경과 <b data-slot="time"></b></span><b data-slot="chars"></b></div>
+      <div class="ab-c-meter"><i data-meter></i></div>
+    </div>
+    <i class="ab-wet" aria-hidden="true"></i>
+    <i class="ab-spark" aria-hidden="true"></i>
+  </article>
+
+  <div class="ab-sonar" aria-hidden="true"><i></i><i></i><i></i><span class="ab-sweep"></span></div>
+
+  <aside class="ab-gauge g-depth" aria-hidden="true">
+    <div class="ab-g-dial"><i class="ab-needle"></i><b>4,000</b><em>m</em></div>
+    <div class="ab-g-cap"><span>수심</span><b>DEPTH</b></div>
+    <div class="ab-g-bars"><i style="--v:78%"></i><i style="--v:54%"></i><i style="--v:88%"></i></div>
+  </aside>
+  <aside class="ab-gauge g-o2" aria-hidden="true">
+    <div class="ab-g-dial o2"><i class="ab-needle n2"></i><b>98.4</b><em>%</em></div>
+    <div class="ab-g-cap"><span>산소</span><b>O₂ / PRESSURE</b></div>
+    <div class="ab-g-bars"><i style="--v:64%"></i><i style="--v:82%"></i><i style="--v:46%"></i></div>
+  </aside>
+
+  <section class="ab-mc" data-agent="mungchi" aria-label="뭉치 지휘 콘솔">
+    <div class="ab-mc-crest" aria-hidden="true">
+      <svg viewBox="0 0 32 32" fill="none">
+        <path d="M6 14 C 6 6 26 6 26 14 C 26 19 20 21 16 21 C 12 21 6 19 6 14 Z" stroke="#b6fff7" stroke-width="1.3" stroke-opacity=".9" fill="rgba(79,243,224,.16)"/>
+        <path d="M11 20 C 10 25 13 27 11 30 M16 21 C 16 26 18 27 16 31 M21 20 C 22 25 19 27 21 30" stroke="#8bfff1" stroke-width="1" stroke-opacity=".8" stroke-linecap="round"/>
+        <circle cx="12.5" cy="13" r="1" fill="#effffd"/><circle cx="19.5" cy="13" r="1" fill="#effffd"/>
+      </svg>
+    </div>
+    <div class="ab-mc-body">
+      <div class="ab-mc-top">
+        <b class="ab-mc-name" data-slot="name"></b>
+        <span class="ab-mc-tag" data-slot="model"></span>
+        <span class="ab-mc-st" data-slot="state"></span>
+      </div>
+      <div class="ab-mc-role" data-slot="role"></div>
+      <div class="ab-mc-meta"><span data-slot="task"></span><b data-slot="stateline"></b></div>
+    </div>
+  </section>
+
+  <footer class="ab-log" aria-label="실시간 협업 타임라인">
+    <div class="ab-log-side">
+      <div>
+        <div class="ab-log-h"><i class="ab-log-dot" aria-hidden="true"></i><span>해류 로그</span></div>
+        <span class="ab-log-sub">CURRENT LOG</span>
+      </div>
+      <div class="ab-log-kv">
+        <div><span>디렉터</span><b data-slot="mcstate"></b></div>
+        <div><span>대기 메모</span><b data-slot="pending">0</b></div>
+      </div>
+    </div>
+    <div class="ab-feed" data-feed></div>
+  </footer>
+</div></div>
   </div>
 
   <aside id="panel">
@@ -5844,7 +6985,7 @@
      ================================================================= */
   const THEME_KEY = 'mungchi_office_theme';
   /* 4대장 자율 테마 — 각자 콘셉트·무대·모션을 스스로 설계한 번들(data-office-theme). */
-  const THEME_IDS = ['codex','claude','gemini','grok','nano-studio'];
+  const THEME_IDS = ['codex','claude','gemini','grok','nano-studio','abyss-lumen'];
   const THEMES = {
     'night-studio': {brand:'뭉치 야간 방송국', sub:'NIGHT STUDIO · 4 AI 무과금 브리지', logo:'🏢', ic:'🌙', short:'야간 방송국',
       title:'뭉치 야간 방송국 · PC 협업 사무실'},
@@ -5855,6 +6996,7 @@
     'gemini': {brand:"황동 천문 협업 공방", sub:"SUNLIT ASTROLABE · EDITORIAL ATELIER", logo:"🧭", ic:"🧭", short:"황동 천문 공방", shortSub:"🧭 황동 천문 공방", title:"🧭 황동 천문 공방 · 황동 천문 협업 공방"},
     'grok': {brand:"뭉치 온실 교정소", sub:"GREENHOUSE PROOF · MORNING LIGHT", logo:"🌿", ic:"🌿", short:"온실 교정지", shortSub:"🌿 온실 교정지", title:"🌿 온실 교정지 · 뭉치 온실 교정소"},
     'nano-studio': {brand:"뭉치 스카이라인 아틀리에", sub:"SKYLINE ATELIER · HOLOGRAM HUD", logo:"🏛️", ic:"🏛️", short:"스카이라인 아틀리에", shortSub:"🏛️ 야경 펜트하우스 · 홀로그램 HUD", title:"🏛️ 스카이라인 아틀리에 · 뭉치 협업 스튜디오"},
+    'abyss-lumen': {brand:"뭉치 심해 발광 관제소", sub:"ABYSS LUMEN · BIOLUMINESCENT COMMAND", logo:"🌊", ic:"🌊", short:"심해 발광 관제소", shortSub:"🌊 심해 4,000m · 생물발광 관제", title:"🌊 심해 발광 관제소 · 뭉치 협업 관제소"},
   };
   const ORG_ROLE = {codex:'구현 · 코드 리뷰', claude:'기획 · 문장', gemini:'리서치 · 자료', grok:'비평 · 검증'};
   const ORG_MODEL = {codex:'CODEX', claude:'CLAUDE', gemini:'GEMINI', grok:'GROK'};
@@ -7261,6 +8403,94 @@ function ogxTickTicker(){
     const shelf = room.querySelector('.gx-shelf');
     if (shelf) shelf.dataset.state = (model && model.mc && model.mc.state) || 'idle';
   };
+
+  /* ---- abyss-lumen · 🌊 심해 발광 관제소 (Stitch 시안 기반 · 살아 숨 쉬는 무대) ----
+     · 바탕 물·생물은 CSS/SVG 가 계속 움직이고, 입자(마린 스노·버블)는 여기서 한 번만 만든다.
+     · 상태는 이미 fillThemeSlots 가 data-state 로 칠해 둔다(포드·카드·와이어 전부).
+     · 여기서는 (1) 파티클 생성 (2) 무대 전체의 busy/alert 호흡 (3) 완료 순간 발광 폭발만 맡는다. */
+  (function(){
+    const NS = 'abyss-lumen';
+    let seed = 20261210;
+    function rnd(){ seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
+    function stageRoot(){
+      return document.querySelector('.theme-stage[data-theme-stage="' + NS + '"] .ab-root');
+    }
+
+    window['initTheme_' + NS] = function(){
+      const r = stageRoot();
+      if(!r || r.dataset.abInit) return;
+      r.dataset.abInit = '1';
+      seed = 20261210;
+      const motes = r.querySelector('.ab-motes');
+      if(motes && !motes.childElementCount){
+        let html = '';
+        for(let i = 0; i < 38; i++){
+          const x = (rnd() * 100).toFixed(2), y = (6 + rnd() * 74).toFixed(2);
+          const sz = (1 + rnd() * 2.4).toFixed(2), t = (10 + rnd() * 16).toFixed(1);
+          const d = (-rnd() * 24).toFixed(1);
+          html += '<i class="ab-mote" style="--x:' + x + '%;--y:' + y + '%;--s:' + sz +
+                  'px;--t:' + t + 's;--d:' + d + 's"></i>';
+        }
+        motes.innerHTML = html;
+      }
+      const bubs = r.querySelector('.ab-bubbles');
+      if(bubs && !bubs.childElementCount){
+        const vents = [145, 397, 647, 897];
+        let html = '';
+        vents.forEach((cx, vi)=>{
+          for(let i = 0; i < 6; i++){
+            const x = (cx - 10 + rnd() * 20).toFixed(1), y = (150 + rnd() * 34).toFixed(1);
+            const sz = (2.4 + rnd() * 3.4).toFixed(1), t = (6 + rnd() * 5).toFixed(1);
+            const d = (-rnd() * 9 - vi * 0.7).toFixed(1);
+            html += '<i class="ab-bub" style="--x:' + x + 'px;--y:' + y + 'px;--s:' + sz +
+                    'px;--t:' + t + 's;--d:' + d + 's"></i>';
+          }
+        });
+        bubs.innerHTML = html;
+      }
+      const cols = r.querySelectorAll('.ab-col');
+      cols.forEach(col=>{
+        let html = '';
+        for(let i = 0; i < 9; i++){
+          const x = (4 + rnd() * 26).toFixed(1), y = (400 + rnd() * 170).toFixed(1);
+          const sz = (1.8 + rnd() * 3.6).toFixed(1), t = (7 + rnd() * 7).toFixed(1);
+          const d = (-rnd() * 12).toFixed(1);
+          html += '<i class="ab-cbub" style="--x:' + x + 'px;--y:' + y + 'px;--s:' + sz +
+                  'px;--t:' + t + 's;--d:' + d + 's"></i>';
+        }
+        col.innerHTML = html;
+      });
+    };
+
+    window['renderTheme_' + NS] = function(live, m){
+      const r = stageRoot();
+      if(!r || !m) return;
+      const counts = m.counts || {};
+      const busy = !!(m.onAir || (Number(counts.running) || 0) > 0);
+      r.classList.toggle('ab-busy', busy);
+      r.classList.toggle('ab-alert', (Number(counts.blocked) || 0) > 0);
+      /* 완료로 넘어간 순간에만 포드가 발광 폭발을 한 번 터뜨린다(계속 반복하면 시끄럽다). */
+      r.querySelectorAll('.ab-card[data-agent]').forEach(card=>{
+        const st = card.dataset.state || 'idle';
+        const prev = card.dataset.prevState || '';
+        if(st === 'done' && prev && prev !== 'done' && prev !== 'idle'){
+          card.classList.remove('ab-burst');
+          void card.offsetWidth;
+          card.classList.add('ab-burst');
+          clearTimeout(card._abBurst);
+          card._abBurst = setTimeout(()=>card.classList.remove('ab-burst'), 5200);
+        }
+        card.dataset.prevState = st;
+      });
+      /* 수심 계기는 응답률을 아주 조금 따라 움직인다 — 살아 있는 계기 느낌만 준다(장식). */
+      const dep = r.querySelector('.ab-depthtag b');
+      if(dep){
+        const v = (4000 + Math.round((Number(m.pct) || 0) / 3)).toLocaleString('en-US') + ' m';
+        if(dep.textContent !== v) dep.textContent = v;
+      }
+    };
+  })();
+
 
   buildBooths(); buildChars(); buildConsoleRows(); buildOrgNodes(); wire(); syncChips(); renderAttachments();
   setTheme(readTheme(), true);   // 첫 진입에도 현재 테마를 남긴다(새로고침 유지)
