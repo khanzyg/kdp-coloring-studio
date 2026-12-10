@@ -40,6 +40,8 @@
 from __future__ import annotations
 
 import copy
+import json
+import threading
 import os
 import stat
 import sys
@@ -322,6 +324,107 @@ class FakeCliCase(unittest.TestCase):
         return path.read_text(encoding="utf-8") if path.is_file() else ""
 
 
+class StreamingCliTest(FakeCliCase):
+    def test_capture_drains_stderr_and_delivers_lines_before_exit(self):
+        gate = self.tmp / "continue"
+        proc_script = ("import pathlib, sys, time\n"
+                       "print('first', flush=True)\n"
+                       "sys.stderr.write('x' * 200000)\n"
+                       "while not pathlib.Path(sys.argv[1]).exists(): time.sleep(.01)\n"
+                       "print('second')\n")
+        early = []
+        def received(chunk, meta):
+            early.append((chunk, meta))
+            gate.touch()
+
+        rc, out, err = local_council._run_capture(
+            [sys.executable, "-c", proc_script, str(gate)], None, 10, self.tmp, None,
+            agent="codex", on_chunk=received)
+        self.assertEqual((rc, out, len(err)), (0, "first\nsecond\n", 200000))
+        self.assertEqual([piece for piece, _ in early], ["first\n", "second\n"])
+        meta = early[-1][1]
+        self.assertEqual(meta, dict(agent="codex", step="stdout", chars=len(out), tail=out,
+                                    elapsed_ms=meta["elapsed_ms"]))
+        self.assertIsInstance(meta["elapsed_ms"], int)
+
+    def test_platform_echo_produces_two_callbacks(self):
+        if os.name == "nt":
+            argv = ["cmd", "/d", "/c", "echo first&echo second"]
+        else:
+            argv = [sys.executable, "-c", "print('first'); print('second')"]
+        records = []
+        result = local_council._run_capture(argv, None, 10, self.tmp, None,
+                                            on_chunk=lambda c, m: records.append(c.strip()))
+        self.assertEqual(result[0], 0)
+        self.assertEqual(records, ["first", "second"])
+
+    def test_cancel_suppresses_later_stdout_callbacks(self):
+        canceled = threading.Event()
+        chunks = []
+        def received(chunk, meta):
+            chunks.append(chunk)
+            canceled.set()
+        _, out, _ = local_council._run_capture(
+            [sys.executable, "-c", "print('one');print('two')"], None, 10, self.tmp, None,
+            on_chunk=received, cancel_event=canceled)
+        self.assertEqual(out, "one\ntwo\n")
+        self.assertEqual(chunks, ["one\n"])
+
+    def test_timeout_while_child_ignores_stdin_unregisters_process(self):
+        processes = []
+        exited = []
+        with self.assertRaises(local_council.subprocess.TimeoutExpired):
+            local_council._run_capture(
+                [sys.executable, "-c", "import time; time.sleep(20)"], "q" * 1000000,
+                0.5, self.tmp, None, on_spawn=processes.append, on_exit=exited.append)
+        self.assertEqual(exited, processes)
+        self.assertIsNotNone(processes[0].poll())
+
+    def test_presets_enable_streaming_and_keep_meeting_permissions(self):
+        codex = local_council.CLI_PRESETS["codex"]["cmd"]
+        claude = local_council.CLI_PRESETS["claude"]["cmd"]
+        self.assertIn("--json", codex)
+        self.assertEqual(claude[claude.index("--output-format") + 1], "stream-json")
+        for flag in ("--include-partial-messages", "--verbose"):
+            self.assertIn(flag, claude)
+        for spec in local_council.CLI_PRESETS.values():
+            self.assertTrue({"--dangerously-skip-permissions", "--yolo"}.isdisjoint(spec["cmd"]))
+
+    def test_provider_streams_only_answer_text(self):
+        codex = [{"type": "item.completed", "item": {"type": "command_execution", "text": "ignore"}},
+                 {"type": "item.completed", "item": {"type": "agent_message", "text": "첫 답"}}]
+        delta = {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "첫 "}}
+        claude = [{"type": "stream_event", "event": delta},
+                  {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "답"}},
+                  {"type": "result", "result": "첫 답"}]
+        for key, events in (("codex", codex), ("claude", claude)):
+            with self.subTest(key=key):
+                lines = "\n".join(json.dumps(event, ensure_ascii=False) for event in events)
+                self.install(key, "#!@PYTHON@\nprint(" + repr(lines) + ")\n")
+                chunks = []
+                result = local_council.run_one(key, local_council.CLI_PRESETS[key], "q", "", 10,
+                                               cwd=self.tmp, on_chunk=lambda c, m: chunks.append((c, m)))
+                self.assertEqual(result["output"], "첫 답", result)
+                self.assertEqual(chunks[-1][1]["tail"], result["output"])
+                self.assertEqual(chunks[-1][1]["chars"], 3)
+                self.assertEqual(chunks[0][0], "첫 답" if key == "codex" else "첫 ")
+
+    def test_stream_flag_fallback_once_keeps_model_and_records_step(self):
+        for key, flag in (("claude", "--include-partial-messages"), ("codex", "--json")):
+            with self.subTest(key=key):
+                self.install(key, "#!@PYTHON@\nimport sys\n"
+                             f"if {flag!r} in sys.argv:\n"
+                             f"    sys.stderr.write(\"unknown option '{flag}'\")\n"
+                             "    sys.exit(2)\nprint('plain')\n")
+                chunks = []
+                with mock.patch("sys.stderr") as stderr:
+                    res = local_council.run_one(key, local_council.CLI_PRESETS[key], "q", "", 10,
+                                                cwd=self.tmp, on_chunk=lambda c, m: chunks.append(m))
+                self.assertEqual(res["output"], "plain", res)
+                self.assertTrue(res["model"]["applied"])
+                self.assertTrue(any("stream-fallback" in str(call) for call in stderr.write.call_args_list))
+                self.assertEqual([m["step"] for m in chunks], ["stream-fallback", "stream-fallback"])
+
 class AgyRoundTripTest(FakeCliCase):
     PROMPT = ("[프로젝트]\nPC 사무실\n\n[안건]\n표지 카피 3안 & 100% 비교\n" + ("가나다라마바사\n" * 900))
 
@@ -329,6 +432,16 @@ class AgyRoundTripTest(FakeCliCase):
         super().setUp()
         self.install("agy", FAKE_AGY)
         self.install("gemini", FAKE_GEMINI)
+
+    def test_early_deltas_and_final_snapshot_have_exact_character_count(self):
+        records = []
+        res = local_council.run_one("gemini", local_council.CLI_PRESETS["gemini"], self.PROMPT,
+                                    "", 30, cwd=self.tmp, on_chunk=lambda c, m: records.append(m))
+        self.assertEqual(res["status"], "ok", res)
+        self.assertEqual([m["step"] for m in records], ["step_update", "step_update", "result"])
+        self.assertEqual(records[0]["chars"], 5)
+        self.assertEqual(records[-1]["chars"], len(self.PROMPT))
+        self.assertEqual(records[-1]["tail"], self.PROMPT[-200:])
 
     def test_agy_wins_over_gemini(self) -> None:
         spec = local_council.CLI_PRESETS["gemini"]
@@ -521,6 +634,15 @@ class GrokAcpStdioTest(FakeCliCase):
                 for line in self.read_log(".rpc").splitlines() if line.strip()]
 
     # ---------------------------------------------------------------- 프리셋·argv
+    def test_acp_chunks_reach_callback(self):
+        records = []
+        res = local_council.run_one("grok", local_council.CLI_PRESETS["grok"], "회의", "", 30,
+                                    cwd=self.work, on_chunk=lambda c, m: records.append((c, m)))
+        self.assertEqual(res["status"], "ok", res)
+        self.assertGreater(len(records), 1)
+        self.assertEqual("".join(c for c, _ in records).strip(), res["output"])
+        self.assertEqual(records[-1][1]["step"], "agent_message_chunk")
+
     def test_preset_uses_agent_stdio(self) -> None:
         spec = local_council.CLI_PRESETS["grok"]
         self.assertEqual(spec["cmd"], ["grok", "--no-auto-update", "agent", "--always-approve",

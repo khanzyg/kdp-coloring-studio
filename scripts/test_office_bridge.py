@@ -626,6 +626,76 @@ class OfficeUiContractTests(unittest.TestCase):
         self.assertNotIn('@import', self.html)
 
 
+class ProgressStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.store = pc_office_server.JobStore()
+        self.job = self.store.create("run", "회의", ["codex", "claude"], 30)
+        self.jid = self.job["job_id"]
+
+    def test_progress_coalesces_per_agent_and_preserves_state_events(self):
+        with mock.patch.object(time, "monotonic", return_value=10.0) as clock:
+            self.store.mark_running(self.jid, "codex")
+            self.assertTrue(self.store.note_progress(self.jid, "codex", "a", 1, "stdout"))
+            self.assertTrue(self.store.note_progress(self.jid, "claude", "c", 1, "text_delta"))
+            clock.return_value = 10.25
+            self.assertFalse(self.store.note_progress(self.jid, "codex", "ab", 2, "stdout"))
+            snap = self.store.snapshot(self.jid)
+            agent = snap["agents"]["codex"]
+            self.assertEqual(agent["progress"], {"chars": 2, "elapsed_ms": 250, "step": "stdout"})
+            self.assertEqual((agent["stream_tail"], agent["bps"]), ("ab", 8.0))
+            self.assertEqual([e["tail"] for e in snap["events"] if e["type"] == "agent.progress"], ["a", "c"])
+            for i in range(1, 100):
+                clock.return_value = 10.0 + i * 0.5
+                self.assertTrue(self.store.note_progress(self.jid, "codex", "한" * 201, 201, "stdout"))
+        snap = self.store.snapshot(self.jid)
+        self.assertEqual([e["type"] for e in snap["events"]],
+                         ["job.started", "agent.changed", "agent.progress", "agent.progress"])
+        event = snap["events"][-1]
+        self.assertEqual(set(event), {"id", "type", "agent", "at", "chars", "elapsed_ms", "step", "tail"})
+        self.assertRegex(event["id"], rf"^{self.jid}:{snap['rev']}:\d+$")
+        self.assertEqual(datetime.fromisoformat(event["at"]).utcoffset(), timedelta(hours=9))
+        self.assertEqual(event["tail"], "한" * 200)
+        self.assertEqual(snap["agents"]["codex"]["stream_tail"], "한" * 180)
+
+    def test_progress_never_evicts_lifecycle_history(self):
+        self.store.note_progress(self.jid, "codex", "a", 1, "stdout")
+        with self.store._lock:
+            for _ in range(20):
+                self.store._event_locked(self.job, "agent.changed", agent="claude", status="running")
+        self.assertNotIn("agent.progress", [e["type"] for e in self.store.snapshot(self.jid)["events"]])
+        with self.store._lock:
+            while len(self.job["events"]) < pc_office_server.MAX_JOB_EVENTS:
+                self.store._event_locked(self.job, "agent.changed", agent="claude", status="running")
+        before = self.store.snapshot(self.jid)["events"]
+        self.assertFalse(self.store.note_progress(self.jid, "claude", "b", 1, "text_delta"))
+        self.assertEqual(self.store.snapshot(self.jid)["events"], before)
+
+    def test_terminal_and_canceling_jobs_reject_progress_without_writes(self):
+        for terminal in ("canceling", "canceled", "done"):
+            with self.subTest(terminal=terminal):
+                if terminal == "canceling":
+                    self.job["canceled_at"] = time.time()
+                elif terminal == "canceled":
+                    self.store.cancel(self.jid)
+                else:
+                    self.job = self.store.create("run", "완료", ["codex"], 30)
+                    self.jid = self.job["job_id"]
+                    self.store.finish_job(self.jid)
+                rev = self.store.snapshot(self.jid)["rev"]
+                with mock.patch.object(self.store, "_save_job_locked") as save:
+                    self.assertFalse(self.store.note_progress(self.jid, "codex", "late", 4, "stdout"))
+                    save.assert_not_called()
+                self.assertEqual(self.store.snapshot(self.jid)["rev"], rev)
+
+    def test_mask_clips_then_redacts_paths_credentials_and_email(self):
+        sample = (r"C:\Users\example\notes.txt /home/example/file sk-example-key "
+                  "Bearer example.abc me@example.org token=example&public=yes")
+        self.assertEqual(pc_office_server.mask_tail(sample), "… … *** *** *** ***&public=yes")
+        quoted = r'open "C:\Users\Example Person\private file.txt" then go'
+        self.assertEqual(pc_office_server.mask_tail(quoted), "open … then go")
+        self.assertEqual(pc_office_server.mask_tail(sample + "한" * 200), "한" * 200)
+
+
 class LivePayloadStudioTests(unittest.TestCase):
     """실서버 /api/live 가 studio 블록을 함께 내려주는지(하위 호환 포함)."""
 
@@ -1057,7 +1127,7 @@ class ExecPermissionBridgeTest(unittest.TestCase):
             ("127.0.0.1", 0), pc_office_server.BridgeHandler, token="exec-test-token",
             presets=self.presets, token_file=None, tunnel_file=None, state_file=None,
             save_minutes_enabled=False,
-            projects=pc_office_server.ProjectRegistry(None, None),
+            projects=pc_office_server.ProjectRegistry(None, self.tmp),
             inbox_dir=self.tmp / "inbox")
         self.port = self.server.server_address[1]
         self.httpd = threading.Thread(target=self.server.serve_forever,
@@ -1091,6 +1161,74 @@ class ExecPermissionBridgeTest(unittest.TestCase):
                 return snap
             time.sleep(0.05)
         self.fail("작업이 시간 안에 끝나지 않았다: %s" % job_id)
+
+    def _live(self, query):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.request("GET", "/api/live?" + query,
+                         headers={"Authorization": "Bearer exec-test-token"})
+            response = conn.getresponse()
+            self.assertEqual(response.status, 200)
+            return json.loads(response.read())
+        finally:
+            conn.close()
+
+    def test_rev_delta_project_pin_and_hold_expiry(self):
+        jobs = self.server.jobs
+        one = jobs.create("exec", "first", ["codex"], 30, project_id="one")
+        jid = one["job_id"]
+        jobs.note_progress(jid, "codex", "a", 1, "stdout")
+        jobs.finish_job(jid)
+        rev = jobs.snapshot(jid)["rev"]
+        two = jobs.create("run", "other", ["claude"], 30, project_id="two")
+        full = self._live(f"project_id=one&rev={rev - 1}")
+        self.assertEqual(full["job"]["job_id"], jid)
+        self.assertEqual(full["agents"]["codex"]["stream_tail"], "a")
+        self.assertEqual(full["studio"]["progress"]["codex"]["chars"], 1)
+        self.assertEqual(full["agents"]["claude"]["step"], "")
+        self.assertIsNone(full["agents"]["claude"]["bps"])
+        self.assertNotIn("claude", full["studio"]["progress"])
+        for query in (f"rev={rev}&job_id={jid}", f"project_id=one&rev={rev}"):
+            delta = self._live(query)
+            self.assertEqual(set(delta), {"ok", "rev", "phase", "unchanged", "clock", "now"})
+            self.assertTrue(delta["unchanged"])
+            self.assertEqual((delta["rev"], delta["phase"]), (rev, "finished"))
+        with mock.patch.object(time, "time", return_value=one["finished_at"] + pc_office_server.DONE_HOLD_SECONDS + 1):
+            self.assertEqual(self._live(f"job_id={jid}&rev={rev}")["phase"], "idle")
+        wrong_pin = self._live(f"job_id={two['job_id']}&project_id=one&rev={rev}")
+        self.assertNotIn("unchanged", wrong_pin)
+        self.assertEqual(wrong_pin["job"]["job_id"], jid)
+        self.assertEqual([j["job_id"] for j in wrong_pin["jobs"]], [jid])
+        self.assertEqual(self._live(f"rev={two['rev']}")["phase"], "running")
+
+    def test_live_progress_before_process_exits_for_both_routes(self):
+        gate = self.tmp / "continue"
+        script = ("import pathlib,sys,time\n"
+                  "print('part sk-example', flush=True)\n"
+                  "gate = pathlib.Path(sys.argv[1])\n"
+                  "while not gate.exists(): time.sleep(0.02)\n"
+                  "print('end')\n")
+        self.server.presets["codex"] = {"label": "코덱스", "cmd": [sys.executable, "-c", script, str(gate)]}
+        for route, payload in (("/exec", {"agent": "codex", "prompt": "progress"}),
+                               ("/run", {"agents": ["codex"], "topic": "progress"})):
+            with self.subTest(route=route):
+                gate.unlink(missing_ok=True)
+                status, body = self._post(route, payload)
+                self.assertEqual(status, 202, body)
+                jid = body["job_id"]
+                try:
+                    end = time.monotonic() + 5
+                    while True:
+                        full = self._live("job_id=" + jid)
+                        if full["studio"]["progress"] or time.monotonic() >= end:
+                            break
+                        time.sleep(0.02)
+                    self.assertEqual(full["phase"], "running")
+                    self.assertEqual(full["agents"]["codex"]["stream_tail"], "part ***\n")
+                    self.assertEqual(full["studio"]["progress"]["codex"]["chars"], len("part sk-example\n"))
+                finally:
+                    gate.touch()
+                self.assertEqual(self._wait_done(jid)["answers"]["codex"], "part sk-example\nend")
 
     def _argv_log(self, name: str) -> list:
         path = self.tmp / f"{name}.json"
