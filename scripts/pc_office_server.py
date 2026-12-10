@@ -1239,6 +1239,19 @@ class JobStore:
                 job.setdefault("_progress_clock", {})[key] = (time.monotonic(), None)
                 self._event_locked(job, "agent.changed", agent=key, status="running")
 
+    def set_agent_model(self, job_id: str, key: str, model: Dict[str, Any]) -> None:
+        """실행 전에 요청 모델을 붙여 둔다 — 실행 중 인스펙터도 모델을 보여 줄 수 있게.
+
+        실제 적용 여부는 finish_agent 가 결과(사본·폴백)로 다시 덮어쓴다.
+        """
+        if not isinstance(model, dict) or not model:
+            return
+        with self._lock:
+            job = self._jobs.get(job_id)
+            agent = (job or {}).get("agents", {}).get(key)
+            if agent is not None:
+                agent["model"] = dict(model)
+
     def note_progress(self, job_id: str, key: str, tail: str, chars: int, step: str) -> bool:
         with self._lock:
             job = self._jobs.get(job_id)
@@ -1618,6 +1631,12 @@ def run_agent(job_store: JobStore, job_id: str, key: str, spec: Dict[str, Any],
     `spec` 이 `/exec` 용 사본(local_council.exec_spec)이면 파일 쓰기·셸·터미널이 열린 채로 돈다.
     """
     tmp_path = ""
+    requested_model = str(spec.get("model_id") or "")
+    if requested_model:
+        # 실행 전에 요청 모델을 적어 둔다 — 실행 중 인스펙터도 모델을 보여 줄 수 있게.
+        job_store.set_agent_model(job_id, key, {"requested": requested_model,
+                                               "applied": True, "source": "preset",
+                                               "pending": True})
     work_dir = Path(cwd) if cwd else REPO_ROOT
     try:
         if not work_dir.is_dir():
@@ -2121,6 +2140,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 "stream_tail": "",
                 "bps": None,
                 "step": "",
+                "model": "",
+                "model_applied": False,
                 "bubble": "",
                 "topic": "",
             }
@@ -2129,6 +2150,10 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 if info:
                     entry.update(stream_tail=info.get("stream_tail", ""), bps=info.get("bps"),
                                  step=info.get("step", ""), chars=info.get("chars", 0))
+                    model = info.get("model") if isinstance(info.get("model"), dict) else {}
+                    # 무대 인스펙터가 "요청 모델·적용 여부"를 실제 값으로 보여 준다.
+                    entry["model"] = str(model.get("requested") or "")
+                    entry["model_applied"] = bool(model.get("applied"))
                     status = info.get("status")
                     if status in ("pending", "running"):
                         entry.update(state="working", status=status)
