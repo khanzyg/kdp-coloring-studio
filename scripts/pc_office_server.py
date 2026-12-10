@@ -106,6 +106,7 @@ KST = timezone(timedelta(hours=9))
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import office_routes  # noqa: E402  (경로표 — if/elif 대신)
 import desk_proxy_worker  # noqa: E402  (피클 데스크 대리 초안 — 릴레이 설정 공용)
 import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
 import office_proc  # noqa: E402  (git 실행 — 매달리지 않는 실행기)
@@ -2199,86 +2200,17 @@ class BridgeHandler(BaseHTTPRequestHandler):
                                 {"ok": False, "error": "origin_not_allowed",
                                  "detail": "허용되지 않은 출처입니다. OFFICE_ALLOWED_ORIGINS 로 추가할 수 있습니다."})
                 return
-            if path == "/health":
-                self._send_json(HTTPStatus.OK, self._health_payload())
-                return
-            if path == "/favicon.ico":
-                self._send_empty(HTTPStatus.NO_CONTENT)
-                return
-            if path in ("/", "/index.html"):
-                self._serve_ui()
-                return
-
-            if not self._require_token():
-                return
-
-            if method == "GET":
-                if path == "/":
-                    self._send_json(HTTPStatus.OK, self._info_payload())
-                elif path == "/jobs":
-                    pid = (query.get("project_id") or [""])[0] or None
-                    self._send_json(HTTPStatus.OK, {"ok": True,
-                                                    "jobs": self.server.jobs.list_recent(20, pid)})
-                elif path.startswith("/jobs/"):
-                    self._send_job(path[len("/jobs/"):])
-                elif path == "/api/live":
-                    pid = (query.get("project_id") or [""])[0] or None
-                    jid = (query.get("job_id") or [""])[0] or None
-                    self._send_json(HTTPStatus.OK, self.server.live_payload(pid, jid))
-                elif path == "/api/projects":
-                    local = self._is_local_request()
-                    rows = self.server.projects.list_public(local=local)
-                    for row in rows:
-                        project = self.server.projects.get(row["id"])
-                        if project:
-                            row["summary"] = project_summary(project)
-                    self._send_json(HTTPStatus.OK, {
-                        "ok": True,
-                        "default_id": self.server.projects.default_id(),
-                        "projects": rows,
-                    })
-                elif path == "/api/ngrok-config":
-                    self._handle_ngrok_config_get()
-                elif path == "/api/desk-relay-config":
-                    self._handle_desk_relay_config_get()
-                elif path.startswith("/api/projects/") and path.endswith("/context"):
-                    self._send_project_context(path[len("/api/projects/"):-len("/context")], query)
-                elif path == "/api/inbox":
-                    unread = str((query.get("unread") or ["0"])[0]).lower() in ("1", "true", "yes")
-                    items = self.server.list_inbox(unread_only=unread, local=self._is_local_request())
-                    self._send_json(HTTPStatus.OK, {"ok": True, "unread_only": unread,
-                                                    "count": len(items), "items": items})
-                elif path.startswith("/api/inbox/file/"):
-                    self._send_inbox_file(path[len("/api/inbox/file/"):], query)
-                else:
+            route, args = office_routes.resolve(method, path)
+            if route is None:
+                # 공개 경로가 아니면 먼저 토큰을 본다(기존과 같은 순서: 토큰 → 404).
+                if self._require_token():
                     self._not_found()
-            else:
-                if path == "/run":
-                    self._handle_run()
-                elif path == "/exec":
-                    self._handle_exec()
-                elif path == "/api/local-run":
-                    self._handle_local_run()
-                elif path == "/api/projects":
-                    self._handle_project_register()
-                elif path == "/api/inbox":
-                    self._handle_inbox_post()
-                elif path == "/api/inbox/ack":
-                    self._handle_inbox_ack()
-                elif path == "/api/mungchi-reply":
-                    self._handle_reply()
-                elif path == "/api/self-update":
-                    self._handle_self_update()
-                elif path.startswith("/jobs/") and path.endswith("/cancel"):
-                    self._handle_cancel(path[len("/jobs/"):-len("/cancel")].strip("/"))
-                elif path == "/api/local-cancel":
-                    self._handle_local_cancel()
-                elif path == "/api/ngrok-config":
-                    self._handle_ngrok_config()
-                elif path == "/api/desk-relay-config":
-                    self._handle_desk_relay_config()
-                else:
-                    self._not_found()
+                return
+            if not route.public and not self._require_token():
+                return
+            if route.with_query:
+                args.append(query)
+            getattr(self, route.handler)(*args)
         except OfficeStorageError as exc:
             self._send_json(HTTPStatus.INSUFFICIENT_STORAGE,
                             {"ok": False, "error": "storage_failed", "detail": str(exc)})
@@ -2289,6 +2221,45 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR,
                             {"ok": False, "error": "server_error",
                              "detail": "서버 내부 오류가 났습니다. 콘솔 로그를 확인하세요."})
+
+    # -- 경로표에서 부르는 작은 처리 함수(기존 _dispatch 인라인 코드 그대로) ----
+    def route_health(self, query: Dict[str, List[str]]) -> None:
+        self._send_json(HTTPStatus.OK, self._health_payload())
+
+    def route_favicon(self, query: Dict[str, List[str]]) -> None:
+        self._send_empty(HTTPStatus.NO_CONTENT)
+
+    def route_jobs_list(self, query: Dict[str, List[str]]) -> None:
+        pid = (query.get("project_id") or [""])[0] or None
+        self._send_json(HTTPStatus.OK, {"ok": True,
+                                        "jobs": self.server.jobs.list_recent(20, pid)})
+
+    def route_live(self, query: Dict[str, List[str]]) -> None:
+        pid = (query.get("project_id") or [""])[0] or None
+        jid = (query.get("job_id") or [""])[0] or None
+        self._send_json(HTTPStatus.OK, self.server.live_payload(pid, jid))
+
+    def route_projects_list(self, query: Dict[str, List[str]]) -> None:
+        local = self._is_local_request()
+        rows = self.server.projects.list_public(local=local)
+        for row in rows:
+            project = self.server.projects.get(row["id"])
+            if project:
+                row["summary"] = project_summary(project)
+        self._send_json(HTTPStatus.OK, {
+            "ok": True,
+            "default_id": self.server.projects.default_id(),
+            "projects": rows,
+        })
+
+    def route_inbox_list(self, query: Dict[str, List[str]]) -> None:
+        unread = str((query.get("unread") or ["0"])[0]).lower() in ("1", "true", "yes")
+        items = self.server.list_inbox(unread_only=unread, local=self._is_local_request())
+        self._send_json(HTTPStatus.OK, {"ok": True, "unread_only": unread,
+                                        "count": len(items), "items": items})
+
+    def route_job_cancel(self, raw_id: str) -> None:
+        self._handle_cancel(raw_id.strip("/"))
 
     # -- 응답 -------------------------------------------------------------
     def _request_origin(self) -> str:
