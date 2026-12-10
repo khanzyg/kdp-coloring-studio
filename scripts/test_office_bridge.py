@@ -1134,7 +1134,8 @@ class ExecPermissionBridgeTest(unittest.TestCase):
             presets=self.presets, token_file=None, tunnel_file=None, state_file=None,
             save_minutes_enabled=False,
             projects=pc_office_server.ProjectRegistry(None, self.tmp),
-            inbox_dir=self.tmp / "inbox")
+            inbox_dir=self.tmp / "inbox",
+            callers_file=self.tmp / "callers.json")
         self.port = self.server.server_address[1]
         self.httpd = threading.Thread(target=self.server.serve_forever,
                                       kwargs={"poll_interval": 0.05}, daemon=True)
@@ -1168,11 +1169,14 @@ class ExecPermissionBridgeTest(unittest.TestCase):
             time.sleep(0.05)
         self.fail("작업이 시간 안에 끝나지 않았다: %s" % job_id)
 
-    def _live(self, query):
+    def _live(self, query="", headers=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        req_headers = {"Authorization": "Bearer exec-test-token"}
+        if headers:
+            req_headers.update(headers)
+        path = "/api/live?" + query if query else "/api/live"
         try:
-            conn.request("GET", "/api/live?" + query,
-                         headers={"Authorization": "Bearer exec-test-token"})
+            conn.request("GET", path, headers=req_headers)
             response = conn.getresponse()
             self.assertEqual(response.status, 200)
             return json.loads(response.read())
@@ -1228,6 +1232,83 @@ class ExecPermissionBridgeTest(unittest.TestCase):
             self.assertTrue(self._live(f"project_id=one&rev={third['rev']}")["unchanged"])
         # 숫자가 아닌 옛 문자열 토큰은 전체 응답을 받는다.
         self.assertNotIn("unchanged", self._live("project_id=one&rev=1-abcdef0123456789"))
+
+    def test_live_rev_stable_across_remote_polling_and_bumps_on_real_changes(self):
+        """원격 호출자 폴링으로 calls·last_action이 바뀌어도 rev는 고정이고, 실제 변화에만 오른다."""
+        remote = {"Host": "bridge.example.com"}
+        first = self._live("", headers=remote)
+        r1 = first["rev"]
+        self.assertNotIn("unchanged", first)
+        # 같은 상태에서 연속 폴링: note_seen으로 calls가 증가해도 두 번째는 unchanged=True, rev 동일.
+        second = self._live(f"rev={r1}", headers=remote)
+        self.assertTrue(second.get("unchanged"))
+        self.assertEqual(second["rev"], r1)
+        # 다른 요청으로 calls가 바뀐 뒤 다시 폴링해도 rev는 오르지 않는다.
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.request("GET", "/api/whoami",
+                         headers={"Authorization": "Bearer exec-test-token", **remote})
+            resp = conn.getresponse()
+            resp.read()
+            self.assertEqual(resp.status, 200)
+        finally:
+            conn.close()
+        third = self._live(f"rev={r1}", headers=remote)
+        self.assertTrue(third.get("unchanged"))
+        self.assertEqual(third["rev"], r1)
+        mungchi = next(c for c in self.server.callers.roster() if c["id"] == "mungchi")
+        self.assertGreaterEqual(mungchi["calls"], 4)
+
+        # 보드 seq가 바뀌면 rev가 +1 된다.
+        self.server.board.create_topic("rev 변경 확인", "본문", None)
+        after_board = self._live(f"rev={r1}", headers=remote)
+        self.assertNotIn("unchanged", after_board)
+        self.assertEqual(after_board["rev"], r1 + 1)
+        again = self._live(f"rev={after_board['rev']}", headers=remote)
+        self.assertTrue(again.get("unchanged"))
+        self.assertEqual(again["rev"], r1 + 1)
+
+        # 게스트 등록·상태 변화(registered -> online -> disabled)에만 rev가 오른다.
+        token, err = self.server.callers.add("guest1", "게스트1", "", "read")
+        self.assertEqual(err, "")
+        self.assertTrue(token)
+        after_add = self._live(f"rev={after_board['rev']}", headers=remote)
+        self.assertNotIn("unchanged", after_add)
+        self.assertEqual(after_add["rev"], after_board["rev"] + 1)
+
+        # 게스트 첫 접속(registered -> online)은 rev를 올리고, 이후 last_action/calls 변화는 올리지 않는다.
+        for path in ("/api/whoami", "/api/board"):
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            try:
+                conn.request("GET", path, headers={"Authorization": f"Bearer {token}", **remote})
+                resp = conn.getresponse()
+                resp.read()
+                self.assertEqual(resp.status, 200)
+            finally:
+                conn.close()
+            if path == "/api/whoami":
+                after_online = self._live(f"rev={after_add['rev']}", headers=remote)
+                self.assertNotIn("unchanged", after_online)
+                self.assertEqual(after_online["rev"], after_add["rev"] + 1)
+            else:
+                after_action = self._live(f"rev={after_online['rev']}", headers=remote)
+                self.assertTrue(after_action.get("unchanged"))
+                self.assertEqual(after_action["rev"], after_online["rev"])
+
+        self.assertEqual(self.server.callers.update("guest1", enabled=False), "")
+        after_disable = self._live(f"rev={after_online['rev']}", headers=remote)
+        self.assertNotIn("unchanged", after_disable)
+        self.assertEqual(after_disable["rev"], after_online["rev"] + 1)
+
+        # 새 작업 생성·상태 변화가 일어나면 rev가 오른다.
+        job = self.server.jobs.create("exec", "rev 작업", ["codex"], 30)
+        after_job = self._live(f"rev={after_disable['rev']}", headers=remote)
+        self.assertNotIn("unchanged", after_job)
+        self.assertGreater(after_job["rev"], after_disable["rev"])
+        self.server.jobs.finish_job(job["job_id"])
+        after_finish = self._live(f"rev={after_job['rev']}", headers=remote)
+        self.assertNotIn("unchanged", after_finish)
+        self.assertGreater(after_finish["rev"], after_job["rev"])
 
     def test_live_progress_before_process_exits_for_both_routes(self):
         gate = self.tmp / "continue"
