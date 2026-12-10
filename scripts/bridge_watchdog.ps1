@@ -1,7 +1,9 @@
 ﻿# Mungchi bridge watchdog (2026-12-11)
 # Purpose: keep the PC office bridge (127.0.0.1:8765) and its ngrok tunnel alive.
 #   * /health answers and tunnel.state == ok     -> nothing to do
-#   * /health answers but tunnel lost/mismatch   -> ask the bridge to reopen the tunnel (local only)
+#   * /health answers but tunnel lost/mismatch   -> ask the bridge to reopen the tunnel (local only),
+#                                                   and if that does not take effect, restart the 8765 side
+#   * /health answers, tunnel unknown, but no ngrok agent for 8765 -> restart the 8765 side
 #   * /health does not answer                    -> clean the 8765 side and start it again
 #
 # Scope guards (port 8770, revenue control room, is never touched):
@@ -148,7 +150,8 @@ try {
   }
 
   if ($h -and ($tunnelState -eq 'lost' -or $tunnelState -eq 'mismatch')) {
-    # tunnel only - the bridge process is left alone
+    # tunnel only - the bridge process is left alone. Ask the bridge to reopen the tunnel,
+    # then look again: if it does not come back, restart the whole 8765 side below.
     $headers = @{ 'ngrok-skip-browser-warning' = 'true'; 'X-Office-Client' = 'mungchi-office' }
     if (Test-Path -LiteralPath $secret) {
       $headers['Authorization'] = 'Bearer ' + ((Get-Content -LiteralPath $secret -Raw).Trim())
@@ -160,10 +163,24 @@ try {
     } catch {
       L ('tunnel reopen failed: ' + $_.Exception.Message)
     }
-    exit 0
-  }
-
-  if ($h) {
+    Start-Sleep -Seconds 15
+    $h2 = Get-BridgeHealth
+    if ($h2 -and [string]$h2.tunnel.state -eq 'ok') {
+      L 'tunnel reopened - bridge left running'
+      exit 0
+    }
+    L 'tunnel reopen did not take effect - restarting the 8765 side'
+  } elseif ($h -and $tunnelState -eq 'unknown') {
+    # ngrok 웹 인터페이스가 없으면 'unknown' 이다. ngrok 에이전트가 아예 없으면
+    # 다른 터널이 아니라 진짜 끊긴 것이므로 8765 쪽 전체 재기동으로 넘어간다.
+    $agents = @(Get-CimInstance Win32_Process -Filter "Name='ngrok.exe'" |
+      Where-Object { $_.CommandLine -match '127\.0\.0\.1:8765' })
+    if ($agents.Count -gt 0) {
+      L 'bridge up, tunnel unknown but the ngrok agent is running - nothing safe to do here'
+      exit 0
+    }
+    L 'tunnel agent missing (no ngrok for 127.0.0.1:8765) - restarting the 8765 side'
+  } elseif ($h) {
     L ('bridge up, tunnel state ' + $tunnelState + ' - nothing safe to do here')
     exit 0
   }
