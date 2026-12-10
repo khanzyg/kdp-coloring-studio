@@ -31,7 +31,7 @@
     projectId: CFG.default_project_id || null,
     projects: Array.isArray(CFG.projects) ? CFG.projects.slice() : [],
     drafts: {}, ctx:null, ctxAttach:true, ctxAt:0,
-    attachments: [], attachmentsByProject:new Map(), pendingReads:new WeakMap(), viewJobId:null, jobs:[],
+    attachments: [], attachmentsByProject:new Map(), pendingReads:new WeakMap(), viewJobId:null, jobs:[], openJobCard:null, jobSummaries:{}, cancelingJobs:{}, confirmStopJob:null,
     seenAnswers:new Set(), prevStatus:{}, lastDoneJob:null,
     sending:false, health:null, healthAt:0, doneHoldMs:120000,
     answerJob:null, liveFailures:0, tick:0, celebrated:null,

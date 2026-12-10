@@ -520,6 +520,19 @@ class OfficeUiContractTests(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertIn(token, self.html)
 
+    def test_job_card_list_is_bounded_and_scrolls(self) -> None:
+        """Codex P2 — 작업 카드가 여러 장 쌓이거나 결과를 펼쳐도 목록 높이를 묶어
+        응답 영역(.pane)과 입력창(.chat)을 패널 밖으로 밀어내지 못하게 한다."""
+        start = self.html.index(".job-cards{")
+        rule = self.html[start:self.html.index("}", start)]
+        self.assertIn("max-height:", rule)
+        self.assertIn("overflow-y:auto", rule)
+        # 카드 안에서 펼친 결과도 자기 높이 안에서만 스크롤한다.
+        body_start = self.html.index(".jc-body{")
+        body_rule = self.html[body_start:self.html.index("}", body_start)]
+        self.assertIn("max-height:", body_rule)
+        self.assertIn("overflow:auto", body_rule)
+
     def test_cancel_button_contract(self) -> None:
         """⏹️ 작업 중단 — CONTROL PANEL 버튼과 POST /jobs/<id>/cancel 호출 계약."""
         for token in ('id="cancel-job"', '⏹️ 작업 중단', 'function cancelJob()',
@@ -632,6 +645,28 @@ class LivePayloadStudioTests(unittest.TestCase):
         self.assertEqual(set(studio["agents"]), set(pc_office_server.AGENT_ORDER))
         self.assertIn("agents", payload)          # V1/V2.1 경로 유지
         self.assertIn("done_hold_seconds", payload)
+
+    def test_exec_job_without_project_shows_in_default_project_live(self) -> None:
+        """project_id 없이 만든 /exec 단건 지시도 기본 프로젝트 화면 목록에 실린다."""
+        srv = pc_office_server.OfficeBridgeServer(
+            ("127.0.0.1", 0), None, token="test-token",
+            presets={key: dict(spec) for key, spec in local_council.CLI_PRESETS.items()},
+            token_file=None, tunnel_file=None, state_file=None)
+        try:
+            created = srv.jobs.create("exec", "단건 지시 회귀", ["codex"], 60)
+            default_id = srv.projects.default_id()
+            payload = srv.live_payload(default_id)
+            other = srv.jobs.list_recent(20, "no-such-project")
+        finally:
+            srv.server_close()
+        self.assertTrue(default_id)
+        row = next(j for j in payload["jobs"] if j["job_id"] == created["job_id"])
+        self.assertEqual(row["kind"], "exec")
+        self.assertEqual(row["status"], "running")
+        self.assertIsInstance(row["elapsed"], float)
+        self.assertEqual(row["agent_names"], ["코덱스"])
+        self.assertEqual(payload["job"]["job_id"], created["job_id"])   # 상세·중지 대상에도 잡힌다
+        self.assertEqual(other, [])                                    # 다른 프로젝트에는 섞이지 않는다
 
 
 class CorsHeaderTests(unittest.TestCase):
