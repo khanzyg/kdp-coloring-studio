@@ -43,6 +43,12 @@ V2 3단계 (2026-12-04)
     아직 끝나지 않은 에이전트는 status=error·canceled=True·사유 "사용자 요청으로 중단됨" 으로
     남기고, 이미 끝난 답변은 보존한다. job.status="canceled", studio.on_air=False 즉시 반영.
 
+2026-12-10 · 외부 AI 참여 확장 (v2.6.0)
+  · 외부 AI별 토큰·호출자 표시(office_callers.py), 권한 등급(read < council < exec),
+    공유 안건 보드(office_board.py, /api/board), PC 화면 전용 등록 주소(POST /api/callers).
+  · 화면은 필요한 서버 버전을 알고 있어서, 업데이트 뒤 서버를 다시 켜지 않아 예전 서버가
+    떠 있으면 "다시 실행해 주세요"라고 안내한다.
+
 2026-12-09 · 저장소 업데이트가 '확인 중' 에서 멈추던 문제 (v2.5.1)
   · 원인: 자동 업데이트가 `subprocess.run(capture_output=True, timeout=…)` 로 git 출력을 파이프로
     받았다. Windows 는 타임아웃 뒤에도 파이프 EOF 를 다시 기다리므로, git 이 띄운 손자
@@ -115,7 +121,7 @@ import office_proc  # noqa: E402  (git 실행 — 매달리지 않는 실행기)
 from office_permissions import restrict_to_owner
 
 SERVICE_NAME = "mungchi-pc-office-bridge"
-SERVICE_VERSION = "2.5.1"
+SERVICE_VERSION = "2.6.0"
 
 DEFAULT_PORT = 8765
 DEFAULT_TIMEOUT = 180
