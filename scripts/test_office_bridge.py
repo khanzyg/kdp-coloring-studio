@@ -1355,8 +1355,11 @@ class ExecPermissionBridgeTest(unittest.TestCase):
         self._wait_done(body["job_id"])
         self.assertEqual(self._argv_log("codex"), ["--sandbox", "danger-full-access", "-"],
                          "/exec 에서는 코덱스가 파일을 쓸 수 있어야 합니다")
-        self.assertIn("[실행 모드]", self._stdin_log("codex"),
+        prompt = self._stdin_log("codex")
+        self.assertIn("[실행 모드]", prompt,
                       "실행 위임에는 '설명만 하지 말고 실행하라'는 안내가 붙어야 합니다")
+        self.assertIn("하위 모델", prompt)
+        self.assertIn("서브에이전트", prompt)
 
         status, body = self._post("/exec", {"agent": "claude", "prompt": "node 로 올려줘"})
         self.assertEqual(status, 202, body)
@@ -1365,20 +1368,21 @@ class ExecPermissionBridgeTest(unittest.TestCase):
                          ["--output-format", "text", "--dangerously-skip-permissions"])
 
     def test_meeting_job_keeps_read_only(self) -> None:
-        job = self.server.jobs.create("run", "읽기전용 확인", ["codex", "claude"], 60)
-        self.assertIsNotNone(job)
-        runner = threading.Thread(
-            target=pc_office_server.run_job,
-            args=(self.server, job, {"codex": "[안건] 확인", "claude": "[안건] 확인"}),
-            daemon=True)
-        runner.start()
-        self.addCleanup(lambda: runner.join(timeout=5))
-        self._wait_done(job["job_id"])
+        status, body = self._post("/run", {"agents": ["codex", "claude"],
+                                           "topic": "읽기전용 확인", "attach_context": False})
+        self.assertEqual(status, 202, body)
+        self._wait_done(body["job_id"])
         self.assertEqual(self._argv_log("codex"), ["--sandbox", "read-only", "-"],
                          "회의는 예전처럼 읽기전용이어야 합니다")
         self.assertEqual(self._argv_log("claude"), ["--output-format", "text"],
                          "회의에는 승인무시 플래그가 붙으면 안 됩니다")
-        self.assertNotIn("[실행 모드]", self._stdin_log("codex"))
+        prompt = self._stdin_log("codex")
+        self.assertIn("간부는 판단·설계·역할 배정까지만 맡습니다.", prompt)
+        self.assertIn("실제 파일 수정·반복 실행·검증", prompt)
+        self.assertIn("간부보다 낮은 등급의 모델을 쓰는 직원에게 단일 책임으로", prompt)
+        self.assertNotIn("[실행 모드]", prompt)
+        self.assertNotIn("하위 모델", prompt)
+        self.assertNotIn("서브에이전트", prompt)
 
     def test_job_spec_picks_by_kind(self) -> None:
         preset = self.server.presets["codex"]

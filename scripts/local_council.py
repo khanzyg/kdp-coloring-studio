@@ -1007,6 +1007,25 @@ ACP_TERMINAL_OUTPUT_LIMIT = 200_000   # ACP 터미널 한 개가 보관하는 �
 ACP_TERMINAL_WAIT_SECONDS = 600       # terminal/wait_for_exit 한 번에 기다리는 최대(초)
 
 
+def terminal_env(env_param, base=None) -> dict[str, str]:
+    """Copy the base environment and apply mapping or ACP list overrides."""
+    env = dict(os.environ if base is None else base)
+    if isinstance(env_param, dict):
+        for key, value in env_param.items():
+            env[str(key)] = str(value)
+    elif isinstance(env_param, list):
+        for entry in env_param:
+            if not isinstance(entry, dict) or "value" not in entry:
+                continue
+            name = entry.get("name") or entry.get("key")
+            if not isinstance(name, str) or not name.strip() or "=" in name or "\0" in name:
+                continue
+            value = str(entry["value"])
+            if "\0" not in value:
+                env[name] = value
+    return env
+
+
 class _AcpTerminal:
     """ACP `terminal/*` 요청 하나를 실제 자식 프로세스로 받쳐 준다.
 
@@ -1315,9 +1334,7 @@ class _AcpProcess:
                 raise ValueError("terminal/create 에 command 가 없습니다")
             args = [str(item) for item in (params.get("args") or [])]
             cwd = self._inside_workdir(params.get("cwd")) if params.get("cwd") else self.work_dir
-            env = os.environ.copy()
-            for key, value in (params.get("env") or {}).items():
-                env[str(key)] = str(value)
+            env = terminal_env(params.get("env"))
             limit = params.get("outputByteLimit")
             self._terminal_seq += 1
             tid = f"term-{self._terminal_seq}"
@@ -1501,21 +1518,26 @@ DEFAULT_RULES = """\
 # 2026-12-03 회장 결정 — 간부(최상위 모델)는 판단·설계·배정만, 실제 작업은 직원(서브에이전트)이.
 # 회의·지시 프롬프트 머리말에 이 블록을 넣어 네 AI 가 같은 원칙으로 답하게 한다.
 # (AGENTS.md §8 과 같은 내용. `--no-orchestration` 으로 뺄 수 있다.)
-ORCHESTRATION_RULES = """\
-[운영 원칙 — 지휘자(간부)와 직원(서브에이전트) 분리]
+_ORCHESTRATION_TEMPLATE = """\
+[운영 원칙 — 지휘자(간부)와 {worker_role} 분리]
 - 이 자리의 참석자는 각 AI의 최상위 모델 간부입니다. 간부는 판단·설계·역할 배정까지만 맡습니다.
-- 실제 파일 수정·반복 실행·검증은 그 작업에 맞는 하위 모델 직원(서브에이전트)에게 단일 책임으로
+- 실제 파일 수정·반복 실행·검증은 그 작업에 맞는 {worker_delegate}에게 단일 책임으로
   나눠 맡기고, 누가 무엇을 맡았는지 한 줄로 밝힙니다.
 - 모델 등급을 임의로 낮추지 않습니다. 낮춰야 하면 이유와 영향을 먼저 적고, 최종 판단은 최상위
   모델이 합니다."""
+ORCHESTRATION_RULES = _ORCHESTRATION_TEMPLATE.format(
+    worker_role="직원(서브에이전트)", worker_delegate="하위 모델 직원(서브에이전트)")
+RUN_ORCHESTRATION_RULES = _ORCHESTRATION_TEMPLATE.format(
+    worker_role="실무 담당 직원", worker_delegate="간부보다 낮은 등급의 모델을 쓰는 직원")
 
 
 def build_header(topic: str, role: str = "", project: str = "", rules: str = "",
-                 orchestration: bool = True) -> str:
+                 orchestration: bool = True, *,
+                 orchestration_rules: str = ORCHESTRATION_RULES) -> str:
     """프로젝트 역할·이름·운영 원칙을 넣은 범용 회의 머리말."""
     blocks = [(role or DEFAULT_ROLE).strip(), (rules or DEFAULT_RULES).strip()]
     if orchestration:
-        blocks.append(ORCHESTRATION_RULES.strip())
+        blocks.append(orchestration_rules.strip())
     blocks.append("[프로젝트]\n" + ((project or "(지정 없음)").strip()))
     blocks.append("[안건]\n" + (topic or "").strip())
     return "\n\n".join(blocks)

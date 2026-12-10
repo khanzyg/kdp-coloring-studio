@@ -161,7 +161,7 @@ if home and os.path.isdir(home):
 else:
     dump(".grokhome", {"path": home, "exists": False})
 
-def run_terminal():
+def run_terminal(with_env=False):
     """그록이 셸을 쓸 때 보내는 terminal/* 왕복을 흉내낸다(create→output→wait→release)."""
     seq = [900]
 
@@ -173,8 +173,11 @@ def run_terminal():
         note(".toolreply", json.dumps(reply, ensure_ascii=False))
         return reply
 
-    created = call("terminal/create", {"command": sys.executable,
-                                       "args": ["-c", "print('터미널 실행 확인')"]})
+    params = {"command": sys.executable, "args": ["-c", "print('터미널 실행 확인')"]}
+    if with_env:
+        params["args"] = ["-c", "import os; print(os.environ['ACP_TEST_TERMINAL_ENV'])"]
+        params["env"] = [{"name": "ACP_TEST_TERMINAL_ENV", "value": "terminal-env-ok"}]
+    created = call("terminal/create", params)
     if created.get("error"):
         return "create-error:%s" % (created["error"] or {}).get("code")
     tid = ((created.get("result") or {}).get("terminalId") or "")
@@ -241,9 +244,9 @@ while True:
             if isinstance(block, dict) and block.get("type") == "text":
                 prompt += block.get("text") or ""
         extra = ""
-        if mode == "terminal":
+        if mode in ("terminal", "terminal_env"):
             # 실행 모드(/exec)에서만 성공해야 하는 셸 왕복
-            extra = "[terminal:%s]" % run_terminal()
+            extra = "[terminal:%s]" % run_terminal(with_env=mode == "terminal_env")
         if mode == "tooling":
             send({"jsonrpc": "2.0", "id": 900, "method": "fs/read_text_file",
                   "params": {"sessionId": session, "path": "note.txt"}})
@@ -1250,6 +1253,12 @@ class ExecTerminalTest(FakeCliCase):
                       "실행 모드에서는 고록이 실제 셸 출력을 받아야 합니다")
         self.assertIn("exit=0", res["output"])
         self.assertIn('"terminalId"', self.read_log(".toolreply"))
+
+    def test_exec_mode_passes_list_environment_to_child(self) -> None:
+        os.environ["FAKE_ACP_MODE"] = "terminal_env"
+        res = self.run_grok(local_council.exec_spec("grok", local_council.CLI_PRESETS["grok"]))
+        self.assertEqual(res["status"], "ok", res["error"])
+        self.assertIn("[terminal:terminal-env-ok|exit=0]", res["output"])
 
     def test_terminal_cwd_outside_workdir_is_rejected(self) -> None:
         # 작업 폴더 밖 cwd 로 명령을 돌리려 하면 오류로 답해야 한다(파일 접근과 같은 경계)

@@ -186,7 +186,9 @@ KIND_LABELS = {"run": "4대장 회의", "local-run": "PC 즉시 지시", "exec":
 EXEC_NOTICE = (
     "\n\n[실행 모드] 이 지시는 인증된 실행 위임입니다. 작업 폴더에서 파일 수정과 "
     "셸(node·npx·git 등)·브라우저 실행이 허용되어 있습니다. 어떻게 하면 되는지 설명만 하지 말고 "
-    "실제로 실행하고, 실행한 명령과 결과(성공/실패·오류 원문)를 적으세요.")
+    "실제로 실행하고, 실행한 명령과 결과(성공/실패·오류 원문)를 적으세요. "
+    "단, 간부(최상위 모델)는 판단·설계·최종 검수만 맡고, 파일 수정·반복 테스트·단순 실행은 "
+    "가능한 한 하위 모델 직원(서브에이전트)에게 위임해 한도를 아낍니다(1~2줄 단순 확인 예외).")
 IMAGE_EXTS = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
               ".webp": "image/webp"}
 
@@ -257,9 +259,11 @@ def same_token(a: str, b: str) -> bool:
 
 
 def build_council_prompt(topic: str, context: str = "", role: str = "",
-                         project: str = "") -> str:
+                         project: str = "", *,
+                         orchestration_rules: str = local_council.ORCHESTRATION_RULES) -> str:
     """프로젝트 역할·이름을 넣은 범용 머리말로 서버용 프롬프트를 만든다."""
-    chunks = [local_council.build_header(topic, role=role, project=project)]
+    chunks = [local_council.build_header(topic, role=role, project=project,
+                                        orchestration_rules=orchestration_rules)]
     context = (context or "").strip()
     if context:
         chunks.append("\n[참고 자료]\n" + context)
@@ -3150,7 +3154,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 return
             context = thread + ("\n\n" + context if context else "")
         prompt = build_council_prompt(topic, context, role=project.get("role", ""),
-                                      project=project["label"])
+                                      project=project["label"],
+                                      orchestration_rules=local_council.RUN_ORCHESTRATION_RULES)
         if len(prompt) > MAX_PROMPT_CHARS:
             self._bad_request("prompt_too_long",
                               f"안건+참고 자료가 너무 깁니다({len(prompt):,}자). "
