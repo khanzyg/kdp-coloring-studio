@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="ko"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>ABYSSAL-4K | 뭉치 심해 발광 관제소 / ABYSS LUMEN</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Noto+Sans+KR:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-tint": "#2cddcb",
+            "on-secondary-container": "#004e5f",
+            "primary-fixed-dim": "#2cddcb",
+            "on-secondary": "#003642",
+            "outline": "#859490",
+            "surface-container-high": "#1c2c37",
+            "error": "#ffb4ab",
+            "on-surface-variant": "#bacac6",
+            "on-surface": "#d4e4f4",
+            "on-primary": "#003732",
+            "on-primary-container": "#006c62",
+            "surface-container-lowest": "#01101a",
+            "outline-variant": "#3b4a47",
+            "primary-container": "#4ff3e0",
+            "tertiary-fixed": "#ffd8ec",
+            "tertiary-container": "#ffcee9",
+            "tertiary-fixed-dim": "#ffaddf",
+            "inverse-primary": "#006a61",
+            "surface-container-highest": "#273642",
+            "inverse-on-surface": "#23323e",
+            "on-secondary-fixed-variant": "#004e5e",
+            "secondary": "#75e0ff",
+            "surface-container": "#12212c",
+            "on-error": "#690005",
+            "surface-dim": "#051520",
+            "on-secondary-fixed": "#001f27",
+            "error-container": "#93000a",
+            "on-tertiary": "#60004c",
+            "background": "#051520",
+            "inverse-surface": "#d4e4f4",
+            "on-tertiary-container": "#b1118f",
+            "on-tertiary-fixed-variant": "#87006c",
+            "on-error-container": "#ffdad6",
+            "secondary-fixed": "#b2ebff",
+            "surface": "#051520",
+            "on-primary-fixed-variant": "#005049",
+            "secondary-container": "#00c6ed",
+            "tertiary": "#fff6f8",
+            "surface-container-low": "#0d1d28",
+            "on-background": "#d4e4f4",
+            "primary-fixed": "#58fae7",
+            "on-tertiary-fixed": "#3b002e",
+            "primary": "#defff8",
+            "surface-bright": "#2c3b47",
+            "on-primary-fixed": "#00201c",
+            "surface-variant": "#273642",
+            "secondary-fixed-dim": "#34d7fe"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-xl": "2rem",
+            "margin": "1.5rem",
+            "space-sm": "0.5rem",
+            "space-md": "1rem",
+            "space-xs": "0.25rem",
+            "space-lg": "1.5rem",
+            "gutter": "1rem"
+          },
+          "fontFamily": {
+            "headline-lg-mobile": ["Space Grotesk", "Noto Sans KR", "sans-serif"],
+            "body-md": ["Inter", "Noto Sans KR", "sans-serif"],
+            "label-lg": ["JetBrains Mono", "Noto Sans KR", "monospace"],
+            "headline-lg": ["Space Grotesk", "Noto Sans KR", "sans-serif"],
+            "headline-sm": ["Space Grotesk", "Noto Sans KR", "sans-serif"],
+            "body-lg": ["Inter", "Noto Sans KR", "sans-serif"],
+            "headline-md": ["Space Grotesk", "Noto Sans KR", "sans-serif"],
+            "telemetry-num": ["JetBrains Mono", "monospace"],
+            "body-sm": ["Inter", "Noto Sans KR", "sans-serif"],
+            "label-sm": ["JetBrains Mono", "Noto Sans KR", "monospace"]
+          },
+          "fontSize": {
+            "headline-lg-mobile": ["28px", { "lineHeight": "34px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "body-md": ["14px", { "lineHeight": "20px", "letterSpacing": "0em", "fontWeight": "400" }],
+            "label-lg": ["12px", { "lineHeight": "16px", "letterSpacing": "0.2em", "fontWeight": "500" }],
+            "headline-lg": ["36px", { "lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "headline-sm": ["18px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "500" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "letterSpacing": "0em", "fontWeight": "400" }],
+            "headline-md": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "500" }],
+            "telemetry-num": ["20px", { "lineHeight": "24px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "body-sm": ["12px", { "lineHeight": "18px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "label-sm": ["10px", { "lineHeight": "14px", "letterSpacing": "0.2em", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: #04080f;
+      font-family: 'Inter', 'Noto Sans KR', sans-serif;
+    }
+
+    /* Deep-sea abyssal gradient */
+    .abyss-ocean {
+      background: radial-gradient(ellipse at 50% 15%, #0b2b35 0%, #071722 45%, #04080f 100%);
+    }
+
+    /* Scanline overlay for glassmorphism panels */
+    .glass-panel {
+      background: rgba(7, 23, 34, 0.72);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(79, 243, 224, 0.22);
+      box-shadow: inset 0 1px 0 rgba(79, 243, 224, 0.15), 0 8px 32px rgba(4, 8, 15, 0.65);
+      position: relative;
+    }
+    .glass-panel::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 2px,
+        rgba(79, 243, 224, 0.03) 3px
+      );
+      pointer-events: none;
+      border-radius: inherit;
+    }
+
+    /* Volumetric god-rays */
+    @keyframes godRaySway {
+      0%, 100% { transform: skewX(-12deg) translateX(0px); opacity: 0.14; }
+      50% { transform: skewX(-8deg) translateX(24px); opacity: 0.24; }
+    }
+    .god-ray {
+      background: linear-gradient(180deg, rgba(79, 243, 224, 0.22) 0%, rgba(53, 216, 255, 0.06) 55%, transparent 100%);
+      filter: blur(18px);
+      animation: godRaySway 14s ease-in-out infinite;
+    }
+
+    /* Giant whale glide */
+    @keyframes whaleGlide {
+      0% { transform: translateX(-280px) translateY(10px) scale(0.96); opacity: 0; }
+      10% { opacity: 0.35; }
+      50% { transform: translateX(620px) translateY(-14px) scale(1); opacity: 0.42; }
+      90% { opacity: 0.35; }
+      100% { transform: translateX(1600px) translateY(8px) scale(0.98); opacity: 0; }
+    }
+    .whale-glide {
+      animation: whaleGlide 55s linear infinite;
+    }
+
+    /* Jellyfish float */
+    @keyframes jellyFloat1 {
+      0%, 100% { transform: translateY(0px) translateX(0px) rotate(-2deg); }
+      50% { transform: translateY(-22px) translateX(10px) rotate(3deg); }
+    }
+    @keyframes jellyFloat2 {
+      0%, 100% { transform: translateY(0px) translateX(0px) rotate(2deg); }
+      50% { transform: translateY(-16px) translateX(-12px) rotate(-3deg); }
+    }
+    .jelly-1 { animation: jellyFloat1 9s ease-in-out infinite; }
+    .jelly-2 { animation: jellyFloat2 11s ease-in-out infinite; }
+
+    /* Caustic shimmer on glass ribs */
+    @keyframes causticDance {
+      0%, 100% { opacity: 0.25; filter: blur(2px); }
+      50% { opacity: 0.55; filter: blur(1px); }
+    }
+    .caustic-rib {
+      animation: causticDance 6s ease-in-out infinite;
+    }
+
+    /* Silver fish school streak */
+    @keyframes fishStreak {
+      0% { transform: translateX(1500px); opacity: 0; }
+      15% { opacity: 0.7; }
+      85% { opacity: 0.7; }
+      100% { transform: translateX(-300px); opacity: 0; }
+    }
+    .fish-school-1 { animation: fishStreak 22s linear infinite; }
+    .fish-school-2 { animation: fishStreak 28s linear infinite 7s; }
+
+    /* Warm monitor radial glow */
+    .warm-monitor-glow {
+      box-shadow: 0 0 18px rgba(255, 184, 107, 0.55), inset 0 0 8px rgba(255, 184, 107, 0.4);
+    }
+
+    /* Tabular numbers */
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="bg-surface-dim text-on-surface antialiased select-none">
+<!-- MAIN 1440x900 VIEWPORT -->
+<div class="relative w-screen h-screen overflow-hidden abyss-ocean flex flex-col justify-between">
+<!-- =========================================================
+         LAYER 1: DEEP-SEA PANORAMA & LIVING WATER EFFECTS
+         ========================================================= -->
+<div class="absolute inset-0 pointer-events-none overflow-hidden z-0">
+<!-- Volumetric God-Rays -->
+<div class="god-ray absolute -top-10 left-[14%] w-36 h-[75%]"></div>
+<div class="god-ray absolute -top-10 left-[44%] w-52 h-[82%]" style="animation-delay: -5s;"></div>
+<div class="god-ray absolute -top-10 left-[74%] w-40 h-[70%]" style="animation-delay: -9s;"></div>
+<!-- Distant Abyssal Ridge Silhouettes -->
+<svg class="absolute bottom-[130px] left-0 w-full h-64 opacity-60" preserveaspectratio="none" viewbox="0 0 1440 260">
+<path d="M0,260 L0,180 Q140,110 290,165 T610,130 T940,175 T1260,120 L1440,155 L1440,260 Z" fill="#04080f" opacity="0.85"></path>
+<path d="M0,260 L0,210 Q210,165 420,200 T820,170 T1180,205 L1440,185 L1440,260 Z" fill="#071722" opacity="0.9"></path>
+</svg>
+<!-- Giant Whale Silhouette gliding in deep mid-ground -->
+<div class="whale-glide absolute top-[22%] left-0 w-[340px] h-[110px]">
+<svg class="w-full h-full fill-current text-surface-container-lowest/80" viewbox="0 0 340 110">
+<path d="M290,48 C255,32 195,24 135,34 C95,41 60,55 32,54 C18,53 8,42 2,36 C6,48 12,58 22,63 C14,68 6,78 2,86 C12,80 24,70 36,68 C68,72 105,78 155,74 C215,69 272,62 312,55 C328,52 336,48 338,44 C330,43 310,45 290,48 Z"></path>
+<path d="M195,68 C182,82 162,92 148,96 C158,84 166,73 172,67 Z" opacity="0.85"></path>
+</svg>
+</div>
+<!-- Bioluminescent Jellyfish Colonies (#4ff3e0 & #ff5fd2) -->
+<div class="jelly-1 absolute top-[18%] left-[19%] w-16 h-28 opacity-80">
+<svg class="w-full h-full" viewbox="0 0 64 112">
+<defs>
+<radialgradient cx="50%" cy="35%" id="jellyAqua" r="55%">
+<stop offset="0%" stop-color="#4ff3e0" stop-opacity="0.85"></stop>
+<stop offset="100%" stop-color="#35d8ff" stop-opacity="0.1"></stop>
+</radialgradient>
+</defs>
+<path d="M12,30 C12,10 52,10 52,30 C44,34 20,34 12,30 Z" fill="url(#jellyAqua)" stroke="#4ff3e0" stroke-width="1"></path>
+<path d="M20,33 Q16,60 22,95 M28,34 Q32,68 26,105 M36,34 Q40,64 35,100 M44,33 Q48,58 42,90" fill="none" opacity="0.65" stroke="#4ff3e0" stroke-width="1"></path>
+</svg>
+</div>
+<div class="jelly-2 absolute top-[26%] right-[16%] w-14 h-24 opacity-75">
+<svg class="w-full h-full" viewbox="0 0 64 112">
+<defs>
+<radialgradient cx="50%" cy="35%" id="jellyMag" r="55%">
+<stop offset="0%" stop-color="#ff5fd2" stop-opacity="0.8"></stop>
+<stop offset="100%" stop-color="#ff5fd2" stop-opacity="0.08"></stop>
+</radialgradient>
+</defs>
+<path d="M14,28 C14,10 50,10 50,28 C42,32 22,32 14,28 Z" fill="url(#jellyMag)" stroke="#ff5fd2" stroke-width="1"></path>
+<path d="M22,31 Q18,58 24,90 M32,32 Q36,64 30,98 M42,31 Q46,56 40,86" fill="none" opacity="0.6" stroke="#ff5fd2" stroke-width="1"></path>
+</svg>
+</div>
+<!-- Schools of tiny silver fish (shimmering light streaks) -->
+<div class="fish-school-1 absolute top-[34%] left-0 flex gap-3 opacity-60">
+<div class="w-6 h-[1.5px] bg-gradient-to-r from-transparent via-primary to-transparent rounded-full"></div>
+<div class="w-8 h-[1.5px] bg-gradient-to-r from-transparent via-secondary to-transparent rounded-full mt-2"></div>
+<div class="w-5 h-[1.5px] bg-gradient-to-r from-transparent via-primary to-transparent rounded-full -mt-1"></div>
+<div class="w-7 h-[1.5px] bg-gradient-to-r from-transparent via-primary to-transparent rounded-full mt-3"></div>
+</div>
+<div class="fish-school-2 absolute top-[44%] left-0 flex gap-4 opacity-50">
+<div class="w-5 h-[1.5px] bg-gradient-to-r from-transparent via-secondary to-transparent rounded-full"></div>
+<div class="w-9 h-[1.5px] bg-gradient-to-r from-transparent via-primary to-transparent rounded-full mt-2"></div>
+<div class="w-6 h-[1.5px] bg-gradient-to-r from-transparent via-secondary to-transparent rounded-full -mt-2"></div>
+</div>
+<!-- Hydrothermal Tube Worms & Coral Fans along seabed -->
+<svg class="absolute bottom-[110px] left-0 w-full h-36 opacity-80" preserveaspectratio="none" viewbox="0 0 1440 140">
+<!-- Left hydrothermal vent cluster -->
+<g fill="none" opacity="0.55" stroke="#4ff3e0" stroke-width="1.5">
+<path d="M120,140 Q115,105 122,85"></path>
+<circle cx="122" cy="83" fill="#ff5fd2" r="2.5" stroke="none"></circle>
+<path d="M132,140 Q136,110 130,92"></path>
+<circle cx="130" cy="90" fill="#4ff3e0" r="2" stroke="none"></circle>
+<path d="M144,140 Q148,115 142,98"></path>
+<circle cx="142" cy="96" fill="#ff5fd2" r="2" stroke="none"></circle>
+</g>
+<!-- Right coral fans -->
+<g fill="none" opacity="0.5" stroke="#35d8ff" stroke-width="1.2">
+<path d="M1290,140 Q1285,105 1270,88 M1288,115 Q1302,100 1312,92 M1287,125 Q1272,114 1262,108"></path>
+<circle cx="1270" cy="88" fill="#4ff3e0" r="2" stroke="none"></circle>
+<circle cx="1312" cy="92" fill="#ff5fd2" r="2" stroke="none"></circle>
+</g>
+</svg>
+<!-- Canvas for Marine Snow & Rising Hydrothermal Bubbles -->
+<canvas class="absolute inset-0 w-full h-full" id="abyss-particles"></canvas>
+<!-- Curved Observation Window Structural Ribs (Top & Bottom Corners) -->
+<svg class="absolute inset-0 w-full h-full pointer-events-none" preserveaspectratio="none" viewbox="0 0 1440 900">
+<!-- Top-left & Top-right curved pressure-glass ribs -->
+<path class="caustic-rib" d="M0,180 Q240,68 520,56" fill="none" opacity="0.32" stroke="#4ff3e0" stroke-width="1.5"></path>
+<path class="caustic-rib" d="M1440,180 Q1200,68 920,56" fill="none" opacity="0.32" stroke="#35d8ff" stroke-width="1.5"></path>
+<!-- Bottom-left & Bottom-right curved pressure-glass ribs -->
+<path d="M0,710 Q220,790 480,805" fill="none" opacity="0.25" stroke="#4ff3e0" stroke-width="1.2"></path>
+<path d="M1440,710 Q1220,790 960,805" fill="none" opacity="0.25" stroke="#35d8ff" stroke-width="1.2"></path>
+</svg>
+</div>
+<!-- =========================================================
+         LAYER 2: TOP NAVIGATION BAR (Shared Component + HUD Chrome)
+         ========================================================= -->
+<header class="relative z-30 docked full-width top-0 bg-surface-container/70 dark:bg-surface-container/70 backdrop-blur-md border-b border-primary-container/20 dark:border-primary-container/20 shadow-none">
+<div class="flex justify-between items-center w-full px-margin mx-auto h-14">
+<!-- Brand & Korean Station Title -->
+<div class="flex items-center gap-4">
+<div class="flex items-center gap-2.5">
+<span class="w-2.5 h-2.5 rounded-full bg-primary-container shadow-[0_0_10px_#4ff3e0] animate-pulse"></span>
+<span class="font-headline-sm text-headline-sm font-bold text-primary dark:text-primary tracking-wider">ABYSSAL-4K</span>
+</div>
+<span class="hidden xl:inline-block h-4 w-[1px] bg-outline-variant/50"></span>
+<span class="hidden xl:inline-block font-body-sm text-body-sm text-on-surface-variant tracking-wide">뭉치 심해 발광 관제소 / ABYSS LUMEN</span>
+</div>
+<!-- Navigation Links (Active: OBSERVATION DECK) -->
+<nav class="hidden md:flex items-center gap-6">
+<a class="font-label-lg text-label-lg text-primary-container dark:text-primary-container border-b-2 border-primary-container dark:border-primary-container pb-1 transition-colors duration-200" href="#">OBSERVATION DECK</a>
+<a class="font-label-lg text-label-lg text-on-surface-variant dark:text-on-surface-variant pb-1 hover:text-primary dark:hover:text-primary hover:bg-surface-bright/40 dark:hover:bg-surface-bright/40 transition-colors duration-200" href="#">AGENT PODS</a>
+<a class="font-label-lg text-label-lg text-on-surface-variant dark:text-on-surface-variant pb-1 hover:text-primary dark:hover:text-primary hover:bg-surface-bright/40 dark:hover:bg-surface-bright/40 transition-colors duration-200" href="#">SONAR TELEMETRY</a>
+<a class="font-label-lg text-label-lg text-on-surface-variant dark:text-on-surface-variant pb-1 hover:text-primary dark:hover:text-primary hover:bg-surface-bright/40 dark:hover:bg-surface-bright/40 transition-colors duration-200" href="#">DEPTH LOGS</a>
+</nav>
+<!-- Trailing Telemetry Badges & Actions -->
+<div class="flex items-center gap-3">
+<!-- Mission Badge -->
+<div class="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface-container-low/80 border border-primary-container/25">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container animate-ping"></span>
+<span class="font-body-sm text-body-sm text-primary-container font-medium">PRJ-04 심해 탐사 프로토콜</span>
+</div>
+<!-- Status: 4대장 4/4 온라인 -->
+<div class="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface-container-low/80 border border-secondary/25">
+<span class="font-body-sm text-body-sm text-secondary font-medium">4대장 4/4 온라인</span>
+</div>
+<!-- Depth & O2 -->
+<div class="hidden sm:flex items-center gap-2.5 px-2.5 py-1 rounded bg-surface-container-lowest/70 border border-outline-variant/40 font-label-sm text-label-sm tabular-nums">
+<span class="text-primary-container">DEPTH 4,000 m</span>
+<span class="text-outline-variant">|</span>
+<span class="text-secondary">O2 98.4%</span>
+</div>
+<!-- Trailing Primary Action -->
+<button class="px-3 py-1.5 rounded bg-primary-container/15 border border-primary-container text-primary-container font-label-sm text-label-sm hover:bg-primary-container/25 transition-all duration-150 active:scale-95" type="button">
+            SYNC PODS
+          </button>
+<!-- Trailing Icon Actions -->
+<button aria-label="Sensors" class="p-1.5 rounded text-on-surface-variant hover:text-primary hover:bg-surface-bright/40 transition-colors duration-200 active:scale-95" type="button">
+<span class="material-symbols-outlined text-[20px]">sensors</span>
+</button>
+<button aria-label="Settings" class="p-1.5 rounded text-on-surface-variant hover:text-primary hover:bg-surface-bright/40 transition-colors duration-200 active:scale-95" type="button">
+<span class="material-symbols-outlined text-[20px]">settings</span>
+</button>
+</div>
+</div>
+</header>
+<!-- =========================================================
+         LAYER 3: MIDDLE PANORAMIC WORKSPACE & LEFT DEPTH SCALE
+         ========================================================= -->
+<main class="relative z-20 flex-1 w-full px-margin flex items-center justify-between pointer-events-none">
+<!-- Left Vertical Depth Scale (3,800m to 4,200m) -->
+<aside class="pointer-events-auto glass-panel rounded-xl px-3 py-4 flex flex-col justify-between h-[320px] w-[112px]">
+<div class="font-label-sm text-label-sm text-on-surface-variant/80 tracking-widest">DEPTH</div>
+<div class="flex-1 flex flex-col justify-between my-3 border-l border-primary-container/25 pl-2.5 font-label-sm text-label-sm tabular-nums">
+<div class="text-on-surface-variant/60">3,800 m</div>
+<div class="text-on-surface-variant/70">3,900 m</div>
+<div class="relative flex items-center">
+<span class="absolute -left-[15px] w-2.5 h-2.5 rounded-full bg-primary-container shadow-[0_0_8px_#4ff3e0]"></span>
+<span class="text-primary-container font-semibold bg-primary-container/15 px-1.5 py-0.5 rounded border border-primary-container/40">4,000 m</span>
+</div>
+<div class="text-on-surface-variant/70">4,100 m</div>
+<div class="text-on-surface-variant/60">4,200 m</div>
+</div>
+<div class="font-label-sm text-label-sm text-secondary">40.2 MPa</div>
+</aside>
+<!-- Right Floating Sonar Mini-Indicator (Balances the panoramic frame) -->
+<div class="pointer-events-auto hidden lg:flex flex-col items-end gap-2">
+<div class="glass-panel rounded-xl p-3 w-44 flex items-center gap-3">
+<div class="relative w-10 h-10 rounded-full border border-primary-container/40 flex items-center justify-center bg-surface-container-lowest/80">
+<div class="w-6 h-6 rounded-full border border-secondary/30"></div>
+<div class="w-1.5 h-1.5 rounded-full bg-primary-container animate-ping absolute"></div>
+</div>
+<div>
+<div class="font-label-sm text-label-sm text-on-surface-variant">SONAR</div>
+<div class="font-body-sm text-body-sm text-primary-container font-medium">ACTIVE · 12 kHz</div>
+</div>
+</div>
+</div>
+</main>
+<!-- =========================================================
+         LAYER 4: FOREGROUND BRIDGE CONSOLE, 4 AGENT PODS + MC RING
+         ========================================================= -->
+<section class="relative z-20 w-full px-margin pb-3 flex flex-col gap-3">
+<!-- 4 Floating Agent HUD Cards + Central MC Captain Ring -->
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+<!-- POD 1: CLAUDE -->
+<div class="glass-panel rounded-xl p-3.5 flex flex-col gap-2.5">
+<div class="flex items-center justify-between gap-2">
+<div>
+<div class="font-body-md text-body-md font-semibold text-primary">클로드 / CLAUDE</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">기획·문장</div>
+</div>
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-primary-container/15 border border-primary-container/40 font-label-sm text-label-sm text-primary-container">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container animate-pulse"></span>
+              작업 RUNNING
+            </span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface line-clamp-2 leading-relaxed">
+            심해 관제 시나리오 구조화 및 대원 브리핑 스크립트 초안 작성 중
+          </p>
+<div class="flex items-center justify-between pt-1 border-t border-primary-container/15">
+<!-- Pod Sphere + Warm Monitor -->
+<div class="flex items-center gap-2">
+<div class="w-7 h-7 rounded-full bg-surface-container-high border border-primary-container/40 flex items-center justify-center relative">
+<span class="material-symbols-outlined text-[15px] text-on-surface">person</span>
+<span class="w-2.5 h-2 rounded-sm bg-tertiary-container warm-monitor-glow absolute -bottom-0.5 -right-0.5"></span>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface-variant">POD-01</span>
+</div>
+<span class="font-telemetry-num text-telemetry-num text-primary-container tabular-nums" data-timer="47">00:47</span>
+</div>
+</div>
+<!-- POD 2: GEMINI -->
+<div class="glass-panel rounded-xl p-3.5 flex flex-col gap-2.5">
+<div class="flex items-center justify-between gap-2">
+<div>
+<div class="font-body-md text-body-md font-semibold text-primary">제미나이 / GEMINI</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">리서치·구조</div>
+</div>
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-primary-container/15 border border-primary-container/40 font-label-sm text-label-sm text-primary-container">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container animate-pulse"></span>
+              작업 RUNNING
+            </span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface line-clamp-2 leading-relaxed">
+            해저 4,000m 수압 데이터 매핑 및 다중 에이전트 아키텍처 도식화
+          </p>
+<div class="flex items-center justify-between pt-1 border-t border-primary-container/15">
+<div class="flex items-center gap-2">
+<div class="w-7 h-7 rounded-full bg-surface-container-high border border-secondary/40 flex items-center justify-center relative">
+<span class="material-symbols-outlined text-[15px] text-on-surface">person</span>
+<span class="w-2.5 h-2 rounded-sm bg-tertiary-container warm-monitor-glow absolute -bottom-0.5 -right-0.5"></span>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface-variant">POD-02</span>
+</div>
+<span class="font-telemetry-num text-telemetry-num text-secondary tabular-nums" data-timer="75">01:15</span>
+</div>
+</div>
+<!-- CENTRAL CAPTAIN RING: 뭉치 (MC · 지휘 중) -->
+<div class="glass-panel rounded-xl p-3.5 flex flex-col items-center justify-center text-center gap-2 border-primary-container/45">
+<div class="relative w-14 h-14 rounded-full bg-surface-container-highest/90 border-2 border-primary-container flex items-center justify-center shadow-[0_0_24px_rgba(79,243,224,0.28)]">
+<span class="material-symbols-outlined text-[26px] text-primary-container">military_tech</span>
+<span class="w-3 h-3 rounded-full bg-primary-container absolute -top-0.5 -right-0.5 animate-ping"></span>
+</div>
+<div>
+<div class="font-body-md text-body-md font-semibold text-primary">뭉치 (MC · 지휘 중)</div>
+<div class="font-label-sm text-label-sm text-primary-container mt-0.5">COMMAND BRIDGE · CENTER</div>
+</div>
+</div>
+<!-- POD 3: GPT -->
+<div class="glass-panel rounded-xl p-3.5 flex flex-col gap-2.5">
+<div class="flex items-center justify-between gap-2">
+<div>
+<div class="font-body-md text-body-md font-semibold text-primary">지피티 / GPT</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">코드·검증</div>
+</div>
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-primary-container/15 border border-primary-container/40 font-label-sm text-label-sm text-primary-container">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container animate-pulse"></span>
+              작업 RUNNING
+            </span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface line-clamp-2 leading-relaxed">
+            소나 텔레메트리 파서 모듈 구현 및 비동기 병렬 응답 무결성 테스트
+          </p>
+<div class="flex items-center justify-between pt-1 border-t border-primary-container/15">
+<div class="flex items-center gap-2">
+<div class="w-7 h-7 rounded-full bg-surface-container-high border border-primary-container/40 flex items-center justify-center relative">
+<span class="material-symbols-outlined text-[15px] text-on-surface">person</span>
+<span class="w-2.5 h-2 rounded-sm bg-tertiary-container warm-monitor-glow absolute -bottom-0.5 -right-0.5"></span>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface-variant">POD-03</span>
+</div>
+<span class="font-telemetry-num text-telemetry-num text-primary-container tabular-nums" data-timer="37">00:37</span>
+</div>
+</div>
+<!-- POD 4: PERPLEXITY -->
+<div class="glass-panel rounded-xl p-3.5 flex flex-col gap-2.5">
+<div class="flex items-center justify-between gap-2">
+<div>
+<div class="font-body-md text-body-md font-semibold text-primary">퍼플렉시티 / PERPLEXITY</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">팩트·탐색</div>
+</div>
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-primary-container/15 border border-primary-container/40 font-label-sm text-label-sm text-primary-container">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container animate-pulse"></span>
+              작업 RUNNING
+            </span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface line-clamp-2 leading-relaxed">
+            심해 열수 분출구 생물군 레퍼런스 및 최신 수중 음향 통신 규격 교차 검증
+          </p>
+<div class="flex items-center justify-between pt-1 border-t border-primary-container/15">
+<div class="flex items-center gap-2">
+<div class="w-7 h-7 rounded-full bg-surface-container-high border border-secondary/40 flex items-center justify-center relative">
+<span class="material-symbols-outlined text-[15px] text-on-surface">person</span>
+<span class="w-2.5 h-2 rounded-sm bg-tertiary-container warm-monitor-glow absolute -bottom-0.5 -right-0.5"></span>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface-variant">POD-04</span>
+</div>
+<span class="font-telemetry-num text-telemetry-num text-secondary tabular-nums" data-timer="61">01:01</span>
+</div>
+</div>
+</div>
+<!-- =========================================================
+           BOTTOM STRIP: 해류 로그 / CURRENT LOG (4 Telemetry Rows)
+           ========================================================= -->
+<div class="glass-panel rounded-xl px-4 py-2.5">
+<div class="flex items-center justify-between mb-1.5">
+<div class="flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+<span class="font-label-sm text-label-sm text-secondary">해류 로그 / CURRENT LOG</span>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface-variant">STREAM · 4 ACTIVE CHANNELS</span>
+</div>
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-x-6 gap-y-1 font-body-sm text-body-sm">
+<!-- Row 1 -->
+<div class="flex items-center justify-between py-0.5 border-b border-primary-container/10">
+<div class="flex items-center gap-2.5 truncate">
+<span class="font-label-sm text-label-sm text-on-surface-variant tabular-nums">02:14:08</span>
+<span class="px-1.5 py-0.5 rounded bg-primary-container/15 text-primary-container font-label-sm text-label-sm">CLAUDE</span>
+<span class="text-on-surface truncate">브리핑 시나리오 섹션 3 구조화 완료</span>
+</div>
+<span class="font-label-sm text-label-sm text-primary-container tabular-nums ml-2">112ms</span>
+</div>
+<!-- Row 2 -->
+<div class="flex items-center justify-between py-0.5 border-b border-primary-container/10">
+<div class="flex items-center gap-2.5 truncate">
+<span class="font-label-sm text-label-sm text-on-surface-variant tabular-nums">02:14:05</span>
+<span class="px-1.5 py-0.5 rounded bg-secondary/15 text-secondary font-label-sm text-label-sm">GEMINI</span>
+<span class="text-on-surface truncate">4,000m 수압 등압선 매핑 노드 동기화</span>
+</div>
+<span class="font-label-sm text-label-sm text-secondary tabular-nums ml-2">94ms</span>
+</div>
+<!-- Row 3 -->
+<div class="flex items-center justify-between py-0.5">
+<div class="flex items-center gap-2.5 truncate">
+<span class="font-label-sm text-label-sm text-on-surface-variant tabular-nums">02:14:02</span>
+<span class="px-1.5 py-0.5 rounded bg-primary-container/15 text-primary-container font-label-sm text-label-sm">GPT</span>
+<span class="text-on-surface truncate">소나 패킷 파서 비동기 테스트 통과 (100%)</span>
+</div>
+<span class="font-label-sm text-label-sm text-primary-container tabular-nums ml-2">68ms</span>
+</div>
+<!-- Row 4 -->
+<div class="flex items-center justify-between py-0.5">
+<div class="flex items-center gap-2.5 truncate">
+<span class="font-label-sm text-label-sm text-on-surface-variant tabular-nums">02:13:58</span>
+<span class="px-1.5 py-0.5 rounded bg-secondary/15 text-secondary font-label-sm text-label-sm">PERPLEXITY</span>
+<span class="text-on-surface truncate">열수구 관벌레 군집 음향 반사율 레퍼런스 확보</span>
+</div>
+<span class="font-label-sm text-label-sm text-secondary tabular-nums ml-2">145ms</span>
+</div>
+</div>
+</div>
+</section>
+</div>
+<!-- Lightweight Vanilla JS: Marine Snow, Hydrothermal Bubbles, and Live Pod Timers -->
+<script>
+    (function () {
+      // 1. Marine Snow & Rising Bubbles Canvas
+      const canvas = document.getElementById('abyss-particles');
+      const ctx = canvas.getContext('2d');
+      let width = canvas.width = window.innerWidth;
+      let height = canvas.height = window.innerHeight;
+
+      window.addEventListener('resize', () => {
+        width = canvas.width = window.innerWidth;
+        height = canvas.height = window.innerHeight;
+      });
+
+      const snow = Array.from({ length: 55 }, () => ({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        r: Math.random() * 1.4 + 0.4,
+        vy: Math.random() * 0.25 + 0.08,
+        vx: (Math.random() - 0.5) * 0.15,
+        alpha: Math.random() * 0.45 + 0.15
+      }));
+
+      const bubbles = Array.from({ length: 22 }, () => ({
+        x: Math.random() < 0.5 ? 110 + Math.random() * 50 : width - 170 + Math.random() * 50,
+        y: height - 110 - Math.random() * 260,
+        r: Math.random() * 2.5 + 1.2,
+        vy: Math.random() * 0.7 + 0.35,
+        alpha: Math.random() * 0.4 + 0.2
+      }));
+
+      function animate() {
+        ctx.clearRect(0, 0, width, height);
+
+        // Draw marine snow
+        for (const p of snow) {
+          p.y += p.vy;
+          p.x += p.vx;
+          if (p.y > height) { p.y = 0; p.x = Math.random() * width; }
+          if (p.x > width) p.x = 0;
+          if (p.x < 0) p.x = width;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(212, 228, 244, ${p.alpha})`;
+          ctx.fill();
+        }
+
+        // Draw rising hydrothermal bubbles
+        for (const b of bubbles) {
+          b.y -= b.vy;
+          b.x += Math.sin(b.y * 0.03) * 0.25;
+          if (b.y < 60) {
+            b.y = height - 110;
+          }
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(79, 243, 224, ${b.alpha})`;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+
+        requestAnimationFrame(animate);
+      }
+      animate();
+
+      // 2. Live Pod Timers
+      const timerEls = document.querySelectorAll('[data-timer]');
+      setInterval(() => {
+        timerEls.forEach(el => {
+          let sec = parseInt(el.getAttribute('data-timer'), 10) + 1;
+          el.setAttribute('data-timer', sec);
+          const m = String(Math.floor(sec / 60)).padStart(2, '0');
+          const s = String(sec % 60).padStart(2, '0');
+          el.textContent = `${m}:${s}`;
+        });
+      }, 1000);
+    })();
+  </script>
+</body></html>
