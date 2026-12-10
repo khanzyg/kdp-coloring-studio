@@ -6312,6 +6312,7 @@
       <div class="ans"><div class="body empty">회의가 끝나면 네 명의 답변이 여기에 쌓입니다.</div></div>
     </div>
     <div class="pane" id="pane-timeline" style="display:none"></div>
+    <div class="ext-panel" id="ext-panel" hidden></div>
 
     <div class="ctx-card" id="ctx-card">
       <div class="ctx-head">
@@ -7473,6 +7474,7 @@ function ogxTickTicker(){
 
   function applyLive(d){
     state.live = d;
+    try{ window.dispatchEvent(new CustomEvent('office:live',{detail:d})); }catch(e){}
     state.tick = (state.tick||0) + 1;
     if(Array.isArray(d.projects) && d.projects.length){
       // 라이브 목록(id·label)에는 경로·브랜치 요약이 없다 — 이미 받아 둔 값은 지우지 않고 합친다.
@@ -7713,14 +7715,19 @@ function ogxTickTicker(){
     return '<div class="msg-imgs">'+images.map(im=>`<img src="${escapeHTML(im.url||'')}" alt="${escapeHTML(im.name||'첨부')}" title="${escapeHTML(im.name||'')}" loading="lazy">`).join('')+'</div>';
   }
 
+  // 누가 부른 일인지(외부 AI 이름·아이콘) — 서버가 timeline·jobs 에 caller 를 실어 준다.
+  function callerChip(c){
+    if(!c||!c.id) return '';
+    return `<span class="caller-chip" data-caller="${escapeHTML(c.id)}" title="${escapeHTML(c.id)}">${escapeHTML(c.icon||'🤖')} ${escapeHTML(c.name||c.id)}</span>`;
+  }
   function renderTimeline(items){
     const box=$('#pane-timeline');
-    const sig = items.map(i=>i.at+i.text).join('|');
+    const sig = items.map(i=>i.at+i.text+((i.caller&&i.caller.id)||'')).join('|');
     if(box.dataset.sig===sig) return;
     const keep = box.scrollTop;
     box.dataset.sig=sig;
     box.innerHTML = items.slice().reverse().map(i=>`<div class="tl k-${i.kind}">
-      <time>${(i.clock||'').slice(0,8)}</time><span class="txt">${escapeHTML(i.text)}</span></div>`).join('')
+      <time>${(i.clock||'').slice(0,8)}</time><span class="txt">${callerChip(i.caller)}${escapeHTML(i.text)}</span></div>`).join('')
       || '<div class="ans"><div class="body empty">아직 기록이 없습니다.</div></div>';
     box.scrollTop = keep;
   }
@@ -7784,7 +7791,8 @@ function ogxTickTicker(){
     sel.dataset.sig=sig;
     const opts=jobs.map(j=>{
       const t=(j.created_at||'').slice(11,16);
-      const label=`${t} · ${(j.topic||'').slice(0,20)} (${j.ok_count}/${j.agent_count})`;
+      const who=(j.caller&&j.caller.id&&j.caller.id!=='pc')?((j.caller.icon||'🤖')+' '):'';
+      const label=`${t} · ${who}${(j.topic||'').slice(0,20)} (${j.ok_count}/${j.agent_count})`;
       return `<option value="${escapeHTML(j.job_id)}">${escapeHTML(label)}</option>`;
     }).join('');
     sel.innerHTML='<option value="">최신 회의</option>'+opts;
@@ -8516,6 +8524,115 @@ function ogxTickTicker(){
   refreshProjects();
   poll(); setInterval(poll, 1000);
   setTimeout(()=>loadContext(false), 600);
+})();
+</script>
+<!-- ===== 외부 AI 참여자 상태판 · 공유 안건 보드 (독립 블록: 이 블록만 떼어도 나머지 화면은 그대로 돈다) ===== -->
+<style>
+  .caller-chip{display:inline-block;margin-right:6px;padding:0 6px;border-radius:999px;font-size:10px;line-height:16px;
+    background:rgba(56,189,248,.14);border:1px solid rgba(56,189,248,.35);color:#bfe6ff;white-space:nowrap}
+  .ext-panel{margin-top:10px;padding:10px;border-radius:12px;border:1px solid rgba(148,163,184,.18);
+    background:rgba(15,23,42,.55);color:#d8e5f4;font-size:11.5px}
+  .ext-panel h4{margin:0 0 6px;font-size:11.5px;font-weight:700;color:#9fb6d1;display:flex;justify-content:space-between;align-items:center}
+  .ext-roster{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+  .ext-who{display:flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;
+    border:1px solid rgba(148,163,184,.25);background:rgba(2,6,23,.4)}
+  .ext-who .dot{width:7px;height:7px;border-radius:50%;background:#64748b}
+  .ext-who.on .dot{background:#34d399;box-shadow:0 0 6px #34d399}
+  .ext-who.off{opacity:.45;text-decoration:line-through}
+  .ext-who small{color:#8ba3bf;font-size:9.5px}
+  .ext-topic{padding:6px 4px;border-top:1px dashed rgba(148,163,184,.16);cursor:pointer}
+  .ext-topic b{font-weight:600}
+  .ext-topic .last{color:#8ba3bf;font-size:10.5px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ext-thread{margin:6px 0 4px;padding:6px;border-radius:8px;background:rgba(2,6,23,.45);max-height:220px;overflow:auto}
+  .ext-msg{margin-bottom:6px;white-space:pre-wrap;word-break:break-word}
+  .ext-msg .by{color:#7dd3fc;font-weight:600;margin-right:4px}
+  .ext-msg.answer .by{color:#fdba74}
+  .ext-msg.system{color:#8ba3bf;font-style:italic}
+  .ext-row{display:flex;gap:6px;margin-top:6px}
+  .ext-row input{flex:1;min-width:0;padding:5px 8px;border-radius:8px;border:1px solid rgba(148,163,184,.3);
+    background:rgba(2,6,23,.5);color:inherit;font-size:11.5px}
+  .ext-row button,.ext-panel h4 button{padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,.4);
+    background:rgba(56,189,248,.14);color:#bfe6ff;font-size:11px;cursor:pointer}
+  .ext-empty{color:#8ba3bf;padding:4px}
+</style>
+<script>
+(function(){
+  'use strict';
+  var CFG = window.OFFICE_CONFIG || {};
+  var panel = document.getElementById('ext-panel');
+  if(!panel) return;
+  var openId = null, lastSig = '', threadSig = '', busy = false;
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function call(path, body){
+    var headers = {'X-Office-Client':'mungchi-office'};
+    if(CFG.token) headers['Authorization'] = 'Bearer '+CFG.token;
+    var opts = {headers: headers};
+    if(body){ opts.method='POST'; headers['Content-Type']='application/json'; opts.body=JSON.stringify(body); }
+    return fetch(path, opts).then(function(r){ return r.json().then(function(d){
+      if(!r.ok) throw new Error((d&&(d.detail||d.error))||('HTTP '+r.status)); return d; }); });
+  }
+  function fail(e){ var box=panel.querySelector('.ext-err'); if(box) box.textContent='⚠️ '+(e&&e.message||e); }
+  function who(a){ return esc((a&&a.icon?a.icon+' ':'')+((a&&(a.name||a.id))||'?')); }
+
+  function render(d){
+    var callers = d.callers || [], board = d.board || {topics:[]};
+    var sig = JSON.stringify([callers.map(function(c){return [c.id,c.online,c.enabled,c.role,c.calls];}), board.seq, openId]);
+    if(sig === lastSig) return;
+    lastSig = sig;
+    var keep = {}; panel.querySelectorAll('input').forEach(function(i){ keep[i.id]=i.value; });
+    var focusId = document.activeElement && document.activeElement.id;
+    var roster = callers.map(function(c){
+      return '<span class="ext-who'+(c.online?' on':'')+(c.enabled===false?' off':'')+'" title="'+esc(c.last_action||'아직 호출 없음')+'">'+
+        '<span class="dot"></span>'+who(c)+' <small>'+esc(c.role_label||'')+'</small></span>';
+    }).join('');
+    var topics = (board.topics||[]).map(function(t){
+      var open = t.id===openId;
+      return '<div class="ext-topic" data-topic="'+esc(t.id)+'"><b>'+esc(t.title)+'</b> <small>· '+who(t.author)+' · 글 '+t.message_count+'</small>'+
+        (t.last_message?'<div class="last">'+who(t.last_message.author)+': '+esc(t.last_message.text)+'</div>':'')+'</div>'+
+        (open?'<div class="ext-thread" id="ext-thread"></div><div class="ext-row"><input id="ext-say" maxlength="8000" placeholder="이 안건에 글 남기기"><button data-act="say">올리기</button><button data-act="close">닫기</button></div>':'');
+    }).join('') || '<div class="ext-empty">열린 안건이 없습니다.</div>';
+    panel.innerHTML = '<h4><span>🤝 참여 중인 AI</span></h4><div class="ext-roster">'+roster+'</div>'+
+      '<h4><span>📌 공유 안건 ('+(board.open||0)+')</span></h4>'+topics+
+      '<div class="ext-row"><input id="ext-new" maxlength="200" placeholder="새 안건 제목"><button data-act="new">안건 등록</button></div>'+
+      '<div class="ext-err ext-empty"></div>';
+    panel.hidden = false;
+    Object.keys(keep).forEach(function(id){ var el=document.getElementById(id); if(el) el.value=keep[id]; });
+    if(focusId){ var f=document.getElementById(focusId); if(f) f.focus(); }
+    threadSig = '';
+    if(openId) loadThread();
+  }
+  function loadThread(){
+    if(!openId) return;
+    call('/api/board/'+encodeURIComponent(openId)).then(function(d){
+      var box = document.getElementById('ext-thread'); if(!box) return;
+      var t = d.topic, sig = t.id+':'+t.seq;
+      if(sig === threadSig) return; threadSig = sig;
+      box.innerHTML = (t.body?'<div class="ext-msg">'+esc(t.body)+'</div>':'')+
+        (t.messages||[]).map(function(m){ return '<div class="ext-msg '+esc(m.kind)+'"><span class="by">'+who(m.author)+'</span>'+esc(m.text)+'</div>'; }).join('')
+        || '<div class="ext-empty">아직 글이 없습니다.</div>';
+      box.scrollTop = box.scrollHeight;
+    }).catch(fail);
+  }
+  panel.addEventListener('click', function(ev){
+    var btn = ev.target.closest('button[data-act]'), topic = ev.target.closest('.ext-topic');
+    if(btn){
+      if(busy) return;
+      var act = btn.dataset.act, job = null;
+      if(act==='new'){ var title=(document.getElementById('ext-new').value||'').trim(); if(!title) return;
+        job = call('/api/board',{title:title}).then(function(d){ document.getElementById('ext-new').value=''; openId=d.topic.id; }); }
+      else if(act==='say'){ var text=(document.getElementById('ext-say').value||'').trim(); if(!text) return;
+        job = call('/api/board/'+encodeURIComponent(openId)+'/messages',{text:text}).then(function(){ document.getElementById('ext-say').value=''; }); }
+      else if(act==='close'){ job = call('/api/board/'+encodeURIComponent(openId)+'/status',{status:'closed'}).then(function(){ openId=null; }); }
+      if(job){ busy=true; job.catch(fail).then(function(){ busy=false; lastSig=''; }); }
+    } else if(topic){ openId = (openId===topic.dataset.topic) ? null : topic.dataset.topic; lastSig=''; }
+  });
+  panel.addEventListener('keydown', function(ev){
+    if(ev.key!=='Enter' || ev.isComposing) return;
+    var act = ev.target.id==='ext-new' ? 'new' : (ev.target.id==='ext-say' ? 'say' : '');
+    var btn = act && panel.querySelector('button[data-act="'+act+'"]'); if(btn) btn.click();
+  });
+  window.addEventListener('office:live', function(ev){ try{ render(ev.detail||{}); }catch(e){} });
 })();
 </script>
 </body>

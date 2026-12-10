@@ -1,5 +1,6 @@
   function applyLive(d){
     state.live = d;
+    try{ window.dispatchEvent(new CustomEvent('office:live',{detail:d})); }catch(e){}
     state.tick = (state.tick||0) + 1;
     if(Array.isArray(d.projects) && d.projects.length){
       // 라이브 목록(id·label)에는 경로·브랜치 요약이 없다 — 이미 받아 둔 값은 지우지 않고 합친다.
