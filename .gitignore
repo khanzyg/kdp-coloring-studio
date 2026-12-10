@@ -39,6 +39,8 @@ secrets*
 .office_projects.json
 .office_ngrok.json
 .office_desk_relay.json
+.office_callers.json
+.office_board.json
 .office_desk_proxy_worker.log
 .office_inbox_files/
 .office_bridge_server.log

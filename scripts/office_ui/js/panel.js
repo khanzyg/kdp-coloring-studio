@@ -85,14 +85,19 @@
     return '<div class="msg-imgs">'+images.map(im=>`<img src="${escapeHTML(im.url||'')}" alt="${escapeHTML(im.name||'첨부')}" title="${escapeHTML(im.name||'')}" loading="lazy">`).join('')+'</div>';
   }
 
+  // 누가 부른 일인지(외부 AI 이름·아이콘) — 서버가 timeline·jobs 에 caller 를 실어 준다.
+  function callerChip(c){
+    if(!c||!c.id) return '';
+    return `<span class="caller-chip" data-caller="${escapeHTML(c.id)}" title="${escapeHTML(c.id)}">${escapeHTML(c.icon||'🤖')} ${escapeHTML(c.name||c.id)}</span>`;
+  }
   function renderTimeline(items){
     const box=$('#pane-timeline');
-    const sig = items.map(i=>i.at+i.text).join('|');
+    const sig = items.map(i=>i.at+i.text+((i.caller&&i.caller.id)||'')).join('|');
     if(box.dataset.sig===sig) return;
     const keep = box.scrollTop;
     box.dataset.sig=sig;
     box.innerHTML = items.slice().reverse().map(i=>`<div class="tl k-${i.kind}">
-      <time>${(i.clock||'').slice(0,8)}</time><span class="txt">${escapeHTML(i.text)}</span></div>`).join('')
+      <time>${(i.clock||'').slice(0,8)}</time><span class="txt">${callerChip(i.caller)}${escapeHTML(i.text)}</span></div>`).join('')
       || '<div class="ans"><div class="body empty">아직 기록이 없습니다.</div></div>';
     box.scrollTop = keep;
   }
@@ -156,7 +161,8 @@
     sel.dataset.sig=sig;
     const opts=jobs.map(j=>{
       const t=(j.created_at||'').slice(11,16);
-      const label=`${t} · ${(j.topic||'').slice(0,20)} (${j.ok_count}/${j.agent_count})`;
+      const who=(j.caller&&j.caller.id&&j.caller.id!=='pc')?((j.caller.icon||'🤖')+' '):'';
+      const label=`${t} · ${who}${(j.topic||'').slice(0,20)} (${j.ok_count}/${j.agent_count})`;
       return `<option value="${escapeHTML(j.job_id)}">${escapeHTML(label)}</option>`;
     }).join('');
     sel.innerHTML='<option value="">최신 회의</option>'+opts;

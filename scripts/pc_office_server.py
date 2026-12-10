@@ -109,6 +109,8 @@ if str(SCRIPTS_DIR) not in sys.path:
 import office_routes  # noqa: E402  (경로표 — if/elif 대신)
 import desk_proxy_worker  # noqa: E402  (피클 데스크 대리 초안 — 릴레이 설정 공용)
 import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
+import office_board  # noqa: E402  (공유 안건·메시지 보드)
+import office_callers  # noqa: E402  (외부 AI 호출자 명부·권한 등급)
 import office_proc  # noqa: E402  (git 실행 — 매달리지 않는 실행기)
 from office_permissions import restrict_to_owner
 
@@ -1141,7 +1143,9 @@ class JobStore:
 
     def create(self, kind: str, topic: str, agents: List[str], timeout: int,
                project_id: str = "", project_label: str = "", cwd: str = "",
-               context_digest: str = "", context_chars: int = 0) -> Optional[Dict[str, Any]]:
+               context_digest: str = "", context_chars: int = 0,
+               caller: Optional[Dict[str, Any]] = None,
+               board_id: str = "") -> Optional[Dict[str, Any]]:
         with self._lock:
             if self._closed or self._active >= self._max_active:
                 return None
@@ -1161,6 +1165,9 @@ class JobStore:
                 "cwd": cwd,
                 "context_digest": context_digest,
                 "context_chars": context_chars,
+                # 누가 시켰는지(외부 AI·PC 화면)와 연결된 공유 안건.
+                "caller": office_callers.public_caller(caller),
+                "board_id": board_id,
                 "agents": {
                     key: {
                         "label": AGENT_LABELS.get(key, key),
@@ -1444,6 +1451,8 @@ class JobStore:
             "project_label": job.get("project_label", ""),
             "context_digest": job.get("context_digest", ""),
             "context_chars": job.get("context_chars", 0),
+            "caller": office_callers.public_caller(job.get("caller")),
+            "board_id": job.get("board_id", ""),
             "agents": {k: dict(v) for k, v in job["agents"].items()},
             "answers": dict(job["answers"]),
             "errors": dict(job["errors"]),
@@ -1469,6 +1478,8 @@ class JobStore:
                     "created_at": iso_kst(job["created_at"]),
                     "elapsed": round(max(0.0, end - job["started_at"]), 1),
                     "project_id": job.get("project_id", ""),
+                    "caller": office_callers.public_caller(job.get("caller")),
+                    "board_id": job.get("board_id", ""),
                     "ok_count": sum(1 for a in job.get("agents", {}).values() if a.get("status") == "ok"),
                     "agent_count": len(job.get("agents", {})),
                 })
@@ -1669,6 +1680,7 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
                 server.add_timeline("done", f"회의 종료 · 성공 {ok_count}/{len(agents)} · "
                                             f"{snap.get('elapsed', 0)}초", agent="mungchi")
                 finalize_minutes(server, job_id)
+                server.post_answers_to_board(job_id)
                 emit(f"[{clock_kst()}] {job_id} 완료 · 성공 {ok_count}/{len(agents)} · {snap.get('elapsed', 0)}s")
         finally:
             server.jobs.finish_job(job_id)
@@ -1696,7 +1708,9 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                  save_minutes_enabled: bool = True,
                  projects: Optional[ProjectRegistry] = None,
                  inbox_dir: Optional[Path] = None,
-                 allowed_origins: Optional[List[str]] = None) -> None:
+                 allowed_origins: Optional[List[str]] = None,
+                 callers_file: Optional[Path] = None,
+                 board_file: Optional[Path] = None) -> None:
         super().__init__(address, handler)
         self.token = token
         self.presets = presets
@@ -1718,6 +1732,9 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             emit(f"[warn] 첨부 폴더를 만들지 못했습니다: {exc}")
         self.jobs = JobStore(directory=state_file.with_suffix(".jobs") if state_file else None)
         self.started_at = time.time()
+        # 외부 AI 명부(없으면 기존 단일 토큰만 통한다)와 공유 안건 보드.
+        self.callers = office_callers.CallerRegistry(callers_file)
+        self.board = office_board.BoardStore(board_file)
 
         self._lock = threading.Lock()
         self._timeline: List[Dict[str, Any]] = []
@@ -1771,13 +1788,28 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         return len(running)
 
     # -- 타임라인 ---------------------------------------------------------
-    def add_timeline(self, kind: str, text: str, agent: str = "") -> None:
+    def add_timeline(self, kind: str, text: str, agent: str = "",
+                     caller: Optional[Dict[str, Any]] = None) -> None:
         entry = {"at": iso_kst(time.time()), "clock": clock_kst(), "kind": kind,
                  "agent": agent, "text": text}
+        if caller:
+            # 누가 부른 일인지(이름·아이콘) — 화면 작업 로그가 이 칸을 읽는다.
+            entry["caller"] = office_callers.public_caller(caller)
         with self._lock:
             self._timeline.append(entry)
             if len(self._timeline) > MAX_TIMELINE:
                 del self._timeline[:-MAX_TIMELINE]
+
+    def post_answers_to_board(self, job_id: str) -> None:
+        """board_id 가 붙은 회의의 답변을 공유 안건에 4대장 각자 이름으로 올린다."""
+        snap = self.jobs.snapshot(job_id) or {}
+        if not snap.get("board_id"):
+            return
+        authors = {key: {"id": key, "name": AGENT_LABELS.get(key, key), "icon": ""}
+                   for key in AGENT_ORDER}
+        posted = office_board.post_job_answers(self.board, snap, authors)
+        if posted:
+            self.add_timeline("board", f"4대장 답변 {posted}건을 공유 안건에 올림", agent="mungchi")
 
     def timeline_tail(self, limit: int = 40) -> List[Dict[str, Any]]:
         with self._lock:
@@ -1899,16 +1931,20 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             self.add_timeline("inbox", f"뭉치가 PC 메모 {changed}건 확인", agent="mungchi")
         return changed
 
-    def add_reply(self, text: str) -> Dict[str, Any]:
+    def add_reply(self, text: str, caller: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         reply = {
             "id": "rep_" + uuid.uuid4().hex[:10],
             "text": text,
             "created_at": iso_kst(time.time()),
             "clock": clock_kst(),
         }
+        external = bool(caller) and caller.get("kind") == "external"
+        if external:
+            reply["caller"] = office_callers.public_caller(caller)
         with self._lock:
             self._commit_messages_locked(self._inbox, (self._replies + [reply])[-MAX_REPLIES:])
-        self.add_timeline("reply", f"뭉치 답장 · {text[:80]}", agent="mungchi")
+        who = caller.get("name") if external else "뭉치"
+        self.add_timeline("reply", f"{who} 답장 · {text[:80]}", agent="mungchi", caller=caller)
         return dict(reply)
 
     def list_replies(self, limit: int = 20) -> List[Dict[str, Any]]:
@@ -2040,6 +2076,9 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             "inbox": {"pending": stats["pending"], "total": stats["total"],
                       "items": self.list_inbox(False, 30, local=False)},
             "replies": self.list_replies(20),
+            # 외부 AI 참여자 상태판과 공유 안건 요약(기존 칸은 그대로, 새 칸만 추가).
+            "callers": self.callers.roster(),
+            "board": {**self.board.stats(), "topics": self.board.list_topics("open", limit=8)},
         }
 
 
@@ -2188,6 +2227,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
     def _dispatch(self, method: str) -> None:
         self._body_read = False
+        self._caller = None
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
         query = parse_qs(parsed.query)
@@ -2203,11 +2243,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
             route, args = office_routes.resolve(method, path)
             if route is None:
                 # 공개 경로가 아니면 먼저 토큰을 본다(기존과 같은 순서: 토큰 → 404).
-                if self._require_token():
+                # 경로표에 없는 확장 주소(공유 보드·호출자 조회)는 등급 검사 뒤 여기서 받는다.
+                if (self._require_token() and self._require_role(method, path)
+                        and not self._dispatch_extension(method, path, query)):
                     self._not_found()
                 return
-            if not route.public and not self._require_token():
-                return
+            if not route.public:
+                if not self._require_token() or not self._require_role(method, path):
+                    return
             if route.with_query:
                 args.append(query)
             getattr(self, route.handler)(*args)
@@ -2223,6 +2266,22 @@ class BridgeHandler(BaseHTTPRequestHandler):
                              "detail": "서버 내부 오류가 났습니다. 콘솔 로그를 확인하세요."})
 
     # -- 경로표에서 부르는 작은 처리 함수(기존 _dispatch 인라인 코드 그대로) ----
+    def _dispatch_extension(self, method: str, path: str, query: Dict[str, List[str]]) -> bool:
+        """외부 AI 참여 확장 주소. 처리했으면 True, 모르는 주소면 False(→ 404)."""
+        if path == office_board.BOARD_PREFIX or path.startswith(office_board.BOARD_PREFIX + "/"):
+            office_board.handle_board(self, method, path, query, self._caller)
+            return True
+        if method == "GET" and path == "/api/whoami":
+            self._send_json(HTTPStatus.OK, {
+                "ok": True, "caller": office_callers.public_caller(self._caller),
+                "role_label": office_callers.ROLE_LABELS.get(self._caller["role"], ""),
+                "roles": list(office_callers.ROLE_ORDER)})
+            return True
+        if method == "GET" and path == "/api/callers":
+            self._send_json(HTTPStatus.OK, {"ok": True, "callers": self.server.callers.roster()})
+            return True
+        return False
+
     def route_health(self, query: Dict[str, List[str]]) -> None:
         self._send_json(HTTPStatus.OK, self._health_payload())
 
@@ -2381,12 +2440,49 @@ class BridgeHandler(BaseHTTPRequestHandler):
             hostname = host.split(":")[0]
         return hostname in LOCAL_HOSTNAMES
 
-    def _bearer_ok(self) -> bool:
+    def _bearer_caller(self) -> Optional[Dict[str, Any]]:
+        """Bearer 토큰의 주인. 기존 단일 토큰은 뭉치(실행 허용), 그 밖에는 명부에서 찾는다."""
         header = self.headers.get("Authorization") or ""
         parts = header.split(None, 1)
         if len(parts) != 2 or parts[0].lower() != "bearer":
-            return False
-        return same_token(parts[1].strip(), self.server.token)
+            return None
+        token = parts[1].strip()
+        if same_token(token, self.server.token):
+            return dict(office_callers.LEGACY_CALLER)
+        registry = getattr(self.server, "callers", None)
+        return registry.identify(token) if registry is not None else None
+
+    def _bearer_ok(self) -> bool:
+        return self._bearer_caller() is not None
+
+    def _require_role(self, method: str, path: str) -> bool:
+        """호출자를 정하고(self._caller) 등급을 검사한다. _require_token 통과 뒤에 부른다.
+
+        기존 단일 토큰과 PC 화면은 지금까지처럼 전부 통과한다. 명부에 등록된 외부 AI 만
+        자기 등급보다 높은 주소에서 403(forbidden_role)을 받는다.
+        """
+        caller = self._bearer_caller() or dict(office_callers.LOCAL_CALLER)
+        if (caller.get("kind") == "legacy" and self._is_local_request()
+                and self._loopback_origin()):
+            # PC 에서 연 화면도 기존 토큰을 달고 온다 — 뭉치가 아니라 'PC 사무실'로 적는다.
+            caller = dict(office_callers.LOCAL_CALLER)
+        self._caller = caller
+        if caller.get("kind") == "local":
+            return True
+        self.server.callers.note_seen(caller, f"{method} {path}")
+        if caller.get("kind") != "external":
+            return True
+        need = office_callers.required_role(method, path)
+        if office_callers.role_allows(caller["role"], need):
+            return True
+        self.close_connection = True
+        self._send_json(HTTPStatus.FORBIDDEN, {
+            "ok": False, "error": "forbidden_role",
+            "detail": (f"{caller['name']}({office_callers.ROLE_LABELS.get(caller['role'], caller['role'])}) "
+                       f"등급으로는 쓸 수 없는 주소입니다. 필요한 등급: "
+                       f"{office_callers.ROLE_LABELS.get(need, need)}."),
+            "caller": office_callers.public_caller(caller), "required_role": need})
+        return False
 
     def _local_client_ok(self) -> bool:
         """로컬 UI 가 보내는 커스텀 헤더 — 브라우저 드라이브바이 POST 를 막는 최소 장치."""
@@ -2708,14 +2804,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
     # -- POST 처리 --------------------------------------------------------
     def _start_job(self, kind: str, topic: str, agents: List[str], timeout: int,
                    prompts: Dict[str, str], via: str, project: Optional[Dict[str, Any]] = None,
-                   context: Dict[str, Any] | None = None) -> None:
+                   context: Dict[str, Any] | None = None, board_id: str = "") -> None:
         project = project or {}
         context = context or {}
+        caller = getattr(self, "_caller", None)
         job = self.server.jobs.create(
             kind, topic, agents, timeout,
             project_id=project.get("id", ""), project_label=project.get("label", ""),
             cwd=project.get("canonical_root", ""),
             context_digest=context.get("digest", ""), context_chars=context.get("total_chars", 0),
+            caller=caller, board_id=board_id,
         )
         if job is None:
             self._busy()
@@ -2723,7 +2821,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         where = f" · {project['label']}" if project else ""
         how = " · 실행권한" if kind == "exec" else ""
         self.server.add_timeline("job", f"{KIND_LABELS.get(kind, kind)} 요청({via}){where}{how} · {topic[:80]}",
-                                 agent="mungchi")
+                                 agent="mungchi", caller=caller)
         worker = threading.Thread(target=run_job, args=(self.server, job, prompts), daemon=True)
         try:
             worker.start()
@@ -2763,6 +2861,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "context_digest": job.get("context_digest", ""),
             "poll": f"/jobs/{job['job_id']}",
             "created_at": iso_kst(job["created_at"]),
+            "caller": office_callers.public_caller(caller),
+            "board_id": board_id,
         })
 
     def _resolve_project(self, data: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], str]:
@@ -2828,6 +2928,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if err:
             self._bad_request("bad_timeout", err)
             return
+        # 선택: 공유 안건에 연결하면 그 대화 기록을 자료 앞에 붙이고, 답변을 안건에 올린다.
+        board_id = data.get("board_id") or ""
+        if board_id:
+            thread = self.server.board.context_text(board_id) if isinstance(board_id, str) else None
+            if thread is None:
+                self._bad_request("bad_board", "'board_id' 안건을 찾지 못했습니다. GET /api/board 로 확인하세요.")
+                return
+            context = thread + ("\n\n" + context if context else "")
         prompt = build_council_prompt(topic, context, role=project.get("role", ""),
                                       project=project["label"])
         if len(prompt) > MAX_PROMPT_CHARS:
@@ -2836,7 +2944,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                               f"합쳐서 {MAX_PROMPT_CHARS:,}자 이하로 줄여 주세요.")
             return
         self._start_job("run", topic.strip(), agents, timeout,
-                        {key: prompt for key in agents}, "external", project, meta)
+                        {key: prompt for key in agents}, "external", project, meta,
+                        board_id=board_id)
 
     def _handle_exec(self) -> None:
         data = self._read_json()
@@ -2911,6 +3020,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if err:
             self._bad_request("bad_timeout", err)
             return
+        board_id = data.get("board_id") or ""
+        if board_id:
+            thread = self.server.board.context_text(board_id) if isinstance(board_id, str) else None
+            if thread is None:
+                self._bad_request("bad_board", "'board_id' 안건을 찾지 못했습니다.")
+                return
+            context = thread + ("\n\n" + context if context else "")
         prompt = build_council_prompt(topic, context, role=project.get("role", ""),
                                       project=project["label"])
         if len(prompt) > MAX_PROMPT_CHARS:
@@ -2919,7 +3035,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                               f"합쳐서 {MAX_PROMPT_CHARS:,}자 이하로 줄여 주세요.")
             return
         self._start_job("local-run", topic.strip(), agents, timeout,
-                        {key: prompt for key in agents}, "local-ui", project, meta)
+                        {key: prompt for key in agents}, "local-ui", project, meta,
+                        board_id=board_id)
 
     def _handle_inbox_post(self) -> None:
         local = self._is_local_request()
@@ -3199,7 +3316,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if len(text) > 8000:
             self._bad_request("text_too_long", "답장은 8,000자 이하여야 합니다.")
             return
-        reply = self.server.add_reply(text.strip())
+        reply = self.server.add_reply(text.strip(), self._caller)
         self._send_json(HTTPStatus.CREATED, {"ok": True, "reply": reply})
 
 
@@ -3282,6 +3399,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                         help="cloudflared 터널 주소를 읽어 올 파일")
     parser.add_argument("--state-file", default=str(REPO_ROOT / STATE_FILE_NAME),
                         help="받은편지함·답장을 보관할 파일")
+    parser.add_argument("--callers-file", default=str(REPO_ROOT / office_callers.CALLERS_FILE_NAME),
+                        help="외부 AI 호출자 명부(기본 .office_callers.json, scripts/office_callers.py 로 관리)")
+    parser.add_argument("--board-file", default=str(REPO_ROOT / office_board.BOARD_FILE_NAME),
+                        help="공유 안건·메시지 보드를 보관할 파일")
     parser.add_argument("--config", help="CLI 프리셋 오버라이드 JSON (council.config.json)")
     parser.add_argument("--projects-file", default=str(REPO_ROOT / PROJECTS_FILE_NAME),
                         help="프로젝트 목록 파일(기본 .office_projects.json)")
@@ -3351,7 +3472,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                                     save_minutes_enabled=not args.no_minutes,
                                     projects=projects,
                                     inbox_dir=Path(args.inbox_dir) if args.inbox_dir else None,
-                                    allowed_origins=args.allowed_origin)
+                                    allowed_origins=args.allowed_origin,
+                                    callers_file=Path(args.callers_file) if args.callers_file else None,
+                                    board_file=Path(args.board_file) if args.board_file else None)
     except OSError as exc:
         emit()
         emit(f"[!] {args.host}:{args.port} 에 서버를 열지 못했습니다: {exc}")
@@ -3359,6 +3482,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 1
 
     server.add_timeline("system", "브리지 서버 시작", agent="mungchi")
+    registered = server.callers.entries()
+    if registered:
+        emit("[callers] 외부 AI " + ", ".join(
+            f"{e['name']}({office_callers.ROLE_LABELS[e['role']]})" for e in registered))
+    for problem in server.callers.problems:
+        emit(f"[warn] 호출자 명부: {problem}")
     if not args.no_watchdog:
         server.start_watchdog()
     if token_file:
