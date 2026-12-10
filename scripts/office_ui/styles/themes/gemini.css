@@ -1,0 +1,1053 @@
+  /* ---- gemini · 🧭 황동 천문 공방 ---- */
+  #app[data-office-theme="gemini"] {
+    --ga-paper: #F5EFE3;
+    --ga-paper-deep: #EAE0CC;
+    --ga-card: #FCF8F0;
+    --ga-well: #F2EADB;
+    --ga-ink: #1D1712;
+    --ga-ink-2: #57493B;
+    --ga-ink-3: #766552;
+    --ga-line: #D4C5AA;
+    --ga-brass: #A6762A;
+    --ga-brass-hi: #CC9A45;
+    --ga-vermilion: #B33222;
+    --ga-jade: #1A634D;
+    --ga-amber: #9E6210;
+    --ga-codex: #1A4A73;
+    --ga-claude: #A63D1F;
+    --ga-gemini: #176351;
+    --ga-grok: #612C63;
+    --ga-shadow: 0 10px 26px rgba(56, 39, 18, 0.08), 0 1px 2px rgba(56, 39, 18, 0.06);
+    background: var(--ga-paper);
+    color: var(--ga-ink);
+    font-family: Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", -apple-system, sans-serif;
+  }
+
+  #app[data-office-theme="gemini"] #stage {
+    background:
+      radial-gradient(circle at 36% 47%, rgba(218, 173, 96, 0.18) 0%, rgba(245, 239, 227, 0) 58%),
+      linear-gradient(135deg, #F8F3E8 0%, #EFE6D4 55%, #E8DCC4 100%);
+    overflow: hidden;
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root {
+    position: absolute;
+    inset: 0;
+    width: 1440px;
+    height: 848px;
+    color: var(--ga-ink);
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root *,
+  #app[data-office-theme="gemini"] .gemini-root *::before,
+  #app[data-office-theme="gemini"] .gemini-root *::after {
+    box-sizing: border-box;
+  }
+
+  #app[data-office-theme="gemini"] .ga-sunbeam {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      linear-gradient(118deg, rgba(255, 250, 235, 0.52) 0%, rgba(255, 248, 230, 0.14) 32%, rgba(255, 248, 230, 0) 62%),
+      radial-gradient(ellipse at 82% 16%, rgba(196, 152, 74, 0.12), transparent 52%);
+  }
+
+  #app[data-office-theme="gemini"] .ga-paper-grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.42;
+    background-image:
+      linear-gradient(to right, rgba(145, 118, 79, 0.1) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(145, 118, 79, 0.1) 1px, transparent 1px);
+    background-size: 44px 44px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-svg {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1034px;
+    height: 848px;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  #app[data-office-theme="gemini"] .ga-outer-rotor {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: gemini-spin 64s linear infinite;
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-onair="1"] .ga-outer-rotor {
+    animation-duration: 18s;
+  }
+
+  #app[data-office-theme="gemini"] .ga-conduit-base {
+    fill: none;
+    stroke: #C9B596;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+
+  #app[data-office-theme="gemini"] .ga-conduit-flow {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 2.8;
+    stroke-linecap: round;
+    transition: stroke 0.3s ease;
+  }
+
+  #app[data-office-theme="gemini"] .ga-pin {
+    fill: #FBF7EE;
+    stroke: #A6762A;
+    stroke-width: 1.8;
+  }
+
+  #app[data-office-theme="gemini"] .ga-conduit-codex[data-agent-state="running"] .ga-conduit-flow { stroke: var(--ga-codex); stroke-dasharray: 10 10; animation: gemini-flow 1.1s linear infinite; }
+  #app[data-office-theme="gemini"] .ga-conduit-claude[data-agent-state="running"] .ga-conduit-flow { stroke: var(--ga-claude); stroke-dasharray: 10 10; animation: gemini-flow 1.1s linear infinite; }
+  #app[data-office-theme="gemini"] .ga-conduit-gemini[data-agent-state="running"] .ga-conduit-flow { stroke: var(--ga-gemini); stroke-dasharray: 10 10; animation: gemini-flow 1.1s linear infinite; }
+  #app[data-office-theme="gemini"] .ga-conduit-grok[data-agent-state="running"] .ga-conduit-flow { stroke: var(--ga-grok); stroke-dasharray: 10 10; animation: gemini-flow 1.1s linear infinite; }
+
+  #app[data-office-theme="gemini"] .ga-conduit[data-agent-state="done"] .ga-conduit-flow {
+    stroke: var(--ga-jade);
+    stroke-width: 2.4;
+    stroke-dasharray: none;
+  }
+
+  #app[data-office-theme="gemini"] .ga-conduit[data-agent-state="blocked"] .ga-conduit-flow {
+    stroke: var(--ga-vermilion);
+    stroke-width: 2.6;
+    stroke-dasharray: 5 5;
+    animation: gemini-alert 0.9s ease-in-out infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-conduit[data-agent-state="running"] .ga-pin {
+    fill: var(--ga-brass-hi);
+  }
+
+  #app[data-office-theme="gemini"] .ga-conduit[data-agent-state="done"] .ga-pin {
+    fill: var(--ga-jade);
+    stroke: var(--ga-jade);
+  }
+
+  #app[data-office-theme="gemini"] .ga-conduit[data-agent-state="blocked"] .ga-pin {
+    fill: var(--ga-vermilion);
+    stroke: var(--ga-vermilion);
+  }
+
+  /* Header Ribbon: x 24..1010, y 18..106 (986x88) */
+  #app[data-office-theme="gemini"] .ga-header {
+    position: absolute;
+    left: 24px;
+    top: 18px;
+    width: 986px;
+    height: 88px;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 20px 18px 20px;
+    background: var(--ga-card);
+    border: 1px solid var(--ga-line);
+    border-top: 2px solid var(--ga-brass);
+    border-radius: 6px;
+    box-shadow: var(--ga-shadow);
+    overflow: hidden;
+  }
+
+  #app[data-office-theme="gemini"] .ga-header-main {
+    width: 560px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  #app[data-office-theme="gemini"] .ga-folio-tag {
+    flex: none;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: var(--ga-brass);
+    padding: 2px 6px;
+    border: 1px solid rgba(166, 118, 42, 0.45);
+    border-radius: 3px;
+    background: rgba(204, 154, 69, 0.1);
+  }
+
+  #app[data-office-theme="gemini"] .ga-project {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ga-ink-2);
+    letter-spacing: 0.02em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #app[data-office-theme="gemini"] .ga-wax-seal {
+    position: relative;
+    flex: none;
+    margin-left: 4px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.11em;
+    color: var(--ga-ink-2);
+    background: var(--ga-well);
+    border: 1px solid var(--ga-line);
+  }
+
+  #app[data-office-theme="gemini"] .ga-wax-seal.on {
+    color: #FFFBF4;
+    background: var(--ga-vermilion);
+    border-color: #8E2316;
+    box-shadow: 0 0 0 0 rgba(179, 50, 34, 0.45);
+    animation: gemini-ripple 1.8s ease-out infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-topic {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 800;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    color: var(--ga-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #app[data-office-theme="gemini"] .ga-telemetry {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    flex: none;
+    border-left: 1px solid var(--ga-line);
+    padding-left: 14px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-tel-cell {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 14px;
+    border-right: 1px solid rgba(212, 197, 170, 0.7);
+    min-width: 106px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-tel-cell:last-child {
+    border-right: none;
+    padding-right: 2px;
+    min-width: 142px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-tel-k {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ga-ink-3);
+    white-space: nowrap;
+  }
+
+  #app[data-office-theme="gemini"] .ga-tel-v {
+    margin-top: 2px;
+    font-size: 18px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: var(--ga-ink);
+    white-space: nowrap;
+  }
+
+  #app[data-office-theme="gemini"] .ga-pending {
+    font-style: normal;
+    display: inline-block;
+    margin-left: 3px;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 800;
+    color: #FFFBF4;
+    background: var(--ga-brass);
+    font-variant-numeric: tabular-nums;
+  }
+
+  #app[data-office-theme="gemini"] .ga-ruler {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 6px;
+    background:
+      repeating-linear-gradient(to right, rgba(166, 118, 42, 0.25) 0 1px, transparent 1px 16px),
+      var(--ga-paper-deep);
+  }
+
+  #app[data-office-theme="gemini"] .ga-ruler-fill {
+    height: 100%;
+    width: var(--p, 0%);
+    background: linear-gradient(90deg, var(--ga-brass) 0%, var(--ga-brass-hi) 60%, var(--ga-jade) 100%);
+    transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Center-Top 4-Count Tally Deck: x 388..646, y 132..206 (258x74) */
+  #app[data-office-theme="gemini"] .ga-tally {
+    position: absolute;
+    left: 388px;
+    top: 132px;
+    width: 258px;
+    height: 74px;
+    z-index: 4;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    background: var(--ga-card);
+    border: 1px solid var(--ga-line);
+    border-radius: 6px;
+    box-shadow: var(--ga-shadow);
+    overflow: hidden;
+  }
+
+  #app[data-office-theme="gemini"] .ga-tally-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    border-right: 1px solid rgba(212, 197, 170, 0.65);
+  }
+
+  #app[data-office-theme="gemini"] .ga-tally-item:last-child {
+    border-right: none;
+  }
+
+  #app[data-office-theme="gemini"] .ga-tally-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+
+  #app[data-office-theme="gemini"] .ga-tally-running .ga-tally-dot { background: var(--ga-amber); }
+  #app[data-office-theme="gemini"] .ga-tally-done .ga-tally-dot { background: var(--ga-jade); }
+  #app[data-office-theme="gemini"] .ga-tally-idle .ga-tally-dot { background: #A99B88; }
+  #app[data-office-theme="gemini"] .ga-tally-blocked .ga-tally-dot { background: var(--ga-vermilion); }
+
+  #app[data-office-theme="gemini"] .ga-tally-k {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ga-ink-2);
+  }
+
+  #app[data-office-theme="gemini"] .ga-tally-v {
+    font-size: 18px;
+    font-weight: 800;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--ga-ink);
+  }
+
+  /* Central MC Astrolabe Core: x 403..631, y 284..512 (228x228) */
+  #app[data-office-theme="gemini"] .ga-mc-core {
+    position: absolute;
+    left: 403px;
+    top: 284px;
+    width: 228px;
+    height: 228px;
+    z-index: 5;
+  }
+
+  #app[data-office-theme="gemini"] .ga-mc-bezel {
+    position: relative;
+    width: 228px;
+    height: 228px;
+    border-radius: 50%;
+    box-shadow:
+      0 16px 36px rgba(62, 42, 16, 0.16),
+      0 0 0 6px rgba(252, 248, 240, 0.72),
+      0 0 0 7px rgba(166, 118, 42, 0.35);
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-onair="1"] .ga-mc-bezel {
+    box-shadow:
+      0 16px 38px rgba(166, 118, 42, 0.28),
+      0 0 0 6px rgba(252, 248, 240, 0.85),
+      0 0 0 8px rgba(179, 50, 34, 0.35);
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-mc-state="blocked"] .ga-mc-bezel {
+    animation: gemini-alert 1.2s ease-in-out infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-mc-svg {
+    display: block;
+    width: 228px;
+    height: 228px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-mc-gear {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: gemini-spin-rev 42s linear infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-mc-hand-ring {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: gemini-spin 36s linear infinite;
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-onair="1"] .ga-mc-gear {
+    animation-duration: 12s;
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-onair="1"] .ga-mc-hand-ring {
+    animation-duration: 8s;
+  }
+
+  #app[data-office-theme="gemini"] .ga-mc-face {
+    position: absolute;
+    inset: 42px;
+    border-radius: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 3px;
+    pointer-events: none;
+  }
+
+  #app[data-office-theme="gemini"] .ga-mc-eyebrow {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    color: var(--ga-brass);
+  }
+
+  #app[data-office-theme="gemini"] .ga-mc-name {
+    font-size: 24px;
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    color: var(--ga-ink);
+    line-height: 1.1;
+  }
+
+  #app[data-office-theme="gemini"] .ga-mc-state {
+    margin-top: 4px;
+    padding: 3px 11px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--ga-ink-2);
+    background: var(--ga-well);
+    border: 1px solid var(--ga-line);
+    max-width: 126px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-mc-state="running"] .ga-mc-state {
+    color: #FFFBF4;
+    background: var(--ga-amber);
+    border-color: #7D4B09;
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-mc-state="done"] .ga-mc-state {
+    color: #FFFBF4;
+    background: var(--ga-jade);
+    border-color: #134C3A;
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-mc-state="blocked"] .ga-mc-state {
+    color: #FFFBF4;
+    background: var(--ga-vermilion);
+    border-color: #881F13;
+  }
+
+  /* Center-Bottom Telemetry Plaque: x 388..646, y 586..662 (258x76) */
+  #app[data-office-theme="gemini"] .ga-plaque {
+    position: absolute;
+    left: 388px;
+    top: 586px;
+    width: 258px;
+    height: 76px;
+    z-index: 4;
+    padding: 11px 14px;
+    background: var(--ga-card);
+    border: 1px solid var(--ga-line);
+    border-bottom: 2px solid var(--ga-brass);
+    border-radius: 6px;
+    box-shadow: var(--ga-shadow);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  #app[data-office-theme="gemini"] .ga-plaque-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  #app[data-office-theme="gemini"] .ga-plaque-k {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: var(--ga-brass);
+  }
+
+  #app[data-office-theme="gemini"] .ga-reeds {
+    display: flex;
+    align-items: flex-end;
+    gap: 5px;
+    height: 16px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-reed {
+    width: 6px;
+    height: 6px;
+    border-radius: 2px;
+    background: #C9B9A1;
+    transition: height 0.3s ease, background 0.3s ease;
+  }
+
+  #app[data-office-theme="gemini"] .ga-reed-codex[data-reed-state="running"] { background: var(--ga-codex); height: 15px; animation: gemini-pendulum 1.0s ease-in-out infinite; }
+  #app[data-office-theme="gemini"] .ga-reed-claude[data-reed-state="running"] { background: var(--ga-claude); height: 15px; animation: gemini-pendulum 1.2s ease-in-out infinite 0.15s; }
+  #app[data-office-theme="gemini"] .ga-reed-gemini[data-reed-state="running"] { background: var(--ga-gemini); height: 15px; animation: gemini-pendulum 1.1s ease-in-out infinite 0.3s; }
+  #app[data-office-theme="gemini"] .ga-reed-grok[data-reed-state="running"] { background: var(--ga-grok); height: 15px; animation: gemini-pendulum 1.3s ease-in-out infinite 0.45s; }
+
+  #app[data-office-theme="gemini"] .ga-reed[data-reed-state="done"] {
+    background: var(--ga-jade);
+    height: 12px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-reed[data-reed-state="blocked"] {
+    background: var(--ga-vermilion);
+    height: 16px;
+    animation: gemini-alert 0.85s ease-in-out infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-plaque-line {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ga-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* 4 Agent Archival Plates (344x254 each, exact non-overlapping coords) */
+  #app[data-office-theme="gemini"] .ga-card {
+    position: absolute;
+    width: 344px;
+    height: 254px;
+    z-index: 4;
+    padding: 14px 16px;
+    background: var(--ga-card);
+    border: 1px solid var(--ga-line);
+    border-radius: 6px;
+    box-shadow: var(--ga-shadow);
+    display: flex;
+    flex-direction: column;
+    transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
+    --ga-accent: var(--ga-brass);
+  }
+
+  #app[data-office-theme="gemini"] .ga-card-codex { left: 24px; top: 126px; --ga-accent: var(--ga-codex); }
+  #app[data-office-theme="gemini"] .ga-card-claude { left: 666px; top: 126px; --ga-accent: var(--ga-claude); }
+  #app[data-office-theme="gemini"] .ga-card-gemini { left: 24px; top: 416px; --ga-accent: var(--ga-gemini); }
+  #app[data-office-theme="gemini"] .ga-card-grok { left: 666px; top: 416px; --ga-accent: var(--ga-grok); }
+
+  #app[data-office-theme="gemini"] .ga-card::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    height: 3px;
+    border-radius: 6px 6px 0 0;
+    background: var(--ga-accent);
+    opacity: 0.45;
+    transition: opacity 0.25s ease;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="running"] {
+    border-color: var(--ga-accent);
+    box-shadow: 0 12px 28px rgba(56, 39, 18, 0.13), 0 0 0 1px rgba(166, 118, 42, 0.25);
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="running"]::before {
+    opacity: 1;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="done"] {
+    border-color: rgba(26, 99, 77, 0.55);
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="done"]::before {
+    background: var(--ga-jade);
+    opacity: 0.95;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="blocked"] {
+    border-color: var(--ga-vermilion);
+    box-shadow: 0 10px 26px rgba(179, 50, 34, 0.15);
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="blocked"]::before {
+    background: var(--ga-vermilion);
+    opacity: 1;
+  }
+
+  #app[data-office-theme="gemini"] .ga-rivet {
+    position: absolute;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #D5C2A1;
+    border: 1px solid #AE9468;
+  }
+
+  #app[data-office-theme="gemini"] .ga-r-tl { left: 6px; top: 8px; }
+  #app[data-office-theme="gemini"] .ga-r-tr { right: 6px; top: 8px; }
+  #app[data-office-theme="gemini"] .ga-r-bl { left: 6px; bottom: 6px; }
+  #app[data-office-theme="gemini"] .ga-r-br { right: 6px; bottom: 6px; }
+
+  #app[data-office-theme="gemini"] .ga-card-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 40px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-emblem {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ga-accent);
+    border-radius: 50%;
+    background: rgba(242, 234, 219, 0.85);
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="running"] .ga-emblem svg {
+    animation: gemini-spin 10s linear infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-id {
+    flex: 1;
+    min-width: 0;
+  }
+
+  #app[data-office-theme="gemini"] .ga-name-row {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  #app[data-office-theme="gemini"] .ga-name {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--ga-ink);
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+
+  #app[data-office-theme="gemini"] .ga-model {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    color: var(--ga-accent);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #app[data-office-theme="gemini"] .ga-role {
+    margin: 2px 0 0 0;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ga-ink-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #app[data-office-theme="gemini"] .ga-badge {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--ga-ink-2);
+    background: var(--ga-well);
+    border: 1px solid var(--ga-line);
+  }
+
+  #app[data-office-theme="gemini"] .ga-badge-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #A49581;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="running"] .ga-badge {
+    color: #FFFBF4;
+    background: var(--ga-accent);
+    border-color: transparent;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="running"] .ga-badge-dot {
+    background: #FFFBF4;
+    animation: gemini-alert 1s ease-in-out infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="done"] .ga-badge {
+    color: #FFFBF4;
+    background: var(--ga-jade);
+    border-color: transparent;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="done"] .ga-badge-dot {
+    background: #D9F7EA;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="blocked"] .ga-badge {
+    color: #FFFBF4;
+    background: var(--ga-vermilion);
+    border-color: transparent;
+    animation: gemini-alert 1s ease-in-out infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="blocked"] .ga-badge-dot {
+    background: #FFFBF4;
+  }
+
+  #app[data-office-theme="gemini"] .ga-subbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 8px;
+    height: 18px;
+    border-top: 1px dashed rgba(182, 158, 122, 0.55);
+    padding-top: 5px;
+  }
+
+  #app[data-office-theme="gemini"] .ga-desk-no {
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: var(--ga-ink-3);
+  }
+
+  #app[data-office-theme="gemini"] .ga-stateline {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    color: var(--ga-ink-3);
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="running"] .ga-stateline { color: var(--ga-accent); }
+  #app[data-office-theme="gemini"] .ga-card[data-state="done"] .ga-stateline { color: var(--ga-jade); }
+  #app[data-office-theme="gemini"] .ga-card[data-state="blocked"] .ga-stateline { color: var(--ga-vermilion); }
+
+  #app[data-office-theme="gemini"] .ga-task-well {
+    margin-top: 8px;
+    height: 92px;
+    padding: 9px 11px;
+    background: var(--ga-well);
+    border: 1px solid rgba(204, 187, 158, 0.8);
+    border-left: 3px solid var(--ga-accent);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="done"] .ga-task-well { border-left-color: var(--ga-jade); }
+  #app[data-office-theme="gemini"] .ga-card[data-state="blocked"] .ga-task-well { border-left-color: var(--ga-vermilion); background: #FBF0ED; }
+
+  #app[data-office-theme="gemini"] .ga-task {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.48;
+    font-weight: 500;
+    color: var(--ga-ink);
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: keep-all;
+  }
+
+  #app[data-office-theme="gemini"] .ga-vernier {
+    margin-top: 10px;
+    height: 14px;
+    display: flex;
+    align-items: center;
+  }
+
+  #app[data-office-theme="gemini"] .ga-vernier-track {
+    position: relative;
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    overflow: hidden;
+    background:
+      repeating-linear-gradient(to right, rgba(130, 102, 62, 0.25) 0 1px, transparent 1px 12px),
+      #E6DBC7;
+    border: 1px solid rgba(186, 165, 132, 0.75);
+  }
+
+  #app[data-office-theme="gemini"] .ga-vernier-fill {
+    height: 100%;
+    width: var(--p, 0%);
+    border-radius: 999px;
+    background: var(--ga-accent);
+    transition: width 0.5s ease;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="running"] .ga-vernier-fill {
+    background-image: repeating-linear-gradient(
+      -55deg,
+      rgba(255, 251, 244, 0.32) 0 8px,
+      transparent 8px 16px
+    );
+    background-size: 28px 100%;
+    animation: gemini-shimmer 0.9s linear infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="done"] .ga-vernier-fill {
+    background: var(--ga-jade);
+  }
+
+  #app[data-office-theme="gemini"] .ga-card[data-state="blocked"] .ga-vernier-fill {
+    background: var(--ga-vermilion);
+  }
+
+  #app[data-office-theme="gemini"] .ga-card-foot {
+    margin-top: 9px;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--ga-ink-2);
+  }
+
+  #app[data-office-theme="gemini"] .ga-foot-item strong {
+    margin-left: 4px;
+    font-size: 13px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: var(--ga-ink);
+  }
+
+  #app[data-office-theme="gemini"] .ga-chars:empty::after {
+    content: "—";
+    color: var(--ga-ink-3);
+  }
+
+  /* Bottom Chronicle Ledger: x 24..1010, y 686..830 (986x144) */
+  #app[data-office-theme="gemini"] .ga-chronicle {
+    position: absolute;
+    left: 24px;
+    top: 686px;
+    width: 986px;
+    height: 144px;
+    z-index: 4;
+    display: flex;
+    align-items: stretch;
+    background: var(--ga-card);
+    border: 1px solid var(--ga-line);
+    border-left: 4px solid var(--ga-brass);
+    border-radius: 6px;
+    box-shadow: var(--ga-shadow);
+    overflow: hidden;
+  }
+
+  #app[data-office-theme="gemini"] .ga-chronicle-head {
+    flex: none;
+    width: 112px;
+    padding: 14px 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 4px;
+    background: var(--ga-well);
+    border-right: 1px solid var(--ga-line);
+  }
+
+  #app[data-office-theme="gemini"] .ga-chronicle-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--ga-brass);
+  }
+
+  #app[data-office-theme="gemini"] .gemini-root[data-onair="1"] .ga-chronicle-dot {
+    background: var(--ga-vermilion);
+    animation: gemini-alert 1.2s ease-in-out infinite;
+  }
+
+  #app[data-office-theme="gemini"] .ga-chronicle-title {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--ga-ink);
+  }
+
+  #app[data-office-theme="gemini"] .ga-chronicle-sub {
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: var(--ga-ink-3);
+  }
+
+  #app[data-office-theme="gemini"] .ga-feed {
+    flex: 1;
+    min-width: 0;
+    padding: 12px 16px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(3, 34px);
+    gap: 8px 16px;
+    overflow: hidden;
+  }
+
+  #app[data-office-theme="gemini"] .ga-feed .feed-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 10px;
+    background: var(--ga-well);
+    border: 1px solid rgba(208, 192, 165, 0.75);
+    border-radius: 4px;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  #app[data-office-theme="gemini"] .ga-feed .feed-row time {
+    flex: none;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--ga-ink-3);
+  }
+
+  #app[data-office-theme="gemini"] .ga-feed .feed-row b {
+    flex: none;
+    padding: 2px 7px;
+    border-radius: 3px;
+    font-size: 10.5px;
+    font-weight: 800;
+    color: #FFFBF4;
+    background: var(--ga-brass);
+  }
+
+  #app[data-office-theme="gemini"] .ga-feed .feed-row[data-kind="done"] b { background: var(--ga-jade); }
+  #app[data-office-theme="gemini"] .ga-feed .feed-row[data-kind="job"] b { background: var(--ga-vermilion); }
+  #app[data-office-theme="gemini"] .ga-feed .feed-row[data-kind="inbox"] b { background: var(--ga-codex); }
+  #app[data-office-theme="gemini"] .ga-feed .feed-row[data-kind="reply"] b { background: var(--ga-claude); }
+  #app[data-office-theme="gemini"] .ga-feed .feed-row[data-kind="agent"] b { background: var(--ga-grok); }
+
+  #app[data-office-theme="gemini"] .ga-feed .feed-row span {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ga-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Right Panel Harmonized as Espresso Leather & Brass Folio Ledger */
+  #app[data-office-theme="gemini"] #panel {
+    background: linear-gradient(180deg, #241D17 0%, #1C1611 100%);
+    border: 1px solid #6E5129;
+    box-shadow: -8px 12px 30px rgba(42, 29, 14, 0.22), inset 0 1px 0 rgba(212, 166, 86, 0.28);
+    color: #F5EFE3;
+  }
+
+  #app[data-office-theme="gemini"] #panel input,
+  #app[data-office-theme="gemini"] #panel textarea {
+    background: #17120E;
+    border-color: #5C4527;
+    color: #F8F3E8;
+  }
+
+  #app[data-office-theme="gemini"] #panel button {
+    border-color: #7A592C;
+  }
+
+  @keyframes gemini-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  @keyframes gemini-spin-rev {
+    from { transform: rotate(360deg); }
+    to { transform: rotate(0deg); }
+  }
+
+  @keyframes gemini-flow {
+    from { stroke-dashoffset: 40; }
+    to { stroke-dashoffset: 0; }
+  }
+
+  @keyframes gemini-ripple {
+    0% { box-shadow: 0 0 0 0 rgba(179, 50, 34, 0.45); }
+    70% { box-shadow: 0 0 0 9px rgba(179, 50, 34, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(179, 50, 34, 0); }
+  }
+
+  @keyframes gemini-shimmer {
+    from { background-position: 0 0; }
+    to { background-position: 28px 0; }
+  }
+
+  @keyframes gemini-alert {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.42; }
+  }
+
+  @keyframes gemini-pendulum {
+    0%, 100% { height: 7px; }
+    50% { height: 16px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #app[data-office-theme="gemini"] .ga-outer-rotor,
+    #app[data-office-theme="gemini"] .ga-mc-gear,
+    #app[data-office-theme="gemini"] .ga-mc-hand-ring,
+    #app[data-office-theme="gemini"] .ga-conduit-flow,
+    #app[data-office-theme="gemini"] .ga-wax-seal.on,
+    #app[data-office-theme="gemini"] .ga-mc-bezel,
+    #app[data-office-theme="gemini"] .ga-reed,
+    #app[data-office-theme="gemini"] .ga-card .ga-emblem svg,
+    #app[data-office-theme="gemini"] .ga-badge,
+    #app[data-office-theme="gemini"] .ga-badge-dot,
+    #app[data-office-theme="gemini"] .ga-vernier-fill,
+    #app[data-office-theme="gemini"] .ga-chronicle-dot {
+      animation: none !important;
+    }
+  }

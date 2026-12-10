@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>뭉치 야간 방송국 · PC 협업 사무실</title>
+<!--OFFICE_CONFIG-->
+<style>
+  /*@part styles/base.css*/
+  /*@part styles/themes/night-studio.css*/
+  /*@part styles/themes/org-command.css*/
+  /*@part styles/themes/agents-common.css*/
+  /*@part styles/themes/codex.css*/
+  /*@part styles/themes/claude.css*/
+  /*@part styles/themes/gemini.css*/
+  /*@part styles/themes/grok.css*/
+  /*@part styles/themes/agents-topbar-tint.css*/
+  /*@part styles/themes/nano-studio.css*/
+  /*@part styles/themes/abyss-lumen.css*/
+</style>
+</head>
+<body>
+<div id="app" class="studio-night">
+<!--@part parts/topbar.html-->
+  <div id="stage">
+<!--@part parts/stages/night-studio.html-->
+<!--@part parts/stages/org-command.html-->
+    <!-- 4대장 자율 테마 무대 — 각 테마 번들이 여기에 들어간다 -->
+<!--@part parts/stages/codex.html-->
+<!--@part parts/stages/claude.html-->
+<!--@part parts/stages/gemini.html-->
+<!--@part parts/stages/grok.html-->
+<!--@part parts/stages/nano-studio.html-->
+<!--@part parts/stages/abyss-lumen.html-->
+  </div>
+
+<!--@part parts/panel.html-->
+</div>
+<!--@part parts/modals.html-->
+
+<script>
+(function(){
+  //@part js/core.js
+  //@part js/studio.js
+  //@part js/net.js
+  //@part js/status-console.js
+  //@part js/org.js
+  //@part js/themes.js
+  //@part js/live.js
+  //@part js/panel.js
+  //@part js/wire.js
+  //@part js/theme-hooks.js
+  //@part js/boot.js
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,188 @@
+    <div class="theme-stage" data-theme-stage="nano-studio"><div class="ns-root" aria-label="스카이라인 아틀리에">
+  <div class="ns-ceiling-ext" aria-hidden="true"></div>
+  <div class="ns-floor-ext" aria-hidden="true"></div>
+  <div class="ns-art" aria-hidden="true"></div>
+
+  <svg class="ns-wires" viewBox="0 0 1034 848" aria-hidden="true">
+    <g class="ns-wire" data-agent="codex">
+      <path class="ns-w-glow" d="M82 424 L82 497"/>
+      <path class="ns-w-core" d="M82 424 L82 497"/>
+      <path class="ns-w-flow" d="M82 424 L82 497"/>
+      <circle class="ns-w-dot" cx="82" cy="424" r="2.6"/>
+    </g>
+    <g class="ns-wire" data-agent="claude">
+      <path class="ns-w-glow" d="M308 214 L324 214 L324 446 L229 486"/>
+      <path class="ns-w-core" d="M308 214 L324 214 L324 446 L229 486"/>
+      <path class="ns-w-flow" d="M308 214 L324 214 L324 446 L229 486"/>
+      <circle class="ns-w-dot" cx="308" cy="214" r="2.6"/>
+    </g>
+    <g class="ns-wire" data-agent="gemini">
+      <path class="ns-w-glow" d="M726 214 L710 214 L710 442 L823 480"/>
+      <path class="ns-w-core" d="M726 214 L710 214 L710 442 L823 480"/>
+      <path class="ns-w-flow" d="M726 214 L710 214 L710 442 L823 480"/>
+      <circle class="ns-w-dot" cx="726" cy="214" r="2.6"/>
+    </g>
+    <g class="ns-wire" data-agent="grok">
+      <path class="ns-w-glow" d="M928 424 L928 497"/>
+      <path class="ns-w-core" d="M928 424 L928 497"/>
+      <path class="ns-w-flow" d="M928 424 L928 497"/>
+      <circle class="ns-w-dot" cx="928" cy="424" r="2.6"/>
+    </g>
+    <g class="ns-wire" data-agent="mungchi">
+      <path class="ns-w-glow" d="M482 624 L482 521"/>
+      <path class="ns-w-core" d="M482 624 L482 521"/>
+      <path class="ns-w-flow" d="M482 624 L482 521"/>
+      <circle class="ns-w-dot" cx="482" cy="624" r="2.6"/>
+    </g>
+  </svg>
+
+  <div class="ns-deskfx" data-agent="codex" style="--ns-x:82px;--ns-y:497px" aria-hidden="true">
+    <i class="ns-halo"></i><i class="ns-scanbeam"></i><i class="ns-ring"></i><i class="ns-warnring"></i><i class="ns-core"></i>
+  </div>
+  <div class="ns-deskfx" data-agent="claude" style="--ns-x:229px;--ns-y:486px" aria-hidden="true">
+    <i class="ns-halo"></i><i class="ns-scanbeam"></i><i class="ns-ring"></i><i class="ns-warnring"></i><i class="ns-core"></i>
+  </div>
+  <div class="ns-deskfx" data-agent="gemini" style="--ns-x:823px;--ns-y:480px" aria-hidden="true">
+    <i class="ns-halo"></i><i class="ns-scanbeam"></i><i class="ns-ring"></i><i class="ns-warnring"></i><i class="ns-core"></i>
+  </div>
+  <div class="ns-deskfx" data-agent="grok" style="--ns-x:928px;--ns-y:497px" aria-hidden="true">
+    <i class="ns-halo"></i><i class="ns-scanbeam"></i><i class="ns-ring"></i><i class="ns-warnring"></i><i class="ns-core"></i>
+  </div>
+  <div class="ns-deskfx" data-agent="mungchi" style="--ns-x:482px;--ns-y:521px" aria-hidden="true">
+    <i class="ns-halo"></i><i class="ns-scanbeam"></i><i class="ns-ring"></i><i class="ns-warnring"></i><i class="ns-core"></i>
+  </div>
+
+  <header class="ns-brief ns-glass" aria-label="현재 협업 안건">
+    <div class="ns-brief-top">
+      <div class="ns-brief-id">
+        <span class="ns-runpill" data-slot="runstate">STANDBY</span>
+        <span class="ns-proj" data-slot="project"></span>
+        <span class="ns-chip" data-slot="kind"></span>
+      </div>
+      <div class="ns-brief-stats">
+        <div class="ns-counts" aria-label="에이전트 상태 요약">
+          <span class="ns-cnt" data-k="running">작업 <b data-count="running">0</b></span>
+          <span class="ns-cnt" data-k="done">완료 <b data-count="done">0</b></span>
+          <span class="ns-cnt" data-k="idle">대기 <b data-count="idle">4</b></span>
+          <span class="ns-cnt" data-k="blocked">막힘 <b data-count="blocked">0</b></span>
+        </div>
+        <div class="ns-clockbox">
+          <span>경과 <b data-slot="elapsed">00:00</b></span>
+          <time data-slot="clock">--:--:--</time>
+        </div>
+      </div>
+    </div>
+    <div class="ns-brief-main">
+      <h1 class="ns-topic" data-slot="topic"></h1>
+      <div class="ns-prog" aria-label="응답 완료율">
+        <div class="ns-prog-rail"><i data-meter></i></div>
+        <strong class="ns-okof" data-slot="okof"></strong>
+      </div>
+    </div>
+  </header>
+
+  <article class="ns-card ns-glass" data-agent="claude" aria-label="클로드 워크스테이션">
+    <i class="ns-card-scan" aria-hidden="true"></i>
+    <div>
+      <div class="ns-c-head">
+        <div class="ns-c-id"><b class="ns-c-name" data-slot="name"></b><em class="ns-c-model" data-slot="model"></em></div>
+        <span class="ns-c-st" data-slot="state"></span>
+      </div>
+      <div class="ns-c-sub"><span class="ns-c-role" data-slot="role"></span><span class="ns-c-line" data-slot="stateline"></span></div>
+    </div>
+    <p class="ns-c-task" data-slot="task"></p>
+    <div>
+      <div class="ns-c-foot"><span>경과 <b data-slot="time"></b></span><b data-slot="chars"></b></div>
+      <div class="ns-c-meter"><i data-meter></i></div>
+    </div>
+    <i class="ns-stamp" aria-hidden="true">✓</i>
+  </article>
+
+  <article class="ns-card ns-glass" data-agent="codex" aria-label="코덱스 워크스테이션">
+    <i class="ns-card-scan" aria-hidden="true"></i>
+    <div>
+      <div class="ns-c-head">
+        <div class="ns-c-id"><b class="ns-c-name" data-slot="name"></b><em class="ns-c-model" data-slot="model"></em></div>
+        <span class="ns-c-st" data-slot="state"></span>
+      </div>
+      <div class="ns-c-sub"><span class="ns-c-role" data-slot="role"></span><span class="ns-c-line" data-slot="stateline"></span></div>
+    </div>
+    <p class="ns-c-task" data-slot="task"></p>
+    <div>
+      <div class="ns-c-foot"><span>경과 <b data-slot="time"></b></span><b data-slot="chars"></b></div>
+      <div class="ns-c-meter"><i data-meter></i></div>
+    </div>
+    <i class="ns-stamp" aria-hidden="true">✓</i>
+  </article>
+
+  <article class="ns-card ns-glass" data-agent="gemini" aria-label="제미나이 워크스테이션">
+    <i class="ns-card-scan" aria-hidden="true"></i>
+    <div>
+      <div class="ns-c-head">
+        <div class="ns-c-id"><b class="ns-c-name" data-slot="name"></b><em class="ns-c-model" data-slot="model"></em></div>
+        <span class="ns-c-st" data-slot="state"></span>
+      </div>
+      <div class="ns-c-sub"><span class="ns-c-role" data-slot="role"></span><span class="ns-c-line" data-slot="stateline"></span></div>
+    </div>
+    <p class="ns-c-task" data-slot="task"></p>
+    <div>
+      <div class="ns-c-foot"><span>경과 <b data-slot="time"></b></span><b data-slot="chars"></b></div>
+      <div class="ns-c-meter"><i data-meter></i></div>
+    </div>
+    <i class="ns-stamp" aria-hidden="true">✓</i>
+  </article>
+
+  <article class="ns-card ns-glass" data-agent="grok" aria-label="그록 워크스테이션">
+    <i class="ns-card-scan" aria-hidden="true"></i>
+    <div>
+      <div class="ns-c-head">
+        <div class="ns-c-id"><b class="ns-c-name" data-slot="name"></b><em class="ns-c-model" data-slot="model"></em></div>
+        <span class="ns-c-st" data-slot="state"></span>
+      </div>
+      <div class="ns-c-sub"><span class="ns-c-role" data-slot="role"></span><span class="ns-c-line" data-slot="stateline"></span></div>
+    </div>
+    <p class="ns-c-task" data-slot="task"></p>
+    <div>
+      <div class="ns-c-foot"><span>경과 <b data-slot="time"></b></span><b data-slot="chars"></b></div>
+      <div class="ns-c-meter"><i data-meter></i></div>
+    </div>
+    <i class="ns-stamp" aria-hidden="true">✓</i>
+  </article>
+
+  <section class="ns-mc ns-glass" data-agent="mungchi" aria-label="뭉치 디렉터 데스크">
+    <div class="ns-mc-crest" aria-hidden="true">
+      <svg viewBox="0 0 32 32" fill="none">
+        <polygon points="16,3 28,16 16,29 4,16" stroke="#e6c587" stroke-width="1.4" opacity=".88"/>
+        <polygon points="16,8 23,16 16,24 9,16" stroke="#52e9ff" stroke-width="1.2" opacity=".9"/>
+        <circle cx="16" cy="16" r="2.6" fill="#e6c587"/>
+      </svg>
+    </div>
+    <div class="ns-mc-body">
+      <div class="ns-mc-top">
+        <b class="ns-mc-name" data-slot="name"></b>
+        <span class="ns-mc-tag" data-slot="model"></span>
+        <span class="ns-mc-st" data-slot="state"></span>
+      </div>
+      <div class="ns-mc-role" data-slot="role"></div>
+      <div class="ns-mc-meta">
+        <span data-slot="task"></span>
+        <b data-slot="stateline"></b>
+      </div>
+    </div>
+  </section>
+
+  <footer class="ns-feed-dock ns-glass" aria-label="실시간 협업 타임라인">
+    <div class="ns-feed-side">
+      <div>
+        <div class="ns-feed-h"><i class="ns-feed-dot" aria-hidden="true"></i><span>실시간 로그</span></div>
+        <span class="ns-feed-sub">ATELIER FEED</span>
+      </div>
+      <div class="ns-feed-kv">
+        <div><span>디렉터</span><b data-slot="mcstate"></b></div>
+        <div><span>대기 메모</span><b data-slot="pending">0</b></div>
+      </div>
+    </div>
+    <div class="ns-feed" data-feed></div>
+  </footer>
+</div></div>
+

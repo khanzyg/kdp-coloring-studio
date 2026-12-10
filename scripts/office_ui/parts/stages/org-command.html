@@ -1,0 +1,90 @@
+    <div id="org-stage">
+      <div class="ogx-bg" aria-hidden="true" style="pointer-events:none">
+        <i class="ogx-stream"></i><i class="ogx-grid"></i><i class="ogx-horizon"></i>
+        <i class="ogx-radar"></i><i class="ogx-orb ogx-orb-a"></i><i class="ogx-orb ogx-orb-b"></i><i class="ogx-orb ogx-orb-c"></i>
+        <i class="ogx-lock"></i><i class="ogx-aura"></i><i class="ogx-core"></i><i class="ogx-bus"></i><i class="ogx-sweep"></i><i class="ogx-rail ogx-rail-a"></i><i class="ogx-rail ogx-rail-b"></i><i class="ogx-noise"></i><i class="ogx-vig"></i>
+      </div>
+      <div class="og-backdrop" aria-hidden="true"><div class="og-scan"></div><div class="og-vig"></div></div>
+      <div class="og-orbit" aria-hidden="true"></div>
+
+      <section class="og-kpi" aria-label="실시간 지표">
+        <div class="og-kpi-head">
+          <span class="og-tag">ORG COMMAND</span>
+          <b id="og-proj">프로젝트…</b>
+          <span class="og-live" id="og-onair"><i></i><span id="og-onair-t">STANDBY</span></span>
+          <span class="og-memo" id="og-memo" hidden></span>
+          <span class="og-clock" id="og-clock">--:--:--</span>
+        </div>
+        <div class="og-kpis" id="og-kpis"></div>
+      </section>
+
+      <!-- 연결선: buildOrgLinks() 가 META 색으로 그린다 -->
+      <svg id="og-links" viewBox="0 0 1012 190" aria-hidden="true" focusable="false"></svg>
+
+      <article class="og-side og-side-l" aria-label="세션 요약">
+        <div class="og-side-head"><span class="og-tag">SESSION</span>
+          <span class="og-side-sub" id="og-srv-state">대기</span></div>
+        <div class="og-rows">
+          <div class="og-row"><span>세션 누적</span><b id="og-sess-total">—</b></div>
+          <div class="og-row"><span>진행 중</span><b id="og-sess-active">—</b></div>
+          <div class="og-row"><span>보관</span><b id="og-sess-kept">—</b></div>
+          <div class="og-row"><span>TUNNEL</span><b id="og-tunnel">—</b></div>
+        </div>
+      </article>
+
+      <article class="og-side og-side-r" aria-label="응답 현황">
+        <div class="og-side-head"><span class="og-tag">RESPONSE</span>
+          <span class="og-side-sub" id="og-resp-sub">집계 중</span></div>
+        <div class="og-ring-wrap">
+          <div class="og-ring-box">
+            <svg class="og-ring" viewBox="0 0 72 72" aria-hidden="true">
+              <defs><linearGradient id="og-grad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/>
+              </linearGradient></defs>
+              <circle class="og-ring-bg" cx="36" cy="36" r="28"/>
+              <circle class="og-ring-fg" id="og-ring-fg" cx="36" cy="36" r="28"/>
+            </svg>
+            <b class="og-ring-n" id="og-ring-n">0/4</b>
+          </div>
+          <div class="og-rows">
+            <div class="og-row"><span>본문</span><b id="og-resp-chars">0자</b></div>
+            <div class="og-row"><span>평균</span><b id="og-resp-avg">—</b></div>
+            <div class="og-row"><span>막힘</span><b id="og-resp-blocked">0</b></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="og-hub" id="og-hub" data-state="idle" aria-label="뭉치 · 총괄 지휘">
+        <div class="og-hud" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <div class="og-hub-halo" aria-hidden="true"></div>
+        <div class="og-hub-main">
+          <div class="og-ava og-ava-lg" id="og-hub-ava"></div>
+          <div class="og-hub-id"><b>뭉치 <em>MC</em></b><span>총괄 지휘 · 4 AI 오케스트레이션</span></div>
+          <span class="og-hub-st" id="og-hub-st"><i></i><span id="og-hub-st-t">STANDBY</span></span>
+        </div>
+        <div class="og-hub-chips">
+          <span class="og-chip" id="og-hub-resp">0/4 응답</span>
+          <span class="og-chip" id="og-hub-elapsed">00:00</span>
+          <span class="og-chip" id="og-hub-kind">대기</span>
+        </div>
+        <div class="og-hub-topic" id="og-hub-topic">아직 안건이 없습니다 — 오른쪽에서 4대장에게 지시해 보세요.</div>
+      </article>
+
+      <div class="og-nodes" id="og-nodes"></div>
+
+      <div class="og-mission">
+        <span class="og-tag">THROUGHPUT</span>
+        <div class="og-mission-topic" id="og-mission-topic">진행 중인 안건이 없습니다.</div>
+        <div class="og-mission-side">
+          <span id="og-mission-count">0/4 응답</span>
+          <span class="og-mission-bar"><i id="og-mission-fill"></i></span>
+        </div>
+        <span class="og-blocked" id="og-blocked" hidden></span>
+      </div>
+
+      <section class="og-ticker" aria-label="실시간 활동 기록">
+        <div class="og-tick-head"><span class="og-tag">LIVE FEED</span>
+          <span class="og-tick-live"><i></i>실시간 기록</span></div>
+        <div class="og-tick-list" id="og-tick-list"><div class="og-empty">아직 기록이 없습니다.</div></div>
+      </section>
+    </div>

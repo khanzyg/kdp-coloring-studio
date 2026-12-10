@@ -1,0 +1,141 @@
+  /* ---- claude · 🗞️ 활판 협업일보 ---- */
+  #app[data-office-theme="claude"]{--cp-paper:#f3ecdc;--cp-sheet:#fbf7ec;--cp-ink:#1d1b18;--cp-mute:#5b554b;--cp-red:#c0321d;--cp-idle:#b9b0a0;--cp-serif:"Nanum Myeongjo","AppleMyungjo","Noto Serif KR","Batang",serif;--cp-mono:"D2Coding","Consolas","SF Mono",ui-monospace,monospace}
+  #app[data-office-theme="claude"] #panel{box-shadow:6px 6px 0 rgba(29,27,24,.9)}
+  #app[data-office-theme="claude"] .claude-root{position:absolute;left:0;top:0;width:1440px;height:848px;overflow:hidden;color:var(--cp-ink);font-family:Pretendard,"Apple SD Gothic Neo","Malgun Gothic",-apple-system,sans-serif;background:radial-gradient(rgba(29,27,24,.07) .8px,transparent 1.1px) 0 0/7px 7px,repeating-linear-gradient(97deg,rgba(120,96,60,.035) 0 2px,transparent 2px 9px),radial-gradient(120% 90% at 30% 20%,#f7f1e3 0%,#efe5cf 70%,#e6d9bd 100%)}
+  #app[data-office-theme="claude"] .claude-root *{box-sizing:border-box}
+  #app[data-office-theme="claude"] .claude-num{font-family:var(--cp-mono);font-variant-numeric:tabular-nums}
+  #app[data-office-theme="claude"] .claude-reg{position:absolute;width:16px;height:16px;fill:none;stroke:var(--cp-ink);stroke-width:1;opacity:.55}
+  #app[data-office-theme="claude"] .claude-reg-a{left:4px;top:2px}
+  #app[data-office-theme="claude"] .claude-reg-b{left:1014px;top:2px}
+  #app[data-office-theme="claude"] .claude-reg-c{left:4px;top:828px}
+  #app[data-office-theme="claude"] .claude-cbar{position:absolute;left:24px;top:838px;width:986px;height:6px;background:linear-gradient(90deg,#1f5fbf 0 16.6%,#c2410c 16.6% 33.3%,#0f7a54 33.3% 50%,#a12a72 50% 66.6%,#e8b21c 66.6% 83.3%,#1d1b18 83.3% 100%)}
+  #app[data-office-theme="claude"] .claude-mast{position:absolute;left:24px;top:16px;width:986px;height:132px;border-top:3px solid var(--cp-ink);border-bottom:1px solid var(--cp-ink)}
+  #app[data-office-theme="claude"] .claude-mast::after{content:"";position:absolute;left:0;right:0;bottom:-5px;border-bottom:1px solid var(--cp-ink)}
+  #app[data-office-theme="claude"] .claude-mast-top{position:absolute;left:0;top:4px;width:100%;height:22px;display:flex;align-items:center;gap:18px;font-size:11.5px;letter-spacing:.05em;color:var(--cp-mute);white-space:nowrap}
+  #app[data-office-theme="claude"] .claude-mast-top b{color:var(--cp-ink);font-weight:700}
+  #app[data-office-theme="claude"] .claude-kicker{font-weight:800;color:var(--cp-ink);letter-spacing:.1em}
+  #app[data-office-theme="claude"] .claude-proj{max-width:320px;overflow:hidden;text-overflow:ellipsis}
+  #app[data-office-theme="claude"] .claude-onair{margin-left:auto;display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 10px 0 8px;border:1.5px solid var(--cp-ink);background:var(--cp-sheet);color:var(--cp-ink);font-weight:800;font-size:11px;letter-spacing:.14em}
+  #app[data-office-theme="claude"] .claude-onair::before{content:"";width:8px;height:8px;border-radius:50%;background:#9b9486}
+  #app[data-office-theme="claude"] .claude-onair.on{background:var(--cp-red);border-color:var(--cp-red);color:#fff}
+  #app[data-office-theme="claude"] .claude-onair.on::before{background:#fff;animation:claude-blink 1s steps(2,start) infinite}
+  #app[data-office-theme="claude"] .claude-title{position:absolute;left:0;top:26px;width:100%;height:74px;margin:0;padding:0 184px;overflow:hidden;white-space:nowrap;text-align:center;font-family:var(--cp-serif);font-weight:900;font-size:60px;line-height:74px;letter-spacing:.14em;color:var(--cp-ink);text-shadow:1px 1px 0 rgba(31,95,191,.25),-1px 0 0 rgba(192,50,29,.25)}
+  #app[data-office-theme="claude"] .claude-root[data-phase="print"] .claude-title{animation:claude-misreg 2.6s steps(1,end) infinite}
+  #app[data-office-theme="claude"] .claude-ear{position:absolute;top:32px;width:168px;height:64px;padding:6px 10px;border:1.5px solid var(--cp-ink);background:var(--cp-sheet);display:flex;flex-direction:column;justify-content:center;gap:3px;overflow:hidden}
+  #app[data-office-theme="claude"] .claude-ear-l{left:0}
+  #app[data-office-theme="claude"] .claude-ear-r{right:0;text-align:right}
+  #app[data-office-theme="claude"] .claude-ear small{font-size:10.5px;font-weight:700;letter-spacing:.12em;color:var(--cp-mute)}
+  #app[data-office-theme="claude"] .claude-ear b{display:block;font-family:var(--cp-serif);font-weight:900;font-size:21px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app[data-office-theme="claude"] .claude-ear-r b{font-family:var(--cp-mono);font-size:26px;font-weight:800}
+  #app[data-office-theme="claude"] .claude-mast-bot{position:absolute;left:0;top:104px;width:100%;height:24px;display:flex;align-items:center;gap:16px;border-top:1px solid var(--cp-ink);font-size:12.5px}
+  #app[data-office-theme="claude"] .claude-edition{flex:1;min-width:0;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app[data-office-theme="claude"] .claude-root[data-phase="jam"] .claude-edition{color:var(--cp-red)}
+  #app[data-office-theme="claude"] .claude-root[data-phase="jam"] .claude-edition::before{content:"■ ";animation:claude-blink 1s steps(2,start) infinite}
+  #app[data-office-theme="claude"] .claude-colophon{color:var(--cp-mute);white-space:nowrap;font-size:11.5px;letter-spacing:.04em}
+  #app[data-office-theme="claude"] .claude-head{position:absolute;left:24px;top:160px;width:986px;height:92px;display:grid;grid-template-columns:104px 1fr;gap:18px;align-items:center}
+  #app[data-office-theme="claude"] .claude-head-tag{height:92px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--cp-red);color:#fff;font-family:var(--cp-serif);font-weight:900;font-size:22px;line-height:1.2;box-shadow:4px 4px 0 var(--cp-ink)}
+  #app[data-office-theme="claude"] .claude-topic{margin:0;min-width:0;font-family:var(--cp-serif);font-weight:900;font-size:30px;line-height:1.24;letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:keep-all}
+  #app[data-office-theme="claude"] .claude-cols{position:absolute;left:24px;top:268px;width:986px;height:360px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+  #app[data-office-theme="claude"] .claude-col{--cp-c:var(--cp-ink);position:relative;min-width:0;height:352px;display:flex;flex-direction:column;gap:8px;padding:0 14px 12px;background:var(--cp-sheet);border:1.5px solid var(--cp-ink);border-top:8px solid var(--cp-c);box-shadow:4px 4px 0 var(--cp-ink);overflow:hidden;transition:box-shadow .35s ease,transform .35s ease}
+  #app[data-office-theme="claude"] .claude-col[data-agent="codex"]{--cp-c:#1f5fbf}
+  #app[data-office-theme="claude"] .claude-col[data-agent="claude"]{--cp-c:#c2410c}
+  #app[data-office-theme="claude"] .claude-col[data-agent="gemini"]{--cp-c:#0f7a54}
+  #app[data-office-theme="claude"] .claude-col[data-agent="grok"]{--cp-c:#a12a72}
+  #app[data-office-theme="claude"] .claude-byline{flex:none;height:56px;padding-top:8px;border-bottom:1px solid var(--cp-ink);display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:26px 18px;column-gap:8px}
+  #app[data-office-theme="claude"] .claude-byline h2{margin:0;font-family:var(--cp-serif);font-weight:900;font-size:22px;line-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app[data-office-theme="claude"] .claude-byline em{font-style:normal;align-self:center;font-family:var(--cp-mono);font-weight:700;font-size:10px;letter-spacing:.14em;color:var(--cp-ink);border-bottom:2px solid var(--cp-c)}
+  #app[data-office-theme="claude"] .claude-byline p{grid-column:1/-1;margin:0;font-size:11.5px;line-height:18px;color:var(--cp-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app[data-office-theme="claude"] .claude-press{flex:none;height:92px}
+  #app[data-office-theme="claude"] .claude-svg{display:block;width:100%;height:92px;overflow:visible}
+  #app[data-office-theme="claude"] .claude-bed{fill:var(--cp-ink)}
+  #app[data-office-theme="claude"] .claude-roller{transform-box:fill-box;transform-origin:center}
+  #app[data-office-theme="claude"] .claude-roller circle{fill:var(--cp-c)}
+  #app[data-office-theme="claude"] .claude-roller path{fill:none;stroke:rgba(255,255,255,.6);stroke-width:3;stroke-linecap:round}
+  #app[data-office-theme="claude"] .claude-hub{fill:var(--cp-ink)}
+  #app[data-office-theme="claude"] .claude-sheet{transform-box:fill-box;transform-origin:left bottom;transition:transform .4s ease}
+  #app[data-office-theme="claude"] .claude-paper{fill:#fffdf6;stroke:var(--cp-ink);stroke-width:1.5}
+  #app[data-office-theme="claude"] .claude-ln{fill:var(--cp-ink);opacity:.16;transform-box:fill-box;transform-origin:left center}
+  #app[data-office-theme="claude"] .claude-jam{display:none;fill:none;stroke:var(--cp-red);stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
+  #app[data-office-theme="claude"] .claude-staterow{flex:none;height:32px;display:flex;align-items:center;gap:8px;min-width:0}
+  #app[data-office-theme="claude"] .claude-stateword{font-family:var(--cp-serif);font-weight:900;font-size:20px;line-height:1;white-space:nowrap}
+  #app[data-office-theme="claude"] .claude-stateline{padding:2px 5px;border:1px solid var(--cp-ink);font-family:var(--cp-mono);font-size:9.5px;font-weight:700;letter-spacing:.1em;white-space:nowrap}
+  #app[data-office-theme="claude"] .claude-clock{margin-left:auto;font-family:var(--cp-mono);font-weight:800;font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  #app[data-office-theme="claude"] .claude-task{flex:none;margin:0;height:57px;font-size:13px;line-height:19px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;word-break:keep-all}
+  #app[data-office-theme="claude"] .claude-foot{margin-top:auto;display:flex;align-items:center;gap:8px}
+  #app[data-office-theme="claude"] .claude-track{flex:1;height:10px;border:1px solid var(--cp-ink);background:#fffdf6;overflow:hidden}
+  #app[data-office-theme="claude"] .claude-bar{display:block;height:100%;width:0;background:var(--cp-c);transition:width .8s cubic-bezier(.2,.8,.2,1)}
+  #app[data-office-theme="claude"] .claude-chars{min-width:46px;text-align:right;font-family:var(--cp-mono);font-size:11px;color:var(--cp-mute);white-space:nowrap}
+  #app[data-office-theme="claude"] .claude-stamp{position:absolute;right:8px;top:70px;z-index:2;pointer-events:none}
+  #app[data-office-theme="claude"] .claude-stamp b{display:none;align-items:center;justify-content:center;font-family:var(--cp-serif);font-weight:900;color:var(--cp-red);mix-blend-mode:multiply}
+  #app[data-office-theme="claude"] .claude-stamp-done{width:76px;height:76px;border:4px double var(--cp-red);border-radius:50%;font-size:22px;letter-spacing:.06em;background:radial-gradient(circle,rgba(192,50,29,.08),transparent 70%);transform:rotate(-14deg);opacity:.9}
+  #app[data-office-theme="claude"] .claude-stamp-block{margin-top:18px;padding:4px 12px;border:3px solid var(--cp-red);font-size:22px;letter-spacing:.1em;background:rgba(255,253,246,.85);transform:rotate(8deg);opacity:.95}
+  #app[data-office-theme="claude"] .claude-col[data-state="idle"]{border-top-color:var(--cp-idle);border-style:solid dashed dashed;box-shadow:2px 2px 0 rgba(29,27,24,.4)}
+  #app[data-office-theme="claude"] .claude-col[data-state="idle"] .claude-svg{filter:grayscale(1);opacity:.45}
+  #app[data-office-theme="claude"] .claude-col[data-state="idle"] .claude-stateword{color:var(--cp-mute)}
+  #app[data-office-theme="claude"] .claude-col[data-state="idle"] .claude-bar{background:var(--cp-idle)}
+  #app[data-office-theme="claude"] .claude-col[data-state="idle"] .claude-task{color:var(--cp-mute)}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"]{box-shadow:6px 6px 0 var(--cp-c);transform:translate(-2px,-2px)}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"] .claude-roller{animation:claude-roll 1.4s linear infinite}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"] .claude-sheet{animation:claude-feed 2.8s ease-in-out infinite}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"] .claude-ln{fill:var(--cp-c);opacity:1;animation:claude-type 2.8s steps(12,end) var(--d,0s) infinite both}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"] .claude-stateword{color:var(--cp-c)}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"] .claude-stateline{background:var(--cp-c);border-color:var(--cp-c);color:#fff}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"] .claude-stateword::after{content:"▍";margin-left:2px;font-family:var(--cp-mono);font-size:16px;animation:claude-blink .9s steps(2,start) infinite}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"] .claude-bar{background:repeating-linear-gradient(90deg,rgba(255,255,255,.42) 0 4px,transparent 4px 10px) 0 0/20px 100% repeat-x,var(--cp-c);animation:claude-ink 1s linear infinite}
+  #app[data-office-theme="claude"] .claude-col[data-state="done"] .claude-ln{opacity:1;fill:var(--cp-ink)}
+  #app[data-office-theme="claude"] .claude-col[data-state="done"] .claude-bar{background:var(--cp-ink)}
+  #app[data-office-theme="claude"] .claude-col[data-state="done"] .claude-stateline{background:var(--cp-ink);color:#fff}
+  #app[data-office-theme="claude"] .claude-col[data-state="done"] .claude-stamp-done{display:flex;animation:claude-stamp .5s cubic-bezier(.2,1.6,.4,1) both}
+  #app[data-office-theme="claude"] .claude-col[data-state="blocked"]{border-color:var(--cp-red);border-top-color:var(--cp-red);box-shadow:4px 4px 0 var(--cp-red);background:repeating-linear-gradient(-45deg,rgba(192,50,29,.07) 0 8px,transparent 8px 16px),var(--cp-sheet);animation:claude-shake .5s ease-in-out 2}
+  #app[data-office-theme="claude"] .claude-col[data-state="blocked"] .claude-sheet{transform:rotate(-5deg)}
+  #app[data-office-theme="claude"] .claude-col[data-state="blocked"] .claude-ln{fill:var(--cp-red);opacity:.55}
+  #app[data-office-theme="claude"] .claude-col[data-state="blocked"] .claude-jam{display:block}
+  #app[data-office-theme="claude"] .claude-col[data-state="blocked"] .claude-stateword{color:var(--cp-red)}
+  #app[data-office-theme="claude"] .claude-col[data-state="blocked"] .claude-stateline{background:var(--cp-red);border-color:var(--cp-red);color:#fff}
+  #app[data-office-theme="claude"] .claude-col[data-state="blocked"] .claude-bar{background:var(--cp-red)}
+  #app[data-office-theme="claude"] .claude-col[data-state="blocked"] .claude-stamp-block{display:flex;animation:claude-stamp .45s cubic-bezier(.2,1.6,.4,1) both,claude-warn 1.6s ease-in-out .5s infinite}
+  #app[data-office-theme="claude"] .claude-proof,#app[data-office-theme="claude"] .claude-tally{position:absolute;top:644px;height:188px;padding:8px 14px;background:var(--cp-sheet);border:1.5px solid var(--cp-ink);box-shadow:4px 4px 0 var(--cp-ink);overflow:hidden}
+  #app[data-office-theme="claude"] .claude-proof{left:24px;width:640px}
+  #app[data-office-theme="claude"] .claude-tally{left:680px;width:330px}
+  #app[data-office-theme="claude"] .claude-boxhead{margin:0 0 4px;height:26px;display:flex;align-items:baseline;gap:10px;border-bottom:2px solid var(--cp-ink);font-family:var(--cp-serif);font-weight:900;font-size:17px;white-space:nowrap;overflow:hidden}
+  #app[data-office-theme="claude"] .claude-boxhead small{margin-left:auto;font-family:Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-weight:700;font-size:11.5px;color:var(--cp-mute);letter-spacing:.04em}
+  #app[data-office-theme="claude"] .claude-feed{height:132px;overflow:hidden}
+  #app[data-office-theme="claude"] .claude-feed:empty::before{content:"아직 들어온 교정쇄가 없습니다 — 다음 지시를 기다리는 중";display:block;padding-top:50px;text-align:center;font-size:13px;color:var(--cp-mute)}
+  #app[data-office-theme="claude"] .feed-row{display:grid;grid-template-columns:62px 46px minmax(0,1fr);gap:8px;align-items:center;height:22px;border-bottom:1px dotted rgba(29,27,24,.3);font-size:12.5px}
+  #app[data-office-theme="claude"] .feed-row time{font-family:var(--cp-mono);font-size:11px;color:var(--cp-mute);font-variant-numeric:tabular-nums}
+  #app[data-office-theme="claude"] .feed-row b{display:block;padding:1px 0;border:1px solid currentColor;text-align:center;font-size:10.5px;font-weight:800;line-height:14px;color:var(--cp-mute);white-space:nowrap;overflow:hidden}
+  #app[data-office-theme="claude"] .feed-row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app[data-office-theme="claude"] .feed-row[data-kind="job"] b{color:#1f5fbf}
+  #app[data-office-theme="claude"] .feed-row[data-kind="reply"] b{color:#0f7a54}
+  #app[data-office-theme="claude"] .feed-row[data-kind="inbox"] b{color:#5b3f9a}
+  #app[data-office-theme="claude"] .feed-row[data-kind="done"] b{background:var(--cp-ink);border-color:var(--cp-ink);color:#fff}
+  #app[data-office-theme="claude"] .feed-row[data-kind="system"] b{border-style:dashed}
+  #app[data-office-theme="claude"] .feed-row[data-kind="system"] span{color:var(--cp-mute)}
+  #app[data-office-theme="claude"] .claude-counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px}
+  #app[data-office-theme="claude"] .claude-cnt{height:66px;display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px solid var(--cp-ink);border-top-width:5px;background:#fffdf6}
+  #app[data-office-theme="claude"] .claude-cnt b{font-family:var(--cp-mono);font-size:28px;font-weight:800;line-height:34px;font-variant-numeric:tabular-nums}
+  #app[data-office-theme="claude"] .claude-cnt span{font-size:11px;font-weight:700;color:var(--cp-mute)}
+  #app[data-office-theme="claude"] .claude-cnt-run{border-top-color:#1f5fbf}
+  #app[data-office-theme="claude"] .claude-cnt-done{border-top-color:var(--cp-ink)}
+  #app[data-office-theme="claude"] .claude-cnt-idle{border-top-color:var(--cp-idle)}
+  #app[data-office-theme="claude"] .claude-cnt-block{border-top-color:var(--cp-red)}
+  #app[data-office-theme="claude"] .claude-root[data-blocked="1"] .claude-cnt-block{background:var(--cp-red);border-color:var(--cp-red)}
+  #app[data-office-theme="claude"] .claude-root[data-blocked="1"] .claude-cnt-block b,#app[data-office-theme="claude"] .claude-root[data-blocked="1"] .claude-cnt-block span{color:#fff}
+  #app[data-office-theme="claude"] .claude-gm-track{margin-top:10px;height:12px;border:1px solid var(--cp-ink);background:#fffdf6;overflow:hidden}
+  #app[data-office-theme="claude"] .claude-gm-bar{display:block;height:100%;width:0;background:repeating-linear-gradient(90deg,var(--cp-ink) 0 6px,transparent 6px 8px);transition:width .8s cubic-bezier(.2,.8,.2,1)}
+  #app[data-office-theme="claude"] .claude-memo{margin:8px 0 0;font-size:12.5px;color:var(--cp-mute);white-space:nowrap}
+  #app[data-office-theme="claude"] .claude-memo b{font-family:var(--cp-mono);font-size:15px;color:var(--cp-ink)}
+  @keyframes claude-roll{to{transform:rotate(360deg)}}
+  @keyframes claude-type{0%{transform:scaleX(0);opacity:1}45%,85%{transform:scaleX(1);opacity:1}100%{transform:scaleX(1);opacity:0}}
+  @keyframes claude-feed{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+  @keyframes claude-ink{from{background-position:0 0,0 0}to{background-position:20px 0,0 0}}
+  @keyframes claude-blink{0%{opacity:1}50%{opacity:0}100%{opacity:1}}
+  @keyframes claude-misreg{0%{text-shadow:2px 1px 0 rgba(31,95,191,.5),-2px -1px 0 rgba(192,50,29,.5)}33%{text-shadow:-1px 2px 0 rgba(31,95,191,.5),2px 0 0 rgba(192,50,29,.5)}66%{text-shadow:1px -1px 0 rgba(31,95,191,.5),-1px 1px 0 rgba(192,50,29,.5)}}
+  @keyframes claude-stamp{0%{opacity:0;transform:scale(2.2) rotate(-30deg)}100%{opacity:.9}}
+  @keyframes claude-warn{0%,100%{opacity:.95}50%{opacity:.55}}
+  @keyframes claude-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-3px) rotate(-.4deg)}40%{transform:translateX(3px)}60%{transform:translateX(-2px)}80%{transform:translateX(1px)}}
+  @media (prefers-reduced-motion: reduce){
+  #app[data-office-theme="claude"] .claude-root *,#app[data-office-theme="claude"] .claude-root *::before,#app[data-office-theme="claude"] .claude-root *::after{animation:none!important;transition:none!important}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"] .claude-ln{transform:none;opacity:1}
+  #app[data-office-theme="claude"] .claude-col[data-state="running"]{transform:none}
+  }

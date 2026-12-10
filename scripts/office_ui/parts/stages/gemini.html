@@ -1,0 +1,336 @@
+    <div class="theme-stage" data-theme-stage="gemini"><div id="gemini-root" class="gemini-root" data-onair="0" data-mc-state="idle">
+  <div class="ga-sunbeam" aria-hidden="true"></div>
+  <div class="ga-paper-grid" aria-hidden="true"></div>
+
+  <svg id="gemini-svg" class="ga-svg" viewBox="0 0 1034 848" width="1034" height="848" aria-hidden="true">
+    <defs>
+      <radialGradient id="gemini-glow" cx="50%" cy="47%" r="44%">
+        <stop offset="0%" stop-color="#D7A44E" stop-opacity="0.22"/>
+        <stop offset="55%" stop-color="#C89B4B" stop-opacity="0.06"/>
+        <stop offset="100%" stop-color="#F5EFE3" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="gemini-brass" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#D4A656"/>
+        <stop offset="50%" stop-color="#9A6C26"/>
+        <stop offset="100%" stop-color="#C9963F"/>
+      </linearGradient>
+    </defs>
+
+    <rect x="0" y="0" width="1034" height="848" fill="url(#gemini-glow)"/>
+
+    <g class="ga-orbital-bg">
+      <circle cx="517" cy="398" r="292" fill="none" stroke="#CBB99B" stroke-width="1" stroke-dasharray="3 6"/>
+      <circle cx="517" cy="398" r="236" fill="none" stroke="#BFA780" stroke-width="1" opacity="0.65"/>
+      <circle cx="517" cy="398" r="172" fill="none" stroke="#B68A40" stroke-width="1" stroke-dasharray="1 5"/>
+      <circle cx="517" cy="398" r="134" fill="none" stroke="#A67A30" stroke-width="1.2" opacity="0.55"/>
+      <line x1="24" y1="398" x2="1010" y2="398" stroke="#D2C2A7" stroke-width="1" stroke-dasharray="2 6"/>
+      <line x1="517" y1="206" x2="517" y2="284" stroke="url(#gemini-brass)" stroke-width="1.5"/>
+      <line x1="517" y1="512" x2="517" y2="586" stroke="url(#gemini-brass)" stroke-width="1.5"/>
+      <circle cx="517" cy="206" r="3.5" fill="#A6782E"/>
+      <circle cx="517" cy="284" r="3.5" fill="#A6782E"/>
+      <circle cx="517" cy="512" r="3.5" fill="#A6782E"/>
+      <circle cx="517" cy="586" r="3.5" fill="#A6782E"/>
+    </g>
+
+    <g id="gemini-ticks" class="ga-ticks"></g>
+
+    <g class="ga-outer-rotor">
+      <circle cx="517" cy="398" r="154" fill="none" stroke="#B58438" stroke-width="1" stroke-dasharray="22 14 4 14" opacity="0.65"/>
+      <polygon points="517,238 522,250 512,250" fill="#A87426"/>
+      <polygon points="517,558 522,546 512,546" fill="#A87426"/>
+      <circle cx="671" cy="398" r="3" fill="#B58438"/>
+      <circle cx="363" cy="398" r="3" fill="#B58438"/>
+    </g>
+
+    <g id="gemini-conduit-codex" class="ga-conduit ga-conduit-codex" data-agent-state="idle">
+      <path class="ga-conduit-base" d="M 368 253 C 398 253, 400 318, 425 330"/>
+      <path class="ga-conduit-flow" d="M 368 253 C 398 253, 400 318, 425 330"/>
+      <circle class="ga-pin" cx="368" cy="253" r="4"/>
+      <circle class="ga-pin" cx="425" cy="330" r="3.5"/>
+    </g>
+
+    <g id="gemini-conduit-claude" class="ga-conduit ga-conduit-claude" data-agent-state="idle">
+      <path class="ga-conduit-base" d="M 666 253 C 636 253, 634 318, 609 330"/>
+      <path class="ga-conduit-flow" d="M 666 253 C 636 253, 634 318, 609 330"/>
+      <circle class="ga-pin" cx="666" cy="253" r="4"/>
+      <circle class="ga-pin" cx="609" cy="330" r="3.5"/>
+    </g>
+
+    <g id="gemini-conduit-gemini" class="ga-conduit ga-conduit-gemini" data-agent-state="idle">
+      <path class="ga-conduit-base" d="M 368 543 C 398 543, 400 478, 425 466"/>
+      <path class="ga-conduit-flow" d="M 368 543 C 398 543, 400 478, 425 466"/>
+      <circle class="ga-pin" cx="368" cy="543" r="4"/>
+      <circle class="ga-pin" cx="425" cy="466" r="3.5"/>
+    </g>
+
+    <g id="gemini-conduit-grok" class="ga-conduit ga-conduit-grok" data-agent-state="idle">
+      <path class="ga-conduit-base" d="M 666 543 C 636 543, 634 478, 609 466"/>
+      <path class="ga-conduit-flow" d="M 666 543 C 636 543, 634 478, 609 466"/>
+      <circle class="ga-pin" cx="666" cy="543" r="4"/>
+      <circle class="ga-pin" cx="609" cy="466" r="3.5"/>
+    </g>
+  </svg>
+
+  <header class="ga-header">
+    <div class="ga-header-main">
+      <div class="ga-eyebrow">
+        <span class="ga-folio-tag">FOLIO</span>
+        <span class="ga-project" data-slot="project">—</span>
+        <span class="ga-wax-seal" data-slot="runstate">STANDBY</span>
+      </div>
+      <h1 class="ga-topic" data-slot="topic">진행 중인 안건이 없습니다</h1>
+    </div>
+
+    <div class="ga-telemetry">
+      <div class="ga-tel-cell">
+        <span class="ga-tel-k">경과 시간</span>
+        <strong class="ga-tel-v" data-slot="elapsed">00:00</strong>
+      </div>
+      <div class="ga-tel-cell">
+        <span class="ga-tel-k">응답 진척</span>
+        <strong class="ga-tel-v" data-slot="okof">0/4 응답</strong>
+      </div>
+      <div class="ga-tel-cell ga-tel-clock">
+        <span class="ga-tel-k">공방 시각 · 메모 <em class="ga-pending" data-slot="pending">0</em></span>
+        <strong class="ga-tel-v" data-slot="clock">00:00:00</strong>
+      </div>
+    </div>
+
+    <div class="ga-ruler" aria-label="전체 응답 완료율">
+      <div class="ga-ruler-fill" data-meter></div>
+    </div>
+  </header>
+
+  <section class="ga-tally" aria-label="상태별 인원">
+    <div class="ga-tally-item ga-tally-running">
+      <span class="ga-tally-dot"></span>
+      <span class="ga-tally-k">작업</span>
+      <strong class="ga-tally-v" data-count="running">0</strong>
+    </div>
+    <div class="ga-tally-item ga-tally-done">
+      <span class="ga-tally-dot"></span>
+      <span class="ga-tally-k">완료</span>
+      <strong class="ga-tally-v" data-count="done">0</strong>
+    </div>
+    <div class="ga-tally-item ga-tally-idle">
+      <span class="ga-tally-dot"></span>
+      <span class="ga-tally-k">대기</span>
+      <strong class="ga-tally-v" data-count="idle">0</strong>
+    </div>
+    <div class="ga-tally-item ga-tally-blocked">
+      <span class="ga-tally-dot"></span>
+      <span class="ga-tally-k">막힘</span>
+      <strong class="ga-tally-v" data-count="blocked">0</strong>
+    </div>
+  </section>
+
+  <section class="ga-mc-core" aria-label="뭉치 총괄 지휘">
+    <div class="ga-mc-bezel">
+      <svg class="ga-mc-svg" viewBox="0 0 228 228" width="228" height="228" aria-hidden="true">
+        <circle cx="114" cy="114" r="108" fill="#F8F2E6" stroke="#A6782E" stroke-width="2.5"/>
+        <circle cx="114" cy="114" r="98" fill="none" stroke="#C9A35B" stroke-width="1" stroke-dasharray="4 4"/>
+        <g class="ga-mc-gear">
+          <circle cx="114" cy="114" r="88" fill="none" stroke="#B58438" stroke-width="4" stroke-dasharray="3 8.5"/>
+        </g>
+        <g class="ga-mc-hand-ring">
+          <circle cx="114" cy="114" r="76" fill="#FCF9F2" stroke="#D2BEA0" stroke-width="1"/>
+          <line x1="114" y1="32" x2="114" y2="48" stroke="#B33222" stroke-width="2.5" stroke-linecap="round"/>
+          <circle cx="114" cy="30" r="3" fill="#B33222"/>
+        </g>
+      </svg>
+      <div class="ga-mc-face">
+        <span class="ga-mc-eyebrow">MC · 총괄</span>
+        <strong class="ga-mc-name">뭉치</strong>
+        <span class="ga-mc-state" data-slot="mcstate">STANDBY</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="ga-plaque" aria-label="천문 동기화 상태">
+    <div class="ga-plaque-top">
+      <span class="ga-plaque-k">ORBITAL SYNC</span>
+      <div class="ga-reeds" aria-hidden="true">
+        <span id="gemini-reed-codex" class="ga-reed ga-reed-codex" data-reed-state="idle"></span>
+        <span id="gemini-reed-claude" class="ga-reed ga-reed-claude" data-reed-state="idle"></span>
+        <span id="gemini-reed-gemini" class="ga-reed ga-reed-gemini" data-reed-state="idle"></span>
+        <span id="gemini-reed-grok" class="ga-reed ga-reed-grok" data-reed-state="idle"></span>
+      </div>
+    </div>
+    <p id="gemini-plaque-line" class="ga-plaque-line">정숙 대기 · 지시 수신 준비</p>
+  </section>
+
+  <article class="ga-card ga-card-codex" data-agent="codex" data-state="idle">
+    <span class="ga-rivet ga-r-tl"></span><span class="ga-rivet ga-r-tr"></span>
+    <span class="ga-rivet ga-r-bl"></span><span class="ga-rivet ga-r-br"></span>
+    <div class="ga-card-head">
+      <div class="ga-emblem" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="34" height="34">
+          <circle cx="18" cy="18" r="16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 2"/>
+          <polygon points="18,6 28,18 18,30 8,18" fill="none" stroke="currentColor" stroke-width="1.6"/>
+          <circle cx="18" cy="18" r="3.5" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="ga-id">
+        <div class="ga-name-row">
+          <h2 class="ga-name" data-slot="name">코덱스</h2>
+          <span class="ga-model" data-slot="model">CODEX</span>
+        </div>
+        <p class="ga-role" data-slot="role">구현 · 코드 리뷰</p>
+      </div>
+      <div class="ga-badge">
+        <span class="ga-badge-dot"></span>
+        <span data-slot="state">대기</span>
+      </div>
+    </div>
+    <div class="ga-subbar">
+      <span class="ga-desk-no">DESK I · NW</span>
+      <span class="ga-stateline" data-slot="stateline">IDLE</span>
+    </div>
+    <div class="ga-task-well">
+      <p class="ga-task" data-slot="task">다음 지시를 기다리는 중입니다.</p>
+    </div>
+    <div class="ga-vernier">
+      <div class="ga-vernier-track">
+        <div class="ga-vernier-fill" data-meter></div>
+      </div>
+    </div>
+    <div class="ga-card-foot">
+      <span class="ga-foot-item">경과 <strong data-slot="time">—</strong></span>
+      <span class="ga-foot-item">분량 <strong class="ga-chars" data-slot="chars"></strong></span>
+    </div>
+  </article>
+
+  <article class="ga-card ga-card-claude" data-agent="claude" data-state="idle">
+    <span class="ga-rivet ga-r-tl"></span><span class="ga-rivet ga-r-tr"></span>
+    <span class="ga-rivet ga-r-bl"></span><span class="ga-rivet ga-r-br"></span>
+    <div class="ga-card-head">
+      <div class="ga-emblem" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="34" height="34">
+          <circle cx="18" cy="18" r="16" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <path d="M18 5 L20.5 15.5 L31 18 L20.5 20.5 L18 31 L15.5 20.5 L5 18 L15.5 15.5 Z" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="18" cy="18" r="3" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="ga-id">
+        <div class="ga-name-row">
+          <h2 class="ga-name" data-slot="name">클로드</h2>
+          <span class="ga-model" data-slot="model">CLAUDE</span>
+        </div>
+        <p class="ga-role" data-slot="role">설계 · 문서 검수</p>
+      </div>
+      <div class="ga-badge">
+        <span class="ga-badge-dot"></span>
+        <span data-slot="state">대기</span>
+      </div>
+    </div>
+    <div class="ga-subbar">
+      <span class="ga-desk-no">DESK II · NE</span>
+      <span class="ga-stateline" data-slot="stateline">IDLE</span>
+    </div>
+    <div class="ga-task-well">
+      <p class="ga-task" data-slot="task">다음 지시를 기다리는 중입니다.</p>
+    </div>
+    <div class="ga-vernier">
+      <div class="ga-vernier-track">
+        <div class="ga-vernier-fill" data-meter></div>
+      </div>
+    </div>
+    <div class="ga-card-foot">
+      <span class="ga-foot-item">경과 <strong data-slot="time">—</strong></span>
+      <span class="ga-foot-item">분량 <strong class="ga-chars" data-slot="chars"></strong></span>
+    </div>
+  </article>
+
+  <article class="ga-card ga-card-gemini" data-agent="gemini" data-state="idle">
+    <span class="ga-rivet ga-r-tl"></span><span class="ga-rivet ga-r-tr"></span>
+    <span class="ga-rivet ga-r-bl"></span><span class="ga-rivet ga-r-br"></span>
+    <div class="ga-card-head">
+      <div class="ga-emblem" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="34" height="34">
+          <circle cx="18" cy="18" r="16" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <circle cx="14.5" cy="18" r="7.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="21.5" cy="18" r="7.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="18" cy="18" r="2.5" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="ga-id">
+        <div class="ga-name-row">
+          <h2 class="ga-name" data-slot="name">제미나이</h2>
+          <span class="ga-model" data-slot="model">GEMINI</span>
+        </div>
+        <p class="ga-role" data-slot="role">리서치 · 시각 기획</p>
+      </div>
+      <div class="ga-badge">
+        <span class="ga-badge-dot"></span>
+        <span data-slot="state">대기</span>
+      </div>
+    </div>
+    <div class="ga-subbar">
+      <span class="ga-desk-no">DESK III · SW</span>
+      <span class="ga-stateline" data-slot="stateline">IDLE</span>
+    </div>
+    <div class="ga-task-well">
+      <p class="ga-task" data-slot="task">다음 지시를 기다리는 중입니다.</p>
+    </div>
+    <div class="ga-vernier">
+      <div class="ga-vernier-track">
+        <div class="ga-vernier-fill" data-meter></div>
+      </div>
+    </div>
+    <div class="ga-card-foot">
+      <span class="ga-foot-item">경과 <strong data-slot="time">—</strong></span>
+      <span class="ga-foot-item">분량 <strong class="ga-chars" data-slot="chars"></strong></span>
+    </div>
+  </article>
+
+  <article class="ga-card ga-card-grok" data-agent="grok" data-state="idle">
+    <span class="ga-rivet ga-r-tl"></span><span class="ga-rivet ga-r-tr"></span>
+    <span class="ga-rivet ga-r-bl"></span><span class="ga-rivet ga-r-br"></span>
+    <div class="ga-card-head">
+      <div class="ga-emblem" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="34" height="34">
+          <circle cx="18" cy="18" r="16" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <line x1="10" y1="26" x2="26" y2="10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          <circle cx="18" cy="18" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="25.5" cy="10.5" r="2.5" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="ga-id">
+        <div class="ga-name-row">
+          <h2 class="ga-name" data-slot="name">그록</h2>
+          <span class="ga-model" data-slot="model">GROK</span>
+        </div>
+        <p class="ga-role" data-slot="role">비평 · 대안 탐색</p>
+      </div>
+      <div class="ga-badge">
+        <span class="ga-badge-dot"></span>
+        <span data-slot="state">대기</span>
+      </div>
+    </div>
+    <div class="ga-subbar">
+      <span class="ga-desk-no">DESK IV · SE</span>
+      <span class="ga-stateline" data-slot="stateline">IDLE</span>
+    </div>
+    <div class="ga-task-well">
+      <p class="ga-task" data-slot="task">다음 지시를 기다리는 중입니다.</p>
+    </div>
+    <div class="ga-vernier">
+      <div class="ga-vernier-track">
+        <div class="ga-vernier-fill" data-meter></div>
+      </div>
+    </div>
+    <div class="ga-card-foot">
+      <span class="ga-foot-item">경과 <strong data-slot="time">—</strong></span>
+      <span class="ga-foot-item">분량 <strong class="ga-chars" data-slot="chars"></strong></span>
+    </div>
+  </article>
+
+  <footer class="ga-chronicle" aria-label="실시간 공방 일지">
+    <div class="ga-chronicle-head">
+      <span class="ga-chronicle-dot"></span>
+      <strong class="ga-chronicle-title">공방 일지</strong>
+      <span class="ga-chronicle-sub">CHRONICLE</span>
+    </div>
+    <div class="ga-feed" data-feed></div>
+  </footer>
+</div></div>
