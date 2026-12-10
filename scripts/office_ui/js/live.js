@@ -144,7 +144,7 @@
     const save = $('#minutes-save'), btn=$('#copy-minutes');
     const minutes = job.minutes || {};
     save.title='';
-    if(job.status==='running'){ save.className='save-badge'; save.textContent='회의 진행 중…'; btn.disabled=true; }
+    if(job.status==='running'){ save.className='save-badge'; save.textContent=job.kind==='exec'?'단건 지시 · 작업 중…':'회의 진행 중…'; btn.disabled=true; }
     else if(job.interrupted && minutes.status!=='saved'){
       save.className='save-badge err'; save.textContent='재시작 전 답변 복구 · 복사 가능'; btn.disabled=false; }
     else if(minutes.status==='canceled' || (job.status==='canceled' && !job.interrupted)){

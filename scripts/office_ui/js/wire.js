@@ -88,6 +88,13 @@
     $('#self-update').addEventListener('click', runSelfUpdate);
     $('#upd-close').addEventListener('click', ()=>{ $('#upd-panel').hidden=true; });
 
+    // ---- 작업 카드: 중지 / 결과 펼침 ----
+    $('#job-cards').addEventListener('click', e=>{
+      const stop=e.target.closest('[data-stop]'), open=e.target.closest('[data-open]');
+      if(stop) stopJobCard(stop.dataset.stop);
+      else if(open) toggleJobCard(open.dataset.open);
+    });
+
     // ---- 최근 회의 선택 ----
     $('#job-select').addEventListener('change', e=>{
       state.viewJobId=e.target.value||null;

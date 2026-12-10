@@ -633,6 +633,28 @@ class LivePayloadStudioTests(unittest.TestCase):
         self.assertIn("agents", payload)          # V1/V2.1 경로 유지
         self.assertIn("done_hold_seconds", payload)
 
+    def test_exec_job_without_project_shows_in_default_project_live(self) -> None:
+        """project_id 없이 만든 /exec 단건 지시도 기본 프로젝트 화면 목록에 실린다."""
+        srv = pc_office_server.OfficeBridgeServer(
+            ("127.0.0.1", 0), None, token="test-token",
+            presets={key: dict(spec) for key, spec in local_council.CLI_PRESETS.items()},
+            token_file=None, tunnel_file=None, state_file=None)
+        try:
+            created = srv.jobs.create("exec", "단건 지시 회귀", ["codex"], 60)
+            default_id = srv.projects.default_id()
+            payload = srv.live_payload(default_id)
+            other = srv.jobs.list_recent(20, "no-such-project")
+        finally:
+            srv.server_close()
+        self.assertTrue(default_id)
+        row = next(j for j in payload["jobs"] if j["job_id"] == created["job_id"])
+        self.assertEqual(row["kind"], "exec")
+        self.assertEqual(row["status"], "running")
+        self.assertIsInstance(row["elapsed"], float)
+        self.assertEqual(row["agent_names"], ["코덱스"])
+        self.assertEqual(payload["job"]["job_id"], created["job_id"])   # 상세·중지 대상에도 잡힌다
+        self.assertEqual(other, [])                                    # 다른 프로젝트에는 섞이지 않는다
+
 
 class CorsHeaderTests(unittest.TestCase):
     """CORS 계약(PR-A) — 와일드카드 * 대신 '허용 출처에만 에코'.

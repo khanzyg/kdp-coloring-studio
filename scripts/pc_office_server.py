@@ -1420,11 +1420,18 @@ class JobStore:
                 return None
             return self._snapshot_locked(job, with_markdown)
 
-    def latest(self, project_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    @staticmethod
+    def _in_project(job: Dict[str, Any], project_id: Optional[str], include_blank: bool) -> bool:
+        # project_id 없이 만든 작업(/exec 단건 지시)은 기본 프로젝트 소속으로 본다.
+        own = job.get("project_id") or ""
+        return not project_id or own == project_id or (include_blank and not own)
+
+    def latest(self, project_id: Optional[str] = None,
+               include_blank: bool = False) -> Optional[Dict[str, Any]]:
         with self._lock:
             if project_id:
                 candidates = [j for j in self._jobs.values()
-                              if j.get("project_id") == project_id]
+                              if self._in_project(j, project_id, include_blank)]
                 if not candidates:
                     return None
                 job = max(candidates, key=lambda j: j["created_at"])
@@ -1471,10 +1478,11 @@ class JobStore:
             "poll": f"/jobs/{job['job_id']}",
         }
 
-    def list_recent(self, limit: int = 20, project_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    def list_recent(self, limit: int = 20, project_id: Optional[str] = None,
+                    include_blank: bool = False) -> List[Dict[str, Any]]:
         with self._lock:
             jobs = [j for j in self._jobs.values()
-                    if not project_id or j.get("project_id") == project_id]
+                    if self._in_project(j, project_id, include_blank)]
             jobs.sort(key=lambda j: j["created_at"], reverse=True)
             out = []
             for job in jobs[:limit]:
@@ -1493,6 +1501,14 @@ class JobStore:
                     "board_id": job.get("board_id", ""),
                     "ok_count": sum(1 for a in job.get("agents", {}).values() if a.get("status") == "ok"),
                     "agent_count": len(job.get("agents", {})),
+                    # 작업 카드용 추가 칸(기존 칸은 그대로).
+                    "outcome": _job_outcome(job),
+                    "finished_at": iso_kst(job["finished_at"]),
+                    "agent_names": [a.get("label") or k for k, a in job.get("agents", {}).items()],
+                    "agents": [{"key": k, "label": a.get("label") or k, "status": a.get("status")}
+                               for k, a in job.get("agents", {}).items()],
+                    "error": next((_first_line(str(a.get("error")), 120)
+                                   for a in job.get("agents", {}).values() if a.get("error")), ""),
                 })
             return out
 
@@ -2030,12 +2046,14 @@ class OfficeBridgeServer(ThreadingHTTPServer):
     def live_payload(self, project_id: Optional[str] = None,
                      job_id: Optional[str] = None) -> Dict[str, Any]:
         job = None
+        # 소속 없는 작업(/exec 에 project_id 생략)은 기본 프로젝트 화면에 함께 보인다.
+        blank_ok = project_id == self.projects.default_id()
         if job_id:
             job = self.jobs.snapshot(job_id.strip())
-            if job and project_id and job.get("project_id") != project_id:
+            if job and not JobStore._in_project(job, project_id, blank_ok):
                 job = None  # 다른 프로젝트 회의를 섞어 보여 주지 않는다
         if job is None:
-            job = self.jobs.latest(project_id)
+            job = self.jobs.latest(project_id, blank_ok)
         agents: Dict[str, Dict[str, Any]] = {}
         now = time.time()
         for key in AGENT_ORDER:
@@ -2077,7 +2095,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             "project": ({"id": active["id"], "label": active["label"]} if active else None),
             "projects": self.projects.list_public(local=False),
             "default_project_id": self.projects.default_id(),
-            "jobs": self.jobs.list_recent(20, project_id),
+            "jobs": self.jobs.list_recent(20, project_id, blank_ok),
             "done_hold_seconds": int(DONE_HOLD_SECONDS),
             "job": job,
             "agents": agents,
@@ -2327,7 +2345,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
     def route_jobs_list(self, query: Dict[str, List[str]]) -> None:
         pid = (query.get("project_id") or [""])[0] or None
         self._send_json(HTTPStatus.OK, {"ok": True,
-                                        "jobs": self.server.jobs.list_recent(20, pid)})
+                                        "jobs": self.server.jobs.list_recent(
+                                            20, pid, pid == self.server.projects.default_id())})
 
     def route_live(self, query: Dict[str, List[str]]) -> None:
         pid = (query.get("project_id") or [""])[0] or None
