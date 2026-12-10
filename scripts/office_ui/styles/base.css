@@ -505,13 +505,17 @@
 
   /* ================= PANEL ================= */
   /* 패널은 스테이지와 같은 높이 규칙(위 64 / 아래 18)으로 딱 맞춘다.
-     내용이 늘어도 절대 아래로 튀어나가지 않도록 overflow:hidden + 자식 flex 고정. */
+     위(제목·작업 카드)와 아래(명령 입력창)는 고정하고, 그 사이 .panel-body 만 스크롤한다.
+     답변·공유 안건·자료 카드가 아무리 길어져도 명령창은 패널 바닥에 남는다. */
   #panel{position:absolute;right:18px;top:64px;bottom:18px;width:388px;z-index:70;overflow:hidden;
     display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:24px;color:#e9f2ff;
     background:var(--panel);border:1px solid rgba(94,231,255,.22);backdrop-filter:blur(16px);
     box-shadow:0 24px 60px rgba(6,16,32,.45),inset 0 1px 0 rgba(255,255,255,.08)}
-  .p-head,.meet-card,.seg,.ctx-card{flex:0 0 auto;min-height:0}
-  .pane,.chat{min-height:0}
+  .p-head,.meet-card,.seg,.chat{flex:0 0 auto;min-height:0}
+  /* 중간 영역 — 여기만 세로로 늘고 줄고 스크롤한다. */
+  .panel-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;
+    overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding-right:4px;scrollbar-width:thin}
+  .panel-body > .ctx-card,.panel-body > .ext-panel{flex:0 0 auto;min-height:0}
   .p-head{display:flex;align-items:center;gap:8px}
   .p-title{font-size:15px;font-weight:800;letter-spacing:.2px}
   .p-title span{font-weight:600;font-size:11.5px;color:#8fb3d9;margin-left:4px;letter-spacing:.6px}
@@ -594,12 +598,11 @@
     padding:7px 0;border-radius:9px;cursor:pointer;transition:.15s}
   .seg button.on{background:rgba(94,231,255,.18);color:#d7f7ff;box-shadow:inset 0 0 0 1px rgba(94,231,255,.35)}
 
-  /* 가운데(답변·타임라인)만 늘고 줄어든다 — 사진을 여러 장 붙여도 하단 버튼은 제자리. */
-  .pane{flex:1 1 auto;min-height:0;overflow-y:auto;padding-right:4px;font-size:11.5px;line-height:1.5;
-    -webkit-mask-image:linear-gradient(#000 calc(100% - 14px),transparent);
-    mask-image:linear-gradient(#000 calc(100% - 14px),transparent)}
-  .pane::-webkit-scrollbar,.chat-log::-webkit-scrollbar,.job-cards::-webkit-scrollbar{width:6px}
-  .pane::-webkit-scrollbar-thumb,.chat-log::-webkit-scrollbar-thumb,
+  /* 가운데 내용(답변·타임라인)은 .panel-body 안에서 자연 높이로 흐른다 —
+     스크롤은 .panel-body 하나만 맡으므로 스크롤바가 겹치지 않는다. */
+  .pane{flex:0 0 auto;min-height:0;font-size:11.5px;line-height:1.5}
+  .panel-body::-webkit-scrollbar,.pane::-webkit-scrollbar,.chat-log::-webkit-scrollbar,.job-cards::-webkit-scrollbar{width:6px}
+  .panel-body::-webkit-scrollbar-thumb,.pane::-webkit-scrollbar-thumb,.chat-log::-webkit-scrollbar-thumb,
   .job-cards::-webkit-scrollbar-thumb{background:rgba(148,163,184,.35);border-radius:3px}
   .ans{border:1px solid rgba(148,163,184,.18);border-radius:12px;margin-bottom:7px;overflow:hidden;
     background:rgba(255,255,255,.03)}
@@ -619,7 +622,8 @@
   .tl.k-reply .txt{color:#86efac}
   .tl.k-agent .txt{color:#cbd5e1}
 
-  .chat{display:flex;flex-direction:column;gap:7px;flex:0 0 auto}
+  /* 명령 입력창은 언제나 패널 바닥에 — flex:0 0 auto + margin-top:auto 로 밀려나지 않는다. */
+  .chat{display:flex;flex-direction:column;gap:7px;flex:0 0 auto;min-height:0;margin-top:auto}
   .chat-log{flex:0 1 auto;height:72px;min-height:40px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:2px}
   .msg{max-width:88%;padding:7px 10px;border-radius:12px;font-size:11.3px;line-height:1.45;position:relative;
     white-space:pre-wrap;word-break:break-word}
