@@ -333,6 +333,86 @@ class CallerRegistry:
         return ""
 
 
+# ------------------------------------------------------------------ 화면(PC 전용) 관리
+def suggest_id(name: str, taken: List[str]) -> str:
+    """이름에서 id 를 만든다. 한글 이름처럼 영문이 없으면 ai-xxxx 로 짓는다."""
+    slug = re.sub(r"[^a-z0-9_-]", "", str(name or "").strip().lower())[:24]
+    if _ID_PATTERN.match(slug) and slug not in RESERVED_IDS and slug not in taken:
+        return slug
+    while True:
+        candidate = "ai-" + secrets.token_hex(2)
+        if candidate not in taken:
+            return candidate
+
+
+def connect_text(caller: Dict[str, Any], token: str, base_url: str = "") -> str:
+    """외부 AI 에게 그대로 붙여 넣으면 되는 접속 안내문."""
+    role = str(caller.get("role") or "")
+    lines = [
+        f"[협업 사무실 접속 정보] {caller.get('icon', '')} {caller.get('name', '')} · {ROLE_LABELS.get(role, role)}",
+        "주소: " + (base_url.rstrip("/") if base_url else "(터널 주소가 아직 없습니다. 사무실 화면의 터널 주소를 쓰세요)"),
+        "토큰: " + token,
+        f'모든 요청에 헤더 "Authorization: Bearer {token}" 를 붙이세요.',
+        "- 내 정보 확인: GET /api/whoami",
+        "- 사무실 상태: GET /api/live · 회의 목록: GET /jobs · 회의 결과: GET /jobs/<job_id>",
+        "- 공유 안건 읽기: GET /api/board · GET /api/board/<안건 id>",
+    ]
+    if role_allows(role, ROLE_COUNCIL):
+        lines += [
+            '- 4대장 회의 열기: POST /run {"topic": "안건"} (공유 안건에 연결하려면 "board_id" 추가)',
+            '- 안건 만들기: POST /api/board {"title": "제목", "body": "설명"}',
+            '- 안건에 글쓰기: POST /api/board/<안건 id>/messages {"text": "내용"}',
+        ]
+    if role_allows(role, ROLE_EXEC):
+        lines.append('- 실행 지시: POST /exec {"agent": "codex|claude|gemini|grok", "prompt": "지시"}')
+    return "\n".join(lines)
+
+
+def manage(registry: "CallerRegistry", data: Dict[str, Any],
+           base_url: str = "") -> Tuple[int, Dict[str, Any]]:
+    """PC 화면의 등록·재발급·등급·막기·삭제 요청 처리. (상태코드, 응답) 을 돌려준다."""
+    action = str(data.get("action") or "add").strip().lower()
+    caller_id = str(data.get("id") or "").strip().lower()
+
+    def bad(code: str, detail: str) -> Tuple[int, Dict[str, Any]]:
+        return 400, {"ok": False, "error": code, "detail": detail}
+
+    try:
+        token: Optional[str] = None
+        if action == "add":
+            name = " ".join(str(data.get("name") or "").split())
+            if not name and not caller_id:
+                return bad("name_required", "외부 AI 이름을 넣어 주세요.")
+            taken = [e["id"] for e in registry.entries()]
+            caller_id = caller_id or suggest_id(name, taken)
+            token, err = registry.add(caller_id, name or caller_id, str(data.get("icon") or ""),
+                                      str(data.get("role") or ROLE_COUNCIL).strip().lower())
+        elif action == "rotate":
+            token, err = registry.rotate(caller_id)
+        elif action == "role":
+            err = registry.update(caller_id, role=str(data.get("role") or "").strip().lower())
+        elif action in ("disable", "enable"):
+            err = registry.update(caller_id, enabled=(action == "enable"))
+        elif action == "remove":
+            err = registry.remove(caller_id)
+        else:
+            return bad("bad_action", "action 은 add, rotate, role, disable, enable, remove 중 하나여야 합니다.")
+    except OSError:
+        return 507, {"ok": False, "error": "storage_failed",
+                     "detail": "호출자 명부를 디스크에 저장하지 못했습니다."}
+    if err:
+        return bad("caller_rejected", err)
+    entry = registry.get(caller_id)
+    payload: Dict[str, Any] = {"ok": True, "action": action, "id": caller_id,
+                               "caller": public_caller(entry) if entry else None,
+                               "callers": registry.roster()}
+    if token and entry:
+        # 토큰 원문은 이 응답에서 딱 한 번만 나간다(파일에는 해시만 남는다).
+        payload["token"] = token
+        payload["connect_text"] = connect_text(entry, token, base_url)
+    return (201 if action == "add" else 200), payload
+
+
 # ------------------------------------------------------------------ 명령줄
 def main(argv: Optional[List[str]] = None) -> int:
     default_file = Path(__file__).resolve().parent.parent / CALLERS_FILE_NAME

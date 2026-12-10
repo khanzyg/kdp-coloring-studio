@@ -8554,6 +8554,13 @@ function ogxTickTicker(){
   .ext-row button,.ext-panel h4 button{padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,.4);
     background:rgba(56,189,248,.14);color:#bfe6ff;font-size:11px;cursor:pointer}
   .ext-empty{color:#8ba3bf;padding:4px}
+  .ext-who button{border:0;background:none;color:#8ba3bf;cursor:pointer;font-size:11px;padding:0 2px}
+  .ext-who button:hover,.ext-who button.sure{color:#fca5a5}
+  .ext-row select,.ext-row input.ico{flex:0 0 auto;padding:5px 6px;border-radius:8px;border:1px solid rgba(148,163,184,.3);
+    background:rgba(2,6,23,.5);color:inherit;font-size:11.5px}
+  .ext-row input.ico{width:38px;text-align:center}
+  .ext-token{margin:6px 0 10px;padding:8px;border-radius:8px;border:1px solid rgba(52,211,153,.4);background:rgba(16,185,129,.1)}
+  .ext-token code{display:block;margin:4px 0;font-size:10.5px;word-break:break-all;color:#a7f3d0;user-select:all}
 </style>
 <script>
 (function(){
@@ -8562,6 +8569,26 @@ function ogxTickTicker(){
   var panel = document.getElementById('ext-panel');
   if(!panel) return;
   var openId = null, lastSig = '', threadSig = '', busy = false;
+  var issued = null;   // 방금 받은 토큰(화면을 새로 고치면 사라진다 — 서버에는 해시만 남는다)
+  function copyText(text){
+    function fallback(){
+      var ta = document.createElement('textarea'); ta.value = text; ta.style.position='fixed'; ta.style.opacity='0';
+      document.body.appendChild(ta); ta.select();
+      var ok = false; try{ ok = document.execCommand('copy'); }catch(e){}
+      ta.remove(); return ok;
+    }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      return navigator.clipboard.writeText(text).then(function(){ return true; }, function(){ return fallback(); });
+    }
+    return Promise.resolve(fallback());
+  }
+  function manage(body, note){
+    return call('/api/callers', body).then(function(d){
+      if(!d.token){ issued = null; return; }
+      issued = {name:(d.caller&&d.caller.name)||d.id, token:d.token, text:d.connect_text||d.token, note:note, copied:false};
+      return copyText(issued.text).then(function(ok){ issued.copied = ok; });
+    });
+  }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function call(path, body){
@@ -8577,22 +8604,33 @@ function ogxTickTicker(){
 
   function render(d){
     var callers = d.callers || [], board = d.board || {topics:[]};
-    var sig = JSON.stringify([callers.map(function(c){return [c.id,c.online,c.enabled,c.role,c.calls];}), board.seq, openId]);
+    var sig = JSON.stringify([callers.map(function(c){return [c.id,c.online,c.enabled,c.role,c.calls];}), board.seq, openId, issued]);
     if(sig === lastSig) return;
     lastSig = sig;
-    var keep = {}; panel.querySelectorAll('input').forEach(function(i){ keep[i.id]=i.value; });
+    var keep = {}; panel.querySelectorAll('input,select').forEach(function(i){ keep[i.id]=i.value; });
     var focusId = document.activeElement && document.activeElement.id;
     var roster = callers.map(function(c){
       return '<span class="ext-who'+(c.online?' on':'')+(c.enabled===false?' off':'')+'" title="'+esc(c.last_action||'아직 호출 없음')+'">'+
-        '<span class="dot"></span>'+who(c)+' <small>'+esc(c.role_label||'')+'</small></span>';
+        '<span class="dot"></span>'+who(c)+' <small>'+esc(c.role_label||'')+'</small>'+
+        (CFG.local && c.id!=='mungchi' ? '<button data-act="rotate" data-id="'+esc(c.id)+'" title="토큰 재발급하고 복사">↻</button>'+
+          '<button data-act="remove" data-id="'+esc(c.id)+'" title="삭제 (두 번 누르면 삭제)">✕</button>' : '')+'</span>';
     }).join('');
+    var tokenBox = issued ? '<div class="ext-token"><b>'+esc(issued.name)+'</b> '+esc(issued.note)+' · '+
+        (issued.copied?'✅ 접속 정보를 복사했습니다. 그 AI에게 붙여 넣으세요.':'⚠️ 자동 복사가 막혔습니다. 아래 버튼을 눌러 주세요.')+
+        '<code>'+esc(issued.token)+'</code><div class="ext-row"><button data-act="copy-all">접속 정보 다시 복사</button>'+
+        '<button data-act="copy-token">토큰만 복사</button><button data-act="hide-token">가리기</button></div>'+
+        '<small>이 토큰은 지금만 보입니다. 가리거나 새로 고치면 다시 볼 수 없고, 재발급(↻)만 됩니다.</small></div>' : '';
+    var addRow = CFG.local ? '<div class="ext-row" style="margin-bottom:12px"><input class="ico" id="ext-ico" maxlength="4" placeholder="🤖" title="아이콘">'+
+        '<input id="ext-name" maxlength="24" placeholder="외부 AI 이름 (예: 키링)">'+
+        '<select id="ext-role" title="등급"><option value="read">조회 전용</option><option value="council" selected>회의 참여</option><option value="exec">실행 허용</option></select>'+
+        '<button data-act="add">등록하고 토큰 복사</button></div>' : '';
     var topics = (board.topics||[]).map(function(t){
       var open = t.id===openId;
       return '<div class="ext-topic" data-topic="'+esc(t.id)+'"><b>'+esc(t.title)+'</b> <small>· '+who(t.author)+' · 글 '+t.message_count+'</small>'+
         (t.last_message?'<div class="last">'+who(t.last_message.author)+': '+esc(t.last_message.text)+'</div>':'')+'</div>'+
         (open?'<div class="ext-thread" id="ext-thread"></div><div class="ext-row"><input id="ext-say" maxlength="8000" placeholder="이 안건에 글 남기기"><button data-act="say">올리기</button><button data-act="close">닫기</button></div>':'');
     }).join('') || '<div class="ext-empty">열린 안건이 없습니다.</div>';
-    panel.innerHTML = '<h4><span>🤝 참여 중인 AI</span></h4><div class="ext-roster">'+roster+'</div>'+
+    panel.innerHTML = '<h4><span>🤝 참여 중인 AI</span></h4><div class="ext-roster">'+roster+'</div>'+tokenBox+addRow+
       '<h4><span>📌 공유 안건 ('+(board.open||0)+')</span></h4>'+topics+
       '<div class="ext-row"><input id="ext-new" maxlength="200" placeholder="새 안건 제목"><button data-act="new">안건 등록</button></div>'+
       '<div class="ext-err ext-empty"></div>';
@@ -8619,6 +8657,18 @@ function ogxTickTicker(){
     if(btn){
       if(busy) return;
       var act = btn.dataset.act, job = null;
+      if(act==='add'){ var nm=(document.getElementById('ext-name').value||'').trim(); if(!nm) return;
+        job = manage({action:'add', name:nm, icon:(document.getElementById('ext-ico').value||'').trim(),
+                      role:document.getElementById('ext-role').value}, '등록 완료')
+          .then(function(){ document.getElementById('ext-name').value=''; document.getElementById('ext-ico').value=''; }); }
+      else if(act==='rotate'){ job = manage({action:'rotate', id:btn.dataset.id}, '토큰 재발급 (이전 토큰은 이제 안 됩니다)'); }
+      else if(act==='remove'){
+        if(!btn.classList.contains('sure')){ btn.classList.add('sure'); btn.textContent='삭제?';
+          setTimeout(function(){ btn.classList.remove('sure'); btn.textContent='✕'; }, 3000); return; }
+        job = manage({action:'remove', id:btn.dataset.id}, ''); }
+      else if(act==='copy-all' && issued){ copyText(issued.text).then(function(ok){ issued.copied=ok; lastSig=''; }); return; }
+      else if(act==='copy-token' && issued){ copyText(issued.token).then(function(ok){ issued.copied=ok; lastSig=''; }); return; }
+      else if(act==='hide-token'){ issued=null; lastSig=''; return; }
       if(act==='new'){ var title=(document.getElementById('ext-new').value||'').trim(); if(!title) return;
         job = call('/api/board',{title:title}).then(function(d){ document.getElementById('ext-new').value=''; openId=d.topic.id; }); }
       else if(act==='say'){ var text=(document.getElementById('ext-say').value||'').trim(); if(!text) return;
@@ -8629,7 +8679,7 @@ function ogxTickTicker(){
   });
   panel.addEventListener('keydown', function(ev){
     if(ev.key!=='Enter' || ev.isComposing) return;
-    var act = ev.target.id==='ext-new' ? 'new' : (ev.target.id==='ext-say' ? 'say' : '');
+    var act = ev.target.id==='ext-new' ? 'new' : (ev.target.id==='ext-say' ? 'say' : (ev.target.id==='ext-name' ? 'add' : ''));
     var btn = act && panel.querySelector('button[data-act="'+act+'"]'); if(btn) btn.click();
   });
   window.addEventListener('office:live', function(ev){ try{ render(ev.detail||{}); }catch(e){} });

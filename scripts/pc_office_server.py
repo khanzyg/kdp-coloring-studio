@@ -211,6 +211,7 @@ REQUIRE_LOCAL_CLIENT_HEADER = os.environ.get("OFFICE_LOCAL_CLIENT_HEADER", "on")
 JSON_ONLY_PATHS = frozenset({
     "/run", "/exec", "/api/local-run", "/api/self-update", "/api/ngrok-config",
     "/api/desk-relay-config", "/api/projects", "/api/mungchi-reply", "/api/inbox/ack",
+    "/api/callers",
 })
 
 
@@ -2277,10 +2278,35 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "role_label": office_callers.ROLE_LABELS.get(self._caller["role"], ""),
                 "roles": list(office_callers.ROLE_ORDER)})
             return True
+        if method == "POST" and path == "/api/callers":
+            self._handle_callers_manage()
+            return True
         if method == "GET" and path == "/api/callers":
             self._send_json(HTTPStatus.OK, {"ok": True, "callers": self.server.callers.roster()})
             return True
         return False
+
+    def _handle_callers_manage(self) -> None:
+        """POST /api/callers — 외부 AI 등록·토큰 재발급·삭제. PC 에서 연 화면에서만 된다.
+
+        토큰을 새로 만들어 내주는 일이라, 어떤 토큰으로도 원격(터널)에서는 열지 않는다.
+        """
+        if not (self._is_local_request() and self._loopback_origin()):
+            self.close_connection = True
+            self._send_json(HTTPStatus.FORBIDDEN,
+                            {"ok": False, "error": "local_only",
+                             "detail": "외부 AI 등록은 PC(127.0.0.1/localhost)에서 연 화면에서만 됩니다."})
+            return
+        data = self._read_json()
+        if data is None:
+            return
+        status, payload = office_callers.manage(self.server.callers, data, self.server.tunnel_url())
+        if payload.get("ok"):
+            who = (payload.get("caller") or {}).get("name") or payload.get("id")
+            label = {"add": "등록", "rotate": "토큰 재발급", "role": "등급 변경", "disable": "막기",
+                     "enable": "다시 허용", "remove": "삭제"}.get(payload["action"], payload["action"])
+            self.server.add_timeline("system", f"외부 AI {label} · {who}", agent="mungchi")
+        self._send_json(status, payload)
 
     def route_health(self, query: Dict[str, List[str]]) -> None:
         self._send_json(HTTPStatus.OK, self._health_payload())
