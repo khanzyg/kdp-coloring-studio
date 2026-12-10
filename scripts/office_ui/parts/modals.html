@@ -1,0 +1,15 @@
+<div class="modal" id="proj-modal" hidden>
+  <div class="modal-box">
+    <div class="modal-title">프로젝트 추가 <small>PC 로컬 전용</small></div>
+    <label>표시 이름<input id="np-label" placeholder="예: 뭉치 비서실"></label>
+    <label>폴더 경로 (절대 경로)<input id="np-path" placeholder="예: C:\\work\\my-project"></label>
+    <label>역할 머리말 (선택)<input id="np-role" placeholder="예: 당신은 이 저장소의 프론트엔드 리뷰어입니다."></label>
+    <label>GitHub 레포 (선택)<input id="np-issue" placeholder="owner/repo — 열린 이슈를 자료에 붙입니다"></label>
+    <div class="modal-error" id="np-error"></div>
+    <div class="modal-actions">
+      <button id="np-cancel">취소</button>
+      <button id="np-save" class="primary">등록</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>

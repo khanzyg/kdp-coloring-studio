@@ -1,0 +1,72 @@
+  <aside id="panel">
+    <div class="p-head">
+      <div class="p-title">뭉치 <span id="panel-title-sub">CONTROL PANEL</span></div>
+      <div class="pill" id="status-pill">IDLE</div>
+    </div>
+
+    <div class="meet-card">
+      <div class="meet-topic" id="meet-topic">아직 회의가 없습니다. 아래에서 4대장에게 말을 걸어 보세요.</div>
+      <div class="meet-meta">
+        <span class="tag" id="meet-elapsed">—</span>
+        <span class="tag" id="meet-count">0/4</span>
+        <span class="tag" id="meet-kind">대기</span>
+      </div>
+      <div class="meet-progress" id="meet-progress"><i id="meet-progress-fill"></i></div>
+      <select class="tag-select job-select" id="job-select" title="최근 회의 — 보던 회의를 골라 둡니다"></select>
+      <div class="meet-actions">
+        <button id="copy-minutes">📋 회의록 복사</button>
+        <button id="cancel-job" class="danger" hidden disabled
+                title="실행 중인 작업을 즉시 멈춥니다 — 이미 받은 답변은 그대로 남습니다">⏹️ 작업 중단</button>
+        <span class="save-badge" id="minutes-save">저장 전</span>
+      </div>
+    </div>
+
+    <div class="seg">
+      <button data-tab="answers" class="on">💬 답변</button>
+      <button data-tab="timeline">🕒 타임라인</button>
+    </div>
+    <div class="pane" id="pane-answers">
+      <div class="ans"><div class="body empty">회의가 끝나면 네 명의 답변이 여기에 쌓입니다.</div></div>
+    </div>
+    <div class="pane" id="pane-timeline" style="display:none"></div>
+
+    <div class="ctx-card" id="ctx-card">
+      <div class="ctx-head">
+        <span class="ctx-title">이번 회의에 붙는 자료</span>
+        <label class="ctx-toggle" title="체크를 끄면 자료 없이 안건만 보냅니다">
+          <input type="checkbox" id="ctx-attach" checked> 붙이기
+        </label>
+        <button class="ctx-refresh" id="ctx-refresh" title="다시 수집">↻</button>
+      </div>
+      <div class="ctx-body" id="ctx-body">프로젝트를 고르면 AGENTS.md·최근 커밋·git status 를 몇 자나 붙일지 보여 줍니다.</div>
+    </div>
+
+    <div class="chat">
+      <div class="chat-log" id="chat-log">
+        <div class="msg sys">PC에서 뭉치에게 메모를 남기거나, 4대장에게 바로 지시할 수 있습니다.</div>
+      </div>
+      <div class="chips" id="agent-chips">
+        <button class="chip on" data-agent="all">전체</button>
+        <button class="chip on" data-agent="codex"><span class="sw"></span>코덱스</button>
+        <button class="chip on" data-agent="claude"><span class="sw"></span>클로드</button>
+        <button class="chip on" data-agent="gemini"><span class="sw"></span>제미나이</button>
+        <button class="chip on" data-agent="grok"><span class="sw"></span>그록</button>
+      </div>
+      <div class="presets">
+        <button data-preset="1">🎨 시범 도안 점검</button>
+        <button data-preset="2">💡 4대장 브레인스토밍</button>
+        <button data-preset="3">📝 코드/문서 리뷰</button>
+      </div>
+      <div class="modes">
+        <button data-mode="run" class="on">🚀 4대장에게 바로 지시</button>
+        <button data-mode="memo">💬 뭉치에게 메모</button>
+      </div>
+      <div class="attach-strip" id="attach-strip"></div>
+      <div class="composer">
+        <button class="icon-btn" id="attach-btn" title="이미지 첨부 — Ctrl+V 로도 붙여넣을 수 있습니다">📎</button>
+        <input type="file" id="attach-input" accept="image/png,image/jpeg,image/webp" multiple hidden>
+        <textarea id="chat-input" rows="2" placeholder="예) 2권 표지 카피 3안 비교해 줘"></textarea>
+        <button id="send">보내기</button>
+      </div>
+    </div>
+  </aside>

@@ -1,0 +1,56 @@
+  /* ===================================================================
+     4대장 자율 테마 배틀 (2026-12-05)
+     - 각 테마는 data-office-theme="<id>" 로만 스코프된다(id = codex|claude|gemini|grok).
+     - 무대는 .theme-stage[data-theme-stage="<id>"] 안에 들어가고, 켜진 것만 보인다.
+     - 기본 야간 무대 소품은 테마가 켜지면 숨긴다(조직도와 같은 방식).
+     =================================================================== */
+  .theme-stage{position:absolute;inset:0;z-index:4;display:none;overflow:hidden;pointer-events:none}
+  .theme-stage > *{pointer-events:auto}
+  #app[data-office-theme="codex"] .theme-stage[data-theme-stage="codex"],
+  #app[data-office-theme="claude"] .theme-stage[data-theme-stage="claude"],
+  #app[data-office-theme="gemini"] .theme-stage[data-theme-stage="gemini"],
+  #app[data-office-theme="grok"] .theme-stage[data-theme-stage="grok"],
+  #app[data-office-theme="nano-studio"] .theme-stage[data-theme-stage="nano-studio"],
+  #app[data-office-theme="abyss-lumen"] .theme-stage[data-theme-stage="abyss-lumen"]{display:block}
+  #app[data-office-theme="codex"] .wall,#app[data-office-theme="codex"] .floor,
+  #app[data-office-theme="codex"] .floor-lines,#app[data-office-theme="codex"] .booths,
+  #app[data-office-theme="codex"] .chars,#app[data-office-theme="codex"] .night-set,
+  #app[data-office-theme="codex"] #studio-sign,#app[data-office-theme="codex"] #onair,
+  #app[data-office-theme="codex"] #status-console,#app[data-office-theme="codex"] #party,
+  #app[data-office-theme="codex"] .lounge,
+  #app[data-office-theme="claude"] .wall,#app[data-office-theme="claude"] .floor,
+  #app[data-office-theme="claude"] .floor-lines,#app[data-office-theme="claude"] .booths,
+  #app[data-office-theme="claude"] .chars,#app[data-office-theme="claude"] .night-set,
+  #app[data-office-theme="claude"] #studio-sign,#app[data-office-theme="claude"] #onair,
+  #app[data-office-theme="claude"] #status-console,#app[data-office-theme="claude"] #party,
+  #app[data-office-theme="claude"] .lounge,
+  #app[data-office-theme="gemini"] .wall,#app[data-office-theme="gemini"] .floor,
+  #app[data-office-theme="gemini"] .floor-lines,#app[data-office-theme="gemini"] .booths,
+  #app[data-office-theme="gemini"] .chars,#app[data-office-theme="gemini"] .night-set,
+  #app[data-office-theme="gemini"] #studio-sign,#app[data-office-theme="gemini"] #onair,
+  #app[data-office-theme="gemini"] #status-console,#app[data-office-theme="gemini"] #party,
+  #app[data-office-theme="gemini"] .lounge,
+  #app[data-office-theme="grok"] .wall,#app[data-office-theme="grok"] .floor,
+  #app[data-office-theme="grok"] .floor-lines,#app[data-office-theme="grok"] .booths,
+  #app[data-office-theme="grok"] .chars,#app[data-office-theme="grok"] .night-set,
+  #app[data-office-theme="grok"] #studio-sign,#app[data-office-theme="grok"] #onair,
+  #app[data-office-theme="grok"] #status-console,#app[data-office-theme="grok"] #party,
+  #app[data-office-theme="grok"] .lounge,
+  #app[data-office-theme="nano-studio"] .wall,#app[data-office-theme="nano-studio"] .floor,
+  #app[data-office-theme="nano-studio"] .floor-lines,#app[data-office-theme="nano-studio"] .booths,
+  #app[data-office-theme="nano-studio"] .chars,#app[data-office-theme="nano-studio"] .night-set,
+  #app[data-office-theme="nano-studio"] #studio-sign,#app[data-office-theme="nano-studio"] #onair,
+  #app[data-office-theme="nano-studio"] #status-console,#app[data-office-theme="nano-studio"] #party,
+  #app[data-office-theme="nano-studio"] .lounge,
+  #app[data-office-theme="abyss-lumen"] .wall,#app[data-office-theme="abyss-lumen"] .floor,
+  #app[data-office-theme="abyss-lumen"] .floor-lines,#app[data-office-theme="abyss-lumen"] .booths,
+  #app[data-office-theme="abyss-lumen"] .chars,#app[data-office-theme="abyss-lumen"] .night-set,
+  #app[data-office-theme="abyss-lumen"] #studio-sign,#app[data-office-theme="abyss-lumen"] #onair,
+  #app[data-office-theme="abyss-lumen"] #status-console,#app[data-office-theme="abyss-lumen"] #party,
+  #app[data-office-theme="abyss-lumen"] .lounge{display:none}
+  /* 테마 배경 기본값(테마 CSS가 더 구체적으로 덮어쓴다) */
+  #app[data-office-theme="codex"],#app[data-office-theme="claude"],
+  #app[data-office-theme="gemini"],#app[data-office-theme="grok"],
+  #app[data-office-theme="nano-studio"]{background:#080b12}
+  #app[data-office-theme="abyss-lumen"]{background:#04080f}
+

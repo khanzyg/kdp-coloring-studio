@@ -1,0 +1,18 @@
+  /* ---- 테마별 상단 크롬 틴트 — 4대장 테마의 색감에 앱 바를 맞춘다 ---- */
+  #app[data-office-theme="codex"] #topbar{background:linear-gradient(180deg,rgba(42,31,22,.97),rgba(31,23,17,.93));
+    border-bottom-color:rgba(153,54,69,.5)}
+  #app[data-office-theme="codex"] .brand .logo{background:linear-gradient(145deg,#5d3a2c,#3a2418);
+    box-shadow:0 0 0 1px rgba(200,160,110,.45),0 6px 18px rgba(120,70,40,.35)}
+  #app[data-office-theme="claude"] #topbar{background:linear-gradient(180deg,rgba(26,25,23,.97),rgba(18,17,16,.94));
+    border-bottom-color:rgba(178,60,50,.45)}
+  #app[data-office-theme="claude"] .brand .logo{background:linear-gradient(145deg,#3a3733,#211f1c);
+    box-shadow:0 0 0 1px rgba(200,190,170,.28),0 6px 18px rgba(0,0,0,.4)}
+  #app[data-office-theme="gemini"] #topbar{background:linear-gradient(180deg,rgba(38,30,20,.97),rgba(28,22,15,.94));
+    border-bottom-color:rgba(200,155,75,.42)}
+  #app[data-office-theme="gemini"] .brand .logo{background:linear-gradient(145deg,#5a4324,#332716);
+    box-shadow:0 0 0 1px rgba(215,164,78,.4),0 6px 18px rgba(120,90,40,.32)}
+  #app[data-office-theme="grok"] #topbar{background:linear-gradient(180deg,rgba(28,42,34,.97),rgba(20,31,25,.94));
+    border-bottom-color:rgba(47,111,94,.55)}
+  #app[data-office-theme="grok"] .brand .logo{background:linear-gradient(145deg,#3d5a48,#233429);
+    box-shadow:0 0 0 1px rgba(127,183,158,.42),0 6px 18px rgba(47,111,94,.34)}
+
