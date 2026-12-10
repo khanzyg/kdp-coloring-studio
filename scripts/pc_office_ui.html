@@ -8554,6 +8554,33 @@ function ogxTickTicker(){
   .ext-row button,.ext-panel h4 button{padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,.4);
     background:rgba(56,189,248,.14);color:#bfe6ff;font-size:11px;cursor:pointer}
   .ext-empty{color:#8ba3bf;padding:4px}
+  .ext-help{margin:0 0 10px;padding:7px 9px;border-radius:8px;background:rgba(56,189,248,.08);color:#a9c4de;font-size:10.8px;line-height:1.5}
+  .ext-inv{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+  .ext-inv span{padding:1px 7px;border-radius:999px;font-size:10px;border:1px solid rgba(148,163,184,.3);color:#a9c4de}
+  .ext-inv span.s-read{border-color:rgba(56,189,248,.55);color:#bfe6ff}
+  .ext-inv span.s-done{border-color:rgba(52,211,153,.6);color:#a7f3d0}
+  .ext-inv span.s-wait{border-color:rgba(251,191,36,.5);color:#fde68a}
+  .ext-row label{display:flex;align-items:center;gap:4px;font-size:10.8px;color:#a9c4de;white-space:nowrap}
+  /* 외부 AI 손님석 — 어느 테마에서도 같은 자리에 뜨는 작은 좌석 줄 */
+  #guest-dock{position:fixed;left:14px;top:50%;transform:translateY(-50%);z-index:40;display:flex;flex-direction:column;gap:8px;
+    max-height:70vh;overflow-x:hidden;overflow-y:auto;pointer-events:auto;padding:6px 6px 2px 0;scrollbar-width:none}
+  #guest-dock[hidden]{display:none}
+  #guest-dock .gd-title{font-size:9.5px;color:#a9c4de;text-align:center;cursor:pointer;padding:2px 6px;border-radius:999px;background:rgba(15,23,42,.82);border:1px solid rgba(148,163,184,.28);user-select:none}
+  #guest-dock.folded .gd-seat{display:none}
+  .gd-seat{width:60px;padding:6px 3px 5px;border-radius:12px;text-align:center;background:rgba(15,23,42,.82);
+    border:1px solid rgba(148,163,184,.28);color:#d8e5f4;box-shadow:0 6px 18px rgba(0,0,0,.35);position:relative}
+  .gd-seat .av{width:32px;height:32px;margin:0 auto 3px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    font-size:17px;background:rgba(2,6,23,.6);border:2px solid #64748b}
+  .gd-seat .nm{font-size:10.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .gd-seat .st{font-size:9px;color:#8ba3bf;line-height:1.3;white-space:nowrap}
+  .gd-seat.online .av{border-color:#34d399;box-shadow:0 0 10px rgba(52,211,153,.7)}
+  .gd-seat.online .st{color:#a7f3d0}
+  .gd-seat.seen .av{border-color:#38bdf8}
+  .gd-seat.registered{opacity:.72}
+  .gd-seat.registered .av{border-style:dashed}
+  .gd-seat.disabled{opacity:.4}
+  .gd-seat .bd{position:absolute;top:-5px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;
+    background:#f59e0b;color:#1f1300;font-size:10px;font-weight:800;line-height:17px}
   .ext-who button{border:0;background:none;color:#8ba3bf;cursor:pointer;font-size:11px;padding:0 2px}
   .ext-who button:hover,.ext-who button.sure{color:#fca5a5}
   .ext-row select,.ext-row input.ico{flex:0 0 auto;padding:5px 6px;border-radius:8px;border:1px solid rgba(148,163,184,.3);
@@ -8571,7 +8598,7 @@ function ogxTickTicker(){
   var openId = null, lastSig = '', threadSig = '', busy = false;
   // 이 화면이 필요로 하는 서버 버전. 업데이트는 화면 파일만 바로 바뀌고 서버는 다시 켜야 새 코드가
   // 올라오므로, 켜져 있는 서버가 이보다 낮으면 새 버튼이 "그런 주소는 없습니다"로 실패한다.
-  var NEEDS_SERVER = '2.6.0';
+  var NEEDS_SERVER = '2.7.0';
   function older(have, need){
     var a = String(have||'0').split('.'), b = need.split('.');
     for(var i=0;i<3;i++){ var x=parseInt(a[i]||'0',10)||0, y=parseInt(b[i]||'0',10)||0; if(x!==y) return x<y; }
@@ -8618,16 +8645,65 @@ function ogxTickTicker(){
   }
   function who(a){ return esc((a&&a.icon?a.icon+' ':'')+((a&&(a.name||a.id))||'?')); }
 
+  function ago(sec){
+    if(sec==null) return '';
+    if(sec<60) return '방금'; if(sec<3600) return Math.floor(sec/60)+'분 전';
+    if(sec<86400) return Math.floor(sec/3600)+'시간 전'; return Math.floor(sec/86400)+'일 전';
+  }
+  function stateText(c){
+    if(c.state==='disabled') return '막아 둠';
+    if(c.state==='online') return '접속 중';
+    if(c.state==='seen') return ago(c.last_seen_ago)+' 다녀감';
+    return '등록됨 · 아직 접속 없음';
+  }
+  // 안건에서 이 AI 가 어디까지 왔는지: 답변함 > 확인함 > 새 글 있음 > 초대됨(아직 안 봄)
+  function topicState(t, id){
+    var r = (t.reads||{})[id];
+    var wrote = (t.participants||[]).indexOf(id) >= 0 && id !== (t.author&&t.author.id);
+    if(wrote && r && r.seq >= t.seq) return ['s-done','✅ 답변함'];
+    if(wrote) return ['s-wait','✅ 답변 · 새 글 있음'];
+    if(r && r.seq >= t.seq) return ['s-read','👀 확인함'];
+    if(r) return ['s-wait','🔔 새 글 안 봄'];
+    return ['s-wait','⏳ 초대됨 · 아직 안 봄'];
+  }
+  function seatText(c){
+    return c.state==='disabled' ? '막아 둠' : c.state==='online' ? '접속 중' : c.state==='seen' ? ago(c.last_seen_ago) : '미접속';
+  }
+  var FOLD_KEY = 'mungchi_office_guest_dock_folded';
+  var dock = document.createElement('div'); dock.id='guest-dock'; dock.hidden=true; document.body.appendChild(dock);
+  try{ if(localStorage.getItem(FOLD_KEY)==='1') dock.classList.add('folded'); }catch(e){}
+  dock.addEventListener('click', function(ev){
+    if(!ev.target.closest('.gd-title')) return;
+    var folded = dock.classList.toggle('folded');
+    try{ localStorage.setItem(FOLD_KEY, folded?'1':'0'); }catch(e){}
+  });
+  function renderDock(guests, topics){
+    if(!guests.length){ dock.hidden=true; return; }
+    dock.innerHTML = '<div class="gd-title" title="눌러서 접기·펴기">외부 AI '+guests.length+'</div>'+guests.map(function(c){
+      var waiting = topics.filter(function(t){ return (t.invited||[]).indexOf(c.id)>=0 && topicState(t,c.id)[0]==='s-wait'; }).length;
+      return '<div class="gd-seat '+esc(c.state||'registered')+'" title="'+esc((c.role_label||'')+(c.last_action?' · 마지막 호출: '+c.last_action:''))+'">'+
+        (waiting?'<span class="bd" title="초대받고 아직 확인·답변 안 한 안건">'+waiting+'</span>':'')+
+        '<div class="av">'+esc(c.icon||'🤖')+'</div><div class="nm">'+esc(c.name||c.id)+'</div><div class="st">'+esc(seatText(c))+'</div></div>';
+    }).join('');
+    dock.hidden=false;
+  }
+
   function render(d){
     var callers = d.callers || [], board = d.board || {topics:[]};
-    var sig = JSON.stringify([callers.map(function(c){return [c.id,c.online,c.enabled,c.role,c.calls];}), board.seq, openId, issued]);
+    var guests = callers.filter(function(c){ return c.id!=='mungchi'; });
+    var names = {}; callers.forEach(function(c){ names[c.id]=c; });
+    var sig = JSON.stringify([callers.map(function(c){return [c.id,c.state,c.enabled,c.role,c.calls,stateText(c)];}), board.seq,
+      (board.topics||[]).map(function(t){return [t.reads,t.invited];}), openId, issued]);
     if(sig === lastSig) return;
     lastSig = sig;
-    var keep = {}; panel.querySelectorAll('input,select').forEach(function(i){ keep[i.id]=i.value; });
+    renderDock(guests, board.topics||[]);
+    window.__extTopics = {}; (board.topics||[]).forEach(function(t){ window.__extTopics[t.id]=t; });
+    var keep = {}, checks = {};
+    panel.querySelectorAll('input,select').forEach(function(i){ if(i.type==='checkbox') checks[i.id]=i.checked; else keep[i.id]=i.value; });
     var focusId = document.activeElement && document.activeElement.id;
     var roster = callers.map(function(c){
       return '<span class="ext-who'+(c.online?' on':'')+(c.enabled===false?' off':'')+'" title="'+esc(c.last_action||'아직 호출 없음')+'">'+
-        '<span class="dot"></span>'+who(c)+' <small>'+esc(c.role_label||'')+'</small>'+
+        '<span class="dot"></span>'+who(c)+' <small>'+esc(c.role_label||'')+(c.id!=='mungchi'?' · '+esc(stateText(c)):'')+'</small>'+
         (CFG.local && c.id!=='mungchi' ? '<button data-act="rotate" data-id="'+esc(c.id)+'" title="토큰 재발급하고 복사">↻</button>'+
           '<button data-act="remove" data-id="'+esc(c.id)+'" title="삭제 (두 번 누르면 삭제)">✕</button>' : '')+'</span>';
     }).join('');
@@ -8643,16 +8719,29 @@ function ogxTickTicker(){
     if(stale) addRow = '<div class="ext-token" style="border-color:rgba(251,191,36,.5);background:rgba(251,191,36,.1)">🔁 '+esc(STALE_MSG)+'</div>';
     var topics = (board.topics||[]).map(function(t){
       var open = t.id===openId;
+      var inv = (t.invited||[]).map(function(id){ var st=topicState(t,id), c=names[id]||{id:id};
+        return '<span class="'+st[0]+'">'+who(c)+' '+st[1]+'</span>'; }).join('');
+      var notYet = guests.filter(function(c){ return c.enabled!==false && (t.invited||[]).indexOf(c.id)<0; });
+      var tools = open ? '<div class="ext-row">'+
+          (notYet.length?'<button data-act="invite">외부 AI 초대 ('+notYet.map(function(c){return esc(c.name||c.id);}).join(', ')+')</button>':'')+
+          (CFG.local?'<button data-act="ask4" title="이 안건의 대화를 자료로 붙여 4대장 회의를 엽니다. 답변은 이 안건에 올라옵니다.">4대장에게 묻기</button>':'')+'</div>' : '';
       return '<div class="ext-topic" data-topic="'+esc(t.id)+'"><b>'+esc(t.title)+'</b> <small>· '+who(t.author)+' · 글 '+t.message_count+'</small>'+
-        (t.last_message?'<div class="last">'+who(t.last_message.author)+': '+esc(t.last_message.text)+'</div>':'')+'</div>'+
-        (open?'<div class="ext-thread" id="ext-thread"></div><div class="ext-row"><input id="ext-say" maxlength="8000" placeholder="이 안건에 글 남기기"><button data-act="say">올리기</button><button data-act="close">닫기</button></div>':'');
+        (t.last_message?'<div class="last">'+who(t.last_message.author)+': '+esc(t.last_message.text)+'</div>':'')+
+        (inv?'<div class="ext-inv">'+inv+'</div>':'')+'</div>'+
+        (open?tools+'<div class="ext-thread" id="ext-thread"></div><div class="ext-row"><input id="ext-say" maxlength="8000" placeholder="이 안건에 글 남기기"><button data-act="say">올리기</button><button data-act="close">닫기</button></div>':'');
     }).join('') || '<div class="ext-empty">열린 안건이 없습니다.</div>';
-    panel.innerHTML = '<h4><span>🤝 참여 중인 AI</span></h4><div class="ext-roster">'+roster+'</div>'+tokenBox+addRow+
+    var help = guests.length ? '<div class="ext-help">외부 AI는 <b>스스로 접속해야</b> 들어옵니다. 사무실이 먼저 부를 수는 없습니다. '+
+      '안건에 초대해 두면 그 AI가 접속했을 때 확인함에서 보고, 여기 <b>초대됨 → 확인함 → 답변함</b>으로 표시됩니다. '+
+      '그 AI에게 "사무실 확인함 봐 줘"라고 말하면 바로 들어옵니다.</div>' : '';
+    panel.innerHTML = '<h4><span>🤝 참여 중인 AI</span></h4><div class="ext-roster">'+roster+'</div>'+tokenBox+addRow+help+
       '<h4><span>📌 공유 안건 ('+(board.open||0)+')</span></h4>'+topics+
-      '<div class="ext-row"><input id="ext-new" maxlength="200" placeholder="새 안건 제목"><button data-act="new">안건 등록</button></div>'+
+      '<div class="ext-row"><input id="ext-new" maxlength="200" placeholder="새 안건 제목">'+
+      (guests.length?'<label><input type="checkbox" id="ext-inv-all" checked>외부 AI 초대</label>':'')+
+      '<button data-act="new">안건 등록</button></div>'+
       '<div class="ext-err ext-empty"></div>';
     panel.hidden = false;
     Object.keys(keep).forEach(function(id){ var el=document.getElementById(id); if(el) el.value=keep[id]; });
+    Object.keys(checks).forEach(function(id){ var el=document.getElementById(id); if(el) el.checked=checks[id]; });
     if(focusId){ var f=document.getElementById(focusId); if(f) f.focus(); }
     threadSig = '';
     if(openId) loadThread();
@@ -8687,9 +8776,14 @@ function ogxTickTicker(){
       else if(act==='copy-token' && issued){ copyText(issued.token).then(function(ok){ issued.copied=ok; lastSig=''; }); return; }
       else if(act==='hide-token'){ issued=null; lastSig=''; return; }
       if(act==='new'){ var title=(document.getElementById('ext-new').value||'').trim(); if(!title) return;
-        job = call('/api/board',{title:title}).then(function(d){ document.getElementById('ext-new').value=''; openId=d.topic.id; }); }
+        var box = document.getElementById('ext-inv-all');
+        job = call('/api/board', (box && box.checked) ? {title:title, invite:'all'} : {title:title}).then(function(d){ document.getElementById('ext-new').value=''; openId=d.topic.id; }); }
       else if(act==='say'){ var text=(document.getElementById('ext-say').value||'').trim(); if(!text) return;
         job = call('/api/board/'+encodeURIComponent(openId)+'/messages',{text:text}).then(function(){ document.getElementById('ext-say').value=''; }); }
+      else if(act==='invite'){ job = call('/api/board/'+encodeURIComponent(openId)+'/invite',{callers:'all'}); }
+      else if(act==='ask4'){
+        var cur = ((window.__extTopics||{})[openId]) || {};
+        job = call('/api/local-run',{topic:cur.title||'공유 안건 검토', board_id:openId}); }
       else if(act==='close'){ job = call('/api/board/'+encodeURIComponent(openId)+'/status',{status:'closed'}).then(function(){ openId=null; }); }
       if(job){ busy=true; job.catch(fail).then(function(){ busy=false; lastSig=''; }); }
     } else if(topic){ openId = (openId===topic.dataset.topic) ? null : topic.dataset.topic; lastSig=''; }

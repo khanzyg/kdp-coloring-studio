@@ -13,8 +13,10 @@
 
 API (모두 Bearer 토큰 또는 PC 화면)
   GET  /api/board                      안건 목록 (?status=open|closed|all, ?since=<seq>)
-  POST /api/board                      안건 만들기 {"title", "body"?, "project_id"?}
-  GET  /api/board/<id>                 안건 + 메시지 (?after=<seq> 이후 것만)
+  POST /api/board                      안건 만들기 {"title", "body"?, "project_id"?, "invite"?: "all"|[id]}
+  POST /api/board/<id>/invite          외부 AI 초대 {"callers": "all"|[id]}
+  GET  /api/board/inbox                내가 아직 안 본 글이 있는 열린 안건(외부 AI 의 확인함)
+  GET  /api/board/<id>                 안건 + 메시지 (?after=<seq> 이후 것만). 읽으면 '확인함' 표시
   POST /api/board/<id>/messages        글 남기기 {"text", "reply_to"?}
   POST /api/board/<id>/status          열기·닫기 {"status": "open"|"closed"}
 """
@@ -120,6 +122,10 @@ class BoardStore:
             "created_at": topic["created_at"], "updated_at": topic["updated_at"],
             "seq": topic["seq"], "message_count": len(messages),
             "participants": sorted({m["author"]["id"] for m in messages} | {topic["author"]["id"]}),
+            # 누가 어디까지 봤는지: {호출자 id: {"seq": 본 마지막 번호, "at": 본 시각}}
+            "reads": {k: dict(v) for k, v in (topic.get("reads") or {}).items()},
+            # 이 안건에 초대된 외부 AI id 목록(초대됨 → 확인함 → 답변함 을 화면이 그린다)
+            "invited": list(topic.get("invited") or []),
             "last_message": ({"author": dict(last["author"]), "text": last["text"][:160],
                               "created_at": last["created_at"], "seq": last["seq"]} if last else None),
         }
@@ -146,6 +152,70 @@ class BoardStore:
                     return out
         return None
 
+    def invite(self, topic_id: str, caller_ids: List[str],
+               by: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """안건에 외부 AI 를 초대한다. 이미 초대된 id 는 건너뛴다."""
+        with self._lock:
+            topics = [dict(t) for t in self._topics]
+            for topic in topics:
+                if topic["id"] != topic_id:
+                    continue
+                current = list(topic.get("invited") or [])
+                fresh = [cid for cid in caller_ids if cid not in current]
+                if fresh:
+                    seq = self._seq + 1
+                    now = _iso(time.time())
+                    who = _author(by)
+                    note = {"id": "bm_" + uuid.uuid4().hex[:10], "seq": seq, "kind": "system",
+                            "author": who, "created_at": now, "job_id": "", "reply_to": "",
+                            "text": "초대: " + ", ".join(fresh)}
+                    topic["messages"] = (topic["messages"] + [note])[-MAX_MESSAGES_PER_TOPIC:]
+                    topic["invited"] = current + fresh
+                    topic["reads"] = {**(topic.get("reads") or {}), who["id"]: {"seq": seq, "at": now}}
+                    topic.update(updated_at=now, seq=seq)
+                    self._commit_locked(topics, seq)
+                return self._summary(topic)
+        raise BoardError("topic_not_found", "그런 안건이 없습니다.", HTTPStatus.NOT_FOUND)
+
+    def mark_read(self, topic_id: str, caller: Optional[Dict[str, Any]]) -> None:
+        """호출자가 이 안건을 지금 글까지 봤다고 적는다(이미 다 봤으면 디스크에 쓰지 않는다)."""
+        cid = _author(caller)["id"]
+        with self._lock:
+            topics = [dict(t) for t in self._topics]
+            for topic in topics:
+                if topic["id"] != topic_id:
+                    continue
+                reads = dict(topic.get("reads") or {})
+                if int((reads.get(cid) or {}).get("seq") or 0) >= topic["seq"]:
+                    return
+                reads[cid] = {"seq": topic["seq"], "at": _iso(time.time())}
+                topic["reads"] = reads
+                try:
+                    self._commit_locked(topics, self._seq)
+                except OSError:
+                    pass  # 읽음 표시는 부가 정보 — 저장 실패가 조회를 막지 않게 한다
+                return
+
+    def inbox(self, caller: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """이 호출자가 아직 안 본 글이 있는 열린 안건(오래 기다린 것부터)."""
+        cid = _author(caller)["id"]
+        out = []
+        with self._lock:
+            for topic in self._topics:
+                if topic["status"] != "open":
+                    continue
+                seen = int(((topic.get("reads") or {}).get(cid) or {}).get("seq") or 0)
+                if topic["seq"] <= seen:
+                    continue
+                row = self._summary(topic)
+                fresh = [m for m in topic["messages"] if m["seq"] > seen and m["author"]["id"] != cid]
+                row["unread_count"] = len(fresh) + (1 if topic["author"]["id"] != cid and seen == 0 else 0)
+                row["invited_me"] = cid in row["invited"]
+                if row["unread_count"] or (row["invited_me"] and seen == 0):
+                    out.append(row)
+        out.sort(key=lambda r: (not r["invited_me"], r["seq"]))   # 나를 초대한 안건 먼저
+        return out
+
     def stats(self) -> Dict[str, int]:
         with self._lock:
             return {"open": sum(1 for t in self._topics if t["status"] == "open"),
@@ -171,7 +241,8 @@ class BoardStore:
             seq = self._seq + 1
             topic = {"id": "top_" + uuid.uuid4().hex[:10], "title": title, "body": body,
                      "status": "open", "project_id": project_id, "author": _author(caller),
-                     "created_at": now, "updated_at": now, "seq": seq, "messages": []}
+                     "created_at": now, "updated_at": now, "seq": seq, "messages": [],
+                     "reads": {_author(caller)["id"]: {"seq": seq, "at": now}}}
             topics = self._topics + [topic]
             if len(topics) > MAX_TOPICS:
                 # 닫힌 안건 중 가장 오래된 것부터 비운다. 전부 열려 있으면 가장 오래된 것.
@@ -204,6 +275,8 @@ class BoardStore:
                            "job_id": job_id, "reply_to": reply_to or ""}
                 topic["messages"] = (topic["messages"] + [message])[-MAX_MESSAGES_PER_TOPIC:]
                 topic["updated_at"], topic["seq"] = now, seq
+                topic["reads"] = {**(topic.get("reads") or {}),
+                                  message["author"]["id"]: {"seq": seq, "at": now}}
                 self._commit_locked(topics, seq)
                 return dict(message)
         raise BoardError("topic_not_found", "그런 안건이 없습니다.", HTTPStatus.NOT_FOUND)
@@ -259,6 +332,22 @@ def _int_query(query: Dict[str, List[str]], key: str) -> int:
         return 0
 
 
+def _resolve_invitees(handler: Any, raw: Any) -> List[str]:
+    """'all' 또는 id 목록을 등록된(막히지 않은) 외부 AI id 목록으로 바꾼다."""
+    known = [e["id"] for e in handler.server.callers.entries() if e.get("enabled", True)]
+    if raw in (None, "", []):
+        return []
+    if raw == "all":
+        return known
+    if not isinstance(raw, list) or not all(isinstance(x, str) for x in raw):
+        raise BoardError("bad_invite", "'invite' 는 \"all\" 또는 외부 AI id 목록이어야 합니다.")
+    wanted = [x.strip().lower() for x in raw]
+    unknown = [x for x in wanted if x not in known]
+    if unknown:
+        raise BoardError("bad_invite", "등록되지 않은 외부 AI: " + ", ".join(unknown))
+    return wanted
+
+
 def handle_board(handler: Any, method: str, path: str, query: Dict[str, List[str]],
                  caller: Optional[Dict[str, Any]]) -> None:
     """/api/board 아래 요청 처리. handler 는 BridgeHandler(응답·본문 읽기 함수를 빌려 쓴다)."""
@@ -273,7 +362,14 @@ def handle_board(handler: Any, method: str, path: str, query: Dict[str, List[str
             topics = board.list_topics(status, _int_query(query, "since"))
             handler._send_json(HTTPStatus.OK, {"ok": True, "status": status, "seq": board.seq(),
                                                "count": len(topics), "topics": topics})
+        elif method == "GET" and parts == ["inbox"]:
+            topics = board.inbox(caller)
+            handler._send_json(HTTPStatus.OK, {
+                "ok": True, "seq": board.seq(), "count": len(topics), "topics": topics,
+                "hint": "각 안건을 GET /api/board/<id> 로 읽고, POST /api/board/<id>/messages 로 답하세요."})
         elif method == "GET" and len(parts) == 1:
+            if (caller or {}).get("kind") != "local":
+                board.mark_read(parts[0], caller)   # PC 화면이 들여다본 것은 읽음으로 치지 않는다
             topic = board.get_topic(parts[0], _int_query(query, "after"))
             if topic is None:
                 raise BoardError("topic_not_found", "그런 안건이 없습니다.", HTTPStatus.NOT_FOUND)
@@ -286,7 +382,10 @@ def handle_board(handler: Any, method: str, path: str, query: Dict[str, List[str
             if not isinstance(project_id, str) or (
                     project_id and not handler.server.projects.get(project_id)):
                 raise BoardError("bad_project", "등록된 프로젝트를 찾지 못했습니다.")
+            invitees = _resolve_invitees(handler, data.get("invite"))
             topic = board.create_topic(data.get("title"), data.get("body"), caller, project_id)
+            if invitees:
+                topic = board.invite(topic["id"], invitees, caller)
             handler.server.add_timeline("board", f"새 안건 · {topic['title'][:80]}",
                                         agent="mungchi", caller=caller)
             handler._send_json(HTTPStatus.CREATED, {"ok": True, "topic": topic})
@@ -299,6 +398,17 @@ def handle_board(handler: Any, method: str, path: str, query: Dict[str, List[str
             handler.server.add_timeline("board", f"안건 글 · {message['text'][:80]}",
                                         agent="mungchi", caller=caller)
             handler._send_json(HTTPStatus.CREATED, {"ok": True, "message": message})
+        elif method == "POST" and len(parts) == 2 and parts[1] == "invite":
+            data = handler._read_json()
+            if data is None:
+                return
+            invitees = _resolve_invitees(handler, data.get("callers", data.get("invite")))
+            if not invitees:
+                raise BoardError("bad_invite", "초대할 외부 AI 가 없습니다. 먼저 등록해 주세요.")
+            topic = board.invite(parts[0], invitees, caller)
+            handler.server.add_timeline("board", f"안건 초대 · {topic['title'][:60]} · {', '.join(invitees)}",
+                                        agent="mungchi", caller=caller)
+            handler._send_json(HTTPStatus.OK, {"ok": True, "topic": topic})
         elif method == "POST" and len(parts) == 2 and parts[1] == "status":
             data = handler._read_json()
             if data is None:

@@ -43,6 +43,10 @@ V2 3단계 (2026-12-04)
     아직 끝나지 않은 에이전트는 status=error·canceled=True·사유 "사용자 요청으로 중단됨" 으로
     남기고, 이미 끝난 답변은 보존한다. job.status="canceled", studio.on_air=False 즉시 반영.
 
+2026-12-10 · 외부 AI 자리·확인 표시 (v2.7.0)
+  · 참여자 목록에 상태(접속 중/다녀감/아직 접속 없음)와 마지막 접속 시각.
+  · 안건마다 누가 어디까지 봤는지(reads) 기록, 외부 AI 확인함 GET /api/board/inbox.
+
 2026-12-10 · 외부 AI 참여 확장 (v2.6.0)
   · 외부 AI별 토큰·호출자 표시(office_callers.py), 권한 등급(read < council < exec),
     공유 안건 보드(office_board.py, /api/board), PC 화면 전용 등록 주소(POST /api/callers).
@@ -121,7 +125,7 @@ import office_proc  # noqa: E402  (git 실행 — 매달리지 않는 실행기)
 from office_permissions import restrict_to_owner
 
 SERVICE_NAME = "mungchi-pc-office-bridge"
-SERVICE_VERSION = "2.6.0"
+SERVICE_VERSION = "2.7.0"
 
 DEFAULT_PORT = 8765
 DEFAULT_TIMEOUT = 180

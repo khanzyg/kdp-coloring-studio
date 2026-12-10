@@ -424,5 +424,82 @@ class OneTouchManageTests(HttpTests):
         self.assertEqual(self.manage({"name": "x", "role": "admin"})[1]["error"], "caller_rejected")
 
 
+class InviteAndInboxTests(HttpTests):
+    """초대됨 → 확인함 → 답변함 흐름과 외부 AI 확인함."""
+
+    def test_invite_read_answer_flow(self) -> None:
+        status, made = self.call("POST", "/api/board", "", {"title": "표지 색", "invite": ["keyring"]},
+                                 remote=False)
+        self.assertEqual((status, made["topic"]["invited"]), (201, ["keyring"]))
+        topic_id = made["topic"]["id"]
+        self.assertNotIn("keyring", made["topic"]["reads"])          # 초대됨 · 아직 안 봄
+        roster = {c["id"]: c for c in self.call("GET", "/api/callers", LEGACY)[1]["callers"]}
+        self.assertEqual((roster["keyring"]["state"], roster["keyring"]["last_seen_at"]), ("registered", ""))
+
+        inbox = self.call("GET", "/api/board/inbox", self.tokens["council"])[1]
+        self.assertEqual((inbox["count"], inbox["topics"][0]["id"], inbox["topics"][0]["invited_me"]),
+                         (1, topic_id, True))
+        roster = {c["id"]: c for c in self.call("GET", "/api/callers", LEGACY)[1]["callers"]}
+        self.assertEqual(roster["keyring"]["state"], "online")
+        self.assertTrue(roster["keyring"]["last_seen_at"].endswith("+09:00"))
+
+        self.call("GET", f"/api/board/{topic_id}", self.tokens["council"])   # 읽음 → 확인함
+        topic = self.call("GET", "/api/board", LEGACY)[1]["topics"][0]
+        self.assertEqual(topic["reads"]["keyring"]["seq"], topic["seq"])
+        self.assertEqual(self.call("GET", "/api/board/inbox", self.tokens["council"])[1]["count"], 0)
+
+        self.call("POST", f"/api/board/{topic_id}/messages", "", {"text": "PC 추가 의견"}, remote=False)
+        inbox = self.call("GET", "/api/board/inbox", self.tokens["council"])[1]
+        self.assertEqual((inbox["count"], inbox["topics"][0]["unread_count"]), (1, 1))   # 새 글 있음
+
+        self.call("POST", f"/api/board/{topic_id}/messages", self.tokens["council"], {"text": "1안"})
+        topic = self.call("GET", "/api/board", LEGACY)[1]["topics"][0]
+        self.assertIn("keyring", topic["participants"])              # 답변함
+        self.assertEqual(topic["reads"]["keyring"]["seq"], topic["seq"])
+        self.assertEqual(self.call("GET", "/api/board/inbox", self.tokens["council"])[1]["count"], 0)
+
+    def test_pc_looking_is_not_counted_as_read(self) -> None:
+        topic_id = self.call("POST", "/api/board", self.tokens["council"], {"title": "안건"})[1]["topic"]["id"]
+        self.call("GET", f"/api/board/{topic_id}", "", remote=False)
+        self.assertNotIn("pc", self.call("GET", "/api/board", LEGACY)[1]["topics"][0]["reads"])
+
+    def test_invite_later_and_all(self) -> None:
+        topic_id = self.call("POST", "/api/board", LEGACY, {"title": "안건"})[1]["topic"]["id"]
+        status, data = self.call("POST", f"/api/board/{topic_id}/invite", LEGACY, {"callers": "all"})
+        self.assertEqual((status, data["topic"]["invited"]), (200, ["muse", "keyring", "builder"]))
+        again = self.call("POST", f"/api/board/{topic_id}/invite", LEGACY, {"callers": ["muse"]})[1]
+        self.assertEqual(again["topic"]["invited"], ["muse", "keyring", "builder"])    # 중복 없음
+        # 조회 전용도 초대받은 안건은 확인함에서 본다(글쓰기는 여전히 막힘).
+        inbox = self.call("GET", "/api/board/inbox", self.tokens["read"])[1]
+        self.assertTrue(inbox["topics"][0]["invited_me"])
+        self.assertEqual(self.call("POST", f"/api/board/{topic_id}/invite", self.tokens["read"],
+                                   {"callers": "all"})[0], 403)
+
+    def test_invite_errors(self) -> None:
+        self.assertEqual(self.call("POST", "/api/board", LEGACY,
+                                   {"title": "안건", "invite": ["nobody"]})[1]["error"], "bad_invite")
+        self.assertEqual(self.call("GET", "/api/board", LEGACY)[1]["count"], 0)     # 안건도 안 만들어짐
+        self.assertEqual(self.call("POST", "/api/board/top_missing/invite", LEGACY,
+                                   {"callers": "all"})[0], 404)
+        self.registry.update("muse", enabled=False)
+        topic_id = self.call("POST", "/api/board", LEGACY, {"title": "안건", "invite": "all"})[1]["topic"]
+        self.assertEqual(topic_id["invited"], ["keyring", "builder"])               # 막아 둔 AI 는 제외
+
+    def test_old_board_file_without_new_fields_still_loads(self) -> None:
+        path = self.tmp / "old_board.json"
+        path.write_text(json.dumps({"version": 1, "seq": 2, "topics": [{
+            "id": "top_old", "title": "예전 안건", "body": "", "status": "open", "project_id": "",
+            "author": {"id": "mungchi", "name": "뭉치", "icon": ""}, "created_at": "x", "updated_at": "x",
+            "seq": 2, "messages": [{"id": "bm_1", "seq": 2, "kind": "message", "text": "글", "created_at": "x",
+                                    "author": {"id": "mungchi", "name": "뭉치", "icon": ""},
+                                    "job_id": "", "reply_to": ""}]}]}), encoding="utf-8")
+        board = office_board.BoardStore(path)
+        row = board.list_topics()[0]
+        self.assertEqual((row["invited"], row["reads"]), ([], {}))
+        self.assertEqual(board.inbox({"id": "keyring"})[0]["unread_count"], 2)   # 안건 자체 + 글 1개
+        board.mark_read("top_old", {"id": "keyring"})
+        self.assertEqual(board.inbox({"id": "keyring"}), [])
+
+
 if __name__ == "__main__":
     unittest.main()
