@@ -103,11 +103,49 @@ class DesktopShellTests(unittest.TestCase):
         # 단축키는 계속 살아 있어야 한다.
         self.assertIn("CmdOrCtrl+Shift+S", self.main)
 
-    def test_preload_exposes_only_read_apis(self) -> None:
+    def test_preload_exposes_whitelisted_bridge(self) -> None:
+        # 무대는 file://(origin null) 이라 서버가 직접 쓰기를 거절한다 — 쓰기는 IPC 로만.
         self.assertIn("contextBridge.exposeInMainWorld('officeStage'", self.preload)
-        self.assertIn("stage:snapshot", self.preload)
-        self.assertIn("stage:cast", self.preload)
+        for name in ("snapshot", "jobDetail", "cancel", "retry", "boardGet", "boardReply",
+                     "openArchive", "onCast"):
+            with self.subTest(name=name):
+                self.assertIn(f"{name}:", self.preload)
+        # 토큰·직접 HTTP 는 렌더러 쪽에 두지 않는다.
+        for forbidden in ("office_bridge.secret", "Authorization", "fetch(", "require('http')"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, self.preload)
         self.assertNotIn("nodeIntegration: true", self.main)
+
+    def test_stage_command_whitelist_and_guards(self) -> None:
+        # 허용 op 만, 보낸 창이 무대일 때만, id 형식을 검증한다.
+        for token in ("STAGE_OPS = ['cancel', 'retry', 'board.get', 'board.reply']",
+                      "forbidden_sender", "bad_op", "bad_request",
+                      "stageSenderOk", "event.sender === stageWindow.webContents",
+                      "JOB_ID_RE", "TOPIC_ID_RE"):
+            with self.subTest(token=token):
+                self.assertIn(token, self.main)
+        self.assertIn("ipcMain.handle('stage:job'", self.main)
+        self.assertIn("ipcMain.handle('stage:command'", self.main)
+        self.assertIn("ipcMain.handle('stage:archive'", self.main)
+
+    def test_ipc_http_helper_sends_json_and_bearer(self) -> None:
+        self.assertIn("function apiRequest", self.main)
+        self.assertIn("headers['Content-Type'] = 'application/json'", self.main)
+        self.assertIn("Authorization = `Bearer ${secret}`", self.main)
+        # 실패는 던지지 않고 {ok:false, code, detail} 로 돌려준다.
+        self.assertIn("stageFail('http_error'", self.main)
+        self.assertIn("stageFail('timeout'", self.main)
+
+    def test_retry_reissues_same_topic_as_exec(self) -> None:
+        # 서버는 원 지시문 전문을 보관하지 않는다 — 같은 안건 문구로 재실행하는 것이 계약이다.
+        self.assertIn("path: '/exec'", self.main)
+        self.assertIn("project_id: job.project_id", self.main)
+        self.assertIn("[재시도]", self.main)
+
+    def test_archive_stays_inside_repo(self) -> None:
+        self.assertIn("function archiveDirFor", self.main)
+        self.assertIn("startsWith(path.resolve(repo) + path.sep)", self.main)
+        self.assertIn("shell.openPath(dir)", self.main)
 
 
 class StageContractTests(unittest.TestCase):

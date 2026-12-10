@@ -498,23 +498,163 @@ function createTray() {
 
 /* ------------------------------------------------------------------ IPC */
 
-ipcMain.handle('stage:snapshot', async () => {
-  if (!port) return null;
-  const headers = { ...CLIENT_HEADER };
-  const secret = token();
-  if (secret) headers.Authorization = `Bearer ${secret}`;
+// 무대(렌더러)는 origin null(file://)이라 서버가 직접 쓰기를 거절한다. 모든 쓰기·상세는
+// 여기를 지난다. 토큰은 이 프로세스만 읽고, 렌더러로는 절대 내보내지 않는다.
+const STAGE_OPS = ['cancel', 'retry', 'board.get', 'board.reply'];
+const STAGE_AGENTS = ['codex', 'claude', 'gemini', 'grok'];
+const JOB_ID_RE = /^job_[0-9a-z]{6,32}$/;
+const TOPIC_ID_RE = /^top_[0-9a-z]{6,32}$/;
+const MAX_BOARD_TEXT = 4000;
+
+function stageSenderOk(event) {
+  return Boolean(stageWindow && !stageWindow.isDestroyed()
+    && event && event.sender === stageWindow.webContents);
+}
+
+function stageFail(code, detail = '', extra = {}) {
+  return { ok: false, code, detail: String(detail || ''), ...extra };
+}
+
+function validJobId(value) {
+  return typeof value === 'string' && JOB_ID_RE.test(value);
+}
+
+function validTopicId(value) {
+  return typeof value === 'string' && TOPIC_ID_RE.test(value);
+}
+
+// GET 전용 httpJson 과 달리 method·body 를 받는다. 실패는 모두 {ok:false,...} 로 돌려준다.
+function apiRequest({ method = 'GET', path: urlPath = '/api/live', body = null, timeout = 5000 } = {}) {
   return new Promise((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port, path: '/api/live', timeout: 2500, headers },
+    if (!port) return resolve(stageFail('not_ready', '브리지 서버가 아직 준비되지 않았습니다.'));
+    const secret = token();
+    const headers = { ...CLIENT_HEADER, Accept: 'application/json' };
+    if (secret) headers.Authorization = `Bearer ${secret}`;
+    let payload = null;
+    if (body !== null && body !== undefined) {
+      payload = Buffer.from(JSON.stringify(body), 'utf8');
+      headers['Content-Type'] = 'application/json';
+      headers['Content-Length'] = payload.length;
+    }
+    const req = http.request({ host: '127.0.0.1', port, path: urlPath, method, timeout, headers },
       (res) => {
         let raw = '';
+        res.setEncoding('utf8');
         res.on('data', (chunk) => { raw += chunk; });
         res.on('end', () => {
-          try { resolve(JSON.parse(raw)); } catch (_) { resolve(null); }
+          let parsed = null;
+          try { parsed = raw ? JSON.parse(raw) : null; } catch (_) { parsed = null; }
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            resolve(parsed && typeof parsed === 'object' ? parsed : { ok: true });
+            return;
+          }
+          resolve(stageFail('http_error', (parsed && (parsed.detail || parsed.error)) || `HTTP ${res.statusCode}`,
+            { status: res.statusCode, error: (parsed && parsed.error) || '' }));
         });
       });
-    req.on('error', () => resolve(null));
-    req.on('timeout', () => { req.destroy(); resolve(null); });
+    req.on('error', (err) => resolve(stageFail('http_error', err && err.message)));
+    req.on('timeout', () => { req.destroy(); resolve(stageFail('timeout', '서버 응답이 없습니다.')); });
+    if (payload) req.write(payload);
+    req.end();
   });
+}
+
+ipcMain.handle('stage:snapshot', async (event, args) => {
+  if (!stageSenderOk(event)) return stageFail('forbidden_sender');
+  const opts = args && typeof args === 'object' ? args : {};
+  const query = [];
+  if (validJobId(opts.jobId)) query.push(`job_id=${encodeURIComponent(opts.jobId)}`);
+  if (Number.isInteger(opts.rev) && opts.rev >= 0) query.push(`rev=${opts.rev}`);
+  const urlPath = '/api/live' + (query.length ? `?${query.join('&')}` : '');
+  const result = await apiRequest({ path: urlPath, timeout: 2500 });
+  // 예전 계약(스냅숏 또는 null)을 기대하는 호출자도 있다 — 실패는 null 로 눌러 준다.
+  return result && result.ok === false ? null : result;
+});
+
+ipcMain.handle('stage:job', async (event, jobId) => {
+  if (!stageSenderOk(event)) return stageFail('forbidden_sender');
+  if (!validJobId(jobId)) return stageFail('bad_request', 'jobId 형식이 올바르지 않습니다.');
+  return apiRequest({ path: `/jobs/${encodeURIComponent(jobId)}` });
+});
+
+function archiveDirFor(jobDetail) {
+  const repo = repoRoot();
+  const fallback = repo ? path.join(repo, 'docs', '01-meeting-notes') : '';
+  const minutes = (jobDetail && jobDetail.minutes) || (jobDetail && jobDetail.job && jobDetail.job.minutes) || {};
+  const saved = typeof minutes.path === 'string' ? minutes.path : '';
+  if (!saved) return fallback;
+  const abs = path.isAbsolute(saved)
+    ? saved
+    : (repo ? path.resolve(repo, saved) : path.resolve(saved));
+  if (repo && !abs.startsWith(path.resolve(repo) + path.sep)) return fallback;  // 저장소 밖 경로는 열지 않는다
+  return path.dirname(abs);
+}
+
+ipcMain.handle('stage:archive', async (event, args) => {
+  if (!stageSenderOk(event)) return stageFail('forbidden_sender');
+  const jobId = args && typeof args === 'object' ? args.jobId : null;
+  let detail = null;
+  if (validJobId(jobId)) {
+    const res = await apiRequest({ path: `/jobs/${encodeURIComponent(jobId)}` });
+    if (res && res.ok !== false) detail = res;
+  }
+  const dir = archiveDirFor(detail);
+  if (!dir) return stageFail('not_found', '회의록 폴더를 찾지 못했습니다.');
+  try {
+    if (!fs.existsSync(dir)) return stageFail('not_found', dir);
+    const error = await shell.openPath(dir);
+    if (error) return stageFail('open_failed', error);
+    return { ok: true, path: dir };
+  } catch (err) {
+    return stageFail('open_failed', err && err.message);
+  }
+});
+
+ipcMain.handle('stage:command', async (event, payload) => {
+  if (!stageSenderOk(event)) return stageFail('forbidden_sender');
+  const args = payload && typeof payload === 'object' ? payload : {};
+  const op = String(args.op || '');
+  if (!STAGE_OPS.includes(op)) return stageFail('bad_op', `${op || '(없음)'} 는 허용되지 않은 명령입니다.`);
+
+  if (op === 'cancel') {
+    if (!validJobId(args.jobId)) return stageFail('bad_request', 'jobId 형식이 올바르지 않습니다.');
+    return apiRequest({ method: 'POST', path: `/jobs/${encodeURIComponent(args.jobId)}/cancel`, body: {} });
+  }
+
+  if (op === 'retry') {
+    if (!validJobId(args.jobId)) return stageFail('bad_request', 'jobId 형식이 올바르지 않습니다.');
+    const agent = String(args.agent || '');
+    if (!STAGE_AGENTS.includes(agent)) return stageFail('bad_request', '허용되지 않은 agent 입니다.');
+    const detail = await apiRequest({ path: `/jobs/${encodeURIComponent(args.jobId)}` });
+    if (!detail || detail.ok === false) return stageFail('not_found', (detail && detail.detail) || '작업을 찾지 못했습니다.');
+    const job = detail.job || detail;
+    const topic = String(job.topic || '').trim();
+    if (!topic) return stageFail('bad_request', '재시도할 안건 문구가 없습니다.');
+    // 서버는 원 지시문 전문을 보관하지 않는다 — 같은 안건 문구로 새 단건 지시를 낸다(한계).
+    const prompt = `${topic}\n\n[재시도] 위 지시를 처음부터 다시 수행하세요. 바로 전 시도는 실패/중단되었습니다.`;
+    const res = await apiRequest({ method: 'POST', path: '/exec', body: {
+      agent,
+      project_id: job.project_id || '',
+      topic: topic.slice(0, 200),
+      prompt,
+      timeout: Math.min(900, Math.max(60, Number(job.timeout) || 600))
+    }, timeout: 8000 });
+    if (res && res.ok !== false && res.job_id) return { ok: true, job_id: res.job_id, note: '같은 안건 문구로 재실행했습니다.' };
+    return res;
+  }
+
+  if (op === 'board.get') {
+    if (!validTopicId(args.topicId)) return stageFail('bad_request', 'topicId 형식이 올바르지 않습니다.');
+    return apiRequest({ path: `/api/board/${encodeURIComponent(args.topicId)}` });
+  }
+
+  // board.reply
+  if (!validTopicId(args.topicId)) return stageFail('bad_request', 'topicId 형식이 올바르지 않습니다.');
+  const text = String(args.text || '').trim();
+  if (!text) return stageFail('bad_request', '답글 내용이 비어 있습니다.');
+  if (text.length > MAX_BOARD_TEXT) return stageFail('bad_request', `답글은 ${MAX_BOARD_TEXT}자 이하여야 합니다.`);
+  return apiRequest({ method: 'POST', path: `/api/board/${encodeURIComponent(args.topicId)}/messages`,
+    body: { text } });
 });
 
 /* ------------------------------------------------------------- 생애주기 */
