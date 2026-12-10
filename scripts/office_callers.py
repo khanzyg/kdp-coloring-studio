@@ -282,6 +282,12 @@ class CallerRegistry:
                 "role_label": ROLE_LABELS.get(row["role"], row["role"]),
                 "enabled": bool(entry.get("enabled", True)),
                 "online": bool(last and now - last < online_window),
+                # 화면 자리 표시용: online(접속 중) / seen(다녀감) / registered(아직 접속 없음) / disabled
+                "state": ("disabled" if not entry.get("enabled", True) else
+                          "online" if last and now - last < online_window else
+                          "seen" if last else "registered"),
+                "last_seen_at": (time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(last + 9 * 3600)) + "+09:00"
+                                 if last else ""),
                 "last_seen_ago": round(now - last, 1) if last else None,
                 "last_action": info.get("last_action", ""),
                 "calls": int(info.get("count") or 0),
@@ -355,6 +361,7 @@ def connect_text(caller: Dict[str, Any], token: str, base_url: str = "") -> str:
         f'모든 요청에 헤더 "Authorization: Bearer {token}" 를 붙이세요.',
         "- 내 정보 확인: GET /api/whoami",
         "- 사무실 상태: GET /api/live · 회의 목록: GET /jobs · 회의 결과: GET /jobs/<job_id>",
+        "- 내 확인함(나를 초대했거나 아직 안 본 안건, invited_me 가 true 면 초대받은 것): GET /api/board/inbox",
         "- 공유 안건 읽기: GET /api/board · GET /api/board/<안건 id>",
     ]
     if role_allows(role, ROLE_COUNCIL):
@@ -365,6 +372,8 @@ def connect_text(caller: Dict[str, Any], token: str, base_url: str = "") -> str:
         ]
     if role_allows(role, ROLE_EXEC):
         lines.append('- 실행 지시: POST /exec {"agent": "codex|claude|gemini|grok", "prompt": "지시"}')
+    lines.append("참고: 사무실은 먼저 연락하지 못합니다. 대화를 시작할 때나 사용자가 시킬 때 "
+                 "GET /api/board/inbox 를 확인하고, 안 본 안건이 있으면 읽고 답해 주세요.")
     return "\n".join(lines)
 
 
