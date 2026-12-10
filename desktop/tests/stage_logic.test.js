@@ -266,6 +266,68 @@ test('스냅숏은 버리지 않는다 — kind·timeout·answers·errors·event
   assert.strictEqual(codex.model, 'gpt-6.2-astra');
 });
 
+test('동시 작업 좌석을 표시해도 초점 작업의 응답 수만 센다', () => {
+  const raw = liveEnvelope(runningJob({
+    job_id: 'job_focus', kind: 'exec', elapsed: 10,
+    agents: { claude: { status: 'running', chars: 3 } }, answers: {}
+  }), {
+    agents: {
+      codex: { job_id: 'job_older', status: 'running', chars: 19, stream_tail: '다른 작업에서 실행 중' },
+      claude: { job_id: 'job_focus', status: 'running', chars: 3 },
+      gemini: { job_id: 'job_history', status: 'ok', bubble: '지난 답변' }
+    },
+    jobs: [{ job_id: 'job_older', elapsed: 45, timeout: 90 }]
+  });
+  const doc = makeMiniDom();
+  const seats = doc._make('div', { id: 'seats' });
+  doc._root.appendChild(seats);
+  for (const key of ['codex', 'claude', 'gemini']) {
+    seats.appendChild(doc._make('div', { class: 'seat', 'data-agent': key }));
+  }
+  const olderSeat = doc.querySelector('.seat[data-agent="codex"]');
+  const olderElapsed = stubElement();
+  const olderMeter = { parentElement: stubElement(), style: new Map() };
+  olderMeter.style.setProperty = olderMeter.style.set.bind(olderMeter.style);
+  const olderQuery = olderSeat.querySelector;
+  olderSeat.querySelector = selector => {
+    if (selector === '[data-elapsed]') return olderElapsed;
+    if (selector === '.seat-bar i') return olderMeter;
+    return olderQuery(selector);
+  };
+  const coreProgress = doc._make('span', { id: 'core-progress' });
+  doc._root.appendChild(coreProgress);
+  const snap = normalizeSnapshot(raw);
+  const act = deriveAct(snap, Date.now());
+
+  roster.renderSeats(snap, doc);
+  loadConsole(doc).render(snap, raw, act);
+
+  assert.strictEqual(olderSeat.getAttribute('data-state'), 'running');
+  assert.strictEqual(olderElapsed.textContent, '00:45');
+  assert.strictEqual(olderMeter.style.get('--fill'), '50.0%');
+  assert.strictEqual(doc.querySelector('.seat[data-agent="claude"]').getAttribute('data-state'), 'running');
+  assert.strictEqual(doc.querySelector('.seat[data-agent="gemini"]').getAttribute('data-state'), 'ok');
+  assert.strictEqual(coreProgress.textContent, '0/1 응답 · 경과 00:10');
+});
+
+test('같은 좌석의 초점 작업이 완료돼도 다른 실행 작업의 상태를 칠한다', () => {
+  const raw = liveEnvelope(runningJob({
+    job_id: 'job_pin', status: 'done', phase: 'finished', outcome: 'success',
+    finished_at: new Date().toISOString(),
+    agents: { codex: { status: 'ok', chars: 8 } }, answers: { codex: '지난 답변' }
+  }), {
+    agents: { codex: { job_id: 'job_active', status: 'running', chars: 19, stream_tail: '현재 출력' } }
+  });
+  const snap = normalizeSnapshot(raw);
+  const codex = snap.agents.find(agent => agent.id === 'codex');
+
+  assert.strictEqual(snap.jobId, 'job_pin');
+  assert.strictEqual(deriveAct(snap, Date.now()), 'finale');
+  assert.strictEqual(codex.status, 'running');
+  assert.strictEqual(codex.chars, 19);
+  assert.strictEqual(codex.streamTail, '현재 출력');
+});
+
 test('옛 스냅숏(status 만)도 phase/outcome 으로 바꾼다 — 전원 실패는 failed', () => {
   const snap = normalizeSnapshot({ job_id: 'job_old', status: 'done',
     agents: { codex: { status: 'error' }, claude: { status: 'timeout' } } });

@@ -80,6 +80,7 @@
         jobId: null, rev: topRev !== null ? topRev : 0, liveRev, phase: 'idle', kind: null, kindLabel: '', outcome: null,
         topic: '', project: (raw.project && raw.project.label) || '', elapsed: 0, timeout: 0,
         finishedAt: 0, startedAt: 0, doneHold: Number(raw.done_hold_seconds) || 120,
+        focusedStatuses: [],
         agents: CAST.map(c => ({ id: c.id, label: c.label, status: 'idle', chars: 0, seconds: null,
                                  model: '', modelApplied: true, bubble: '', streamTail: '', error: '', answer: '' })),
         errors: {}, events: [], blockedLine: '', studio: raw.studio || {}
@@ -89,34 +90,48 @@
     let phase = job.phase;
     if (!phase) {
       if (job.status === 'running' || (raw.studio && raw.studio.on_air)) phase = 'running';
-      else if (job.status === 'done' || job.status === 'canceled') phase = 'finished';
+      else if (job.status === 'done' || job.status === 'canceled' || job.status === 'error') phase = 'finished';
       else phase = 'idle';
     }
 
-    const live = raw.agents && typeof raw.agents === 'object' ? raw.agents : {};
+    const live = raw !== job && raw.agents && typeof raw.agents === 'object' ? raw.agents : {};
     const records = job.agents && typeof job.agents === 'object' ? job.agents : {};
-    const ids = Array.from(new Set([...CAST.map(c => c.id), ...Object.keys(records)]));
+    const ids = Array.from(new Set([...CAST.map(c => c.id), ...Object.keys(records), ...Object.keys(live)]));
     const answers = job.answers || {};
     const errors = job.errors || {};
+    const finishedAt = toMs(job.finished_at, 0);
+    const startedAt = toMs(job.created_at, Date.now());
+    const elapsed = Number(job.elapsed) || Math.max(0, (Date.now() - startedAt) / 1000);
+    const timeout = Number(job.timeout) || 0;
+    const focusedStatuses = Object.values(records)
+      .map(record => mapAgentStatus(record && record.status)).filter(status => status !== 'idle');
+    const rows = new Map((Array.isArray(raw.jobs) ? raw.jobs : []).map(row => [row.job_id, row]));
 
     const agents = ids.map((id) => {
-      const record = records[id] || {};
       const entry = live[id] || {};
-      const status = mapAgentStatus(record.status || (entry.status !== 'idle' ? entry.status : 'idle'));
+      const hasSource = Object.prototype.hasOwnProperty.call(entry, 'job_id');
+      const differentSource = hasSource && entry.job_id !== job.job_id;
+      const record = (!differentSource && records[id]) || {};
+      const status = mapAgentStatus(record.status || entry.status);
+      const sourceId = hasSource ? entry.job_id : (status === 'idle' ? null : job.job_id);
+      const source = rows.get(sourceId);
       const model = record.model && typeof record.model === 'object' ? record.model : {};
       const guessedChars = Number(record.chars || entry.chars || 0);
       return {
         id,
         label: (entry.label || record.label || id),
         status,
-        seconds: record.seconds !== undefined && record.seconds !== null ? record.seconds : (entry.seconds || null),
+        jobId: sourceId,
+        jobElapsed: differentSource ? source?.elapsed : elapsed,
+        jobTimeout: differentSource ? source?.timeout : timeout,
+        seconds: record.seconds ?? entry.seconds ?? null,
         chars: guessedChars,
         model: String(model.requested || entry.model || ''),
         modelApplied: model.applied === undefined ? (entry.model_applied !== false) : Boolean(model.applied),
         bubble: entry.bubble || '',
         streamTail: entry.stream_tail || record.stream_tail || '',
         error: record.error || entry.bubble || '',
-        answer: answers[id] || ''
+        answer: differentSource ? '' : (answers[id] || '')
       };
     });
 
@@ -124,17 +139,14 @@
     if (phase === 'finished' && !outcome) {
       if (job.canceled || job.status === 'canceled') outcome = 'canceled';
       else {
-        const okCount = agents.filter(a => a.status === 'ok').length;
-        const errCount = agents.filter(a => a.status === 'error').length;
+        const okCount = focusedStatuses.filter(status => status === 'ok').length;
+        const errCount = focusedStatuses.filter(status => status === 'error').length;
         if (okCount > 0 && errCount === 0) outcome = 'success';
         else if (okCount > 0) outcome = 'partial';
         else outcome = 'failed';
       }
     }
 
-    const finishedAt = toMs(job.finished_at, 0);
-    const startedAt = toMs(job.created_at, Date.now());
-    const elapsed = Number(job.elapsed) || Math.max(0, (Date.now() - startedAt) / 1000);
     const studio = raw.studio && typeof raw.studio === 'object' ? raw.studio : {};
 
     return {
@@ -148,10 +160,11 @@
       topic: String(job.topic || ''),
       project: job.project_label || job.project_id || (raw.project && raw.project.label) || '',
       elapsed,
-      timeout: Number(job.timeout) || 0,
+      timeout,
       finishedAt,
       startedAt,
       doneHold: Number(raw.done_hold_seconds) || 120,
+      focusedStatuses,
       agents,
       errors: errors && typeof errors === 'object' ? Object.assign({}, errors) : {},
       events: Array.isArray(job.events) ? job.events : [],
@@ -165,6 +178,7 @@
     const now = Number(nowMs) || Date.now();
     const holdMs = (Number(snapshot.doneHold) || 120) * 1000;
     const withinHold = !snapshot.finishedAt || (now - snapshot.finishedAt) < holdMs;
+    const focused = snapshot.focusedStatuses || snapshot.agents.map(agent => agent.status).filter(status => status !== 'idle');
 
     if (snapshot.phase === 'finished') {
       // 사용자가 멈춘 작업은 '막힘'이 아니다 — 지시를 내리지 않은 것과 같다.
@@ -175,17 +189,16 @@
       if (snapshot.outcome === 'success' || snapshot.outcome === 'partial') return 'finale';
       if (snapshot.outcome === 'failed') return 'blocked';
       const finErr = Object.keys(snapshot.errors || {}).length
-        + snapshot.agents.filter(a => a.status === 'error').length;
+        + focused.filter(status => status === 'error').length;
       if (finErr > 0 || (snapshot.studio && snapshot.studio.mc_state === 'blocked')) return 'blocked';
       return 'idle';
     }
 
     if (snapshot.phase === 'running') {
       const errCount = Object.keys(snapshot.errors || {}).length
-        + snapshot.agents.filter(a => a.status === 'error').length;
+        + focused.filter(status => status === 'error').length;
       if (errCount > 0 || (snapshot.studio && snapshot.studio.mc_state === 'blocked')) return 'blocked';
-      const participants = snapshot.agents.filter(a => a.status !== 'idle').length || 1;
-      if (snapshot.kind === 'run' && participants >= 2) return 'council';
+      if (snapshot.kind === 'run' && focused.length >= 2) return 'council';
       return 'exec';
     }
 

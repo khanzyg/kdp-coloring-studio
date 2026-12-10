@@ -61,6 +61,9 @@
       if (!el) continue;
       const agent = byKey.get(key) || { id: key, status: 'idle' };
       const status = agent.status || 'idle';
+      const useFocusClock = agent.jobId === undefined || agent.jobId === snapshot.jobId;
+      const jobElapsed = agent.jobElapsed ?? (useFocusClock ? snapshot.elapsed : null);
+      const jobTimeout = agent.jobTimeout ?? (useFocusClock ? snapshot.timeout : null);
       el.setAttribute('data-state', status);
       el.setAttribute('data-speaking', status === 'running' && key === speaker ? '1' : '0');
 
@@ -72,9 +75,7 @@
       }
       const elapsedEl = el.querySelector('[data-elapsed]');
       if (elapsedEl) {
-        const seconds = status === 'running'
-          ? (snapshot.elapsed || 0)
-          : (agent.seconds !== null && agent.seconds !== undefined ? agent.seconds : null);
+        const seconds = status === 'running' ? jobElapsed : agent.seconds;
         elapsedEl.textContent = mmss(seconds);
       }
       const charsEl = el.querySelector('[data-chars]');
@@ -82,9 +83,9 @@
 
       const bar = el.querySelector('.seat-bar i');
       if (bar) {
-        const limit = Number(snapshot.timeout) || 0;
+        const limit = Number(jobTimeout) || 0;
         const ratio = status === 'running' && limit > 0
-          ? Math.max(0, Math.min(100, (Number(snapshot.elapsed) || 0) / limit * 100))
+          ? Math.max(0, Math.min(100, (Number(jobElapsed) || 0) / limit * 100))
           : (status === 'ok' ? 100 : 0);
         bar.style.setProperty('--fill', `${ratio.toFixed(1)}%`);
         bar.parentElement.setAttribute('title', '경과/제한');

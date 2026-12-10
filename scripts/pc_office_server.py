@@ -140,6 +140,8 @@ MAX_PROMPT_CHARS = 200_000
 MAX_OUTPUT_CHARS = 120_000
 MAX_ACTIVE_JOBS = 4
 MAX_JOBS_KEPT = 200
+DEFAULT_JOBS_LIMIT = 20
+RESTART_INTERRUPTED_REASON = "서버 재시작"
 # 잡 상태 계약(모바일·데스크톱·PC 화면이 같은 스냅숏을 읽는다).
 SCHEMA_VERSION = 1
 MAX_JOB_EVENTS = 60
@@ -1024,14 +1026,17 @@ class JobStore:
         self._jobs: Dict[str, Dict[str, Any]] = {}
         self._procs: Dict[str, List[Any]] = {}      # job_id → 살아 있는 Popen 핸들
         self._threads: Dict[str, Any] = {}          # job_id → 실행 스레드(워치독 신호)
-        self._max_kept = max_kept
-        self._max_active = max_active
+        self._max_kept = min(MAX_JOBS_KEPT, max(1, max_kept))
+        self._max_active = min(max_active, self._max_kept)
         self._active = 0
         self._total = 0
+        self._restored_at: Optional[str] = None
+        self._restored_count = 0
+        self._prune_pending: set[str] = set()
         self._latest_id: Optional[str] = None
         self._closed = False          # 종료 정리 중 — 새 잡을 받지 않는다
         self._directory = directory
-        if directory and directory.is_dir():
+        if directory is not None:
             self._restore()
 
     def _event_locked(self, job: Dict[str, Any], kind: str, **payload: Any) -> None:
@@ -1094,6 +1099,7 @@ class JobStore:
             self._release_slot_locked(job)
             self._threads.pop(job_id, None)
             self._save_job_locked(job)
+            self._prune_locked()
 
     def reap_stale(self, grace: float = STALE_JOB_GRACE_SECONDS) -> List[str]:
         """running 에 고착된 잡을 회수한다(스레드 사망·제한 시간 초과).
@@ -1132,47 +1138,100 @@ class JobStore:
                 procs_to_kill.extend(self._procs.pop(job["job_id"], []))
                 self._save_job_locked(job)
                 reaped.append(job["job_id"])
+            if reaped:
+                self._prune_locked()
         for proc in procs_to_kill:
             local_council.kill_process_tree(proc)
         return reaped
 
-    def _save_job_locked(self, job: Dict[str, Any], *, required: bool = False) -> None:
+    def _save_job_locked(self, job: Dict[str, Any], *, required: bool = False) -> bool:
         if self._directory is None:
-            return
+            return True
         path = self._directory / (job["job_id"] + ".json")
-        data = {k: v for k, v in job.items() if k not in ("cancel_event", "_progress_clock")}
+        data = {k: v for k, v in job.items() if k not in ("cancel_event", "_progress_clock", "restored")}
         try:
             write_private_text(path, json.dumps(data, ensure_ascii=False))
         except OSError as exc:
             if required:
                 raise OfficeStorageError("작업 복구 파일을 저장하지 못했습니다.") from exc
             emit(f"[warn] {job['job_id']} 복구 파일 갱신 실패: {exc}")
+            return False
+        return True
+
+    def _read_checkpoint(self, path: Path) -> Dict[str, Any]:
+        job = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(job, dict) or job.get("job_id") != path.stem:
+            raise ValueError("작업 ID 불일치")
+        if job.get("status") not in ("running", "done", "canceled", "error"):
+            raise ValueError("작업 상태 오류")
+        if not isinstance(job.get("topic"), str) or not isinstance(job.get("kind"), str):
+            raise ValueError("작업 제목 또는 종류 오류")
+        if any(not isinstance(job.get(key), dict) for key in ("agents", "answers", "errors", "minutes")):
+            raise ValueError("작업 결과 형식 오류")
+        if any(not isinstance(agent, dict) or not isinstance(agent.get("status"), str)
+               for agent in job["agents"].values()):
+            raise ValueError("에이전트 상태 오류")
+        if any(not isinstance(answer, str) for answer in job["answers"].values()):
+            raise ValueError("답변 형식 오류")
+        events = job.get("events")
+        if events is None:
+            job["events"] = []
+        elif not isinstance(events, list) or any(not isinstance(e, dict) or "type" not in e for e in events):
+            raise ValueError("작업 이벤트 형식 오류")
+        if job.get("created_at") is None:
+            job["created_at"] = path.stat().st_mtime
+        try:
+            for key in ("created_at", "started_at", "finished_at", "canceled_at"):
+                stamp = job.get(key)
+                if stamp is None and key in ("finished_at", "canceled_at"):
+                    continue
+                if type(stamp) not in (int, float):
+                    raise ValueError("작업 시각 형식 오류")
+                iso_kst(stamp)
+            job["rev"] = int(job.get("rev") or 1)
+            self._snapshot_locked(job)
+        except (OverflowError, OSError) as exc:
+            raise ValueError("작업 시각 오류") from exc
+        return job
 
     def _restore(self) -> None:
-        for path in self._directory.glob("job_*.json"):
+        try:
+            paths = list(self._directory.iterdir())
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            emit(f"[warn] 작업 복구 폴더 읽기 실패: {exc}")
+            return
+        now = time.time()
+        for path in paths:
+            if not path.match("job_*.json"):
+                continue
             try:
-                job = json.loads(path.read_text(encoding="utf-8"))
-                if not isinstance(job, dict) or job.get("job_id") != path.stem:
-                    raise ValueError("작업 ID 불일치")
-                job["cancel_event"] = threading.Event()
-                self._snapshot_locked(job)
-                if job["status"] == "running":
-                    for key, agent in job["agents"].items():
-                        if agent["status"] in ("pending", "running"):
-                            reason = "서버 재시작으로 응답 수신이 중단되었습니다."
-                            agent.update(status="error", error=reason)
-                            job["errors"][key] = reason
-                    job.update(status="canceled", interrupted=True, finished_at=time.time())
-                    if job["minutes"].get("status") == "pending":
-                        job["minutes"].update(status="failed")
-                    self._save_job_locked(job)
-                self._jobs[path.stem] = job
-            except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
+                job = self._read_checkpoint(path)
+            except (OSError, ValueError, TypeError, AttributeError, KeyError, RecursionError) as exc:
                 emit(f"[warn] 회의 복구 건너뜀 · {path.name}: {exc}")
+                continue
+            job.update(restored=True, slot_released=True, cancel_event=threading.Event())
+            if job["status"] == "running":
+                self._mark_canceled_locked(job, now, RESTART_INTERRUPTED_REASON)
+                self._save_job_locked(job)
+            self._jobs[path.stem] = job
+            self._total = max(self._total, self._recorded_total(job))
+        self._total = max(self._total, len(self._jobs))
         self._prune_locked()
-        self._total = len(self._jobs)
-        newest = max(self._jobs.values(), key=lambda j: j["created_at"], default=None)
+        self._restored_count = len(self._jobs)
+        if self._restored_count:
+            self._restored_at = iso_kst(now)
+        newest = max(self._jobs.values(), key=self._job_sort_key, default=None)
         self._latest_id = newest["job_id"] if newest else None
+
+    @staticmethod
+    def _recorded_total(job: Dict[str, Any]) -> int:
+        count = job.get("accepted_total")
+        return count if type(count) is int else 0
+
+    def _job_sort_key(self, job: Dict[str, Any]) -> Tuple[float, int, str]:
+        return job["created_at"], self._recorded_total(job), job["job_id"]
 
     def create(self, kind: str, topic: str, agents: List[str], timeout: int,
                project_id: str = "", project_label: str = "", cwd: str = "",
@@ -1186,6 +1245,7 @@ class JobStore:
             now = time.time()
             job: Dict[str, Any] = {
                 "job_id": job_id,
+                "accepted_total": self._total + 1,
                 "kind": kind,
                 "status": "running",
                 "topic": topic,
@@ -1229,12 +1289,13 @@ class JobStore:
             self._total += 1
             self._jobs[job_id] = job
             self._latest_id = job_id
+            self._prune_locked()
             return job
 
     def mark_running(self, job_id: str, key: str) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
-            if not job:
+            if not job or job["status"] != "running":
                 return
             agent = job["agents"].get(key)
             if agent and agent["status"] == "pending":
@@ -1251,7 +1312,7 @@ class JobStore:
             return
         with self._lock:
             job = self._jobs.get(job_id)
-            agent = (job or {}).get("agents", {}).get(key)
+            agent = job["agents"].get(key) if job and job["status"] == "running" else None
             if agent is not None:
                 agent["model"] = dict(model)
 
@@ -1288,13 +1349,11 @@ class JobStore:
                      model: Optional[Dict[str, Any]] = None) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
-            if not job:
+            if not job or job["status"] != "running":
+                # 중단·워치독 회수 뒤에 늦게 도착한 결과는 종결 스냅숏을 덮지 않는다.
                 return
             agent = job["agents"].get(key)
             if not agent:
-                return
-            if job["status"] == "canceled" and agent.get("canceled"):
-                # 중단으로 이미 정리한 자리다 — 늦게 죽은 프로세스 결과로 덮지 않는다.
                 return
             if status == "canceled":
                 status = "error"
@@ -1323,14 +1382,13 @@ class JobStore:
     def finish_job(self, job_id: str) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
-            if job and job.get("reaped"):
-                # 워치독이 이미 회수(슬롯 반환·실패 기록)했다 — 늦은 스레드가 덮어쓰지 않는다.
-                return
             if not job:
                 # 이미 정리된 잡(200건 상한 초과 등) — 다른 잡의 슬롯을 깎지 않는다.
                 self._threads.pop(job_id, None)
                 return
-            self._release_slot_locked(job)
+            if not self._release_slot_locked(job):
+                # 워치독·시작 실패·이전 완료 처리가 끝낸 잡은 늦게 덮어쓰지 않는다.
+                return
             if job["status"] == "canceled":
                 # cancel() 이 이미 canceled·finished_at 을 남겼다 — 'done' 으로 덮지 않는다.
                 job["canceled_finished"] = True
@@ -1338,10 +1396,7 @@ class JobStore:
                 job["status"] = "done"
                 job["finished_at"] = time.time()
             self._event_locked(job, "job.finished", outcome=_job_outcome(job))
-            if job["minutes"].get("status") == "failed" or job["status"] == "error":
-                self._save_job_locked(job)
-            else:
-                self._remove_checkpoint(job_id)
+            self._save_job_locked(job)
             self._prune_locked()
             self._threads.pop(job_id, None)
 
@@ -1387,7 +1442,7 @@ class JobStore:
             running = [j for j in self._jobs.values() if j["status"] == "running"]
             if not running:
                 return ""
-            return max(running, key=lambda j: j["created_at"])["job_id"]
+            return max(running, key=self._job_sort_key)["job_id"]
 
     def running(self) -> List[Dict[str, Any]]:
         """살아 있는 running 잡 + 그 스레드(종료 시 일괄 정리에 쓴다)."""
@@ -1402,7 +1457,33 @@ class JobStore:
             return [{"job_id": j["job_id"], "worker": self._threads.get(j["job_id"])}
                     for j in self._jobs.values() if j["status"] == "running"]
 
-    def cancel(self, job_id: str) -> Tuple[str, Optional[Dict[str, Any]]]:
+    def _mark_canceled_locked(self, job: Dict[str, Any], now: float,
+                              interrupted_reason: Optional[str]) -> None:
+        event = job.get("cancel_event")
+        if isinstance(event, threading.Event):
+            event.set()
+        job.update(status="canceled", canceled_at=now, finished_at=now)
+        if interrupted_reason:
+            job.update(interrupted=True, interrupted_reason=interrupted_reason)
+            reason = f"{interrupted_reason}으로 응답 수신이 중단되었습니다."
+            if job["minutes"].get("status") == "pending":
+                job["minutes"]["status"] = "failed"
+        else:
+            reason = local_council.CANCEL_REASON
+            job["minutes"] = {"status": "canceled", "path": "", "markdown": ""}
+        blocked = []
+        for key, agent in job["agents"].items():
+            if agent.get("status") in ("pending", "running"):
+                agent.update(status="error", canceled=True, error=reason)
+                if agent.get("seconds") is None:
+                    agent["seconds"] = round(max(0.0, now - job["started_at"]), 1)
+                job["errors"][key] = reason
+                blocked.append(key)
+        job["canceled_keys"] = blocked
+        self._event_locked(job, "job.canceled", keys=blocked)
+
+    def cancel(self, job_id: str, *, interrupted_reason: Optional[str] = None
+               ) -> Tuple[str, Optional[Dict[str, Any]]]:
         """실행 중인 작업을 즉시 중단한다.
 
         돌려주는 것: (결과 상태, 스냅숏). 결과 상태는
@@ -1421,26 +1502,7 @@ class JobStore:
                 return "already_canceled", self._snapshot_locked(job)
             if status in ("done", "error"):
                 return "already_finished", self._snapshot_locked(job)
-            event = job.get("cancel_event")
-            if isinstance(event, threading.Event):
-                event.set()
-            now = time.time()
-            job["status"] = "canceled"
-            job["canceled_at"] = now
-            job["finished_at"] = now
-            blocked: List[str] = []
-            for key, agent in job["agents"].items():
-                if agent.get("status") in ("pending", "running"):
-                    agent["status"] = "error"
-                    agent["canceled"] = True
-                    agent["error"] = local_council.CANCEL_REASON
-                    if agent.get("seconds") is None:
-                        agent["seconds"] = round(max(0.0, now - job["started_at"]), 1)
-                    job["errors"][key] = local_council.CANCEL_REASON
-                    blocked.append(key)
-            job["canceled_keys"] = blocked
-            job["minutes"] = {"status": "canceled", "path": "", "markdown": ""}
-            self._event_locked(job, "job.canceled", keys=blocked)
+            self._mark_canceled_locked(job, time.time(), interrupted_reason)
             self._save_job_locked(job)
             procs = list(self._procs.get(job_id, []))
             snapshot = self._snapshot_locked(job)
@@ -1450,25 +1512,40 @@ class JobStore:
         return "canceled", snapshot
 
     def _prune_locked(self) -> None:
-        if len(self._jobs) <= self._max_kept:
-            return
-        done = sorted(
-            (j for j in self._jobs.values()
-             if j["status"] in ("done", "canceled", "error")),
-            key=lambda j: j["created_at"],
-        )
         overflow = len(self._jobs) - self._max_kept
-        for job in done[:overflow]:
-            self._jobs.pop(job["job_id"], None)
-            self._threads.pop(job["job_id"], None)
-            self._remove_checkpoint(job["job_id"])
-
-    def _remove_checkpoint(self, job_id: str) -> None:
-        if self._directory:
+        if overflow > 0:
+            done = sorted((job for job in self._jobs.values() if job.get("slot_released")),
+                          key=self._job_sort_key)
+            for job in done[:overflow]:
+                job_id = job["job_id"]
+                self._jobs.pop(job_id)
+                self._threads.pop(job_id, None)
+                if self._directory is not None:
+                    self._prune_pending.add(job_id)
+            if self._latest_id not in self._jobs:
+                latest = max(self._jobs.values(), key=self._job_sort_key, default=None)
+                self._latest_id = latest["job_id"] if latest else None
+        if not self._prune_pending:
+            return
+        # 구형 스냅숏 또는 시계 역행으로 누적 건수의 마지막 기록이 지워질 때 옮겨 둔다.
+        anchor = max(self._jobs.values(), key=self._recorded_total, default=None)
+        if anchor is not None and self._recorded_total(anchor) < self._total:
+            if not self._save_job_locked({**anchor, "accepted_total": self._total}):
+                return
+            anchor["accepted_total"] = self._total
+        for job_id in sorted(self._prune_pending):
+            path = self._directory / (job_id + ".json")
             try:
-                (self._directory / (job_id + ".json")).unlink(missing_ok=True)
+                self._read_checkpoint(path)
+                path.unlink(missing_ok=True)
+            except FileNotFoundError:
+                pass
             except OSError as exc:
                 emit(f"[warn] 회의 복구 파일 정리 실패: {exc}")
+                continue
+            except (ValueError, TypeError, AttributeError, KeyError, RecursionError) as exc:
+                emit(f"[warn] 손상된 회의 복구 파일 보존 · {path.name}: {exc}")
+            self._prune_pending.discard(job_id)
 
     def set_minutes(self, job_id: str, status: str, path: str = "", markdown: str = "") -> None:
         with self._lock:
@@ -1498,15 +1575,16 @@ class JobStore:
                               if self._in_project(j, project_id, include_blank)]
                 if not candidates:
                     return None
-                job = max(candidates, key=lambda j: j["created_at"])
+                job = max(candidates, key=self._job_sort_key)
                 return self._snapshot_locked(job)
             if not self._latest_id:
                 return None
             job = self._jobs.get(self._latest_id)
             return self._snapshot_locked(job) if job else None
 
-    def _snapshot_locked(self, job: Dict[str, Any], with_markdown: bool = False) -> Dict[str, Any]:
-        end = job["finished_at"] or time.time()
+    def _snapshot_locked(self, job: Dict[str, Any], with_markdown: bool = False,
+                         *, now: Optional[float] = None) -> Dict[str, Any]:
+        end = job["finished_at"] or (time.time() if now is None else now)
         minutes = dict(job.get("minutes") or {})
         if not with_markdown:
             minutes.pop("markdown", None)
@@ -1522,7 +1600,7 @@ class JobStore:
             "status": job["status"],
             "canceled": job["status"] == "canceled",
             "canceled_at": iso_kst(job.get("canceled_at")),
-            "interrupted": bool(job.get("interrupted")),
+            **self._recovery_fields(job),
             "kind_label": KIND_LABELS.get(job["kind"], job["kind"]),
             "topic": job["topic"],
             "created_at": iso_kst(job["created_at"]),
@@ -1542,43 +1620,109 @@ class JobStore:
             "poll": f"/jobs/{job['job_id']}",
         }
 
-    def list_recent(self, limit: int = 20, project_id: Optional[str] = None,
+    @staticmethod
+    def _recovery_fields(job: Dict[str, Any]) -> Dict[str, Any]:
+        interrupted = bool(job.get("interrupted"))
+        return {
+            "interrupted": interrupted,
+            "interrupted_reason": job.get("interrupted_reason") or (RESTART_INTERRUPTED_REASON if interrupted else None),
+            "restored": bool(job.get("restored")),
+        }
+
+    def _recent_jobs_locked(self, project_id: Optional[str], include_blank: bool) -> List[Dict[str, Any]]:
+        return sorted((job for job in self._jobs.values() if self._in_project(job, project_id, include_blank)),
+                      key=self._job_sort_key, reverse=True)
+
+    def _recent_row_locked(self, job: Dict[str, Any], now: float) -> Dict[str, Any]:
+        end = job["finished_at"] or now
+        agents = job["agents"]
+        agent_status = {key: agent.get("status") for key, agent in agents.items()}
+        return {
+            "job_id": job["job_id"],
+            "kind": job["kind"],
+            "kind_label": KIND_LABELS.get(job["kind"], job["kind"]),
+            "status": job["status"],
+            "canceled": job["status"] == "canceled",
+            **self._recovery_fields(job),
+            "topic": job["topic"][:120],
+            "created_at": iso_kst(job["created_at"]),
+            "elapsed": round(max(0.0, end - job["started_at"]), 1),
+            "timeout": job["timeout"],
+            "project_id": job.get("project_id", ""),
+            "caller": office_callers.public_caller(job.get("caller")),
+            "board_id": job.get("board_id", ""),
+            "ok_count": sum(1 for status in agent_status.values() if status == "ok"),
+            "agent_count": len(agents),
+            "outcome": _job_outcome(job),
+            "finished_at": iso_kst(job["finished_at"]),
+            "agent_names": [agent.get("label") or key for key, agent in agents.items()],
+            "agents": [{"key": key, "label": agent.get("label") or key, "status": agent_status[key]}
+                       for key, agent in agents.items()],
+            "agent_status": agent_status,
+            "error": next((_first_line(str(agent["error"]), 120) for agent in agents.values()
+                           if agent.get("error")), ""),
+        }
+
+    def list_recent(self, limit: int = DEFAULT_JOBS_LIMIT, project_id: Optional[str] = None,
                     include_blank: bool = False) -> List[Dict[str, Any]]:
         with self._lock:
-            jobs = [j for j in self._jobs.values()
-                    if self._in_project(j, project_id, include_blank)]
-            jobs.sort(key=lambda j: j["created_at"], reverse=True)
-            out = []
-            for job in jobs[:limit]:
-                end = job["finished_at"] or time.time()
-                out.append({
-                    "job_id": job["job_id"],
-                    "kind": job["kind"],
-                    "kind_label": KIND_LABELS.get(job["kind"], job["kind"]),
-                    "status": job["status"],
-                    "canceled": job["status"] == "canceled",
-                    "topic": job["topic"][:120],
-                    "created_at": iso_kst(job["created_at"]),
-                    "elapsed": round(max(0.0, end - job["started_at"]), 1),
-                    "project_id": job.get("project_id", ""),
-                    "caller": office_callers.public_caller(job.get("caller")),
-                    "board_id": job.get("board_id", ""),
-                    "ok_count": sum(1 for a in job.get("agents", {}).values() if a.get("status") == "ok"),
-                    "agent_count": len(job.get("agents", {})),
-                    # 작업 카드용 추가 칸(기존 칸은 그대로).
-                    "outcome": _job_outcome(job),
-                    "finished_at": iso_kst(job["finished_at"]),
-                    "agent_names": [a.get("label") or k for k, a in job.get("agents", {}).items()],
-                    "agents": [{"key": k, "label": a.get("label") or k, "status": a.get("status")}
-                               for k, a in job.get("agents", {}).items()],
-                    "error": next((_first_line(str(a.get("error")), 120)
-                                   for a in job.get("agents", {}).values() if a.get("error")), ""),
-                })
-            return out
+            now = time.time()
+            jobs = self._recent_jobs_locked(project_id, include_blank)
+            return [self._recent_row_locked(job, now) for job in jobs[:limit]]
 
-    def stats(self) -> Dict[str, int]:
+    def recent_payload(self, limit: int, project_id: Optional[str], include_blank: bool) -> Dict[str, Any]:
         with self._lock:
-            return {"active": self._active, "total": self._total, "kept": len(self._jobs)}
+            now = time.time()
+            jobs = self._recent_jobs_locked(project_id, include_blank)
+            return {**self._stats_locked(), "jobs": [self._recent_row_locked(job, now) for job in jobs[:limit]]}
+
+    def live_view(self, project_id: Optional[str], include_blank: bool,
+                  job_id: Optional[str]) -> Dict[str, Any]:
+        with self._lock:
+            now = time.time()
+            jobs = self._recent_jobs_locked(project_id, include_blank)
+            focus = self._jobs.get(job_id) if job_id else None
+            if focus and not self._in_project(focus, project_id, include_blank):
+                focus = None
+            if focus is None and jobs:
+                focus = jobs[0] if project_id else self._jobs.get(self._latest_id) or jobs[0]
+            running = [job for job in jobs if job["status"] == "running"]
+            sources: Dict[str, str] = {}
+            for job in [*running, *([focus] if focus else []), *jobs]:
+                for key in AGENT_ORDER:
+                    if key in job["agents"]:
+                        sources.setdefault(key, job["job_id"])
+                if len(sources) == len(AGENT_ORDER):
+                    break
+            source_ids = set(sources.values()) | {job["job_id"] for job in running}
+            visible_ids = source_ids | {job["job_id"] for job in jobs[:DEFAULT_JOBS_LIMIT]}
+            snapshots = {source_id: self._snapshot_locked(self._jobs[source_id], now=now)
+                         for source_id in set(sources.values())}
+            focus_snapshot = None
+            if focus:
+                focus_snapshot = snapshots.get(focus["job_id"]) or self._snapshot_locked(focus, now=now)
+            return {
+                "now": now,
+                "job": focus_snapshot,
+                "jobs": [self._recent_row_locked(job, now) for job in jobs if job["job_id"] in visible_ids],
+                "sources": {key: snapshots[source_id] for key, source_id in sources.items()},
+                "source_revs": [(job["job_id"], int(job.get("rev") or 1))
+                                for job in jobs if job["job_id"] in source_ids],
+                "stats": self._stats_locked(),
+            }
+
+    def _stats_locked(self) -> Dict[str, Any]:
+        return {
+            "active": self._active,
+            "total": self._total,
+            "kept": len(self._jobs),
+            "restored_at": self._restored_at,
+            "restored_count": self._restored_count,
+        }
+
+    def stats(self) -> Dict[str, Any]:
+        with self._lock:
+            return self._stats_locked()
 
 
 def _job_phase(job: Dict[str, Any]) -> str:
@@ -1744,6 +1888,7 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
             snap = server.jobs.snapshot(job_id) or {}
             agents = snap.get("agents", {})
             ok_count = sum(1 for a in agents.values() if a.get("status") == "ok")
+            stop_reason = snap.get("interrupted_reason") or "사용자 요청"
             for key, agent in agents.items():
                 status = agent.get("status")
                 label = AGENT_LABELS.get(key, key)
@@ -1751,7 +1896,7 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
                     server.add_timeline("agent", f"{label} 답변 도착 · {agent.get('seconds')}초 · "
                                                  f"{agent.get('chars'):,}자", agent=key)
                 elif agent.get("canceled"):
-                    server.add_timeline("agent", f"{label} 중단됨 · 사용자 요청", agent=key)
+                    server.add_timeline("agent", f"{label} 중단됨 · {stop_reason}", agent=key)
                 else:
                     server.add_timeline("agent", f"{label} {status} · {agent.get('error', '')[:100]}",
                                         agent=key)
@@ -1765,8 +1910,7 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
                         agent=key)
             if snap.get("status") == "canceled":
                 # 중단된 회의는 회의록을 새로 쓰지 않는다 — 이미 끝난 답변은 스냅숏에 그대로 남아 있다.
-                server.jobs.set_minutes(job_id, "canceled")
-                server.add_timeline("done", f"⏹️ 사용자 요청으로 작업 중단 · {snap.get('elapsed', 0)}초",
+                server.add_timeline("done", f"⏹️ {stop_reason}으로 작업 중단 · {snap.get('elapsed', 0)}초",
                                     agent="mungchi")
                 emit(f"[{clock_kst()}] {job_id} 중단 · {snap.get('elapsed', 0)}s")
             elif snap.get("status") == "error" or snap.get("reaped"):
@@ -1877,16 +2021,21 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         스레드가 끝날 때까지 제한 시간만큼 기다린다. 반환: 취소한 잡 수."""
         running = self.jobs.close()          # 락 안에서 목록 확보 + 신규 접수 차단
         workers = []
+        canceled = 0
         for entry in running:
-            self.jobs.cancel(entry["job_id"])
+            state, _ = self.jobs.cancel(entry["job_id"], interrupted_reason=RESTART_INTERRUPTED_REASON)
+            if state == "canceled":
+                canceled += 1
             if entry.get("worker") is not None:
                 workers.append(entry["worker"])
+            elif state == "canceled":
+                self.jobs.finish_job(entry["job_id"])
         deadline = time.time() + max(0.0, float(timeout))
         for worker in workers:
             worker.join(timeout=max(0.0, deadline - time.time()))
-        if running:
-            emit(f"[stop] 실행 중이던 작업 {len(running)}건 취소 · 자식 CLI 정리 완료")
-        return len(running)
+        if canceled:
+            emit(f"[stop] 실행 중이던 작업 {canceled}건 취소 · 자식 CLI 정리 완료")
+        return canceled
 
     # -- 타임라인 ---------------------------------------------------------
     def add_timeline(self, kind: str, text: str, agent: str = "",
@@ -2119,8 +2268,9 @@ class OfficeBridgeServer(ThreadingHTTPServer):
     # -- 라이브 뷰 -------------------------------------------------------
     def _live_rev(self, view: Tuple[Optional[str], Optional[str]],
                   job: Optional[Dict[str, Any]], recent_jobs: List[Dict[str, Any]],
-                  board_stats: Dict[str, Any], callers: List[Dict[str, Any]]) -> int:
-        """정수 단조 rev. 작업 rev·보드 seq·게스트 명부·작업 목록(길이/최신 id)이 바뀔 때만 오른다.
+                  board_stats: Dict[str, Any], callers: List[Dict[str, Any]],
+                  source_revs: List[Tuple[str, int]]) -> int:
+        """화면 작업과 에이전트 원본 작업 rev, 보드 seq, 명부, 작업 목록 변경 때 rev를 올린다.
 
         화면(프로젝트·고정 작업)마다 마지막 digest와 rev를 기억한다. 처음 보는 화면은 작업 rev에서
         출발하고(예전 계약과 같은 값), 그 뒤로는 max(직전 rev + 1, 작업 rev)라 뒤로 가지 않는다.
@@ -2154,6 +2304,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 str(latest.get("job_id") or ""),
                 str(latest.get("status") or ""),
             ),
+            "source_revs": source_revs,
         }, ensure_ascii=False, separators=(",", ":"))
         digest = hashlib.sha1(basis.encode("utf-8")).hexdigest()
         with self._live_rev_lock:
@@ -2172,31 +2323,32 @@ class OfficeBridgeServer(ThreadingHTTPServer):
 
     def live_payload(self, project_id: Optional[str] = None,
                      job_id: Optional[str] = None, rev: Optional[int] = None) -> Dict[str, Any]:
-        job = None
         # 소속 없는 작업(/exec 에 project_id 생략)은 기본 프로젝트 화면에 함께 보인다.
         blank_ok = project_id == self.projects.default_id()
-        if job_id:
-            job = self.jobs.snapshot(job_id.strip())
-            if job and not JobStore._in_project(job, project_id, blank_ok):
-                job = None  # 다른 프로젝트 회의를 섞어 보여 주지 않는다
-        if job is None:
-            job = self.jobs.latest(project_id, blank_ok)
-        now = time.time()
+        requested_id = job_id.strip() if job_id else None
+        view = self.jobs.live_view(project_id, blank_ok, requested_id)
+        job = view["job"]
+        now = view["now"]
         phase = _live_phase(job, now, DONE_HOLD_SECONDS)
-        recent_jobs = self.jobs.list_recent(20, project_id, blank_ok)
+        recent_jobs = view["jobs"]
         callers = self.callers.roster()
         board_stats = self.board.stats()
-        pinned = job["job_id"] if job_id and job and job["job_id"] == job_id.strip() else None
-        current_rev = self._live_rev((project_id, pinned), job, recent_jobs, board_stats, callers)
-        clock = {"rev": current_rev, "phase": phase, "now": iso_kst(now), "clock": clock_kst(now)}
-        if rev == current_rev and (not job_id or (job and job["job_id"] == job_id)):
+        pinned = requested_id if job and job["job_id"] == requested_id else None
+        current_rev = self._live_rev((project_id, pinned), job, recent_jobs, board_stats, callers,
+                                     view["source_revs"])
+        as_of = iso_kst(now)
+        clock = {"rev": current_rev, "phase": phase, "now": as_of, "clock": clock_kst(now),
+                 "agents_as_of": as_of, "jobs_as_of": as_of}
+        if rev == current_rev and (not job_id or pinned):
             return {"ok": True, "unchanged": True, **clock}
         agents: Dict[str, Dict[str, Any]] = {}
         for key in AGENT_ORDER:
+            source = view["sources"].get(key)
             entry = {
                 "label": AGENT_LABELS.get(key, key),
                 "state": "idle",
                 "status": "idle",
+                "job_id": source["job_id"] if source else None,
                 "seconds": None,
                 "chars": 0,
                 "stream_tail": "",
@@ -2207,36 +2359,34 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 "bubble": "",
                 "topic": "",
             }
-            if job:
-                info = job["agents"].get(key)
-                if info:
-                    entry.update(stream_tail=info.get("stream_tail", ""), bps=info.get("bps"),
-                                 step=info.get("step", ""), chars=info.get("chars", 0))
-                    model = info.get("model") if isinstance(info.get("model"), dict) else {}
-                    # 무대 인스펙터가 "요청 모델·적용 여부"를 실제 값으로 보여 준다.
-                    entry["model"] = str(model.get("requested") or "")
-                    entry["model_applied"] = bool(model.get("applied"))
-                    status = info.get("status")
-                    if status in ("pending", "running"):
-                        entry.update(state="working", status=status)
-                    elif status in ("ok", "error", "timeout"):
-                        finished = job.get("finished_at")
-                        fresh = finished and (now - _parse_iso(finished)) < DONE_HOLD_SECONDS
-                        entry.update(state="done" if fresh else "idle", status=status,
-                                     seconds=info.get("seconds"), chars=info.get("chars", 0))
-                        answer = (job.get("answers", {}).get(key) or "").strip()
-                        if status == "ok":
-                            entry["bubble"] = _first_line(answer, 90)
-                        else:
-                            entry["bubble"] = (info.get("error") or status)[:80]
-                        entry["topic"] = job.get("topic", "")
+            if source:
+                info = source["agents"][key]
+                entry.update(stream_tail=info.get("stream_tail", ""), bps=info.get("bps"),
+                             step=info.get("step", ""), chars=info.get("chars", 0))
+                model = info.get("model") if isinstance(info.get("model"), dict) else {}
+                # 무대 인스펙터가 "요청 모델·적용 여부"를 실제 값으로 보여 준다.
+                entry["model"] = str(model.get("requested") or "")
+                entry["model_applied"] = bool(model.get("applied"))
+                status = info["status"]
+                entry["status"] = status
+                if status in ("pending", "running"):
+                    entry["state"] = "working"
+                elif status in ("ok", "error", "timeout"):
+                    finished = source.get("finished_at")
+                    fresh = finished and (now - _parse_iso(finished)) < DONE_HOLD_SECONDS
+                    entry.update(state="done" if fresh else "idle", seconds=info.get("seconds"))
+                    if status == "ok":
+                        entry["bubble"] = _first_line(source["answers"].get(key, ""), 90)
+                    else:
+                        entry["bubble"] = (info.get("error") or status)[:80]
+                    entry["topic"] = source["topic"]
             agents[key] = entry
         stats = self.inbox_stats()
         active = self.projects.get(project_id)
         return {
             "ok": True,
             **clock,
-            "server": {"uptime": round(now - self.started_at, 1), **self.jobs.stats()},
+            "server": {"uptime": round(now - self.started_at, 1), **view["stats"]},
             "tunnel_url": self.tunnel_url(),
             "project": ({"id": active["id"], "label": active["label"]} if active else None),
             "projects": self.projects.list_public(local=False),
@@ -2245,7 +2395,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             "done_hold_seconds": int(DONE_HOLD_SECONDS),
             "job": job,
             "agents": agents,
-            # V2 2단계 — 야간 방송국(ON AIR 램프·실루엣·상태 콘솔)이 읽는 4상태 블록.
+            # 야간 방송국의 무대·램프는 현재 선택한 작업을 보여 준다.
             "studio": build_studio(job, now_ts=now),
             "timeline": self.timeline_tail(40),
             "inbox": {"pending": stats["pending"], "total": stats["total"],
@@ -2500,9 +2650,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
     def route_jobs_list(self, query: Dict[str, List[str]]) -> None:
         pid = (query.get("project_id") or [""])[0] or None
-        self._send_json(HTTPStatus.OK, {"ok": True,
-                                        "jobs": self.server.jobs.list_recent(
-                                            20, pid, pid == self.server.projects.default_id())})
+        try:
+            limit = int((query.get("limit") or [""])[0])
+        except ValueError:
+            limit = DEFAULT_JOBS_LIMIT
+        limit = min(MAX_JOBS_KEPT, max(1, limit))
+        payload = self.server.jobs.recent_payload(limit, pid, pid == self.server.projects.default_id())
+        self._send_json(HTTPStatus.OK, {"ok": True, **payload})
 
     def route_live(self, query: Dict[str, List[str]]) -> None:
         pid = (query.get("project_id") or [""])[0] or None

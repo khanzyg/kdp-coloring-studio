@@ -1200,7 +1200,9 @@ class ExecPermissionBridgeTest(unittest.TestCase):
         self.assertNotIn("claude", full["studio"]["progress"])
         for query in (f"rev={rev}&job_id={jid}", f"project_id=one&rev={rev}"):
             delta = self._live(query)
-            self.assertEqual(set(delta), {"ok", "rev", "phase", "unchanged", "clock", "now"})
+            self.assertEqual(set(delta), {"ok", "rev", "phase", "unchanged", "clock", "now",
+                                          "agents_as_of", "jobs_as_of"})
+            self.assertEqual(delta["agents_as_of"], delta["jobs_as_of"])
             self.assertTrue(delta["unchanged"])
             self.assertEqual((delta["rev"], delta["phase"]), (rev, "finished"))
         with mock.patch.object(time, "time", return_value=one["finished_at"] + pc_office_server.DONE_HOLD_SECONDS + 1):

@@ -104,15 +104,14 @@
   }
 
   function updateCmdStrip(snapshot, act) {
+    const focused = snapshot ? (snapshot.focusedStatuses || snapshot.agents.map(a => a.status).filter(s => s !== 'idle')) : [];
+    const total = focused.length;
+    const done = focused.filter(status => status === 'ok').length;
     const badge = el('mode-badge');
     if (badge) {
       badge.setAttribute('data-mode', act);
       let label = ACT_LABEL[act] || 'STANDBY';
       if (act === 'council') {
-        const seats = snapshot ? snapshot.agents.filter(a => a.status !== 'idle').length : 0;
-        const total = snapshot && snapshot.kind !== 'run' ? 1
-          : ((snapshot && snapshot.studio && snapshot.studio.total) || seats || 4);
-        const done = snapshot ? snapshot.agents.filter(a => a.status === 'ok').length : 0;
         label = `COUNCIL · ${done}/${total} 응답`;
       }
       if (act === 'finale') label = snapshot && snapshot.kind === 'run' ? 'FINALE · 회의록 아카이브' : 'DONE · 지시 완료';
@@ -133,9 +132,6 @@
     text(el('core-topic'), (snapshot && snapshot.topic) || '안건 없음');
     let progress = '—';
     if (snapshot && snapshot.phase === 'running') {
-      const total = snapshot.kind !== 'run' ? 1
-        : ((snapshot.studio && snapshot.studio.total) || Math.max(1, snapshot.agents.filter(a => a.status !== 'idle').length || 1));
-      const done = snapshot.agents.filter(a => a.status === 'ok').length;
       progress = `${done}/${total} 응답 · 경과 ${mmss(snapshot.elapsed)}`;
     } else if (snapshot && snapshot.phase === 'finished') {
       progress = snapshot.outcome === 'canceled' ? '중단됨' : `완료 · ${mmss(snapshot.elapsed)}`;
@@ -171,6 +167,10 @@
     return state.snapshot.agents.find((a) => a.id === state.selected) || null;
   }
 
+  function seatMatchesFocus(agent, snapshot) {
+    return Boolean(agent && snapshot && agent.jobId && agent.jobId === snapshot.jobId);
+  }
+
   function renderInspector() {
     const agent = selectedAgent();
     const snapshot = state.snapshot;
@@ -186,7 +186,7 @@
     if (nameNode) nameNode.textContent = `${agent.label || agent.id} · ${agent.id}`;
     text(el('insp-model'), (agent.model || '—') + (agent.modelApplied === false ? ' (기본값)' : ''));
     text(el('insp-state'), STATE_LABEL[agent.status] || agent.status || '—');
-    const seconds = agent.status === 'running' ? snapshot.elapsed : (agent.seconds !== undefined ? agent.seconds : null);
+    const seconds = agent.status === 'running' ? agent.jobElapsed : agent.seconds;
     text(el('insp-elapsed'), mmss(seconds));
     text(el('insp-chars'), agent.chars ? `${Number(agent.chars).toLocaleString('ko-KR')}자` : '—');
 
@@ -211,28 +211,29 @@
     }
 
     const cancelBtn = el('insp-cancel');
-    if (cancelBtn) cancelBtn.setAttribute('data-state', snapshot.phase === 'running' ? 'ready' : 'disabled');
+    const matchesFocus = seatMatchesFocus(agent, snapshot);
+    if (cancelBtn) {
+      cancelBtn.disabled = !matchesFocus || snapshot.phase !== 'running';
+      cancelBtn.setAttribute('data-state', cancelBtn.disabled ? 'disabled' : 'ready');
+    }
     const retryBtn = el('insp-retry');
-    if (retryBtn) retryBtn.disabled = !snapshot.jobId || state.busy;
+    if (retryBtn) retryBtn.disabled = !matchesFocus || state.busy;
   }
 
   async function loadDetail() {
-    const snapshot = state.snapshot;
-    if (!snapshot || !snapshot.jobId || !state.selected) return;
     const agent = selectedAgent();
-    if (agent && agent.answer) return;            // 이미 전문이 있다
+    if (!agent || !agent.jobId || agent.answer) return;
     try {
       let detail = null;
-      if (api() && api().jobDetail) detail = await api().jobDetail(snapshot.jobId);
-      else detail = await fetchJson(`/jobs/${encodeURIComponent(snapshot.jobId)}`);
+      if (api() && api().jobDetail) detail = await api().jobDetail(agent.jobId);
+      else detail = await fetchJson(`/jobs/${encodeURIComponent(agent.jobId)}`);
       const job = (detail && (detail.job || detail)) || null;
-      if (!job) return;
+      const current = selectedAgent();
+      if (!job || !current || current.id !== agent.id || current.jobId !== agent.jobId) return;
       const answers = job.answers || {};
       const errors = job.errors || {};
-      for (const a of state.snapshot.agents) {
-        if (answers[a.id]) a.answer = answers[a.id];
-        if (!a.error && errors[a.id]) a.error = errors[a.id];
-      }
+      current.answer = answers[current.id] || current.answer;
+      current.error = current.error || errors[current.id] || '';
       renderInspector();
     } catch (_) { /* 상세를 못 받아도 좌석 상태는 보인다 */ }
   }
@@ -252,7 +253,10 @@
     const answer = el('insp-answer');
     if (answer) answer.textContent = `${caller.name || guestId} — 게스트 AI\n마지막 동작: ${caller.last_action || '기록 없음'}\n접속: ${root.StageRoster.agoLabel(caller)}\n\n이 게스트가 마지막으로 쓴 보드 글은 [공유 보드] 탭에서 안건을 열어 확인할 수 있습니다.`;
     const cancelBtn = el('insp-cancel');
-    if (cancelBtn) cancelBtn.setAttribute('data-state', 'disabled');
+    if (cancelBtn) {
+      cancelBtn.disabled = true;
+      cancelBtn.setAttribute('data-state', 'disabled');
+    }
     const retryBtn = el('insp-retry');
     if (retryBtn) retryBtn.disabled = true;
   }
@@ -260,7 +264,7 @@
   /* ── 명령 ───────────────────────────────────────────────────────────── */
   async function cancelCurrent() {
     const snapshot = state.snapshot;
-    if (!snapshot || !snapshot.jobId) return;
+    if (!snapshot || !snapshot.jobId || snapshot.phase !== 'running') return;
     state.busy = true;
     try {
       if (api() && api().cancel) await api().cancel(snapshot.jobId);
@@ -272,7 +276,7 @@
   async function retrySelected() {
     const snapshot = state.snapshot;
     const agent = selectedAgent();
-    if (!snapshot || !snapshot.jobId || !agent || state.busy) return;
+    if (!seatMatchesFocus(agent, snapshot) || state.busy) return;
     state.busy = true;
     try {
       let result = null;
@@ -629,7 +633,9 @@
     const doc = root.document;
     if (!doc) return;
     if (doc.getElementById('insp-close')) doc.getElementById('insp-close').addEventListener('click', close);
-    if (doc.getElementById('insp-cancel')) doc.getElementById('insp-cancel').addEventListener('click', cancelCurrent);
+    if (doc.getElementById('insp-cancel')) doc.getElementById('insp-cancel').addEventListener('click', () => {
+      if (seatMatchesFocus(selectedAgent(), state.snapshot)) cancelCurrent();
+    });
     if (doc.getElementById('insp-retry')) doc.getElementById('insp-retry').addEventListener('click', retrySelected);
     if (doc.getElementById('btn-stop')) doc.getElementById('btn-stop').addEventListener('click', cancelCurrent);
     if (doc.getElementById('btn-dock')) doc.getElementById('btn-dock').addEventListener('click', () => setDock());
