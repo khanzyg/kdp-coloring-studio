@@ -156,14 +156,31 @@ class StageContractTests(unittest.TestCase):
         cls.js = (STAGE / "stage.js").read_text(encoding="utf-8")
 
     def test_layer_slots(self) -> None:
-        for token in ('id="stage"', 'class="stage-root"', 'id="stage-camera"',
+        # 무대 V2 3-Zone: 커맨드 스트립 · 3D 뷰포트(카메라·코어·원탁·좌석·게스트) · 인스펙터 · 독
+        for token in ('id="stage"', 'class="stage-root"', 'id="cmd-strip"', 'id="mode-badge"',
+                      'id="cmd-topic"', 'id="cmd-clock"', 'id="cmd-pin"', 'id="btn-stop"',
+                      'id="viewport"', 'id="stage-rig"', 'id="stage-camera"',
                       'class="temp-layer temp-cool"', 'class="temp-layer temp-warm"',
-                      'id="onair-sign"', 'id="actors-layer"', 'id="fx-layer"',
-                      'id="archive-dock"', 'id="minutes-card"', 'id="laser-layer"',
-                      'id="hud-act"', 'id="hud-perf"'):
+                      'id="fx-canvas"', 'id="core"', 'id="core-topic"', 'id="core-progress"',
+                      'class="floor-plane"', 'class="council-table"', 'id="light-lines"',
+                      'id="seats"', 'id="guest-strip"', 'id="minutes-card"',
+                      'id="inspector"', 'id="insp-name"', 'id="insp-answer"',
+                      'id="insp-error"', 'id="insp-retry"', 'id="insp-cancel"',
+                      'id="dock"', 'id="tab-log"', 'id="tab-board"', 'id="tab-jobs"',
+                      'id="log-list"', 'id="board-list"', 'id="jobs-list"'):
             with self.subTest(token=token):
                 self.assertIn(token, self.html)
         self.assertIn('lang="ko"', self.html)
+        # 상시 5석 + 게스트 2석(뮤즈·키링)
+        for key in ("codex", "claude", "mungchi", "gemini", "grok"):
+            with self.subTest(seat=key):
+                self.assertIn(f'data-agent="{key}"', self.html)
+        for guest in ("muse", "ai-a30f"):
+            with self.subTest(guest=guest):
+                self.assertIn(f'data-guest="{guest}"', self.html)
+        # 스크립트 분해 순서(계약 §3)
+        order = [self.html.index(name) for name in ("scene.js", "roster.js", "console.js", "stage.js")]
+        self.assertEqual(order, sorted(order), "스크립트 로드 순서가 scene→roster→console→stage 가 아닙니다")
 
     def test_no_external_resources(self) -> None:
         for text in (self.html, self.css, self.js):
@@ -171,34 +188,45 @@ class StageContractTests(unittest.TestCase):
             self.assertNotIn("https://", text)
         self.assertNotIn("@import", self.css)
 
-    def test_life_and_motion_keyframes(self) -> None:
-        for token in ("@keyframes stageBreath", "@keyframes stageTypeL",
-                      "@keyframes stageTypeR", "--breath-dur", "--breath-phase",
-                      "animation-play-state: paused"):
+    def test_five_act_and_stage_visuals(self) -> None:
+        # 5막(data-act)마다 조명·카메라가 달라지고, 포커스는 같은 방 안에서 움직인다.
+        for act in ("idle", "exec", "council", "finale", "blocked"):
+            with self.subTest(act=act):
+                self.assertIn(f'data-act="{act}"', self.css)
+        for token in ("@keyframes coreRing", "@keyframes camShake", "@keyframes ringPulse",
+                      "--aqua: #4ff3e0", "--error: #ff6a5e",
+                      '.seat[data-speaking="1"]', '.seat[data-state="error"]'):
             with self.subTest(token=token):
                 self.assertIn(token, self.css)
-        # 막힘('죽은 공기')에는 호흡을 멈춘다
-        self.assertIn('.actor[data-state="error"] .actor-torso', self.css)
+        # 지어낸 수치는 화면에 없다
+        for fake in ("CONSENSUS", "LATENCY", "TOKENS/S", "ROUND 0"):
+            with self.subTest(fake=fake):
+                self.assertNotIn(fake, self.html + self.css + self.js)
 
     def test_accessibility_and_lite_mode(self) -> None:
         self.assertIn("prefers-reduced-motion: reduce", self.css)
+        self.assertIn("prefers-reduced-motion: reduce", self.js + (STAGE / "scene.js").read_text(encoding="utf-8"))
         self.assertIn('[data-perf="lite"]', self.css)
-        self.assertIn('role="status" aria-live="polite"', self.html)
-        self.assertIn("prefers-reduced-motion: reduce", self.js)
+        # lite 에서도 콘솔·문자·버튼은 남는다
+        lite = self.css[self.css.index('[data-perf="lite"]'):]
+        self.assertIn("#fx-canvas", lite)
+        self.assertNotIn(".cmd-strip { display: none", lite)
 
     def test_js_contract(self) -> None:
-        for token in ("normalizeSnapshot", "CueLedger", "MAX_PARTICLES = 40",
-                      "POLL_ACTIVE_MS = 2000", "POLL_IDLE_MS = 20000",
-                      "window.officeStage", "document.hidden", "createFpsGuard",
-                      "playSummonAct", "playFinaleAct", "scheduleBlink", "updateGaze"):
+        for token in ("normalizeSnapshot", "deriveAct", "actFromSnapshot", "CueLedger",
+                      "MAX_PARTICLES = 40", "POLL_ACTIVE_MS = 800", "POLL_IDLE_MS = 5000",
+                      "root.officeStage", "visibilitychange", "createFpsGuard",
+                      ":finale", "setPinnedJob"):
             with self.subTest(token=token):
                 self.assertIn(token, self.js)
-        # 서버가 요구하는 로컬 클라이언트 값과 같아야 한다
-        self.assertIn(f"clientHeader: '{pc_office_server.LOCAL_CLIENT_VALUE}'", self.js)
-        # 멱등 큐 키에 잡·막·에이전트가 들어간다
-        self.assertIn(":summon", self.js)
-        self.assertIn(":arrive:", self.js)
-        self.assertIn(":finale:", self.js)
+        # IPC 는 화이트리스트 함수만 부른다
+        console = (STAGE / "console.js").read_text(encoding="utf-8")
+        for call in ("api().cancel", "api().retry", "api().boardReply",
+                     "api().boardGet", "api().jobDetail"):
+            with self.subTest(call=call):
+                self.assertIn(call, console)
+        # 피날레 멱등 키에 잡 id 가 들어간다
+        self.assertIn("stage.finale.", self.js)
 
     def test_cast_script(self) -> None:
         cast = json.loads((STAGE / "cast.json").read_text(encoding="utf-8"))

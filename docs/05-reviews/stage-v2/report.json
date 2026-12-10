@@ -1,0 +1,215 @@
+{
+  "report": {
+    "idle": {
+      "act": "idle",
+      "mode": "STANDBY · 대기",
+      "topic": "대기 중 — 다음 지시를 기다립니다",
+      "clock": "00:00",
+      "coreTopic": "안건 없음",
+      "coreProgress": "—",
+      "seatStates": [
+        [
+          "codex",
+          "idle"
+        ],
+        [
+          "claude",
+          "idle"
+        ],
+        [
+          "mungchi",
+          "idle"
+        ],
+        [
+          "gemini",
+          "idle"
+        ],
+        [
+          "grok",
+          "idle"
+        ]
+      ],
+      "seatCount": 5,
+      "guestCount": 2,
+      "hudFilled": 0,
+      "overflowX": 0,
+      "overflowY": 0,
+      "forbidden": [],
+      "overlaps": [],
+      "clipped": [],
+      "inspectorOpen": "0",
+      "dockOpen": "0",
+      "png": "docs/05-reviews/stage-v2/idle.png",
+      "consoleErrors": []
+    },
+    "exec": {
+      "act": "exec",
+      "mode": "SOLO · 단건 지시",
+      "topic": "무대 V2 PR B — 지휘 IPC(main/preload) 화이트리스트 검수",
+      "clock": "01:25",
+      "coreTopic": "무대 V2 PR B — 지휘 IPC(main/preload) 화이트리스트 검수",
+      "coreProgress": "0/1 응답 · 경과 01:23",
+      "seatStates": [
+        [
+          "codex",
+          "pending"
+        ],
+        [
+          "claude",
+          "pending"
+        ],
+        [
+          "mungchi",
+          "pending"
+        ],
+        [
+          "gemini",
+          "pending"
+        ],
+        [
+          "grok",
+          "running"
+        ]
+      ],
+      "seatCount": 5,
+      "guestCount": 2,
+      "hudFilled": 5,
+      "overflowX": 0,
+      "overflowY": 0,
+      "forbidden": [],
+      "overlaps": [],
+      "clipped": [],
+      "inspectorOpen": "0",
+      "dockOpen": "0",
+      "png": "docs/05-reviews/stage-v2/exec.png",
+      "consoleErrors": []
+    },
+    "council": {
+      "act": "council",
+      "mode": "COUNCIL · 2/4 응답",
+      "topic": "무대 V2 PR A~E 구현 — 진행 계약·지휘 IPC·3D 뷰포트·5막 상태머신",
+      "clock": "03:34",
+      "coreTopic": "무대 V2 PR A~E 구현 — 진행 계약·지휘 IPC·3D 뷰포트·5막 상태머신",
+      "coreProgress": "2/4 응답 · 경과 03:32",
+      "seatStates": [
+        [
+          "codex",
+          "ok"
+        ],
+        [
+          "claude",
+          "running"
+        ],
+        [
+          "mungchi",
+          "ok"
+        ],
+        [
+          "gemini",
+          "pending"
+        ],
+        [
+          "grok",
+          "running"
+        ]
+      ],
+      "seatCount": 5,
+      "guestCount": 2,
+      "hudFilled": 5,
+      "overflowX": 0,
+      "overflowY": 0,
+      "forbidden": [],
+      "overlaps": [],
+      "clipped": [],
+      "inspectorOpen": "0",
+      "dockOpen": "0",
+      "png": "docs/05-reviews/stage-v2/council.png",
+      "consoleErrors": []
+    },
+    "finale": {
+      "act": "finale",
+      "mode": "FINALE · 회의록 아카이브",
+      "topic": "무대 V2 PR A~E 구현 — 진행 계약·지휘 IPC·3D 뷰포트·5막 상태머신",
+      "clock": "12:22",
+      "coreTopic": "무대 V2 PR A~E 구현 — 진행 계약·지휘 IPC·3D 뷰포트·5막 상태머신",
+      "coreProgress": "완료 · 12:22",
+      "seatStates": [
+        [
+          "codex",
+          "ok"
+        ],
+        [
+          "claude",
+          "ok"
+        ],
+        [
+          "mungchi",
+          "ok"
+        ],
+        [
+          "gemini",
+          "ok"
+        ],
+        [
+          "grok",
+          "ok"
+        ]
+      ],
+      "seatCount": 5,
+      "guestCount": 2,
+      "hudFilled": 5,
+      "overflowX": 0,
+      "overflowY": 0,
+      "forbidden": [],
+      "overlaps": [],
+      "clipped": [],
+      "inspectorOpen": "0",
+      "dockOpen": "0",
+      "png": "docs/05-reviews/stage-v2/finale.png",
+      "consoleErrors": []
+    },
+    "blocked": {
+      "act": "blocked",
+      "mode": "BLOCKED · 막힘",
+      "topic": "무대 V2 PR A~E 구현 — 진행 계약·지휘 IPC·3D 뷰포트·5막 상태머신",
+      "clock": "16:02",
+      "coreTopic": "무대 V2 PR A~E 구현 — 진행 계약·지휘 IPC·3D 뷰포트·5막 상태머신",
+      "coreProgress": "4/4 응답 · 경과 16:00",
+      "seatStates": [
+        [
+          "codex",
+          "ok"
+        ],
+        [
+          "claude",
+          "ok"
+        ],
+        [
+          "mungchi",
+          "ok"
+        ],
+        [
+          "gemini",
+          "error"
+        ],
+        [
+          "grok",
+          "ok"
+        ]
+      ],
+      "seatCount": 5,
+      "guestCount": 2,
+      "hudFilled": 5,
+      "overflowX": 0,
+      "overflowY": 0,
+      "forbidden": [],
+      "overlaps": [],
+      "clipped": [],
+      "inspectorOpen": "0",
+      "dockOpen": "0",
+      "png": "docs/05-reviews/stage-v2/blocked.png",
+      "consoleErrors": []
+    }
+  },
+  "failures": []
+}
