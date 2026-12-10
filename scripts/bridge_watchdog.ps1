@@ -124,7 +124,13 @@ try {
     $h1 = Get-BridgeHealth
     $ts1 = ''
     if ($h1) { $ts1 = [string]$h1.tunnel.state }
-    L ('check-only: ' + (Get-ActionPlan $h1 $ts1 (Test-Listen 8765)))
+    $plan = Get-ActionPlan $h1 $ts1 (Test-Listen 8765)
+    if ($h1 -and $ts1 -eq 'unknown') {
+      $ag1 = @(Get-CimInstance Win32_Process -Filter "Name='ngrok.exe'" |
+        Where-Object { $_.CommandLine -match '127\.0\.0\.1:8765' })
+      if ($ag1.Count -eq 0) { $plan = 'restart the bridge (tunnel unknown and no ngrok agent for 8765)' }
+    }
+    L ('check-only: ' + $plan)
     exit 0
   }
 
