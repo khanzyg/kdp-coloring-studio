@@ -547,8 +547,11 @@
   .meet-actions button.danger:disabled{opacity:.55;cursor:progress;box-shadow:none}
   .meet-actions button[hidden]{display:none}
   .pill.stop{background:rgba(248,113,113,.18);color:#fecaca;border-color:rgba(248,113,113,.5)}
-  /* 작업 카드 — 실행 중인 회의·단건 지시를 작업마다 한 장씩(동시 표시). */
-  .job-cards{display:flex;flex-direction:column;gap:6px;margin-top:8px;min-width:0}
+  /* 작업 카드 — 실행 중인 회의·단건 지시를 작업마다 한 장씩(동시 표시).
+     카드가 여러 장 쌓이거나 결과를 펼쳐도 이 목록 안에서만 스크롤한다 —
+     목록이 자라면 아래 응답 영역과 입력창(.chat)이 패널 밖으로 밀려나기 때문. */
+  .job-cards{display:flex;flex-direction:column;gap:6px;margin-top:8px;min-width:0;
+    max-height:150px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding-right:2px}
   .job-cards:empty{display:none}
   .job-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;min-width:0;
     padding:7px 8px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1)}
@@ -593,8 +596,9 @@
   .pane{flex:1 1 auto;min-height:0;overflow-y:auto;padding-right:4px;font-size:11.5px;line-height:1.5;
     -webkit-mask-image:linear-gradient(#000 calc(100% - 14px),transparent);
     mask-image:linear-gradient(#000 calc(100% - 14px),transparent)}
-  .pane::-webkit-scrollbar,.chat-log::-webkit-scrollbar{width:6px}
-  .pane::-webkit-scrollbar-thumb,.chat-log::-webkit-scrollbar-thumb{background:rgba(148,163,184,.35);border-radius:3px}
+  .pane::-webkit-scrollbar,.chat-log::-webkit-scrollbar,.job-cards::-webkit-scrollbar{width:6px}
+  .pane::-webkit-scrollbar-thumb,.chat-log::-webkit-scrollbar-thumb,
+  .job-cards::-webkit-scrollbar-thumb{background:rgba(148,163,184,.35);border-radius:3px}
   .ans{border:1px solid rgba(148,163,184,.18);border-radius:12px;margin-bottom:7px;overflow:hidden;
     background:rgba(255,255,255,.03)}
   .ans summary{display:flex;align-items:center;gap:7px;padding:8px 10px;cursor:pointer;font-weight:700;

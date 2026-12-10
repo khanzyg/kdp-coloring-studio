@@ -520,6 +520,19 @@ class OfficeUiContractTests(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertIn(token, self.html)
 
+    def test_job_card_list_is_bounded_and_scrolls(self) -> None:
+        """Codex P2 — 작업 카드가 여러 장 쌓이거나 결과를 펼쳐도 목록 높이를 묶어
+        응답 영역(.pane)과 입력창(.chat)을 패널 밖으로 밀어내지 못하게 한다."""
+        start = self.html.index(".job-cards{")
+        rule = self.html[start:self.html.index("}", start)]
+        self.assertIn("max-height:", rule)
+        self.assertIn("overflow-y:auto", rule)
+        # 카드 안에서 펼친 결과도 자기 높이 안에서만 스크롤한다.
+        body_start = self.html.index(".jc-body{")
+        body_rule = self.html[body_start:self.html.index("}", body_start)]
+        self.assertIn("max-height:", body_rule)
+        self.assertIn("overflow:auto", body_rule)
+
     def test_cancel_button_contract(self) -> None:
         """⏹️ 작업 중단 — CONTROL PANEL 버튼과 POST /jobs/<id>/cancel 호출 계약."""
         for token in ('id="cancel-job"', '⏹️ 작업 중단', 'function cancelJob()',
