@@ -365,5 +365,64 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.server.jobs.snapshot(old_style["job_id"])["caller"]["id"], "mungchi")
 
 
+
+class OneTouchManageTests(HttpTests):
+    """PC 화면의 '등록하고 토큰 복사' 버튼이 부르는 POST /api/callers."""
+
+    def manage(self, body, token: str = "", remote: bool = False):
+        return self.call("POST", "/api/callers", token, body, remote=remote)
+
+    def test_add_from_pc_returns_token_once_and_it_works(self) -> None:
+        status, data = self.manage({"name": "루나", "icon": "🌙", "role": "council"})
+        self.assertEqual(status, 201)
+        self.assertTrue(data["id"].startswith("ai-"))            # 한글 이름 → 자동 id
+        self.assertEqual(data["caller"], {"id": data["id"], "name": "루나", "icon": "🌙", "role": "council"})
+        token = data["token"]
+        self.assertIn(token, data["connect_text"])
+        self.assertIn("POST /run", data["connect_text"])
+        self.assertNotIn("POST /exec", data["connect_text"])
+        self.assertNotIn(token, (self.tmp / ".office_callers.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.call("GET", "/api/whoami", token)[1]["caller"]["name"], "루나")
+        self.assertNotIn("token", json.dumps(self.call("GET", "/api/callers", LEGACY)[1]))
+        self.assertTrue(any("외부 AI 등록 · 루나" in t["text"]
+                            for t in self.call("GET", "/api/live", LEGACY)[1]["timeline"]))
+
+    def test_english_name_becomes_id_and_defaults_to_council(self) -> None:
+        status, data = self.manage({"name": "Nova"})
+        self.assertEqual((status, data["id"], data["caller"]["role"]), (201, "nova", "council"))
+        self.assertEqual(self.manage({"name": "Nova"})[1]["id"][:3], "ai-")   # 같은 이름이면 새 id
+
+    def test_rotate_role_disable_remove(self) -> None:
+        old = self.tokens["council"]
+        status, data = self.manage({"action": "rotate", "id": "keyring"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.call("GET", "/jobs", old)[0], 401)
+        self.assertEqual(self.call("GET", "/jobs", data["token"])[0], 200)
+        self.assertEqual(self.manage({"action": "role", "id": "keyring", "role": "exec"})[1]["caller"]["role"],
+                         "exec")
+        self.assertNotIn("token", self.manage({"action": "disable", "id": "keyring"})[1])
+        self.assertEqual(self.call("GET", "/jobs", data["token"])[0], 401)
+        self.assertEqual(self.manage({"action": "enable", "id": "keyring"})[0], 200)
+        status, gone = self.manage({"action": "remove", "id": "keyring"})
+        self.assertEqual((status, gone["caller"]), (200, None))
+        self.assertNotIn("keyring", [c["id"] for c in gone["callers"]])
+
+    def test_never_open_from_outside_whatever_the_token(self) -> None:
+        for token in (LEGACY, self.tokens["exec"]):
+            status, data = self.manage({"name": "침입자"}, token, remote=True)
+            self.assertEqual((status, data["error"]), (403, "local_only"))
+        for token in (self.tokens["council"], self.tokens["read"]):
+            self.assertEqual(self.manage({"name": "침입자"}, token, remote=True)[1]["error"], "forbidden_role")
+        self.assertEqual(self.manage({"name": "침입자"}, remote=True)[0], 401)
+        self.assertEqual(len(self.registry.entries()), 3)
+
+    def test_bad_requests(self) -> None:
+        self.assertEqual(self.manage({})[1]["error"], "name_required")
+        self.assertEqual(self.manage({"action": "explode", "id": "keyring"})[1]["error"], "bad_action")
+        self.assertEqual(self.manage({"action": "rotate", "id": "nobody"})[1]["error"], "caller_rejected")
+        self.assertEqual(self.manage({"name": "x", "id": "mungchi"})[1]["error"], "caller_rejected")
+        self.assertEqual(self.manage({"name": "x", "role": "admin"})[1]["error"], "caller_rejected")
+
+
 if __name__ == "__main__":
     unittest.main()
