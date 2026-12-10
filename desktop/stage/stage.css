@@ -205,10 +205,10 @@ html, body {
 
 /* ── 홀로그램 코어 ──────────────────────────────────────────────────── */
 .hologram-core {
-  position: absolute; left: 50%; top: 14%;
+  position: absolute; left: 50%; top: 7%;
   transform: translateX(-50%);
   display: grid; justify-items: center; gap: 3px;
-  padding: 10px 22px 12px; min-width: 340px;
+  padding: 9px 20px 11px; min-width: 320px; max-width: 560px;
   border-radius: 10px;
   background: linear-gradient(180deg, rgba(12, 40, 50, 0.72), rgba(6, 20, 27, 0.55));
   border: 1px solid var(--line-strong);
@@ -299,11 +299,11 @@ html, body {
   cursor: pointer; outline: none;
   transition: opacity 240ms ease, filter 240ms ease;
 }
-.seat[data-agent="codex"]   { left: 22%; top: 60%; --agent: #2dd4a7; --agent-soft: rgba(45, 212, 167, 0.4); }
-.seat[data-agent="claude"]  { left: 36%; top: 48%; --agent: #fb923c; --agent-soft: rgba(251, 146, 60, 0.4); }
-.seat[data-agent="mungchi"] { left: 50%; top: 41%; --agent: #38bdf8; --agent-soft: rgba(56, 189, 248, 0.45); }
-.seat[data-agent="gemini"]  { left: 64%; top: 48%; --agent: #7c9dff; --agent-soft: rgba(124, 157, 255, 0.4); }
-.seat[data-agent="grok"]    { left: 78%; top: 60%; --agent: #c084fc; --agent-soft: rgba(192, 132, 252, 0.4); }
+.seat[data-agent="codex"]   { left: 16%; top: 64%; --agent: #2dd4a7; --agent-soft: rgba(45, 212, 167, 0.4); }
+.seat[data-agent="claude"]  { left: 32%; top: 53%; --agent: #fb923c; --agent-soft: rgba(251, 146, 60, 0.4); }
+.seat[data-agent="mungchi"] { left: 50%; top: 45%; --agent: #38bdf8; --agent-soft: rgba(56, 189, 248, 0.45); }
+.seat[data-agent="gemini"]  { left: 68%; top: 53%; --agent: #7c9dff; --agent-soft: rgba(124, 157, 255, 0.4); }
+.seat[data-agent="grok"]    { left: 84%; top: 64%; --agent: #c084fc; --agent-soft: rgba(192, 132, 252, 0.4); }
 
 .seat-spot {
   position: absolute; left: 50%; bottom: -8px; width: 190px; height: 54px;
@@ -340,7 +340,7 @@ html, body {
   opacity: 0.5;
 }
 
-.seat-figure { position: absolute; left: 50%; bottom: 4px; width: 120px; height: 150px; transform: translateX(-50%); }
+.seat-figure { position: absolute; left: 50%; bottom: -6px; width: 152px; height: 190px; transform: translateX(-50%); }
 .fig-base ellipse { fill: rgba(79, 243, 224, 0.1); stroke: var(--agent); stroke-opacity: 0.45; stroke-width: 1; }
 .fig-body path { fill: color-mix(in srgb, var(--agent) 22%, #05161d); stroke: var(--agent); stroke-opacity: 0.7; stroke-width: 1.2; }
 .fig-head rect { fill: color-mix(in srgb, var(--agent) 18%, #061a22); stroke: var(--agent); stroke-opacity: 0.8; stroke-width: 1.2; }
@@ -376,7 +376,7 @@ html, body {
 .seat-bubble {
   position: absolute; left: 50%; bottom: calc(100% - 8px);
   transform: translate3d(-50%, 8px, 0) scale(0.94);
-  max-width: 230px; min-width: 120px; padding: 8px 12px;
+  max-width: 210px; min-width: 96px; padding: 7px 11px;
   border-radius: 10px;
   background: rgba(7, 26, 33, 0.96);
   border: 1px solid var(--agent);
@@ -405,7 +405,7 @@ html, body {
 .seat[data-state="pending"] .seat-pod { opacity: 0.72; }
 
 /* 발언자 스포트라이트 */
-.seat[data-speaking="1"] { z-index: 12; }
+.seat[data-speaking="1"] { z-index: 13; }
 .seat[data-speaking="1"] .seat-pod { transform: translateY(-4px); border-color: var(--aqua); box-shadow: 0 0 40px rgba(79, 243, 224, 0.35), inset 0 0 30px rgba(79, 243, 224, 0.22); }
 .seat[data-speaking="1"] .seat-spot { opacity: 1; transform: translateX(-50%) scale(1.25); }
 .seat[data-speaking="1"]::before {
@@ -426,7 +426,7 @@ html, body {
 
 /* ── 게스트 스트립 ──────────────────────────────────────────────────── */
 .guest-strip {
-  position: absolute; right: 22px; bottom: 6%; z-index: 14;
+  position: absolute; right: 22px; bottom: 18px; z-index: 16;
   display: flex; gap: 8px;
 }
 .guest-chip {
@@ -455,7 +455,7 @@ html, body {
 
 /* ── 피날레 카드 ────────────────────────────────────────────────────── */
 .minutes-card {
-  position: absolute; left: 50%; top: 60%; z-index: 20;
+  position: absolute; left: 50%; top: 63%; z-index: 20;
   transform: translate3d(-50%, -50%, 0) scale(0.9);
   padding: 14px 22px; border-radius: 12px;
   background: linear-gradient(180deg, rgba(12, 42, 40, 0.95), rgba(6, 24, 26, 0.95));

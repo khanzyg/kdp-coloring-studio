@@ -22,11 +22,11 @@
       <span id="cmd-clock" class="cmd-clock">00:00</span>
       <div class="cmd-actions">
         <button id="btn-stop" class="cmd-btn cmd-stop" type="button" data-state="disabled"
-                title="핀 된 작업 중지">⏹ <span id="btn-stop-label">STOP</span></button>
-        <button id="btn-sound" class="cmd-btn" type="button" data-on="0" aria-pressed="false" title="사운드 (M)">🔊</button>
-        <button id="btn-pin" class="cmd-btn" type="button" data-pin="live" title="LIVE 로 복귀">📌</button>
+                title="핀 된 작업 중지">■ <span id="btn-stop-label">STOP</span></button>
+        <button id="btn-sound" class="cmd-btn" type="button" data-on="0" aria-pressed="false" title="사운드 (M)">♪</button>
+        <button id="btn-pin" class="cmd-btn" type="button" data-pin="live" title="LIVE 로 복귀">PIN</button>
         <button id="btn-dock" class="cmd-btn" type="button" data-open="0" aria-pressed="false" title="텔레메트리 (D)">▤</button>
-        <button id="btn-full" class="cmd-btn" type="button" title="전체화면 (F)">⛶</button>
+        <button id="btn-full" class="cmd-btn" type="button" title="전체화면 (F)">F</button>
       </div>
     </header>
 
@@ -40,6 +40,20 @@
         <div class="floor-plane" aria-hidden="true"></div>
         <div class="floor-glow" aria-hidden="true"></div>
         <canvas id="fx-canvas" aria-hidden="true"></canvas>
+
+      <!-- 게스트 스트립 (뮤즈·키링) — 카메라 밖: 5막 카메라 스케일에도 잘리지 않는다 -->
+        <div id="guest-strip" class="guest-strip" aria-label="게스트 AI">
+          <button class="guest-chip" type="button" data-guest="muse" data-state="offline" data-slotted="1">
+            <span class="guest-ramp" aria-hidden="true"></span>
+            <span class="guest-name">MUSE · 뮤즈</span>
+            <span class="guest-ago">—</span>
+          </button>
+          <button class="guest-chip" type="button" data-guest="ai-a30f" data-state="offline" data-slotted="1">
+            <span class="guest-ramp" aria-hidden="true"></span>
+            <span class="guest-name">KEYRING · 키링</span>
+            <span class="guest-ago">—</span>
+          </button>
+        </div>
 
         <div id="stage-camera" class="stage-camera">
           <div class="temp-layer temp-cool" aria-hidden="true"></div>
@@ -191,20 +205,6 @@
             </div>
           </section>
 
-          <!-- 게스트 스트립 (뮤즈·키링) -->
-          <div id="guest-strip" class="guest-strip" aria-label="게스트 AI">
-            <button class="guest-chip" type="button" data-guest="muse" data-state="offline" data-slotted="1">
-              <span class="guest-ramp" aria-hidden="true"></span>
-              <span class="guest-name">MUSE · 뮤즈</span>
-              <span class="guest-ago">—</span>
-            </button>
-            <button class="guest-chip" type="button" data-guest="ai-a30f" data-state="offline" data-slotted="1">
-              <span class="guest-ramp" aria-hidden="true"></span>
-              <span class="guest-name">KEYRING · 키링</span>
-              <span class="guest-ago">—</span>
-            </button>
-          </div>
-
           <!-- 피날레 회의록 카드 -->
           <article id="minutes-card" class="minutes-card" aria-hidden="true">
             <span class="mc-tag">MINUTES</span>
@@ -232,16 +232,16 @@
       </div>
       <div id="insp-answer" class="insp-answer"><p class="insp-empty">좌석을 선택하세요.</p></div>
       <footer class="insp-actions">
-        <button id="insp-retry" type="button" class="insp-btn">↻ 재시도</button>
-        <button id="insp-cancel" type="button" class="insp-btn danger" data-state="disabled">⏹ 중지</button>
+        <button id="insp-retry" type="button" class="insp-btn">재시도</button>
+        <button id="insp-cancel" type="button" class="insp-btn danger" data-state="disabled">■ 중지</button>
       </footer>
     </aside>
 
     <!-- ── 텔레메트리 독 ───────────────────────────────────────────── -->
     <footer id="dock" class="dock" data-open="0" data-tab="log">
       <div class="dock-tabs" role="tablist">
-        <button id="tab-log" class="dock-tab" type="button" role="tab" data-tab="log" aria-selected="true">🖥 라이브 로그</button>
-        <button id="tab-board" class="dock-tab" type="button" role="tab" data-tab="board" aria-selected="false">📌 공유 보드</button>
+        <button id="tab-log" class="dock-tab" type="button" role="tab" data-tab="log" aria-selected="true">라이브 로그</button>
+        <button id="tab-board" class="dock-tab" type="button" role="tab" data-tab="board" aria-selected="false">공유 보드</button>
         <button id="tab-jobs" class="dock-tab" type="button" role="tab" data-tab="jobs" aria-selected="false">▤ 최근 작업</button>
         <span id="dock-hint" class="dock-hint">대기 중</span>
       </div>
