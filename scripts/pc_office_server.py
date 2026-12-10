@@ -259,11 +259,9 @@ def same_token(a: str, b: str) -> bool:
 
 
 def build_council_prompt(topic: str, context: str = "", role: str = "",
-                         project: str = "", *,
-                         orchestration_rules: str = local_council.ORCHESTRATION_RULES) -> str:
+                         project: str = "") -> str:
     """프로젝트 역할·이름을 넣은 범용 머리말로 서버용 프롬프트를 만든다."""
-    chunks = [local_council.build_header(topic, role=role, project=project,
-                                        orchestration_rules=orchestration_rules)]
+    chunks = [local_council.build_header(topic, role=role, project=project)]
     context = (context or "").strip()
     if context:
         chunks.append("\n[참고 자료]\n" + context)
@@ -3154,8 +3152,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 return
             context = thread + ("\n\n" + context if context else "")
         prompt = build_council_prompt(topic, context, role=project.get("role", ""),
-                                      project=project["label"],
-                                      orchestration_rules=local_council.RUN_ORCHESTRATION_RULES)
+                                      project=project["label"])
         if len(prompt) > MAX_PROMPT_CHARS:
             self._bad_request("prompt_too_long",
                               f"안건+참고 자료가 너무 깁니다({len(prompt):,}자). "
