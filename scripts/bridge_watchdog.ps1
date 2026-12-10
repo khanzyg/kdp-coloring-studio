@@ -1,23 +1,27 @@
 ﻿# Mungchi bridge watchdog (2026-12-11)
 # Purpose: keep the PC office bridge (127.0.0.1:8765) and its ngrok tunnel alive.
-#   * /health answers and tunnel.state == ok        -> nothing to do
-#   * /health answers but tunnel lost/mismatch      -> ask the bridge to reopen the tunnel (local only)
-#   * /health does not answer (connection refused,
-#     502/503/504 from a stale gateway, timeout)    -> clean 8765 side and start it again
-# Scope guard: ONLY launch_office.py, pc_office_server.py and ngrok.exe are stopped.
-#   Port 8770 (revenue control room) is never touched - its listener PID is logged
-#   before and after, and any candidate whose PID belongs to 8770 is skipped.
+#   * /health answers and tunnel.state == ok     -> nothing to do
+#   * /health answers but tunnel lost/mismatch   -> ask the bridge to reopen the tunnel (local only)
+#   * /health does not answer                    -> clean the 8765 side and start it again
+#
+# Scope guards (port 8770, revenue control room, is never touched):
+#   * python candidates: CommandLine matches launch_office.py or pc_office_server.py only
+#   * ngrok candidates: CommandLine matches 127.0.0.1:8765 only
+#   * 8765 listener owner: killed only when its image name is python/pythonw/ngrok
+#   * second net: any PID in the 8770 listener set is skipped, and 8770 pids are logged before/after
+#
 # Duplicate-run guards:
-#   1) named mutex  (one instance at a time)
-#   2) lock file    (a restart within the last CooldownSeconds blocks another one)
+#   1) named mutex (best effort - a mutex problem never silences the watchdog)
+#   2) lock file   (a restart within the last CooldownSeconds blocks another one)
 #   3) startup grace (a launcher younger than CooldownSeconds means "starting", not "dead")
-#   4) storm guard  (max MaxRestartsPerHour restarts per hour)
-# Every decision is appended to _work\bridge_watchdog.log (kept under 512 KB).
+#   4) storm guard (at most MaxRestartsPerHour restarts per hour, then it asks for a human)
+#
+# Every decision goes to _work\bridge_watchdog.log (trimmed to 512 KB).
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bridge_watchdog.ps1
-#   powershell ... -File scripts\bridge_watchdog.ps1 -CheckOnly      # decide + log, never restart
-#   powershell ... -File scripts\bridge_watchdog.ps1 -Status         # print one-line state, no log write
+#   ... -CheckOnly   # decide and log only: no process killed, no tunnel request, no lock change
+#   ... -Status      # print one line, write nothing
 
 param(
   [switch]$CheckOnly,
@@ -29,7 +33,8 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$repo    = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+$here    = $MyInvocation.MyCommand.Path
+$repo    = Split-Path -Parent (Split-Path -Parent $here)
 $log     = Join-Path $repo '_work\bridge_watchdog.log'
 $lock    = Join-Path $repo '_work\bridge_watchdog.lock'
 $history = Join-Path $repo '_work\bridge_watchdog.history'
@@ -39,9 +44,9 @@ $bat     = Join-Path $repo 'scripts\start_office_bridge.bat'
 function L([string]$m) {
   if ($Status) { return }
   try {
-    $line = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $m
-    Add-Content -LiteralPath $log -Value $line -Encoding UTF8
-    if ((Get-Item -LiteralPath $log -ErrorAction SilentlyContinue).Length -gt 512KB) {
+    Add-Content -LiteralPath $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $m) -Encoding UTF8
+    $f = Get-Item -LiteralPath $log -ErrorAction SilentlyContinue
+    if ($f -and $f.Length -gt 512KB) {
       $keep = Get-Content -LiteralPath $log -Tail 800
       Set-Content -LiteralPath $log -Value $keep -Encoding UTF8
     }
@@ -49,9 +54,8 @@ function L([string]$m) {
 }
 
 function Get-BridgeHealth {
-  try {
-    return Invoke-RestMethod -Uri 'http://127.0.0.1:8765/health' -TimeoutSec $HealthTimeoutSeconds
-  } catch { return $null }
+  try { return Invoke-RestMethod -Uri 'http://127.0.0.1:8765/health' -TimeoutSec $HealthTimeoutSeconds }
+  catch { return $null }
 }
 
 function Get-PortOwners([int]$port) {
@@ -78,18 +82,34 @@ function Add-RestartStamp {
   try { Add-Content -LiteralPath $history -Value ((Get-Date).ToString('s')) -Encoding UTF8 } catch { }
 }
 
-# ---- 0) never run twice at the same time -------------------------------------
-$mutex = New-Object System.Threading.Mutex($false, 'Global\MungchiBridgeWatchdog')
+function Get-ActionPlan($health, [string]$tunnelState, [bool]$listening) {
+  if ($health -and $tunnelState -eq 'ok') { return 'nothing (healthy)' }
+  if ($health -and ($tunnelState -eq 'lost' -or $tunnelState -eq 'mismatch')) { return 'reopen the tunnel' }
+  if ($health) { return 'nothing (tunnel state ' + $tunnelState + ' is not ours to fix)' }
+  if ($listening) { return 'restart the bridge (8765 listening but not answering)' }
+  return 'restart the bridge (8765 not listening)'
+}
+
+# ---- mutex: best effort -------------------------------------------------------
+$mutex = $null
 $haveMutex = $false
-try { $haveMutex = $mutex.WaitOne(0) } catch { $haveMutex = $false }
-if (-not $haveMutex) {
-  L 'skip: another watchdog instance is running'
-  if ($Status) { 'watchdog:busy' }
+$mutexOk = $false
+try {
+  $mutex = New-Object System.Threading.Mutex($false, 'Global\MungchiBridgeWatchdog')
+  $haveMutex = $mutex.WaitOne(0)
+  $mutexOk = $true
+} catch {
+  L ('warn: mutex unavailable (' + $_.Exception.Message + ') - continuing without it')
+}
+if ($mutexOk -and -not $haveMutex) {
+  if ($Status) { 'watchdog:busy' } else { L 'skip: another watchdog instance is running' }
   exit 0
 }
 
 try {
   $p8770 = Get-PortOwners 8770
+
+  # ---- Status: print only, change nothing -----------------------------------
   if ($Status) {
     $h0 = Get-BridgeHealth
     if ($h0) { 'bridge=up tunnel=' + $h0.tunnel.state + ' 8770=' + ($p8770 -join ',') }
@@ -97,7 +117,16 @@ try {
     exit 0
   }
 
-  # ---- 1) cooldown: a restart already ran (or is running) --------------------
+  # ---- CheckOnly: decide and log only (no kill, no POST, no lock change) ----
+  if ($CheckOnly) {
+    $h1 = Get-BridgeHealth
+    $ts1 = ''
+    if ($h1) { $ts1 = [string]$h1.tunnel.state }
+    L ('check-only: ' + (Get-ActionPlan $h1 $ts1 (Test-Listen 8765)))
+    exit 0
+  }
+
+  # ---- cooldown: a restart ran (or is running) ------------------------------
   if (Test-Path -LiteralPath $lock) {
     $age = ((Get-Date) - (Get-Item -LiteralPath $lock).LastWriteTime).TotalSeconds
     if ($age -lt $CooldownSeconds) {
@@ -107,7 +136,7 @@ try {
     Remove-Item -LiteralPath $lock -ErrorAction SilentlyContinue
   }
 
-  # ---- 2) probe the bridge ---------------------------------------------------
+  # ---- probe ----------------------------------------------------------------
   $startedAt = Get-Date
   $h = Get-BridgeHealth
   $tunnelState = ''
@@ -118,26 +147,14 @@ try {
     exit 0
   }
 
-  # ---- 2b) check-only: decide and log, never touch anything -----------------
-  if ($CheckOnly) {
-    $what = 'inspect'
-    if (-not $h -and -not (Test-Listen 8765)) { $what = 'restart the bridge (8765 not listening)' }
-    elseif (-not $h) { $what = 'restart the bridge (8765 listening but not answering)' }
-    elseif ($tunnelState -eq 'lost' -or $tunnelState -eq 'mismatch') { $what = 'reopen the tunnel' }
-    L ('check-only: bridge=' + $(if ($h) { [string]$h.bridge.state } else { 'down' }) +
-       ' tunnel=' + $(if ($tunnelState) { $tunnelState } else { 'n/a' }) + ' -> would ' + $what)
-    exit 0
-  }
-
   if ($h -and ($tunnelState -eq 'lost' -or $tunnelState -eq 'mismatch')) {
-    # tunnel only - do not touch the bridge process
-    $body = '{}'
+    # tunnel only - the bridge process is left alone
     $headers = @{ 'ngrok-skip-browser-warning' = 'true'; 'X-Office-Client' = 'mungchi-office' }
     if (Test-Path -LiteralPath $secret) {
       $headers['Authorization'] = 'Bearer ' + ((Get-Content -LiteralPath $secret -Raw).Trim())
     }
     try {
-      $r = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/tunnel/restart' -Method Post -Body $body `
+      $r = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/tunnel/restart' -Method Post -Body '{}' `
              -ContentType 'application/json' -Headers $headers -TimeoutSec 10
       L ('tunnel reopen requested: ' + ($r | ConvertTo-Json -Compress))
     } catch {
@@ -146,16 +163,15 @@ try {
     exit 0
   }
 
-  if ($h -and $tunnelState -ne 'ok') {
-    L ('bridge up, tunnel state ' + $tunnelState + ' - nothing safe to do locally')
+  if ($h) {
+    L ('bridge up, tunnel state ' + $tunnelState + ' - nothing safe to do here')
     exit 0
   }
 
-  # ---- 3) bridge is not answering - decide whether it is really down ---------
+  # ---- bridge is not answering ----------------------------------------------
   $listening = Test-Listen 8765
   L ('probe failed: listening=' + $listening + ' 8770pids=' + ($p8770 -join ','))
 
-  # startup grace: a launcher that just started is "coming up", not "dead"
   $young = @(Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" |
     Where-Object { $_.CommandLine -match 'launch_office\.py' -and $_.CreationDate -gt $startedAt.AddSeconds(-$CooldownSeconds) })
   if ($young.Count -gt 0) {
@@ -163,18 +179,13 @@ try {
     exit 0
   }
 
-  # storm guard
   $recent = @(Get-RecentRestarts)
   if ($recent.Count -ge $MaxRestartsPerHour) {
     L ('give up: ' + $recent.Count + ' restarts in the last hour (max ' + $MaxRestartsPerHour + ') - needs a human')
     exit 2
   }
 
-  if ($CheckOnly) {
-    L 'check-only: would restart the bridge now (nothing was touched)'
-    exit 0
-  }
-  # ---- 4) restart: only the 8765 side ----------------------------------------
+  # ---- restart: only the 8765 side ------------------------------------------
   Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
   L '=== restart start ==='
 
@@ -183,8 +194,15 @@ try {
     Where-Object { $_.CommandLine -match 'launch_office\.py|pc_office_server\.py' })
   $targets += @(Get-CimInstance Win32_Process -Filter "Name='ngrok.exe'" |
     Where-Object { $_.CommandLine -match '127\.0\.0\.1:8765' })
-  $targets += @(Get-PortOwners 8765 | ForEach-Object {
-      Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_) -ErrorAction SilentlyContinue })
+  foreach ($owner in (Get-PortOwners 8765)) {
+    $proc = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $owner) -ErrorAction SilentlyContinue
+    if (-not $proc) { continue }
+    if ($proc.Name -notmatch '^(python|pythonw|ngrok)\.exe$') {
+      L ('skip listener pid=' + $owner + ' name=' + $proc.Name + ' (not a bridge process - needs a human)')
+      continue
+    }
+    $targets += $proc
+  }
 
   $seen = @{}
   foreach ($p in @($targets | Where-Object { $_ } | Sort-Object ProcessId)) {
@@ -202,9 +220,17 @@ try {
     if (-not (Test-Listen 8765)) { $free = $true; break }
   }
   L ('port free=' + $free + ' after ' + ($i + 1) + 's')
-  if (-not $free) { L 'abort: 8765 still busy'; Remove-Item -LiteralPath $lock -ErrorAction SilentlyContinue; exit 1 }
+  if (-not $free) {
+    L 'abort: 8765 still busy - needs a human'
+    Remove-Item -LiteralPath $lock -ErrorAction SilentlyContinue
+    exit 1
+  }
 
-  if (-not (Test-Path -LiteralPath $bat)) { L ('abort: missing ' + $bat); Remove-Item -LiteralPath $lock -ErrorAction SilentlyContinue; exit 1 }
+  if (-not (Test-Path -LiteralPath $bat)) {
+    L ('abort: missing ' + $bat)
+    Remove-Item -LiteralPath $lock -ErrorAction SilentlyContinue
+    exit 1
+  }
   Start-Process -FilePath $bat -ArgumentList '--no-open' -WorkingDirectory $repo -WindowStyle Minimized
   Add-RestartStamp
   L 'launcher spawned'
@@ -220,8 +246,7 @@ try {
       break
     }
   }
-  if (-not $ok) { L 'FAILED: bridge did not answer within ' + $StartupWaitSeconds + 's - needs a human' }
-  # keep the lock: its age is the cooldown for the next run
+  if (-not $ok) { L ('FAILED: bridge did not answer within ' + $StartupWaitSeconds + 's - needs a human') }
   Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
   L ('8770 after restart pids=' + ((Get-PortOwners 8770) -join ','))
   L '=== restart done ==='
@@ -229,6 +254,8 @@ try {
   exit 0
 }
 finally {
-  if ($haveMutex) { try { $mutex.ReleaseMutex() } catch { } }
-  try { $mutex.Dispose() } catch { }
+  if ($mutex) {
+    if ($haveMutex) { try { $mutex.ReleaseMutex() } catch { } }
+    try { $mutex.Dispose() } catch { }
+  }
 }
