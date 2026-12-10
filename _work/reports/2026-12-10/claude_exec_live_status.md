@@ -28,10 +28,11 @@
 리뷰 지적: `.job-cards` 에 높이 제한·세로 스크롤이 없어, 실행 중 작업이 여러 개이거나 결과를
 펼치면 `#panel` 안에서 아래쪽 응답 영역과 입력창(`.chat`)이 밖으로 밀려난다.
 
-- `scripts/office_ui/styles/base.css`: `.job-cards` 에 `max-height:150px`·`overflow-y:auto`·
+- `scripts/office_ui/styles/base.css`: `.job-cards` 에 `max-height:112px`·`overflow-y:auto`·
   `overflow-x:hidden`·`overscroll-behavior:contain`·`padding-right:2px` 를 주고, 목록 전용
   스크롤바 두께·색을 `.pane`·`.chat-log` 와 같은 규칙에 추가. 카드가 몇 장 쌓이든 목록 안에서만
   스크롤하고 회의 카드·응답 영역·입력창은 제자리에 남는다.
+  (처음엔 150px 로 묶었지만 실기 측정에서 카드 3장이면 답변 영역이 19px 까지 줄어 112px 로 낮췄다 — PR #82.)
 - `scripts/pc_office_ui.html`: `python scripts/build_office_ui.py` 로 재조립.
 - `scripts/test_office_bridge.py`: `test_job_card_list_is_bounded_and_scrolls` 추가 — 조립된 HTML 의
   `.job-cards` 규칙에 `max-height`·`overflow-y:auto` 가, `.jc-body` 규칙에 `max-height`·`overflow:auto`
@@ -39,3 +40,13 @@
 
 검사: `python -m unittest discover -s scripts -p "test_*.py"` → **347개 통과(skip 2)** — Python 3.13 환경.
 Python 3.12 PC 에서는 `test_office_ui_build` 가 `Path.read_text(newline=)` 미지원으로 계속 오류(수정 전과 동일).
+
+실기 측정(라이브 브리지 화면 · 1440×900 무대 · 카드 6장, 1장은 결과 펼침):
+
+| 상태 | 목록 | 답변 영역 | 입력창 |
+|---|---|---|---|
+| 수정 전(높이 제한 없음) | 카드 6장 모두 표시(목록 330px) | 0px | 패널 아래로 153px 밀려 화면 밖 |
+| 150px (PR #81) | 150px 에서 스크롤 | 19px | 패널 안(정상) |
+| **112px (최종)** | 112px 에서 스크롤 | **59px** | 패널 안(정상) |
+
+스크린샷: `exec-live-05-after-scroll.png`(최종) · `exec-live-06-before-scroll.png`(수정 전, 입력창이 잘림).
