@@ -118,6 +118,17 @@ try {
     exit 0
   }
 
+  # ---- 2b) check-only: decide and log, never touch anything -----------------
+  if ($CheckOnly) {
+    $what = 'inspect'
+    if (-not $h -and -not (Test-Listen 8765)) { $what = 'restart the bridge (8765 not listening)' }
+    elseif (-not $h) { $what = 'restart the bridge (8765 listening but not answering)' }
+    elseif ($tunnelState -eq 'lost' -or $tunnelState -eq 'mismatch') { $what = 'reopen the tunnel' }
+    L ('check-only: bridge=' + $(if ($h) { [string]$h.bridge.state } else { 'down' }) +
+       ' tunnel=' + $(if ($tunnelState) { $tunnelState } else { 'n/a' }) + ' -> would ' + $what)
+    exit 0
+  }
+
   if ($h -and ($tunnelState -eq 'lost' -or $tunnelState -eq 'mismatch')) {
     # tunnel only - do not touch the bridge process
     $body = '{}'
@@ -163,7 +174,6 @@ try {
     L 'check-only: would restart the bridge now (nothing was touched)'
     exit 0
   }
-
   # ---- 4) restart: only the 8765 side ----------------------------------------
   Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
   L '=== restart start ==='
@@ -171,7 +181,8 @@ try {
   $targets = @()
   $targets += @(Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" |
     Where-Object { $_.CommandLine -match 'launch_office\.py|pc_office_server\.py' })
-  $targets += @(Get-CimInstance Win32_Process -Filter "Name='ngrok.exe'")
+  $targets += @(Get-CimInstance Win32_Process -Filter "Name='ngrok.exe'" |
+    Where-Object { $_.CommandLine -match '127\.0\.0\.1:8765' })
   $targets += @(Get-PortOwners 8765 | ForEach-Object {
       Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_) -ErrorAction SilentlyContinue })
 
