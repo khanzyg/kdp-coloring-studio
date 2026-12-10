@@ -2126,6 +2126,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         job_id = str(job.get("job_id") or "") if job else ""
         job_rev = int(job.get("rev") or 0) if job else 0
         latest = recent_jobs[0] if recent_jobs else {}
+        # calls·last_action·last_seen_ago 등 요청/시간마다 흔들리는 값은 넣지 않는다
+        # (폴링 자체로 digest가 바뀌어 rev가 폭주하고 unchanged를 못 받는 회귀 방지).
         caller_sig = [
             (
                 str(c.get("id") or ""),
@@ -2133,8 +2135,6 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 str(c.get("role") or ""),
                 bool(c.get("enabled", True)),
                 str(c.get("state") or ""),
-                int(c.get("calls") or 0),
-                str(c.get("last_action") or ""),
             )
             for c in callers
         ]
