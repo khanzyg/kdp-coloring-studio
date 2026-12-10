@@ -23,7 +23,7 @@ API (모두 Bearer 토큰 또는 PC 화면)
 from __future__ import annotations
 
 import json
-import os
+import logging
 import threading
 import time
 import uuid
@@ -31,6 +31,10 @@ from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from office_permissions import preserve_corrupt, write_private_atomic
+
+_LOG = logging.getLogger(__name__)
 
 BOARD_FILE_NAME = ".office_board.json"
 
@@ -71,6 +75,8 @@ class BoardStore:
         self._lock = threading.Lock()
         self._topics: List[Dict[str, Any]] = []
         self._seq = 0
+        self.problems: List[str] = []
+        self._needs_preserve = False   # 손상 원본을 아직 보존하지 못함 → 저장 전에 다시 시도
         self._load()
 
     # -- 파일 -----------------------------------------------------------
@@ -79,9 +85,19 @@ class BoardStore:
             return
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            if not isinstance(data, dict):
+                raise ValueError("최상위가 객체가 아닙니다")
+        except (OSError, ValueError) as exc:
+            # 빈 보드로 시작하되, 다음 저장이 손상 원본을 덮어쓰기 전에 사본을 남긴다.
+            try:
+                kept = str(preserve_corrupt(self.path))
+            except OSError as copy_exc:
+                kept, self._needs_preserve = f"보존 실패({type(copy_exc).__name__})", True
+            self.problems = [f"안건 보드 파일이 손상되어 빈 보드로 시작합니다"
+                             f"({type(exc).__name__}). 원본 보존: {kept}"]
+            _LOG.error(self.problems[0])
             return
-        topics = data.get("topics") if isinstance(data, dict) else None
+        topics = data.get("topics")
         clean = []
         for topic in topics if isinstance(topics, list) else []:
             if (isinstance(topic, dict) and isinstance(topic.get("id"), str)
@@ -93,21 +109,16 @@ class BoardStore:
         self._topics = clean[-MAX_TOPICS:]
         seqs = [int(t.get("seq") or 0) for t in self._topics]
         seqs += [int(m.get("seq") or 0) for t in self._topics for m in t["messages"]]
-        self._seq = max([int(data.get("seq") or 0)] + seqs) if isinstance(data, dict) else 0
+        self._seq = max([int(data.get("seq") or 0)] + seqs)
 
     def _commit_locked(self, topics: List[Dict[str, Any]], seq: int) -> None:
-        """먼저 디스크에 쓰고, 성공했을 때만 메모리를 바꾼다."""
+        """먼저 디스크에 쓰고(fsync), 성공했을 때만 메모리를 바꾼다."""
         if self.path:
-            text = json.dumps({"version": 1, "seq": seq, "topics": topics},
-                              ensure_ascii=False, indent=1)
-            tmp = self.path.with_name(self.path.name + ".tmp")
-            tmp.write_text(text, encoding="utf-8")
-            try:
-                from office_permissions import restrict_to_owner
-                restrict_to_owner(tmp)
-            except Exception:  # noqa: BLE001
-                pass
-            os.replace(tmp, self.path)
+            if self._needs_preserve:
+                preserve_corrupt(self.path)   # 실패하면 OSError — 손상 원본을 덮어쓰지 않는다
+                self._needs_preserve = False
+            write_private_atomic(self.path, json.dumps(
+                {"version": 1, "seq": seq, "topics": topics}, ensure_ascii=False, indent=1))
         self._topics, self._seq = topics, seq
 
     # -- 내보내기 --------------------------------------------------------
@@ -197,7 +208,7 @@ class BoardStore:
                 return
 
     def inbox(self, caller: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """이 호출자가 아직 안 본 글이 있는 열린 안건(오래 기다린 것부터)."""
+        """이 호출자가 아직 안 본 글이 있거나, 초대받고 아직 답하지 않은 열린 안건."""
         cid = _author(caller)["id"]
         out = []
         with self._lock:
@@ -205,13 +216,19 @@ class BoardStore:
                 if topic["status"] != "open":
                     continue
                 seen = int(((topic.get("reads") or {}).get(cid) or {}).get("seq") or 0)
-                if topic["seq"] <= seen:
+                invited_me = cid in (topic.get("invited") or [])
+                # 초대받았으면 답글을 남길 때까지 남는다 — 열어 보기만 하고 잊지 않게.
+                # (시스템 알림 글은 답이 아니다. 내가 올린 안건은 내 답을 기다리지 않는다.)
+                # shortcut: 답 여부를 남아 있는 글(최근 400개)에서만 본다, 그보다 긴 안건이 생기면 답한 사람 목록을 따로 저장.
+                awaiting_reply = (invited_me and topic["author"]["id"] != cid and not any(
+                    m["author"]["id"] == cid and m.get("kind") != "system" for m in topic["messages"]))
+                if topic["seq"] <= seen and not awaiting_reply:
                     continue
                 row = self._summary(topic)
                 fresh = [m for m in topic["messages"] if m["seq"] > seen and m["author"]["id"] != cid]
                 row["unread_count"] = len(fresh) + (1 if topic["author"]["id"] != cid and seen == 0 else 0)
-                row["invited_me"] = cid in row["invited"]
-                if row["unread_count"] or (row["invited_me"] and seen == 0):
+                row["invited_me"] = invited_me
+                if row["unread_count"] or awaiting_reply or (invited_me and seen == 0):
                     out.append(row)
         out.sort(key=lambda r: (not r["invited_me"], r["seq"]))   # 나를 초대한 안건 먼저
         return out

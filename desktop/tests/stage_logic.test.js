@@ -83,8 +83,122 @@ function loadRoster() {
 
 const stageCtx = loadStage();
 const stage = stageCtx.MungchiStageDebug;
-const { normalizeSnapshot, mapAgentStatus, CueLedger, CAST, deriveAct } = stage;
+const { normalizeSnapshot, mapAgentStatus, CueLedger, CAST, deriveAct, computeLiveRev } = stage;
 const roster = loadRoster();
+
+function loadConsole(doc, extra = {}) {
+  const code = fs.readFileSync(path.join(STAGE_DIR, 'console.js'), 'utf8');
+  const sandbox = Object.assign({
+    console,
+    document: doc,
+    setTimeout, clearTimeout,
+    Promise, Math, Number, Object, Array, String, JSON, Set, Map, Date, Error,
+    encodeURIComponent
+  }, extra);
+  const ctx = vm.createContext(sandbox);
+  ctx.window = ctx;
+  vm.runInContext(code, ctx, { filename: 'console.js' });
+  assert.ok(ctx.StageConsole, 'console.js 가 StageConsole 를 노출하지 않았습니다');
+  return ctx.StageConsole;
+}
+
+function makeMiniDom() {
+  const byId = new Map();
+  function makeNode(tag = 'div', attrs = {}) {
+    const attrMap = new Map(Object.entries(attrs));
+    const listeners = new Map();
+    const children = [];
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: attrs.class || '',
+      type: '',
+      value: '',
+      textContent: '',
+      scrollTop: 0,
+      style: { cssText: '', setProperty() {} },
+      disabled: false,
+      hidden: false,
+      parentNode: null,
+      children,
+      set id(v) { this._id = v; if (v) byId.set(v, this); },
+      get id() { return this._id || ''; },
+      set innerHTML(html) {
+        children.length = 0;
+        const s = String(html || '');
+        if (s.includes('guest-ramp')) {
+          const ramp = makeNode('span', { class: 'guest-ramp' });
+          const name = makeNode('span', { class: 'guest-name' });
+          const ago = makeNode('span', { class: 'guest-ago' });
+          node.appendChild(ramp); node.appendChild(name); node.appendChild(ago);
+        } else if (s.includes('board-topic-meta')) {
+          const st = makeNode('strong');
+          const sp = makeNode('span'); sp.id = 'board-topic-meta';
+          node.appendChild(st); node.appendChild(sp);
+        } else if (s.includes('<strong>') && s.includes('<span>')) {
+          node.appendChild(makeNode('strong'));
+          node.appendChild(makeNode('span'));
+        }
+      },
+      setAttribute(k, v) {
+        attrMap.set(k, String(v));
+        if (k === 'id') byId.set(String(v), node);
+      },
+      getAttribute(k) { return attrMap.has(k) ? attrMap.get(k) : null; },
+      appendChild(child) { child.parentNode = node; children.push(child); return child; },
+      addEventListener(ev, fn) {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      dispatch(ev, eventObj = {}) {
+        const list = listeners.get(ev) || [];
+        const payload = Object.assign({ target: node, preventDefault() {} }, eventObj);
+        for (const fn of list) fn(payload);
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const c of n.children) {
+            if (matches(c, sel)) out.push(c);
+            walk(c);
+          }
+        };
+        walk(node);
+        return out;
+      },
+      querySelector(sel) { return node.querySelectorAll(sel)[0] || null; }
+    };
+    if (attrs.id) { node._id = attrs.id; byId.set(attrs.id, node); }
+    return node;
+  }
+  function matches(node, sel) {
+    if (sel.startsWith('#')) return node.id === sel.slice(1);
+    const mAttr = sel.match(/^\.([a-z0-9_-]+)\[([a-z0-9_-]+)="([^"]+)"\]$/i);
+    if (mAttr) {
+      return node.className.split(/\s+/).includes(mAttr[1]) && node.getAttribute(mAttr[2]) === mAttr[3];
+    }
+    if (sel.startsWith('.')) return node.className.split(/\s+/).includes(sel.slice(1));
+    return node.tagName.toLowerCase() === sel.toLowerCase();
+  }
+  const root = makeNode('div');
+  const doc = {
+    activeElement: null,
+    getElementById(id) { return byId.get(id) || null; },
+    createElement(tag) { return makeNode(tag); },
+    querySelectorAll(sel) {
+      if (sel.includes(' ')) {
+        const parts = sel.trim().split(/\s+/);
+        let scope = root;
+        if (parts[0].startsWith('#')) scope = byId.get(parts[0].slice(1));
+        return scope ? scope.querySelectorAll(parts[1]) : [];
+      }
+      return root.querySelectorAll(sel);
+    },
+    querySelector(sel) { return doc.querySelectorAll(sel)[0] || null; },
+    _root: root,
+    _make: makeNode
+  };
+  return doc;
+}
 
 let passed = 0;
 function test(name, fn) {
@@ -218,7 +332,7 @@ test('deriveAct — 성공 마감(hold 안)은 FINALE, hold 가 지나면 IDLE',
   assert.strictEqual(deriveAct(fresh, Date.now() + 200000), 'idle');
 });
 
-test('deriveAct — canceled 는 IDLE, failed 는 BLOCKED', () => {
+test('deriveAct — canceled 는 IDLE, failed 는 hold 안 BLOCKED · hold 지난 뒤 IDLE', () => {
   const canceled = normalizeSnapshot(liveEnvelope(runningJob({
     phase: 'finished', status: 'canceled', canceled: true,
     finished_at: new Date().toISOString(),
@@ -231,6 +345,62 @@ test('deriveAct — canceled 는 IDLE, failed 는 BLOCKED', () => {
     agents: { codex: { status: 'error' }, claude: { status: 'error' } }
   })));
   assert.strictEqual(deriveAct(failed, Date.now()), 'blocked');
+  assert.strictEqual(deriveAct(failed, Date.now() + 200000), 'idle', '과거 실패 작업은 hold 후 idle로 돌아와야 한다');
+});
+
+test('deriveAct — finished+success/partial 은 오류 흔적이 있어도 hold 안 FINALE · hold 후 IDLE', () => {
+  const finishedAt = new Date(Date.now() - 5000).toISOString();
+  const partial = normalizeSnapshot(liveEnvelope(runningJob({
+    phase: 'finished', status: 'done', outcome: 'partial', finished_at: finishedAt,
+    agents: { codex: { status: 'ok' }, claude: { status: 'error', error: 'timeout' } },
+    errors: { claude: 'timeout' }
+  }), { studio: { mc_state: 'blocked' } }));
+  assert.strictEqual(deriveAct(partial, Date.now()), 'finale');
+  assert.strictEqual(deriveAct(partial, Date.now() + 200000), 'idle');
+
+  const successWithNoise = normalizeSnapshot(liveEnvelope(runningJob({
+    phase: 'finished', status: 'done', outcome: 'success', finished_at: finishedAt,
+    agents: { codex: { status: 'ok' }, claude: { status: 'ok' } },
+    errors: { stale: 'old' }
+  }), { studio: { mc_state: 'blocked' } }));
+  assert.strictEqual(deriveAct(successWithNoise, Date.now()), 'finale');
+  assert.strictEqual(deriveAct(successWithNoise, Date.now() + 200000), 'idle');
+});
+
+test('computeLiveRev·normalizeSnapshot — 작업 rev·신규 동일 rev 작업·보드 seq·게스트·작업 목록 변화 반영', () => {
+  const baseEnv = liveEnvelope(runningJob({ job_id: 'job_a', rev: 1 }), {
+    rev: '1-abcdef0123456789',
+    board: { seq: 3, open: 1, total: 1, topics: [] },
+    jobs: [{ job_id: 'job_a', status: 'running' }]
+  });
+  const snap = normalizeSnapshot(baseEnv);
+  assert.strictEqual(snap.rev, '1-abcdef0123456789', '서버 합성 rev 문자열을 그대로 보존해야 한다');
+
+  const r0 = computeLiveRev(baseEnv);
+  const rSameRevNewJob = computeLiveRev(liveEnvelope(runningJob({ job_id: 'job_b', rev: 1 }), {
+    board: { seq: 3, open: 1, total: 1, topics: [] },
+    jobs: [{ job_id: 'job_a', status: 'running' }]
+  }));
+  const rBoardChanged = computeLiveRev(liveEnvelope(runningJob({ job_id: 'job_a', rev: 1 }), {
+    board: { seq: 4, open: 1, total: 1, topics: [] },
+    jobs: [{ job_id: 'job_a', status: 'running' }]
+  }));
+  const rCallerChanged = computeLiveRev(liveEnvelope(runningJob({ job_id: 'job_a', rev: 1 }), {
+    board: { seq: 3, open: 1, total: 1, topics: [] },
+    callers: [
+      { id: 'muse', name: 'MUSE', state: 'online', last_seen_ago: 3, role: 'exec' },
+      { id: 'ai-a30f', name: 'KEYRING', state: 'online', last_seen_ago: 1, role: 'council' }
+    ],
+    jobs: [{ job_id: 'job_a', status: 'running' }]
+  }));
+  const rJobsChanged = computeLiveRev(liveEnvelope(runningJob({ job_id: 'job_a', rev: 1 }), {
+    board: { seq: 3, open: 1, total: 1, topics: [] },
+    jobs: [{ job_id: 'job_c', status: 'running' }, { job_id: 'job_a', status: 'done' }]
+  }));
+  assert.notStrictEqual(r0, rSameRevNewJob, '동일 rev 신규 작업을 구분해야 한다');
+  assert.notStrictEqual(r0, rBoardChanged, '보드 seq 변화를 반영해야 한다');
+  assert.notStrictEqual(r0, rCallerChanged, '게스트/명부 상태 변화를 반영해야 한다');
+  assert.notStrictEqual(r0, rJobsChanged, '작업 목록 길이/최신 id 변화를 반영해야 한다');
 });
 
 test('deriveAct — 타임아웃 1건이면 실행 중에도 BLOCKED', () => {
@@ -338,6 +508,102 @@ test('게스트 순서는 뮤즈 → 키링, 상시 좌석 순서는 4대장+뭉
   assert.strictEqual(roster.seatKeyByIndex(0), 'codex');
   assert.strictEqual(roster.seatKeyByIndex(4), 'grok');
   assert.strictEqual(roster.seatKeyByIndex(9), null);
+});
+
+test('게스트 칩 3회 렌더 멱등 + 새 칩 클릭·키보드 위임 동작', () => {
+  const doc = makeMiniDom();
+  const strip = doc._make('div', { id: 'guest-strip', class: 'guest-strip' });
+  doc._root.appendChild(strip);
+  for (const id of ['muse', 'ai-a30f']) {
+    const chip = doc._make('button', { class: 'guest-chip', 'data-guest': id, 'data-slotted': '1' });
+    chip.innerHTML = '<span class="guest-ramp"></span><span class="guest-name"></span><span class="guest-ago"></span>';
+    strip.appendChild(chip);
+  }
+  const clicked = [];
+  roster.bindSeats((key) => clicked.push(key), doc);
+
+  const callers = [
+    { id: 'muse', name: 'MUSE', state: 'online', last_seen_ago: 2, role: 'exec' },
+    { id: 'ai-a30f', name: 'KEYRING', state: 'seen', last_seen_ago: 140, role: 'council' },
+    { id: 'aria', name: 'ARIA', state: 'online', last_seen_ago: 5, role: 'council' }
+  ];
+  roster.renderGuests(callers, doc, Date.now());
+  roster.renderGuests(callers, doc, Date.now());
+  roster.renderGuests(callers, doc, Date.now());
+
+  const chips = strip.querySelectorAll('.guest-chip');
+  assert.strictEqual(chips.length, 3, `3회 렌더 후 칩 수가 3이어야 함 (실제 ${chips.length})`);
+  const ariaChips = chips.filter(c => c.getAttribute('data-guest') === 'aria');
+  assert.strictEqual(ariaChips.length, 1, '신규 게스트 칩은 1개만 존재해야 한다');
+
+  const ariaNameSpan = ariaChips[0].querySelector('.guest-name');
+  strip.dispatch('click', { target: ariaNameSpan });
+  strip.dispatch('keydown', { key: 'Enter', target: ariaChips[0], preventDefault() {} });
+  assert.deepStrictEqual(clicked, ['guest:aria', 'guest:aria'], '새 게스트 칩 클릭·키보드가 위임으로 동작해야 한다');
+});
+
+test('보드 요약 formatLastMessage — 객체 [object Object] 방지·폴백·말줄임', () => {
+  const doc = makeMiniDom();
+  const stageConsole = loadConsole(doc);
+  assert.strictEqual(stageConsole.formatLastMessage({ text: '안녕 보드', author: { name: '뭉치' } }), '안녕 보드');
+  assert.strictEqual(stageConsole.formatLastMessage({ text: '', author: { name: '뭉치' } }), '뭉치');
+  assert.strictEqual(stageConsole.formatLastMessage(null), '—');
+  const longText = '가'.repeat(120);
+  const clipped = stageConsole.formatLastMessage({ text: longText }, 40);
+  assert.strictEqual(clipped.length, 40);
+  assert.ok(clipped.endsWith('…'));
+  assert.ok(!stageConsole.formatLastMessage({ text: 'x' }).includes('[object Object]'));
+});
+
+test('보드 답글 입력 중 폴링이 상세·초안을 덮어쓰지 않는다', () => {
+  const doc = makeMiniDom();
+  const host = doc._make('div', { id: 'board-list', class: 'board-list' });
+  doc._root.appendChild(host);
+  const stageConsole = loadConsole(doc);
+  stageConsole._state.dockOpen = true;
+  stageConsole._state.dockTab = 'board';
+  stageConsole._state.raw = {
+    board: {
+      seq: 1,
+      topics: [{ id: 'top_abc123', title: '안건 1', seq: 1, message_count: 1, last_message: { text: '첫 글', author: { name: '뭉치' } } }]
+    }
+  };
+  stageConsole.renderBoard();
+  assert.strictEqual(host.children.length, 1);
+  assert.ok(!host.children[0].querySelector('span').textContent.includes('[object Object]'));
+  assert.ok(host.children[0].querySelector('span').textContent.includes('첫 글'));
+
+  // 상세 + 입력 초안 상태에서 폴링(renderBoard)이 목록으로 되돌리거나 입력을 지우지 않는다
+  stageConsole._state.activeTopicId = 'top_abc123';
+  stageConsole._state.boardTopicSeq = 1;
+  stageConsole._state.boardDrafts.top_abc123 = '작성 중인 답글';
+  host.innerHTML = '';
+  const area = doc._make('textarea', { id: 'board-reply-input' });
+  area.value = '작성 중인 답글';
+  host.appendChild(area);
+  host.scrollTop = 48;
+  doc.activeElement = area;
+
+  stageConsole.renderBoard();
+  assert.strictEqual(stageConsole._state.activeTopicId, 'top_abc123');
+  assert.strictEqual(doc.getElementById('board-reply-input').value, '작성 중인 답글');
+  assert.strictEqual(host.scrollTop, 48);
+});
+
+test('main.js openExternal 프로토콜 검증 — http/https 만 허용, file/javascript 차단', () => {
+  const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.ok(mainSrc.includes('function isSafeExternalUrl'), 'isSafeExternalUrl 헬퍼가 없습니다');
+  assert.ok(!/setWindowOpenHandler\([^)]*\)\s*=>\s*\{\s*shell\.openExternal\(/.test(mainSrc),
+    'setWindowOpenHandler 가 검증 없이 shell.openExternal 을 직접 부릅니다');
+  const m = mainSrc.match(/function isSafeExternalUrl\(raw\) \{[\s\S]*?\n\}/);
+  assert.ok(m, 'isSafeExternalUrl 본문을 찾지 못했습니다');
+  const fn = vm.runInNewContext(`(${m[0]})`, { URL });
+  assert.strictEqual(fn('https://example.com/a'), true);
+  assert.strictEqual(fn('http://127.0.0.1:8765/'), true);
+  assert.strictEqual(fn('file:///C:/Windows/System32/cmd.exe'), false);
+  assert.strictEqual(fn('javascript:alert(1)'), false);
+  assert.strictEqual(fn('ms-msdt:/id'), false);
+  assert.strictEqual(fn(''), false);
 });
 
 /* ── 금지 문자열·대본 ─────────────────────────────────────────────── */

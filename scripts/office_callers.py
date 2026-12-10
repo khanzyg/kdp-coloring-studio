@@ -25,7 +25,7 @@ import argparse
 import hashlib
 import hmac
 import json
-import os
+import logging
 import re
 import secrets
 import sys
@@ -33,6 +33,10 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+from office_permissions import preserve_corrupt, write_private_atomic
+
+_LOG = logging.getLogger(__name__)
 
 CALLERS_FILE_NAME = ".office_callers.json"
 
@@ -138,18 +142,6 @@ def required_role(method: str, path: str) -> Optional[str]:
 
 
 # ------------------------------------------------------------------ 명부
-def _write_private(path: Path, text: str) -> None:
-    """소유자만 읽는 파일로 원자적 저장."""
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    try:
-        from office_permissions import restrict_to_owner
-        restrict_to_owner(tmp)
-    except Exception:  # noqa: BLE001 - 권한 설정 실패가 저장 자체를 막지는 않는다
-        pass
-    os.replace(tmp, path)
-
-
 def validate_entry(raw: Any) -> Tuple[Optional[Dict[str, Any]], str]:
     """파일의 한 줄을 검증해 (정리된 항목, 오류 문구) 로 돌려준다."""
     if not isinstance(raw, dict):
@@ -182,6 +174,7 @@ class CallerRegistry:
         self._stamp: Tuple[float, int] = (-1.0, -1)
         self._seen: Dict[str, Dict[str, Any]] = {}
         self.problems: List[str] = []
+        self._needs_preserve = False   # 손상 원본을 아직 보존하지 못함 → 저장 전에 다시 시도
         self._reload_if_changed()
 
     # -- 파일 -----------------------------------------------------------
@@ -205,10 +198,26 @@ class CallerRegistry:
             if self.path and stamp != (0.0, 0):
                 try:
                     data = json.loads(self.path.read_text(encoding="utf-8"))
-                except (OSError, ValueError) as exc:
-                    # 읽지 못하면 '아무도 등록 안 됨'으로 닫는다(열어 두지 않는다).
-                    data, problems = {}, [f"명부 파일을 읽지 못했습니다: {type(exc).__name__}"]
-                rows = data.get("callers") if isinstance(data, dict) else None
+                    if not isinstance(data, dict):
+                        raise ValueError("최상위가 객체가 아닙니다")
+                except OSError as exc:
+                    # 잠깐 못 읽은 것일 수 있다 — 마지막 정상 명부를 두고 다음 요청에 다시 읽는다.
+                    self._stamp = (-1.0, -1)
+                    self.problems = [f"명부 파일을 읽지 못했습니다: {type(exc).__name__} "
+                                     "(마지막 정상 명부 유지)"]
+                    _LOG.error(self.problems[0])
+                    return
+                except ValueError as exc:
+                    # 손상 파일을 빈 명부로 삼키지 않는다: 원본을 보존하고 마지막 정상 명부를 유지한다.
+                    try:
+                        kept = str(preserve_corrupt(self.path))
+                    except OSError as copy_exc:
+                        kept, self._needs_preserve = f"보존 실패({type(copy_exc).__name__})", True
+                    self.problems = [f"명부 파일을 읽지 못했습니다: {type(exc).__name__} "
+                                     f"(마지막 정상 명부 유지, 원본 보존: {kept})"]
+                    _LOG.error(self.problems[0])
+                    return
+                rows = data.get("callers")
                 seen_ids, seen_hashes = set(), set()
                 for raw in (rows if isinstance(rows, list) else [])[:MAX_CALLERS]:
                     entry, err = validate_entry(raw)
@@ -227,10 +236,13 @@ class CallerRegistry:
             raise OSError("명부 파일 경로가 없습니다.")
         rows = [{k: e[k] for k in ("id", "name", "icon", "role", "token_sha256", "enabled", "created_at")}
                 for e in entries]
-        _write_private(self.path, json.dumps({"version": 1, "callers": rows},
-                                             ensure_ascii=False, indent=1) + "\n")
+        if self._needs_preserve:
+            preserve_corrupt(self.path)   # 실패하면 OSError — 손상 원본을 덮어쓰지 않는다
+            self._needs_preserve = False
+        write_private_atomic(self.path, json.dumps({"version": 1, "callers": rows},
+                                                   ensure_ascii=False, indent=1) + "\n")
         with self._lock:
-            self._entries = entries
+            self._entries, self.problems = entries, []
             self._stamp = self._file_stamp()
 
     # -- 조회 -----------------------------------------------------------

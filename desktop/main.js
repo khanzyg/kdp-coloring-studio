@@ -365,6 +365,22 @@ function showMain() {
   mainWindow.focus();
 }
 
+function isSafeExternalUrl(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch (_) {
+    return false;
+  }
+}
+
+function openExternalSafe(raw) {
+  if (!isSafeExternalUrl(raw)) return false;
+  shell.openExternal(raw);
+  return true;
+}
+
 function createMainWindow({ behindStage = false } = {}) {
   mainWindow = new BrowserWindow({
     width: 1440, height: 900, minWidth: 900, minHeight: 620, show: false,
@@ -373,7 +389,7 @@ function createMainWindow({ behindStage = false } = {}) {
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true }
   });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    openExternalSafe(url);
     return { action: 'deny' };
   });
   mainWindow.on('close', (event) => {
@@ -446,7 +462,7 @@ function buildTrayMenu() {
   return [
     { label: '사무실 열기', click: showMain },
     { label: '무대 열기', click: () => { createStageWindow(); sendCast(); } },
-    { label: '브라우저로 열기', click: () => shell.openExternal(`http://127.0.0.1:${port}/`) },
+    { label: '브라우저로 열기', click: () => openExternalSafe(`http://127.0.0.1:${port}/`) },
     { type: 'separator' },
     {
       // 고정 도메인이라 값이 바뀌지 않는다 — 한 번 복사해 두면 계속 쓴다.
@@ -504,6 +520,7 @@ const STAGE_OPS = ['cancel', 'retry', 'board.get', 'board.reply'];
 const STAGE_AGENTS = ['codex', 'claude', 'gemini', 'grok'];
 const JOB_ID_RE = /^job_[0-9a-z]{6,32}$/;
 const TOPIC_ID_RE = /^top_[0-9a-z]{6,32}$/;
+const REV_TOKEN_RE = /^[0-9A-Za-z._:-]{1,128}$/;
 const MAX_BOARD_TEXT = 4000;
 
 function stageSenderOk(event) {
@@ -564,7 +581,10 @@ ipcMain.handle('stage:snapshot', async (event, args) => {
   const opts = args && typeof args === 'object' ? args : {};
   const query = [];
   if (validJobId(opts.jobId)) query.push(`job_id=${encodeURIComponent(opts.jobId)}`);
-  if (Number.isInteger(opts.rev) && opts.rev >= 0) query.push(`rev=${opts.rev}`);
+  if (opts.rev !== undefined && opts.rev !== null) {
+    const revStr = String(opts.rev).trim();
+    if (REV_TOKEN_RE.test(revStr)) query.push(`rev=${encodeURIComponent(revStr)}`);
+  }
   const urlPath = '/api/live' + (query.length ? `?${query.join('&')}` : '');
   const result = await apiRequest({ path: urlPath, timeout: 2500 });
   // 예전 계약(스냅숏 또는 null)을 기대하는 호출자도 있다 — 실패는 null 로 눌러 준다.

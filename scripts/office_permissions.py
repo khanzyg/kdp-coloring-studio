@@ -1,5 +1,6 @@
 """Owner-only access for the office's local credentials and state."""
 import os
+import time
 from pathlib import Path
 
 
@@ -35,3 +36,50 @@ def restrict_to_owner(path: Path) -> None:
             raise ctypes.WinError(ctypes.get_last_error())
     finally:
         kernel.LocalFree(descriptor)
+
+
+def write_private_atomic(path: Path, text: str) -> None:
+    """임시 파일에 쓰고 fsync 한 뒤 바꿔치기한다(전원이 나가도 반쯤 쓴 파일이 남지 않게)."""
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    try:
+        restrict_to_owner(tmp)
+    except Exception:  # noqa: BLE001 - 권한 설정 실패가 저장 자체를 막지는 않는다
+        pass
+    os.replace(tmp, path)
+    if os.name != "nt":  # 이름 바꾸기까지 디스크에 내린다(Windows 는 폴더 fsync 가 없다)
+        try:
+            fd = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except OSError:
+            pass
+
+
+def preserve_corrupt(path: Path) -> Path:
+    """손상된 파일을 `<파일명>.corrupt-<YYYYMMDDHHMMSS>` 로 복사해 둔다. 실패하면 OSError.
+
+    같은 내용의 보존 사본이 이미 있으면 새로 만들지 않는다(재시작할 때마다 쌓이지 않게).
+    """
+    data = path.read_bytes()
+    for old in sorted(path.parent.glob(path.name + ".corrupt-*")):
+        try:
+            if old.read_bytes() == data:
+                return old
+        except OSError:
+            continue
+    dest = path.with_name(f"{path.name}.corrupt-{time.strftime('%Y%m%d%H%M%S')}")
+    with open(dest, "wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+    try:
+        restrict_to_owner(dest)
+    except Exception:  # noqa: BLE001
+        pass
+    return dest

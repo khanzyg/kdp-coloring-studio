@@ -20,8 +20,8 @@
         const a=job.agents[k]||{}, m=META[k]||{color:'#94a3b8',label:k};
         const text=(job.answers||{})[k]||'';
         const err=(job.errors||{})[k]||'';
-        return `<details class="ans" data-k="${k}" ${text?'open':''}>
-          <summary><span class="dot" style="background:${m.color}"></span>${m.label}
+        return `<details class="ans" data-k="${escapeHTML(k)}" ${text?'open':''}>
+          <summary><span class="dot" style="background:${escapeHTML(m.color)}"></span>${escapeHTML(m.label)}
             <span class="st">${escapeHTML(labelStatus(a))}</span></summary>
           <div class="body ${text?'':'empty'}">${escapeHTML(text || err || '아직 답변이 없습니다.')}</div>
         </details>`;
@@ -32,7 +32,8 @@
       });
     }
     keys.forEach(k=>{
-      const card=$(`.ans[data-k="${k}"]`, box);
+      const escKey = (typeof CSS!=='undefined' && CSS.escape) ? CSS.escape(k) : String(k).replace(/["\\]/g, '\\$&');
+      const card=$(`.ans[data-k="${escKey}"]`, box);
       if(!card) return;
       const a=job.agents[k]||{};
       const st=$('.st', card);
@@ -96,8 +97,12 @@
     if(box.dataset.sig===sig) return;
     const keep = box.scrollTop;
     box.dataset.sig=sig;
-    box.innerHTML = items.slice().reverse().map(i=>`<div class="tl k-${i.kind}">
-      <time>${(i.clock||'').slice(0,8)}</time><span class="txt">${callerChip(i.caller)}${escapeHTML(i.text)}</span></div>`).join('')
+    box.innerHTML = items.slice().reverse().map(i=>{
+      const kind = String(i.kind||'').replace(/[^a-zA-Z0-9_-]/g,'');
+      const clock = escapeHTML(String(i.clock||'').slice(0,8));
+      return `<div class="tl k-${escapeHTML(kind)}">
+      <time>${clock}</time><span class="txt">${callerChip(i.caller)}${escapeHTML(i.text||'')}</span></div>`;
+    }).join('')
       || '<div class="ans"><div class="body empty">아직 기록이 없습니다.</div></div>';
     box.scrollTop = keep;
   }
@@ -111,11 +116,11 @@
     items.sort((a,b)=>String(a.at).localeCompare(String(b.at)));
     const html = items.map(it=> it.kind==='memo'
       ? `<div class="msg memo">${escapeHTML(it.text)}${msgImages(it.images)}
-           <div class="meta"><span>${(it.at||'').slice(11,16)}</span>
+           <div class="meta"><span>${escapeHTML(String(it.at||'').slice(11,16))}</span>
              <span>${it.read?'✅ 뭉치가 읽어감':'⏳ 대기 중'}</span>
              ${it.text?`<button class="mini" data-copymsg="${escapeHTML(it.text)}">복사</button>`:''}</div></div>`
       : `<div class="msg reply">${escapeHTML(it.text)}
-           <div class="meta"><span>뭉치 · ${(it.at||'').slice(11,16)}</span></div></div>`
+           <div class="meta"><span>뭉치 · ${escapeHTML(String(it.at||'').slice(11,16))}</span></div></div>`
     ).join('');
     if(box.dataset.sig!==html){
       const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
@@ -348,7 +353,7 @@
     const off=!state.ctxAttach;
     box.innerHTML = bits
       + `<span class="ctx-total ${off?'off':''}">${off?'자료 붙이기 꺼짐 — 안건만 전송':`총 ${fmtChars(d.total_chars)}자 붙습니다`}</span>`
-      + `<span class="ctx-stamp"> · ${(d.collected_at||'').slice(11,16)} 수집${d.truncated?' · 일부 잘림':''}</span>`;
+      + `<span class="ctx-stamp"> · ${escapeHTML(String(d.collected_at||'').slice(11,16))} 수집${d.truncated?' · 일부 잘림':''}</span>`;
   }
 
   const MAX_ATTACH=6, MAX_ATTACH_BYTES=10*1024*1024;
