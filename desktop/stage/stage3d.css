@@ -1,0 +1,243 @@
+/* ============================================================================
+   stage3d.css — 무대 V3 (Three.js WebGL) 전용 레이어
+   · 캔버스는 JS 가 '우측 콘솔을 뺀 무대 영역'에 픽셀 단위로 맞춘다(정중앙 보장).
+   · 말풍선은 3D 좌표를 화면에 투영한 HTML HUD — 15px/1.45, 폭 300px, 5줄.
+   · 2D 폴백(data-3d="0")에서는 이 레이어를 끄고 기존 stage.css 무대가 그대로 돈다.
+   ========================================================================== */
+
+.stage-root { --bubble-w: 322px; --bubble-font: 16px; }
+
+/* ── 3D 호스트 ────────────────────────────────────────────────────────── */
+.gl-host {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  z-index: 2; overflow: hidden; background: #04060d;
+  transition: opacity 240ms ease;
+}
+.gl-canvas { display: block; width: 100%; height: 100%; outline: none; cursor: grab; }
+.gl-canvas:active { cursor: grabbing; }
+
+.stage-root[data-3d="boot"] .gl-host { opacity: 0; }
+.stage-root[data-3d="0"] .gl-host { display: none; }
+.stage-root[data-3d="1"] .stage-fallback { display: none; }
+.stage-root[data-3d="boot"] .stage-fallback { visibility: hidden; }
+/* stage-rig 는 perspective 로 자체 스택 컨텍스트를 만든다 — 캔버스는 그 아래, HUD 는 위. */
+.stage-root[data-3d="1"] .gl-host { z-index: 0; }
+.stage-root[data-3d="1"] .stage-rig { z-index: 2; pointer-events: none; }
+.stage-root[data-3d="1"] .stage-rig .hologram-core,
+.stage-root[data-3d="1"] .stage-rig .minutes-card { pointer-events: none; }
+.stage-root[data-3d="0"] .cg-hud,
+.stage-root[data-3d="0"] .cam-presets { display: none; }
+
+/* ── 카메라 프리셋 ───────────────────────────────────────────────────── */
+.cam-presets {
+  position: absolute; top: 14px; right: 14px; z-index: 18;
+  display: flex; gap: 6px;
+}
+.cam-btn {
+  appearance: none; border: 1px solid rgba(122, 196, 255, 0.28);
+  background: linear-gradient(180deg, rgba(16, 26, 46, 0.82), rgba(8, 13, 26, 0.86));
+  color: #cfe6ff; font: inherit; font-size: 12px; letter-spacing: 0.02em;
+  padding: 7px 11px; border-radius: 9px; cursor: pointer;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  transition: border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 120ms ease;
+}
+.cam-btn:hover { border-color: rgba(122, 214, 255, 0.7); color: #fff; transform: translateY(-1px); }
+.cam-btn:active { transform: translateY(0) scale(0.98); }
+.cam-btn[data-active="1"] {
+  border-color: rgba(86, 224, 255, 0.95); color: #031018;
+  background: linear-gradient(180deg, #7fe7ff, #38bdf8);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.5);
+}
+
+.cg-hud {
+  position: absolute; left: 14px; bottom: 12px; z-index: 16;
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 5px 10px; border-radius: 999px;
+  border: 1px solid rgba(122, 196, 255, 0.2);
+  background: rgba(6, 10, 20, 0.6); backdrop-filter: blur(6px);
+  color: #8fb4d9; font-size: 10.5px; letter-spacing: 0.08em;
+}
+.cg-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: #3ee8b0; box-shadow: 0 0 10px #3ee8b0;
+  animation: cgPulse 2.4s ease-in-out infinite;
+}
+@keyframes cgPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+/* ── 대형 말풍선 HUD ─────────────────────────────────────────────────── */
+.bubble-layer {
+  position: absolute; inset: 0; z-index: 8;
+  pointer-events: none; overflow: hidden;
+}
+.ab-bubble {
+  --ac: #38bdf8;
+  position: absolute; left: 0; top: 0;
+  width: var(--bubble-w);
+  padding: 10px 14px 12px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--ac) 55%, rgba(255, 255, 255, 0.10));
+  background:
+    linear-gradient(158deg, rgba(13, 19, 36, 0.96) 0%, rgba(7, 10, 20, 0.93) 62%, rgba(5, 8, 16, 0.95) 100%);
+  box-shadow:
+    0 22px 48px rgba(0, 0, 0, 0.62),
+    0 0 0 1px rgba(0, 0, 0, 0.35),
+    0 0 26px color-mix(in srgb, var(--ac) 22%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(16px) saturate(1.15);
+  color: #eef5ff;
+  font-size: var(--bubble-font);
+  line-height: 1.5;
+  pointer-events: auto;
+  cursor: pointer;
+  transform: translate3d(-9999px, -9999px, 0);
+  transition: opacity 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+  will-change: transform;
+  opacity: 0;
+}
+.ab-bubble[data-show="1"] { opacity: 1; }
+.ab-bubble::before {
+  content: ""; position: absolute; left: 12px; right: 12px; top: -1px; height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--ac), transparent);
+  opacity: 0.85;
+}
+.ab-bubble:hover {
+  border-color: var(--ac);
+  box-shadow:
+    0 26px 56px rgba(0, 0, 0, 0.66),
+    0 0 34px color-mix(in srgb, var(--ac) 34%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.ab-bubble[data-status="running"] { animation: abBreath 2.8s ease-in-out infinite; }
+.ab-bubble[data-status="error"] {
+  border-color: rgba(255, 106, 94, 0.75);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.62), 0 0 30px rgba(255, 106, 94, 0.32);
+}
+.ab-bubble[data-status="error"]::before { background: linear-gradient(90deg, transparent, #ff6a5e, transparent); }
+.ab-bubble[data-status="ok"] { border-color: rgba(62, 232, 176, 0.55); }
+
+.ab-head { display: flex; align-items: center; gap: 7px; margin-bottom: 3px; }
+.ab-name {
+  font-size: 11.5px; font-weight: 800; letter-spacing: 0.09em;
+  color: var(--ac); text-shadow: 0 0 12px color-mix(in srgb, var(--ac) 55%, transparent);
+  white-space: nowrap;
+}
+.ab-state {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.04em;
+  padding: 1px 7px; border-radius: 999px;
+  color: color-mix(in srgb, var(--ac) 85%, #ffffff);
+  background: color-mix(in srgb, var(--ac) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ac) 34%, transparent);
+  white-space: nowrap;
+}
+.ab-model {
+  margin-left: auto; font-size: 10px; letter-spacing: 0.01em;
+  color: #7f97b8; max-width: 44%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ab-text {
+  margin: 0;
+  font-size: var(--bubble-font);
+  line-height: 1.5;
+  color: #e8f1ff;
+  letter-spacing: -0.004em;
+  word-break: keep-all; overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5;
+  overflow: hidden;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+.ab-bubble[data-lines="short"] .ab-text { -webkit-line-clamp: 3; }
+
+.ab-tail {
+  position: absolute; left: 50%; bottom: -7px; width: 13px; height: 13px;
+  transform: translateX(-50%) rotate(45deg);
+  background: rgba(6, 9, 18, 0.96);
+  border-right: 1px solid color-mix(in srgb, var(--ac) 55%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--ac) 55%, transparent);
+}
+.ab-bubble[data-flip="1"] .ab-tail {
+  bottom: auto; top: -7px;
+  transform: translateX(-50%) rotate(225deg);
+}
+.ab-anchor {
+  position: absolute; z-index: 7; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--ac, #38bdf8);
+  box-shadow: 0 0 10px var(--ac, #38bdf8), 0 0 22px color-mix(in srgb, var(--ac, #38bdf8) 60%, transparent);
+  transform: translate(-50%, -50%);
+  pointer-events: none; opacity: 0.85;
+}
+@keyframes abBreath {
+  0%, 100% { box-shadow: 0 22px 48px rgba(0,0,0,.62), 0 0 22px color-mix(in srgb, var(--ac) 20%, transparent), inset 0 1px 0 rgba(255,255,255,.08); }
+  50% { box-shadow: 0 22px 48px rgba(0,0,0,.62), 0 0 38px color-mix(in srgb, var(--ac) 42%, transparent), inset 0 1px 0 rgba(255,255,255,.12); }
+}
+
+/* ── 공통 HUD 재배치 (3D 모드) ───────────────────────────────────────── */
+.stage-root[data-3d="1"] .hologram-core {
+  left: calc(var(--stage-w, 100%) / 2); top: auto; bottom: 18px; z-index: 40;
+  transform: translateX(-50%);
+  width: min(880px, calc(var(--stage-w, 100%) - 120px));
+  min-width: 420px; max-width: none;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center; gap: 4px 14px;
+  padding: 10px 18px 11px;
+  border-radius: 14px;
+  border: 1px solid rgba(96, 178, 255, 0.26);
+  background:
+    linear-gradient(180deg, rgba(10, 16, 30, 0.82), rgba(5, 9, 18, 0.9));
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(12px);
+}
+.stage-root[data-3d="1"] .hologram-core .core-ring { display: none; }
+.stage-root[data-3d="1"] .core-mode {
+  font-size: 11px; padding: 3px 9px; border-radius: 999px;
+  border: 1px solid rgba(96, 178, 255, 0.35); background: rgba(56, 189, 248, 0.12);
+}
+.stage-root[data-3d="1"] .core-topic {
+  font-size: 15.5px; line-height: 1.3; letter-spacing: -0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: #f2f8ff;
+}
+.stage-root[data-3d="1"] .core-progress { font-size: 12px; color: #8fb4d9; white-space: nowrap; }
+.stage-root[data-3d="1"][data-act="blocked"] .hologram-core { border-color: rgba(255, 106, 94, 0.55); }
+.stage-root[data-3d="1"][data-act="blocked"] .core-mode { border-color: rgba(255,106,94,.6); background: rgba(255,106,94,.14); color: #ffb3ac; }
+.stage-root[data-3d="1"][data-act="finale"] .hologram-core { border-color: rgba(255, 205, 112, 0.55); }
+.stage-root[data-3d="1"][data-act="finale"] .core-mode { border-color: rgba(255,205,112,.6); background: rgba(255,205,112,.14); color: #ffe1a3; }
+
+.stage-root[data-3d="1"] .minutes-card {
+  z-index: 41; top: 46%;
+  min-width: 320px; max-width: 70%;
+  border-color: rgba(255, 210, 122, 0.6);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7), 0 0 60px rgba(255, 190, 90, 0.3);
+  backdrop-filter: blur(14px);
+}
+
+/* ── 게스트 스트립: 3D에서는 좌상단 세로 칩 ──────────────────────────── */
+.stage-root[data-3d="1"] .guest-strip {
+  /* 3D 게스트 좌석·이름표가 같은 정보를 보여 준다 — HTML 칩은 2D 폴백 전용 */
+  display: none;
+}
+.stage-root[data-3d="1"] .guest-chip {
+  background: rgba(8, 13, 24, 0.68);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(122, 196, 255, 0.16);
+}
+
+/* ── 성능 모드 / 축소 모션 ───────────────────────────────────────────── */
+.stage-root[data-3d="1"][data-perf="lite"] .ab-bubble { backdrop-filter: none; box-shadow: 0 12px 30px rgba(0,0,0,.6); }
+.stage-root[data-3d="1"][data-perf="lite"] .ab-bubble[data-status="running"] { animation: none; }
+.stage-root[data-3d="1"][data-perf="lite"] .cg-hud { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ab-bubble, .ab-bubble[data-status="running"], .cg-dot { animation: none !important; transition: none !important; }
+  .gl-host { transition: none; }
+}
+
+/* ── 좁은 창: 말풍선 폭을 줄여 가독성 유지 ──────────────────────────── */
+@media (max-width: 1120px) {
+  .stage-root { --bubble-w: 292px; --bubble-font: 15px; }
+}
+@media (max-width: 900px) {
+  .stage-root { --bubble-w: 272px; --bubble-font: 14.5px; }
+  .ab-model { display: none; }
+}
