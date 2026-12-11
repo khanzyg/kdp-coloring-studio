@@ -19,6 +19,7 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -37,6 +38,101 @@ import local_council  # noqa: E402
 import pc_office_server  # noqa: E402
 from office_test_support import assert_private_file, use_fixture_commands
 from pc_office_server import KST
+
+
+@unittest.skipUnless(os.name == "nt", "Windows watchdog")
+class WatchdogTests(unittest.TestCase):
+    def test_check_only_predicts_probe_strikes_without_changing_them(self):
+        script = r"""
+$ErrorActionPreference = 'Stop'
+function Get-NetTCPConnection { [pscustomobject]@{LocalPort=8765; OwningProcess=10} }
+function Invoke-RestMethod($Uri) {
+    if ($Uri -like '*/ping' -and $global:fixturePingOK) { return @{ok=$true; service='mungchi-pc-office-bridge'} }
+    throw 'fixture timeout'
+}
+function Stop-Process { throw 'unexpected process stop' }
+function Start-Process { throw 'unexpected process launch' }
+function Invoke-WebRequest { throw 'unexpected HTTP request' }
+$watchdog = $args[0]
+$strike = $args[1]
+$global:fixturePingOK = $false
+& $watchdog -CheckOnly
+Set-Content -LiteralPath $strike -Value 1
+& $watchdog -CheckOnly
+$global:fixturePingOK = $true
+& $watchdog -CheckOnly
+"""
+        # Use a private copy so neither the global scheduled task nor its state is involved.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            (root / "_work").mkdir()
+            watchdog = scripts / "bridge_watchdog.ps1"
+            source = (SCRIPTS_DIR / watchdog.name).read_text(encoding="utf-8-sig")
+            watchdog.write_text(source.replace(r"Global\MungchiBridgeWatchdog", root.name),
+                                encoding="utf-8-sig")
+            strike = root / "_work" / "bridge_watchdog.probe_strikes"
+            runner = root / "check_only.ps1"
+            runner.write_text(script, encoding="utf-8-sig")
+            result = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                 "-File", str(runner), str(watchdog), str(strike)],
+                capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(strike.read_text(encoding="utf-8-sig").strip(), "1")
+        rows = result.stdout.splitlines()
+        self.assertEqual(len(rows), 3)
+        self.assertIn("action=wait for next probe probe_strikes=1", rows[0])
+        self.assertIn("action=restart: listening but probe failed repeatedly probe_strikes=2", rows[1])
+        self.assertIn("action=bridge alive, tunnel diagnostics unavailable probe_strikes=0", rows[2])
+
+    def test_child_first_plan_preserves_protected_and_orphaned_workers(self):
+        # Load only the two planning functions. All process and port data below are fixtures.
+        script = r"""
+$ErrorActionPreference = 'Stop'
+$repo = 'C:\fixture'
+$ast = [Management.Automation.Language.Parser]::ParseFile($args[0], [ref]$null, [ref]$null)
+foreach ($name in 'Get-ProcessTree','Get-CleanupPlan') {
+    $definition = $ast.Find({param($node)
+        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
+    }, $false)
+    . ([scriptblock]::Create($definition.Extent.Text))
+}
+function Get-Listeners {
+    [pscustomobject]@{LocalPort=8770; OwningProcess=30}
+}
+function FakeProc($id, $parent, $name, $line) {
+    [pscustomobject]@{ProcessId=$id; ParentProcessId=$parent; Name=$name; CommandLine=$line; CreationDate=$id}
+}
+$rows = @(
+    FakeProc 10 1 python.exe 'python C:\fixture\scripts\launch_office.py --no-open'
+    FakeProc 20 10 python.exe 'python desk_proxy_worker.py'
+    FakeProc 25 20 node.exe 'node cli'
+    FakeProc 30 10 python.exe 'python revenue'
+    FakeProc 40 30 python.exe 'python child'
+    FakeProc 50 1 python.exe 'python C:\another\scripts\launch_office.py'
+)
+function Get-CimInstance { $rows }
+$first = Get-CleanupPlan $null
+$rows = @($rows | Where-Object ProcessId -ne 10)
+$second = Get-CleanupPlan $first
+foreach ($plan in $first,$second) {
+    $plan.Targets | Where-Object { -not $plan.Protected.ContainsKey([int]$_.ProcessId) } |
+        Select-Object -ExpandProperty ProcessId
+    'protected=' + (($plan.Protected.Keys | Sort-Object) -join ',')
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            planner = Path(tmp) / "plan_only.ps1"
+            planner.write_text(script, encoding="utf-8-sig")
+            result = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                 "-File", str(planner), str(SCRIPTS_DIR / "bridge_watchdog.ps1")],
+                capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(),
+                         ["25", "20", "10", "protected=30,40", "25", "20", "protected=30,40"])
 
 
 class SecretTokenTests(unittest.TestCase):
@@ -956,6 +1052,80 @@ class SecurityGateTests(unittest.TestCase):
         self.assertEqual(status, 403, body)
         self.assertEqual(body.get("error"), "local_client_header_required")
         self._assert_no_job()
+
+    def _public_get(self, path):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.request("GET", path, headers={"Host": "bridge.example.com"})
+            response = conn.getresponse()
+            self.assertEqual(response.status, 200)
+            return json.load(response)
+        finally:
+            conn.close()
+
+    def test_public_ping_skips_diagnostics(self):
+        with mock.patch.object(self.server, "cli_status") as cli, \
+                mock.patch.object(self.server, "tunnel_health") as tunnel, \
+                mock.patch.object(self.server, "live_payload") as live:
+            payload = self._public_get("/ping")
+        self.assertEqual(set(payload), {"ok", "service", "version", "pid", "uptime_seconds", "time_kst"})
+        self.assertEqual(payload["pid"], os.getpid())
+        self.assertTrue(payload["ok"])
+        cli.assert_not_called()
+        tunnel.assert_not_called()
+        live.assert_not_called()
+
+    def test_public_lite_health_reads_empty_and_expired_cache(self):
+        cached = {"codex": {"installed": True}}
+        with mock.patch.object(local_council, "probe_cli") as probe:
+            self.assertEqual(self._public_get("/health?lite=1")["clis"], {})
+            self.server._health_cache = (0, cached)
+            lite = self._public_get("/health?lite=1")
+            probe.assert_not_called()
+            self.server._health_cache = (time.time(), cached)
+            full = self._public_get("/health")
+        self.assertTrue(lite.pop("lite"))
+        self.assertEqual(set(lite), set(full))
+        self.assertEqual(lite["clis"], cached)
+        for field in ("clis", "installed_list", "missing_list", "installed"):
+            self.assertEqual(lite[field], full[field])
+        self.assertIn("bridge", lite)
+        self.assertIn("tunnel", lite)
+
+    def test_shutdown_rejects_remote_and_tokenless_local(self):
+        with mock.patch.object(self.server, "drain_jobs") as drain:
+            status, body, _ = self._post("/api/shutdown", None, {
+                "Authorization": f"Bearer {self.TOKEN}", "X-Forwarded-For": "192.0.2.1"})
+            self.assertEqual((status, body["error"]), (403, "local_only"))
+            status, body, _ = self._post("/api/shutdown", None, {
+                "X-Office-Client": pc_office_server.LOCAL_CLIENT_VALUE})
+            self.assertEqual((status, body["error"]), (401, "unauthorized"))
+            drain.assert_not_called()
+
+    def test_shutdown_acknowledges_before_drain_and_stops_once(self):
+        job = self.server.jobs.create("exec", "drain test", ["codex"], 60)
+        drain_jobs = self.server.drain_jobs
+        entered, release = threading.Event(), threading.Event()
+
+        def slow_drain():
+            entered.set()
+            release.wait(5)
+            return drain_jobs()
+
+        with mock.patch.object(self.server, "drain_jobs", side_effect=slow_drain) as drain:
+            try:
+                for _ in range(2):
+                    status, body, _ = self._post("/api/shutdown", None, {
+                        "Authorization": f"Bearer {self.TOKEN}"})
+                    self.assertEqual((status, body["state"]), (202, "draining"))
+                self.assertTrue(entered.wait(1))
+                self.assertTrue(self.thread.is_alive())
+            finally:
+                release.set()
+            self.thread.join(2)
+            self.assertFalse(self.thread.is_alive())
+            drain.assert_called_once_with()
+            self.assertTrue(self.server.jobs.snapshot(job["job_id"])["interrupted"])
 
     def test_local_get_needs_no_client_header(self) -> None:
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
