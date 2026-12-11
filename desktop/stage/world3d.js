@@ -298,7 +298,7 @@
     scene.add(alert);
     state.alertLight = alert;
 
-    const tableLight = new T.PointLight(0x8fdcff, 2.1, 12, 2);
+    const tableLight = new T.PointLight(0x8fdcff, 1.5, 12, 2);
     tableLight.position.set(0, TABLE_Y + 0.9, 0);
     scene.add(tableLight);
     state.tableLight = tableLight;
@@ -581,7 +581,7 @@
         }`,
       transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide
     });
-    holoMat.uniforms.uIntensity.value = 0.55;
+    holoMat.uniforms.uIntensity.value = 0.4;
     const disc = new T.Mesh(new T.CircleGeometry(3.05, 96), holoMat);
     disc.rotation.x = -Math.PI / 2;
     disc.position.y = TABLE_Y + 0.02;
@@ -639,17 +639,17 @@
     }
 
     // 테이블 위 홀로그램 글러브(전술 지구본)
-    const globe = new T.Mesh(new T.SphereGeometry(0.95, 20, 14), new T.MeshBasicMaterial({
-      color: 0x6fe3ff, wireframe: true, transparent: true, opacity: 0.32,
+    const globe = new T.Mesh(new T.SphereGeometry(0.55, 14, 10), new T.MeshBasicMaterial({
+      color: 0x6fe3ff, wireframe: true, transparent: true, opacity: 0.16,
       blending: T.AdditiveBlending, depthWrite: false
     }));
-    globe.position.set(0, TABLE_Y + 1.55, 0);
+    globe.position.set(0, TABLE_Y + 2.15, 0);
     scene.add(globe);
     state.globe = globe;
-    const globeRing = new T.Mesh(new T.TorusGeometry(1.15, 0.008, 5, 96), new T.MeshBasicMaterial({
-      color: 0x9fe9ff, transparent: true, opacity: 0.45, blending: T.AdditiveBlending, depthWrite: false
+    const globeRing = new T.Mesh(new T.TorusGeometry(0.72, 0.006, 5, 72), new T.MeshBasicMaterial({
+      color: 0x9fe9ff, transparent: true, opacity: 0.3, blending: T.AdditiveBlending, depthWrite: false
     }));
-    globeRing.position.set(0, TABLE_Y + 1.55, 0);
+    globeRing.position.set(0, TABLE_Y + 2.15, 0);
     globeRing.rotation.x = 1.2;
     scene.add(globeRing);
     state.globeRing = globeRing;
