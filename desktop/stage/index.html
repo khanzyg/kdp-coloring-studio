@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>무대 — AI 협업 사무실</title>
   <link rel="stylesheet" href="./stage.css" />
+  <link rel="stylesheet" href="./stage3d.css" />
 </head>
 <body>
-  <main id="stage" class="stage-root" data-act="idle" data-perf="normal" data-paused="0"
+  <main id="stage" class="stage-root" data-3d="boot" data-act="idle" data-perf="normal" data-paused="0"
         data-muted="1" data-inspector="closed" data-dock="closed" aria-label="AI 협업 무대">
 
     <!-- ── 커맨드 스트립 ───────────────────────────────────────────── -->
@@ -32,6 +33,20 @@
 
     <!-- ── 3D 뷰포트 ───────────────────────────────────────────────── -->
     <section id="viewport" class="viewport">
+      <!-- Stage V3 — Three.js WebGL 작전실. 캔버스는 우측 콘솔을 뺀 무대 영역에 정확히 맞춘다. -->
+      <div id="gl-host" class="gl-host" aria-label="3D 작전실">
+        <canvas id="gl-canvas" class="gl-canvas"></canvas>
+        <div id="bubble-layer" class="bubble-layer" aria-live="polite"></div>
+        <div id="cam-presets" class="cam-presets" role="group" aria-label="카메라 프리셋">
+          <button type="button" class="cam-btn" data-cam="wide" title="전체샷 (1)">전체샷</button>
+          <button type="button" class="cam-btn" data-cam="table" title="테이블 포커스 (2)">테이블</button>
+          <button type="button" class="cam-btn" data-cam="reset" title="카메라 리셋 (3)">리셋</button>
+        </div>
+        <div id="cg-hud" class="cg-hud" aria-hidden="true">
+          <span class="cg-dot"></span><span id="cg-label">STAGE V3 · WEBGL</span>
+        </div>
+      </div>
+
       <div id="stage-rig" class="stage-rig" data-act="idle">
         <div class="haze-layer" aria-hidden="true"></div>
         <div class="beam beam-a" aria-hidden="true"></div>
@@ -55,18 +70,18 @@
           </button>
         </div>
 
-        <div id="stage-camera" class="stage-camera">
+        <!-- 중앙 홀로그램 코어: 지금 안건·응답 수·모드 — 3D/2D 공통 HUD -->
+        <div id="core" class="hologram-core" aria-hidden="true">
+          <span id="core-mode" class="core-mode">IDLE</span>
+          <strong id="core-topic" class="core-topic">안건 없음</strong>
+          <span id="core-progress" class="core-progress">—</span>
+          <span class="core-ring" aria-hidden="true"></span>
+          <span class="core-ring core-ring-2" aria-hidden="true"></span>
+        </div>
+
+        <div id="stage-camera" class="stage-camera stage-fallback" aria-label="2D 폴백 무대">
           <div class="temp-layer temp-cool" aria-hidden="true"></div>
           <div class="temp-layer temp-warm" aria-hidden="true"></div>
-
-          <!-- 중앙 홀로그램 코어: 지금 안건·응답 수·모드 -->
-          <div id="core" class="hologram-core" aria-hidden="true">
-            <span id="core-mode" class="core-mode">IDLE</span>
-            <strong id="core-topic" class="core-topic">안건 없음</strong>
-            <span id="core-progress" class="core-progress">—</span>
-            <span class="core-ring" aria-hidden="true"></span>
-            <span class="core-ring core-ring-2" aria-hidden="true"></span>
-          </div>
 
           <!-- 유리 원탁 -->
           <div class="council-table" aria-hidden="true">
@@ -204,13 +219,13 @@
               <div class="seat-bubble" data-show="0"></div>
             </div>
           </section>
-
-          <!-- 피날레 회의록 카드 -->
-          <article id="minutes-card" class="minutes-card" aria-hidden="true">
-            <span class="mc-tag">MINUTES</span>
-            <strong id="minutes-title">회의록</strong>
-          </article>
         </div>
+
+        <!-- 피날레 회의록 카드 — 3D/2D 공통 -->
+        <article id="minutes-card" class="minutes-card" aria-hidden="true">
+          <span class="mc-tag">MINUTES</span>
+          <strong id="minutes-title">회의록</strong>
+        </article>
       </div>
     </section>
 
@@ -270,6 +285,17 @@
       } catch (e) { return {}; }
     })();
   </script>
+  <!-- 로컬 벤더(CDN 차단·CSP·오프라인에서도 100% 로드) -->
+  <script defer src="./vendor/three.min.js"></script>
+  <script defer src="./vendor/shaders/CopyShader.js"></script>
+  <script defer src="./vendor/shaders/LuminosityHighPassShader.js"></script>
+  <script defer src="./vendor/postprocessing/EffectComposer.js"></script>
+  <script defer src="./vendor/postprocessing/RenderPass.js"></script>
+  <script defer src="./vendor/postprocessing/ShaderPass.js"></script>
+  <script defer src="./vendor/postprocessing/UnrealBloomPass.js"></script>
+  <script defer src="./vendor/utils/BufferGeometryUtils.js"></script>
+  <script defer src="./bubbles.js"></script>
+  <script defer src="./world3d.js"></script>
   <script defer src="./scene.js"></script>
   <script defer src="./roster.js"></script>
   <script defer src="./console.js"></script>

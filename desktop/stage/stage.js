@@ -286,7 +286,6 @@
       forceAct: CFG.forceAct || ''
     };
 
-    if (root.StageScene) root.StageScene.init();
     if (root.StageRoster) {
       root.StageRoster.bindSeats((key) => {
         if (key && key.startsWith('guest:')) root.StageConsole.openSeat(key);
@@ -299,10 +298,42 @@
       });
     }
 
+    // ── Stage V3: Three.js 3D 무대 + 대형 말풍선 HUD ──────────────────
+    const bubbleLayer = doc.getElementById('bubble-layer');
+    const glHost = doc.getElementById('gl-host');
+    const glCanvas = doc.getElementById('gl-canvas');
+    if (root.StageBubbles && bubbleLayer) {
+      root.StageBubbles.init(bubbleLayer, {
+        onFocus: (key) => { if (root.StageConsole) root.StageConsole.openSeat(key); }
+      });
+    }
+    let worldOk = false;
+    if (root.StageWorld && glCanvas && glHost) {
+      try {
+        worldOk = root.StageWorld.init({
+          canvas: glCanvas,
+          host: glHost,
+          stage: stageEl,
+          viewport: doc.getElementById('viewport'),
+          inspector: doc.getElementById('inspector'),
+          dock: doc.getElementById('dock'),
+          onFail: () => {
+            stageEl.setAttribute('data-3d', '0');
+            if (root.StageScene) { try { root.StageScene.init(); } catch (_) {} }
+          }
+        });
+      } catch (err) { worldOk = false; }
+    }
+    stageEl.setAttribute('data-3d', worldOk ? '1' : '0');
+    if (worldOk && root.StageBubbles) root.StageBubbles.setVisible(true);
+    // WebGL 이 없을 때만 2D 폴백(기존 무대)을 켠다 — 정보·계약은 그대로 남는다.
+    if (!worldOk && root.StageScene) root.StageScene.init();
+
     function setPerfMode(mode) {
       state.lite = mode === 'lite';
       stageEl.setAttribute('data-perf', state.lite ? 'lite' : 'normal');
       if (root.StageScene) root.StageScene.setPerfMode(mode);
+      if (root.StageWorld && root.StageWorld.ready) root.StageWorld.setPerfMode(state.lite ? 'lite' : 'normal');
     }
     const fpsGuard = createFpsGuard(() => setPerfMode('lite'));
 
@@ -312,6 +343,7 @@
       stageEl.setAttribute('data-act', act);
       rigEl.setAttribute('data-act', act);
       if (root.StageScene) root.StageScene.setAct(act);
+      if (root.StageWorld && root.StageWorld.ready) root.StageWorld.setAct(act);
       if (root.StageConsole) {
         if (act === 'council') root.StageConsole.cue('summon_chime');
         else if (act === 'finale') root.StageConsole.cue('finale_burst');
@@ -342,6 +374,10 @@
         const speaker = root.StageRoster.renderSeats(snap, doc);
         root.StageRoster.renderGuests(raw.callers || [], doc, Date.now());
         if (root.StageScene) root.StageScene.setLightLines(speaker);
+        if (root.StageWorld && root.StageWorld.ready) root.StageWorld.setSpeaker(speaker);
+      }
+      if (root.StageWorld && root.StageWorld.ready) {
+        root.StageWorld.update(snap, act, { cast: state.cast, callers: raw.callers || [] });
       }
       if (root.StageConsole) root.StageConsole.render(snap, raw, act);
 
@@ -465,7 +501,11 @@
     root.MungchiStage = {
       applySnapshot: (raw) => render(raw),
       setPerfMode,
-      setCastScript(json, onCue) { state.cast = json; state.onCue = onCue; },
+      setCastScript(json, onCue) {
+        state.cast = json; state.onCue = onCue;
+        if (root.StageWorld && root.StageWorld.ready) root.StageWorld.setCast(json);
+        if (root.StageBubbles) root.StageBubbles.setCast(json);
+      },
       focusSeat: (key) => root.StageConsole && root.StageConsole.openSeat(key),
       setPinnedJob,
       get state() { return state; }
