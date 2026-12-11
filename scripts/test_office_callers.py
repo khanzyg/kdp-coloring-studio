@@ -250,24 +250,45 @@ class BoardStoreTests(unittest.TestCase):
         self.assertIn("fsync", names)
         self.assertLess(names.index("fsync"), names.index("replace"))
 
-    def test_invited_topic_stays_in_inbox_until_answered(self) -> None:
+    def test_invited_topic_stays_in_inbox_while_open(self) -> None:
         muse, pc = {"id": "muse", "name": "뮤즈"}, {"id": "pc", "name": "PC"}
         topic_id = self.board.create_topic("표지 색", None, pc)["id"]
         self.board.invite(topic_id, ["muse", "pc"], pc)
         self.board.mark_read(topic_id, muse)                     # 열어 보기만 함
         row = self.board.inbox(muse)[0]
         self.assertEqual((row["id"], row["invited_me"], row["unread_count"]), (topic_id, True, 0))
-        self.assertEqual(self.board.inbox(pc), [])               # 초대자·안건 주인은 자기 답을 기다리지 않는다
-        self.board.set_status(topic_id, "closed", muse)          # 시스템 알림 글은 답이 아니다
-        self.board.set_status(topic_id, "open", muse)
-        self.board.mark_read(topic_id, muse)
-        self.assertEqual(len(self.board.inbox(muse)), 1)
+        self.assertEqual(self.board.inbox(pc), [])               # 초대자·안건 주인은 여전히 자기 답을 기다리지 않는다
         self.board.add_message(topic_id, "1안이 좋아요", muse)
-        self.assertEqual(self.board.inbox(muse), [])             # 답했으니 일반 읽음 규칙
+        row = self.board.inbox(muse)[0]
+        self.assertEqual((row["id"], row["invited_me"], row["unread_count"]), (topic_id, True, 0))
         self.board.add_message(topic_id, "추가 질문", pc)
-        self.assertEqual(self.board.inbox(muse)[0]["unread_count"], 1)
+        row = self.board.inbox(muse)[0]
+        self.assertEqual((row["invited_me"], row["unread_count"]), (True, 1))
         self.board.mark_read(topic_id, muse)
+        row = self.board.inbox(muse)[0]
+        self.assertEqual((row["id"], row["invited_me"], row["unread_count"]), (topic_id, True, 0))
+        self.board.set_status(topic_id, "closed", pc)
         self.assertEqual(self.board.inbox(muse), [])
+
+    def test_keyring_repro_invited_stays_with_uninvited_and_leaves_on_close(self) -> None:
+        pc = {"id": "pc", "name": "PC"}
+        keyring = {"id": "ai-a30f", "name": "키링", "icon": "🔑"}
+        invited_id = self.board.create_topic("초대 안건", None, pc)["id"]
+        self.board.invite(invited_id, ["muse", "ai-a30f"], pc)
+        uninvited_id = self.board.create_topic("미초대 안건", None, pc)["id"]
+        self.board.get_topic(invited_id)
+        self.board.mark_read(invited_id, keyring)
+        self.board.add_message(invited_id, "키링 답글", keyring)
+        inbox = self.board.inbox(keyring)
+        self.assertEqual(len(inbox), 2)
+        self.assertEqual((inbox[0]["id"], inbox[0]["invited_me"], inbox[0]["unread_count"]),
+                         (invited_id, True, 0))
+        self.assertEqual((inbox[1]["id"], inbox[1]["invited_me"], inbox[1]["unread_count"]),
+                         (uninvited_id, False, 1))
+        self.board.set_status(invited_id, "closed", pc)
+        inbox = self.board.inbox(keyring)
+        self.assertEqual(len(inbox), 1)
+        self.assertEqual((inbox[0]["id"], inbox[0]["invited_me"]), (uninvited_id, False))
 
     def test_uninvited_reader_follows_plain_read_rule_and_invited_sort_first(self) -> None:
         muse, pc = {"id": "muse", "name": "뮤즈"}, {"id": "pc", "name": "PC"}
@@ -568,9 +589,14 @@ class InviteAndInboxTests(HttpTests):
         topic = self.call("GET", "/api/board", LEGACY)[1]["topics"][0]
         self.assertIn("keyring", topic["participants"])              # 답변함
         self.assertEqual(topic["reads"]["keyring"]["seq"], topic["seq"])
+        inbox = self.call("GET", "/api/board/inbox", self.tokens["council"])[1]
+        self.assertEqual((inbox["count"], inbox["topics"][0]["invited_me"], inbox["topics"][0]["unread_count"]),
+                         (1, True, 0))
+        status, _ = self.call("POST", f"/api/board/{topic_id}/status", "", {"status": "closed"}, remote=False)
+        self.assertEqual(status, 200)
         self.assertEqual(self.call("GET", "/api/board/inbox", self.tokens["council"])[1]["count"], 0)
 
-    def test_muse_invited_only_topic_survives_reading_until_reply(self) -> None:
+    def test_muse_invited_only_topic_survives_reading_and_reply_until_closed(self) -> None:
         self.registry.update("muse", role="council")             # 답글을 쓸 수 있게
         muse = self.tokens["read"]
         topic_id = self.call("POST", "/api/board", LEGACY, {"title": "표지 색"})[1]["topic"]["id"]
@@ -583,6 +609,11 @@ class InviteAndInboxTests(HttpTests):
         self.assertEqual(self.call("GET", "/api/board/inbox", LEGACY)[1]["count"], 0)   # 초대자 쪽은 그대로
         self.assertEqual(self.call("POST", f"/api/board/{topic_id}/messages", muse,
                                    {"text": "2안으로 가요"})[0], 201)
+        inbox = self.call("GET", "/api/board/inbox", muse)[1]
+        self.assertEqual((inbox["count"], inbox["topics"][0]["invited_me"], inbox["topics"][0]["unread_count"]),
+                         (1, True, 0))
+        self.assertEqual(self.call("POST", f"/api/board/{topic_id}/status", LEGACY,
+                                   {"status": "closed"})[0], 200)
         self.assertEqual(self.call("GET", "/api/board/inbox", muse)[1]["count"], 0)
 
     def test_pc_looking_is_not_counted_as_read(self) -> None:
