@@ -1,0 +1,501 @@
+﻿# Mungchi bridge watchdog (2026-12-11)
+# Purpose: keep the PC office bridge (127.0.0.1:8765) and its ngrok tunnel alive.
+#   * /ping checks liveness. Older bridges use /health after a 404.
+#   * /health?lite=1 reports tunnel state without running CLI version probes.
+#   * A listening bridge needs consecutive probe failures before a restart.
+#   * A lost/mismatched tunnel gets a reopen attempt. Off/unknown tunnels use
+#     the public URL and a separate strike counter.
+#   * Drain jobs first. Force remaining bridge processes and descendants
+#     child-first, excluding the 8770 listener and its entire subtree.
+#
+# Duplicate-run guards:
+#   1) named mutex (best effort - a mutex problem never silences the watchdog)
+#   2) lock file   (a restart within the last CooldownSeconds blocks another one)
+#   3) startup grace (a launcher younger than CooldownSeconds means "starting", not "dead")
+#   4) storm guard (at most MaxRestartsPerHour restarts per hour, then it asks for a human)
+#
+# Every decision goes to _work\bridge_watchdog.log (trimmed to 512 KB).
+#
+# Usage:
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bridge_watchdog.ps1
+#   ... -CheckOnly   # decide and log only: no process killed, no tunnel request, no lock change
+#   ... -Status      # print one line, write nothing
+
+param(
+  [switch]$CheckOnly,
+  [switch]$Status,
+  [int]$CooldownSeconds = 90,
+  [int]$MaxRestartsPerHour = 3,
+  [int]$HealthTimeoutSeconds = 4,
+  [int]$StartupWaitSeconds = 120,
+  [int]$PublicUrlStrikesToRestart = 2,
+  [ValidateRange(1, 300)][int]$LiteHealthTimeoutSeconds = 15,
+  [ValidateRange(1, 100)][int]$ProbeStrikesToRestart = 2,
+  [ValidateRange(0, 300)][int]$GracefulWaitSeconds = 15
+)
+
+$ErrorActionPreference = 'Continue'
+$here    = $MyInvocation.MyCommand.Path
+$repo    = Split-Path -Parent (Split-Path -Parent $here)
+$log     = Join-Path $repo '_work\bridge_watchdog.log'
+$lock    = Join-Path $repo '_work\bridge_watchdog.lock'
+$history = Join-Path $repo '_work\bridge_watchdog.history'
+$strike  = Join-Path $repo '_work\bridge_watchdog.strikes'
+$probeStrike = Join-Path $repo '_work\bridge_watchdog.probe_strikes'
+$secret  = Join-Path $repo '.office_bridge.secret'
+$tunnelF = Join-Path $repo '.office_bridge.tunnel'
+$ngrokCfg = Join-Path $repo '.office_ngrok.json'
+$bat     = Join-Path $repo 'scripts\start_office_bridge.bat'
+
+function L([string]$m) {
+  if ($Status) { return }
+  try {
+    Add-Content -LiteralPath $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $m) -Encoding UTF8
+    $f = Get-Item -LiteralPath $log -ErrorAction SilentlyContinue
+    if ($f -and $f.Length -gt 512KB) {
+      $keep = Get-Content -LiteralPath $log -Tail 800
+      Set-Content -LiteralPath $log -Value $keep -Encoding UTF8
+    }
+  } catch { }
+}
+
+function Get-BridgeProbe {
+  $probe = @{ Alive = $false; Health = $null; Mode = 'skipped'; PingMs = 0; Error = '' }
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  $base = 'http://127.0.0.1:8765'
+  try {
+    $ping = Invoke-RestMethod -Uri "$base/ping" -TimeoutSec $HealthTimeoutSeconds -MaximumRedirection 0 -ErrorAction Stop
+    if (-not $ping.ok -or $ping.service -ne 'mungchi-pc-office-bridge') { throw 'invalid ping payload' }
+    $probe.Alive = $true
+    $probe.Mode = 'lite'
+  } catch {
+    if ([int]$_.Exception.Response.StatusCode -eq 404) {
+      $probe.Mode = 'legacy'
+      L 'ping 미지원 → /health 넓은 타임아웃'
+    } else {
+      $probe.Error = $_.Exception.Message
+    }
+  } finally { $probe.PingMs = $watch.ElapsedMilliseconds }
+  if ($probe.Mode -ne 'skipped') {
+    $path = if ($probe.Mode -eq 'legacy') { '/health' } else { '/health?lite=1' }
+    try {
+      $health = Invoke-RestMethod -Uri ($base + $path) -TimeoutSec $LiteHealthTimeoutSeconds -MaximumRedirection 0 -ErrorAction Stop
+      if (-not $health.ok -or $health.service -ne 'mungchi-pc-office-bridge') { throw 'invalid health payload' }
+      $probe.Health = $health
+      $probe.Alive = $true
+    } catch { $probe.Error = $_.Exception.Message }
+  }
+  return $probe
+}
+
+function Get-Listeners {
+  # A failed inventory must never be interpreted as a free port or an empty protection set.
+  Get-NetTCPConnection -State Listen -ErrorAction Stop |
+    Where-Object { $_.LocalPort -in 8765,8770 }
+}
+
+function Get-PortOwners([int]$port) {
+  Get-Listeners | Where-Object LocalPort -eq $port | Select-Object -ExpandProperty OwningProcess -Unique
+}
+
+function Test-Listen([int]$port) { return @(Get-PortOwners $port).Count -gt 0 }
+
+function Get-NgrokAgents {
+  return @(Get-CimInstance Win32_Process -Filter "Name='ngrok.exe'" |
+    Where-Object { $_.CommandLine -match '127\.0\.0\.1:8765' })
+}
+
+function Get-ExpectedUrl {
+  # 1) 마지막으로 열렸던 공개 주소  2) 고정 도메인 설정(.office_ngrok.json, 터널이 죽어도 남는다)
+  # 3) 살아 있는 ngrok 커맨드라인의 --url=
+  $url = ''
+  if (Test-Path -LiteralPath $tunnelF) {
+    try {
+      $lines = @((Get-Content -LiteralPath $tunnelF -Raw) -split "`n" | Where-Object { $_.Trim() })
+      if ($lines.Count -gt 0) { $url = $lines[$lines.Count - 1].Trim() }
+    } catch { }
+  }
+  if (-not $url -and (Test-Path -LiteralPath $ngrokCfg)) {
+    try {
+      $cfg = Get-Content -LiteralPath $ngrokCfg -Raw | ConvertFrom-Json
+      $dom = [string]$cfg.domain
+      if ($dom.Trim()) { $url = 'https://' + $dom.Trim() }
+    } catch { }
+  }
+  if (-not $url) {
+    $agents = Get-NgrokAgents
+    foreach ($a in $agents) {
+      $m = [regex]::Match([string]$a.CommandLine, '--url=(\S+)')
+      if ($m.Success) { $url = $m.Groups[1].Value.Trim(); break }
+    }
+  }
+  return $url
+}
+
+function Test-PublicUrl([string]$url, [string]$mode) {
+  if (-not $url) { return $false }
+  $target = $url.Trim().TrimEnd('/')
+  if ($target -notmatch '^https?://') { $target = 'https://' + $target }
+  $path = if ($mode -eq 'legacy') { '/health' } else { '/ping' }
+  $target += $path
+  try {
+    $resp = Invoke-WebRequest -Uri $target -TimeoutSec $LiteHealthTimeoutSeconds -UseBasicParsing
+    $body = [string]$resp.Content
+    return ($resp.StatusCode -ge 200 -and $resp.StatusCode -lt 300 -and $body.TrimStart().StartsWith('{'))
+  } catch { return $false }
+}
+
+function Get-Strikes([string]$file = $strike) {
+  if (-not (Test-Path -LiteralPath $file)) { return 0 }
+  $n = 0
+  try {
+    $txt = ((Get-Content -LiteralPath $file -Raw) -replace '\s', '')
+    if (-not [int]::TryParse($txt, [ref]$n)) { $n = 0 }
+  } catch { $n = 0 }
+  return $n
+}
+
+function Set-Strikes([int]$n, [string]$file = $strike) {
+  try { Set-Content -LiteralPath $file -Value ([string]$n) -Encoding UTF8 } catch { }
+}
+
+function Get-RecentRestarts {
+  if (-not (Test-Path -LiteralPath $history)) { return @() }
+  $cut = (Get-Date).AddHours(-1)
+  $rows = @()
+  foreach ($ln in (Get-Content -LiteralPath $history -ErrorAction SilentlyContinue)) {
+    $t = [datetime]::MinValue
+    if ([datetime]::TryParse($ln, [ref]$t) -and $t -gt $cut) { $rows += $t }
+  }
+  return $rows
+}
+
+function Add-RestartStamp {
+  try { Add-Content -LiteralPath $history -Value ((Get-Date).ToString('s')) -Encoding UTF8 } catch { }
+}
+
+function Get-ProcessTree($rootIds, $children, $byId) {
+  $seen = @{}
+  function Visit([int]$id) {
+    if ($seen.ContainsKey($id) -or -not $byId.ContainsKey($id)) { return }
+    $seen[$id] = $true
+    $parent = $byId[$id]
+    foreach ($child in $children[$id]) {
+      if ($child.CreationDate -ge $parent.CreationDate) { Visit $child.ProcessId }
+    }
+    $parent
+  }
+  foreach ($id in $rootIds) { Visit $id }
+}
+
+function Get-CleanupPlan($previous) {
+  $listeners = @(Get-Listeners)
+  $owners = @($listeners | Where-Object LocalPort -eq 8765 | ForEach-Object { [int]$_.OwningProcess })
+  $protectedIds = @($listeners | Where-Object LocalPort -eq 8770 | ForEach-Object { [int]$_.OwningProcess })
+  $byId = @{}
+  $children = @{}
+  $roots = @{}
+  $bridgeServers = @{}
+  # Match the Python script argument, not a filename embedded in a CLI prompt.
+  $scriptsDir = [regex]::Escape((Join-Path $repo 'scripts\'))
+  $scriptArg = '^(?:"[^"]+"|\S+)\s+"?' + $scriptsDir + '(?:launch_office|pc_office_server)\.py"?(?:\s|$)'
+  $pythonScript = '^(?:"[^"]+"|\S+)\s+(?:"(?:[^"]*[\\/])?(?<script>[^"\\/]+\.py)"|(?:[^\s"]*[\\/])?(?<script>[^"\\/\s]+\.py))(?:\s|$)'
+  foreach ($proc in (Get-CimInstance Win32_Process -ErrorAction Stop)) {
+    $id = [int]$proc.ProcessId
+    $byId[$id] = $proc
+    $parent = [int]$proc.ParentProcessId
+    $children[$parent] += @($proc)
+    $python = $proc.Name -match '^(python|pythonw)\.exe$'
+    $ngrok = $proc.Name -eq 'ngrok.exe'
+    $otherPort = $proc.CommandLine -match '(?:--port[=\s]+|launch_office\.py"?\s+)(?!8765\b)\d+\b'
+    if ($owners -contains $id -and $python -and $proc.CommandLine -match $pythonScript -and
+        $Matches.script -eq 'pc_office_server.py') {
+      $bridgeServers[$id] = $true
+    }
+    if (($owners -contains $id -and ($python -or $ngrok)) -or
+        ($python -and $proc.CommandLine -match $scriptArg -and -not $otherPort) -or
+        ($ngrok -and $proc.CommandLine -match '127\.0\.0\.1:8765(?=["\s/]|$)')) {
+      $roots[$id] = $true
+    }
+  }
+  # A launcher invoked with a relative path can still be identified by its 8765 server child.
+  foreach ($id in $bridgeServers.Keys) {
+    $child = $byId[$id]
+    $parent = $byId[[int]$child.ParentProcessId]
+    if ($parent -and $parent.CreationDate -le $child.CreationDate -and
+        $parent.Name -match '^(python|pythonw)\.exe$' -and $parent.CommandLine -match $pythonScript -and
+        $Matches.script -eq 'launch_office.py') {
+      $roots[[int]$parent.ProcessId] = $true
+    }
+  }
+  $seeds = @($roots.Keys)
+  if ($previous) {
+    # A launcher or server may have exited while draining. Retain its known children by identity.
+    foreach ($old in $previous.Targets) {
+      $id = [int]$old.ProcessId
+      if ($byId.ContainsKey($id) -and $byId[$id].CreationDate -eq $old.CreationDate) { $seeds += $id }
+    }
+    $protectedIds += @($previous.Protected.Keys)
+  }
+  $targets = @(Get-ProcessTree $seeds $children $byId)
+  $protected = @{}
+  foreach ($id in $protectedIds) { $protected[[int]$id] = $true }
+  foreach ($proc in (Get-ProcessTree $protectedIds $children $byId)) {
+    $protected[[int]$proc.ProcessId] = $true
+  }
+  return @{ Targets = $targets; Roots = $roots; Protected = $protected; Owners = $owners; Servers = $bridgeServers }
+}
+
+function Stop-BridgeRemainder($plan) {
+  $killed = @()
+  $descendants = 0
+  L ('protected 8770 listener/descendant pids=' + ($plan.Protected.Keys -join ','))
+  foreach ($target in $plan.Targets) {
+    $id = [int]$target.ProcessId
+    if ($plan.Protected.ContainsKey($id)) { L ('skip protected pid=' + $id); continue }
+    $process = Get-Process -Id $id -ErrorAction SilentlyContinue
+    if (-not $process) { continue }
+    try {
+      # Pin this process instance before comparing creation time and stopping it.
+      $null = $process.Handle
+      $current = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $id) -ErrorAction Stop
+      if (-not $current -or $current.CreationDate -ne $target.CreationDate) {
+        L ('skip reused pid=' + $id)
+        continue
+      }
+      # If a listener changed since the snapshot, refresh its protected subtree.
+      $newOwners = @(Get-PortOwners 8770 | Where-Object { -not $plan.Protected.ContainsKey([int]$_) })
+      if ($newOwners.Count) {
+        $plan = Get-CleanupPlan $plan
+        L ('refreshed 8770 protection pids=' + ($plan.Protected.Keys -join ','))
+      }
+      if ($plan.Protected.ContainsKey($id)) { L ('skip protected pid=' + $id); continue }
+      Stop-Process -InputObject $process -Force -ErrorAction Stop
+      if (-not $process.WaitForExit(3000)) { throw 'process still running after force stop' }
+      $killed += $id
+      if (-not $plan.Roots.ContainsKey($id)) { $descendants++ }
+    } catch {
+      if (-not $process.HasExited) { L ('stop failed pid=' + $id + ': ' + $_.Exception.Message) }
+    } finally { $process.Dispose() }
+  }
+  L ('forced pids=' + ($killed -join ',') + ' descendants=' + $descendants)
+}
+
+# ---- mutex: best effort -------------------------------------------------------
+$mutex = $null
+$haveMutex = $false
+$mutexOk = $false
+try {
+  $mutex = New-Object System.Threading.Mutex($false, 'Global\MungchiBridgeWatchdog')
+  $haveMutex = $mutex.WaitOne(0)
+  $mutexOk = $true
+} catch {
+  L ('warn: mutex unavailable (' + $_.Exception.Message + ') - continuing without it')
+}
+if ($mutexOk -and -not $haveMutex) {
+  if ($Status) { 'watchdog:busy' } else { L 'skip: another watchdog instance is running' }
+  exit 0
+}
+
+try {
+  $startedAt = Get-Date
+  $probe = Get-BridgeProbe
+  $h = $probe.Health
+  $listeners = @(Get-Listeners)
+  $listening = @($listeners | Where-Object LocalPort -eq 8765).Count -gt 0
+  $p8770 = @($listeners | Where-Object LocalPort -eq 8770 | Select-Object -ExpandProperty OwningProcess -Unique)
+  $tunnelState = if ($h) { [string]$h.tunnel.state } else { 'unavailable' }
+  $summary = 'probe: ping={0}ms health={1} tunnel={2} listen={3} 8770pids={4}' -f
+      $probe.PingMs, $probe.Mode, $tunnelState, $listening, ($p8770 -join ',')
+  if ($probe.Error) { $summary += ' error=' + $probe.Error }
+  $probeCount = Get-Strikes $probeStrike
+  $publicCount = Get-Strikes
+  if ($Status) {
+    $summary + ' alive=' + $probe.Alive + ' probe_strikes=' + $probeCount + ' public_strikes=' + $publicCount
+    exit 0
+  }
+
+  $reason = ''
+  $action = 'nothing (healthy)'
+  $reopen = $false
+  if (-not $listening) {
+    $reason = '8765 not listening'
+    $probeCount = 0
+  } elseif (-not $probe.Alive) {
+    $probeCount++
+    $action = 'wait for next probe'
+    if ($probeCount -ge $ProbeStrikesToRestart) { $reason = 'listening but probe failed repeatedly' }
+  } else {
+    $probeCount = 0
+    if (-not $h) {
+      $action = 'bridge alive, tunnel diagnostics unavailable'
+    } elseif ($tunnelState -eq 'ok') {
+      $publicCount = 0
+    } elseif ($tunnelState -in 'lost','mismatch') {
+      $action = 'reopen tunnel and recheck'
+      $reopen = $true
+    } else {
+      $url = Get-ExpectedUrl
+      if (-not $url -and @(Get-NgrokAgents).Count -eq 0) {
+        $action = 'nothing (no tunnel expected)'
+        $publicCount = 0
+      } elseif (Test-PublicUrl $url $probe.Mode) {
+        $action = 'nothing (public url answers)'
+        $publicCount = 0
+      } else {
+        $publicCount++
+        $action = 'wait for next public URL check'
+        if ($publicCount -ge $PublicUrlStrikesToRestart) { $reason = 'public URL repeatedly unavailable' }
+      }
+    }
+  }
+  if ($reason) { $action = 'restart: ' + $reason }
+  $decision = $summary + ' action=' + $action + ' probe_strikes=' + $probeCount + ' public_strikes=' + $publicCount
+  if ($CheckOnly) { L ('check-only: ' + $decision); $decision; exit 0 }
+  L $decision
+  Set-Strikes $probeCount $probeStrike
+  Set-Strikes $publicCount
+  if (-not $reason -and -not $reopen) { exit 0 }
+
+  if (Test-Path -LiteralPath $lock) {
+    $age = ((Get-Date) - (Get-Item -LiteralPath $lock).LastWriteTime).TotalSeconds
+    if ($age -lt $CooldownSeconds) {
+      L ('skip: cooldown (lock age {0:N0}s < {1}s)' -f $age, $CooldownSeconds)
+      exit 0
+    }
+    Remove-Item -LiteralPath $lock -ErrorAction SilentlyContinue
+  }
+  if ($reopen) {
+    $headers = @{ 'X-Office-Client' = 'mungchi-office' }
+    if (Test-Path -LiteralPath $secret) {
+      $headers.Authorization = 'Bearer ' + (Get-Content -LiteralPath $secret -Raw).Trim()
+    }
+    try {
+      $r = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/tunnel/restart' -Method Post -Body '{}' `
+             -ContentType 'application/json' -Headers $headers -TimeoutSec 10 -MaximumRedirection 0 -ErrorAction Stop
+      L ('tunnel reopen requested: ' + $r.state)
+    } catch { L ('tunnel reopen failed: ' + $_.Exception.Message) }
+    Start-Sleep -Seconds 15
+    $retry = Get-BridgeProbe
+    if (-not $retry.Health) { L 'tunnel recheck unavailable - retry next run'; exit 0 }
+    if ($retry.Health.tunnel.state -eq 'ok') { L 'tunnel reopened'; Set-Strikes 0; exit 0 }
+    $reason = 'tunnel still ' + $retry.Health.tunnel.state + ' after reopen'
+  }
+
+  $young = @(Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" |
+    Where-Object { $_.CommandLine -match 'launch_office\.py' -and $_.CreationDate -gt $startedAt.AddSeconds(-$CooldownSeconds) })
+  if ($young.Count -gt 0) {
+    L 'skip: launcher started less than CooldownSeconds ago - giving it time'
+    exit 0
+  }
+
+  $recent = @(Get-RecentRestarts)
+  if ($recent.Count -ge $MaxRestartsPerHour) {
+    L ('give up: ' + $recent.Count + ' restarts in the last hour (max ' + $MaxRestartsPerHour + ') - needs a human')
+    exit 2
+  }
+
+  Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  $before = Get-CleanupPlan $null
+  $unsafe = @($before.Targets | Where-Object { $before.Protected.ContainsKey([int]$_.ProcessId) })
+  $unknownOwners = @($before.Owners | Where-Object { -not $before.Roots.ContainsKey($_) })
+  $sharedOwners = @($before.Owners | Where-Object { $before.Protected.ContainsKey($_) })
+  if ($sharedOwners.Count -or $unknownOwners.Count) {
+    L ('abort: protected 8770 tree intersects bridge or unknown listener; protected pids=' +
+       ($before.Protected.Keys -join ',') + ' unknown owners=' + ($unknownOwners -join ','))
+    exit 1
+  }
+  if ($unsafe.Count) { L 'skip graceful drain: protected 8770 subtree overlaps a cleanup candidate' }
+  $verifiedOwners = @($before.Owners | Where-Object { $before.Servers.ContainsKey($_) })
+  $graceful = -not $unsafe.Count -and $verifiedOwners.Count -gt 0 -and
+      $verifiedOwners.Count -eq $before.Owners.Count -and (Test-Path -LiteralPath $secret)
+  $mode = if ($graceful) { 'on' } else { 'off' }
+  L ('restart start (graceful=' + $mode + ', reason=' + $reason + ')')
+  $ack = $false
+  $freeAt = $null
+  if ($graceful) {
+    try {
+      $headers = @{ Authorization = 'Bearer ' + (Get-Content -LiteralPath $secret -Raw -ErrorAction Stop).Trim() }
+      $requestTimer = [Diagnostics.Stopwatch]::StartNew()
+      $reply = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8765/api/shutdown' -Method Post `
+                 -Headers $headers -TimeoutSec 5 -MaximumRedirection 0 -ErrorAction Stop
+      $ack = $reply.StatusCode -eq 202 -and ($reply.Content | ConvertFrom-Json).state -eq 'draining'
+      L ('shutdown ack in {0:F1}s (status={1} draining={2})' -f $requestTimer.Elapsed.TotalSeconds, $reply.StatusCode, $ack)
+    } catch { L ('shutdown request failed: ' + $_.Exception.Message) }
+    $deadline = $timer.Elapsed.TotalSeconds + $GracefulWaitSeconds
+    do {
+      if (-not (Test-Listen 8765)) {
+        if ($null -eq $freeAt) {
+          $freeAt = $timer.Elapsed.TotalSeconds
+          if ($ack) { L 'graceful shutdown ok (drained)' }
+        }
+        # Give the existing launcher time to finish its own proxy/tunnel cleanup.
+        $remaining = @($before.Targets | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
+        if (-not $remaining.Count) { break }
+      }
+      if ($timer.Elapsed.TotalSeconds -ge $deadline) { break }
+      Start-Sleep -Milliseconds 250
+    } while ($true)
+  }
+  $after = Get-CleanupPlan $before
+  if (@($after.Owners | Where-Object { $before.Owners -notcontains $_ }).Count) {
+    L 'abort: 8765 acquired a new listener during cleanup; recheck next run'
+    exit 1
+  }
+  Stop-BridgeRemainder $after
+  $deadline = $timer.Elapsed.TotalSeconds + 40
+  while (Test-Listen 8765) {
+    $freeAt = $null
+    if ($timer.Elapsed.TotalSeconds -ge $deadline) { L 'abort: 8765 still busy - needs a human'; exit 1 }
+    Start-Sleep -Milliseconds 250
+  }
+  if ($null -eq $freeAt) { $freeAt = $timer.Elapsed.TotalSeconds }
+  L ('port free after {0:F1}s' -f $freeAt)
+  $last = Get-CleanupPlan $after
+  $survivors = @($last.Targets | Where-Object { -not $last.Protected.ContainsKey([int]$_.ProcessId) })
+  if ($last.Owners.Count -or $survivors.Count) {
+    L ('abort: previous bridge processes still present; pids=' + ($survivors.ProcessId -join ','))
+    exit 1
+  }
+
+  if (-not (Test-Path -LiteralPath $bat)) {
+    L ('abort: missing ' + $bat)
+    Remove-Item -LiteralPath $lock -ErrorAction SilentlyContinue
+    exit 1
+  }
+  Start-Process -FilePath $bat -ArgumentList '--no-open' -WorkingDirectory $repo -WindowStyle Hidden -ErrorAction Stop
+  Add-RestartStamp
+  Set-Strikes 0
+  $launchAt = $timer.Elapsed.TotalSeconds
+  L 'launcher spawned'
+
+  $ok = $false
+  while ($timer.Elapsed.TotalSeconds - $launchAt -lt $StartupWaitSeconds) {
+    Start-Sleep -Seconds 2
+    $recovery = Get-BridgeProbe
+    if ($recovery.Alive) {
+      Set-Strikes 0 $probeStrike
+      L ('recovered in {0:F1}s (health={1} tunnel={2})' -f ($timer.Elapsed.TotalSeconds - $launchAt),
+         $recovery.Mode, $recovery.Health.tunnel.state)
+      $ok = $true
+      break
+    }
+  }
+  if (-not $ok) { L ('FAILED: bridge did not answer within ' + $StartupWaitSeconds + 's - needs a human') }
+  Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
+  L ('8770 after restart pids=' + ((Get-PortOwners 8770) -join ','))
+  L ('restart done total={0:F1}s recovered={1}' -f $timer.Elapsed.TotalSeconds, $ok)
+  if (-not $ok) { exit 1 }
+  exit 0
+} catch {
+  L ('watchdog aborted: ' + $_.Exception.Message)
+  Write-Error $_
+  exit 1
+}
+finally {
+  if ($mutex) {
+    if ($haveMutex) { try { $mutex.ReleaseMutex() } catch { } }
+    try { $mutex.Dispose() } catch { }
+  }
+}

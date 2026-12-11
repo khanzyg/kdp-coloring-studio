@@ -1994,6 +1994,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         self._timeline: List[Dict[str, Any]] = []
         self._inbox: List[Dict[str, Any]] = []
         self._replies: List[Dict[str, Any]] = []
+        self._shutdown_lock = threading.Lock()
+        self._shutdown_requested = False
         self._health_lock = threading.Lock()
         self._health_cache: Tuple[float, Optional[Dict[str, Any]]] = (0.0, None)
         self._auth_lock = threading.Lock()
@@ -2335,9 +2337,11 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         return lines[-1] if lines else ""
 
     # -- CLI 상태 --------------------------------------------------------
-    def cli_status(self, force: bool = False) -> Dict[str, Dict[str, Any]]:
+    def cli_status(self, force: bool = False, *, cached_only: bool = False) -> Dict[str, Dict[str, Any]]:
         with self._health_lock:
             at, cached = self._health_cache
+            if cached_only:
+                return cached or {}
             if cached is not None and not force and time.time() - at < HEALTH_CACHE_SECONDS:
                 return cached
 
@@ -2785,8 +2789,20 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self.server.add_timeline("system", f"외부 AI {label} · {who}", agent="mungchi")
         self._send_json(status, payload)
 
+    def route_ping(self) -> None:
+        now = time.time()
+        self._send_json(HTTPStatus.OK, {
+            "ok": True, "service": SERVICE_NAME, "version": SERVICE_VERSION,
+            "uptime_seconds": round(now - self.server.started_at, 1),
+            "pid": os.getpid(), "time_kst": iso_kst(now),
+        })
+
     def route_health(self, query: Dict[str, List[str]]) -> None:
-        self._send_json(HTTPStatus.OK, self._health_payload())
+        lite = query.get("lite") == ["1"]
+        payload = self._health_payload(lite=lite)
+        if lite:
+            payload["lite"] = True
+        self._send_json(HTTPStatus.OK, payload)
 
     def route_favicon(self, query: Dict[str, List[str]]) -> None:
         self._send_empty(HTTPStatus.NO_CONTENT)
@@ -3125,8 +3141,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
         return form
 
     # -- GET 처리 ---------------------------------------------------------
-    def _health_payload(self) -> Dict[str, Any]:
-        clis = self.server.cli_status()
+    def _health_payload(self, *, lite: bool = False) -> Dict[str, Any]:
+        clis = self.server.cli_status(cached_only=True) if lite else self.server.cli_status()
         installed = [k for k, info in clis.items() if info.get("installed")]
         return {
             "ok": True,
@@ -3641,6 +3657,39 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self.close_connection = True
         result = self_update_with_deadline(REPO_ROOT)
         self._send_json(HTTPStatus.OK, result)
+
+    def _handle_shutdown(self) -> None:
+        if not self._is_local_request():
+            self.close_connection = True
+            self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "local_only"})
+            return
+        # The local UI's header exemption must not authorize a watchdog shutdown.
+        if (self._bearer_caller() or {}).get("kind") != "legacy":
+            self.close_connection = True
+            self._send_json(HTTPStatus.UNAUTHORIZED, {"ok": False, "error": "unauthorized"})
+            return
+        if not self._discard_body():
+            self._bad_request("invalid_body", "종료 요청에는 본문이 필요하지 않습니다.")
+            return
+
+        server = self.server
+
+        def drain_and_stop() -> None:
+            try:
+                server.drain_jobs()
+            finally:
+                server.shutdown()
+
+        self.close_connection = True
+        try:
+            self._send_json(HTTPStatus.ACCEPTED, {"ok": True, "state": "draining",
+                                                  "detail": "실행 중인 작업을 정리하고 종료합니다."})
+        finally:
+            # Finish the accepted operation even if the client disconnects during the ACK.
+            with server._shutdown_lock:
+                if not server._shutdown_requested:
+                    threading.Thread(target=drain_and_stop, name="office-shutdown", daemon=True).start()
+                    server._shutdown_requested = True
 
     def _handle_tunnel_restart(self) -> None:
         """POST /api/tunnel/restart — 터널만 다시 연다(PC 로컬 전용).

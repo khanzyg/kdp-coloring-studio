@@ -31,6 +31,12 @@ status: approved
 
 2026-12-11 02:0x 실제로 브리지가 내려간 동안 같은 주소가 `HTTP/2 502` + `ngrok-error-code: ERR_NGROK_8012` 를 돌려줬다 — 이것이 `bridge_down` 의 실측 예다.
 
+추가 실측(2026-12-11 08:47) — **ngrok 에이전트가 죽은 경우에는 502 가 아니라 `404` + `ERR_NGROK_3200`(endpoint offline)** 이 온다.
+   같은 날 08:40(브리지 서버만 죽임)에는 `502` + `ERR_NGROK_8012` 가 왔다. 두 응답은 원인과 대응이 반대다.
+   - `502`/`503`/`504` → `bridge_down` (PC에서 브리지를 다시 켜기)
+   - `404` + `ERR_NGROK_3200` → `tunnel_down` (터널 에이전트가 없음 — 잠시 뒤 재시도, 또는 PC에서 터널·런처 재기동)
+   인앱 《AI 협업 사무실》 `app.py` 의 `_pc_http` 는 두 서명을 모두 이 표대로 가른다(`work/muse/test_ai_office_cause.py` 8건).
+
 ## 3. 서버가 주는 필드
 
 ### `GET /health` (토큰 불필요 — 원격이 먼저 부를 수 있는 유일한 공개 경로)

@@ -47,6 +47,7 @@ class Route(NamedTuple):
 # 표 순서 = 기존 _dispatch 의 if/elif 순서 그대로.
 ROUTES: Tuple[Route, ...] = (
     # ── 공개(토큰 없음) ─────────────────────────────────────────
+    Route(("GET",), "exact", "/ping", "route_ping", "system", public=True),
     Route(ANY, "exact", "/health", "route_health", "system", public=True, with_query=True),
     Route(ANY, "exact", "/favicon.ico", "route_favicon", "system", public=True, with_query=True),
     Route(ANY, "exact", "/", "_serve_ui", "ui", public=True),
@@ -80,6 +81,7 @@ ROUTES: Tuple[Route, ...] = (
     Route(("GET",), "exact", "/api/desk-relay-config", "_handle_desk_relay_config_get", "settings"),
     Route(("POST",), "exact", "/api/desk-relay-config", "_handle_desk_relay_config", "settings"),
     Route(("POST",), "exact", "/api/self-update", "_handle_self_update", "settings"),
+    Route(("POST",), "exact", "/api/shutdown", "_handle_shutdown", "system"),
     Route(("POST",), "exact", "/api/tunnel/restart", "_handle_tunnel_restart", "system"),
 )
 
