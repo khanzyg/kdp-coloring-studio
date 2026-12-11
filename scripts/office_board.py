@@ -15,7 +15,7 @@ API (모두 Bearer 토큰 또는 PC 화면)
   GET  /api/board                      안건 목록 (?status=open|closed|all, ?since=<seq>)
   POST /api/board                      안건 만들기 {"title", "body"?, "project_id"?, "invite"?: "all"|[id]}
   POST /api/board/<id>/invite          외부 AI 초대 {"callers": "all"|[id]}
-  GET  /api/board/inbox                내가 아직 안 본 글이 있는 열린 안건(외부 AI 의 확인함)
+  GET  /api/board/inbox                열린 안건 중 (1) 내가 아직 안 본 글이 있거나 (2) 나를 초대한 안건(답을 했어도 남는다)
   GET  /api/board/<id>                 안건 + 메시지 (?after=<seq> 이후 것만). 읽으면 '확인함' 표시
   POST /api/board/<id>/messages        글 남기기 {"text", "reply_to"?}
   POST /api/board/<id>/status          열기·닫기 {"status": "open"|"closed"}
@@ -208,7 +208,7 @@ class BoardStore:
                 return
 
     def inbox(self, caller: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """이 호출자가 아직 안 본 글이 있거나, 초대받고 아직 답하지 않은 열린 안건."""
+        """열린 안건 중 (1) 내가 아직 안 본 글이 있거나 (2) 나를 초대한 안건(답을 했어도 남는다)."""
         cid = _author(caller)["id"]
         out = []
         with self._lock:
@@ -217,18 +217,16 @@ class BoardStore:
                     continue
                 seen = int(((topic.get("reads") or {}).get(cid) or {}).get("seq") or 0)
                 invited_me = cid in (topic.get("invited") or [])
-                # 초대받았으면 답글을 남길 때까지 남는다 — 열어 보기만 하고 잊지 않게.
-                # (시스템 알림 글은 답이 아니다. 내가 올린 안건은 내 답을 기다리지 않는다.)
-                # shortcut: 답 여부를 남아 있는 글(최근 400개)에서만 본다, 그보다 긴 안건이 생기면 답한 사람 목록을 따로 저장.
-                awaiting_reply = (invited_me and topic["author"]["id"] != cid and not any(
-                    m["author"]["id"] == cid and m.get("kind") != "system" for m in topic["messages"]))
-                if topic["seq"] <= seen and not awaiting_reply:
+                # 초대받은 열린 안건은 답을 했든 읽었든 닫힐 때까지 남는다.
+                # (단, 내가 올린 안건은 초대 목록에 본인이 끼어 있어도 계속 붙잡아 두지 않는다.)
+                keep_invited = invited_me and topic["author"]["id"] != cid
+                if topic["seq"] <= seen and not keep_invited:
                     continue
                 row = self._summary(topic)
                 fresh = [m for m in topic["messages"] if m["seq"] > seen and m["author"]["id"] != cid]
                 row["unread_count"] = len(fresh) + (1 if topic["author"]["id"] != cid and seen == 0 else 0)
                 row["invited_me"] = invited_me
-                if row["unread_count"] or awaiting_reply or (invited_me and seen == 0):
+                if row["unread_count"] or keep_invited:
                     out.append(row)
         out.sort(key=lambda r: (not r["invited_me"], r["seq"]))   # 나를 초대한 안건 먼저
         return out
