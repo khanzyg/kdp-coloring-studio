@@ -298,7 +298,7 @@
     scene.add(alert);
     state.alertLight = alert;
 
-    const tableLight = new T.PointLight(0x8fdcff, 1.35, 11, 2);
+    const tableLight = new T.PointLight(0x8fdcff, 2.1, 12, 2);
     tableLight.position.set(0, TABLE_Y + 0.9, 0);
     scene.add(tableLight);
     state.tableLight = tableLight;
@@ -574,9 +574,9 @@
           vec3 col = mix(uColor, uColor2, 0.5 + 0.5 * sin(a * 3.0 + uTime * 0.6 + r * 4.0));
           col = mix(col, vec3(1.0, 0.2, 0.15), uAlert * 0.9);
           float edge = smoothstep(0.55, 0.98, r);
-          float alpha = (ring1 * 0.42 * (0.3 + seg) + ring2 * 0.03 + dots * 0.05)
-                        * (0.35 + 0.85 * edge) * uIntensity
-                        + scan * 0.3 + core * 0.18 + radar;
+          float alpha = (ring1 * 0.3 * (0.3 + seg))
+                        * (0.3 + 0.8 * edge) * uIntensity
+                        + scan * 0.18 + core * 0.1 + radar;
           gl_FragColor = vec4(col, alpha);
         }`,
       transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide
@@ -637,6 +637,22 @@
       coreGroup.add(shard);
       state.shards.push({ mesh: shard, a, r: 0.9 + (i % 3) * 0.12, sp: 0.15 + (i % 4) * 0.05 });
     }
+
+    // 테이블 위 홀로그램 글러브(전술 지구본)
+    const globe = new T.Mesh(new T.SphereGeometry(0.95, 20, 14), new T.MeshBasicMaterial({
+      color: 0x6fe3ff, wireframe: true, transparent: true, opacity: 0.32,
+      blending: T.AdditiveBlending, depthWrite: false
+    }));
+    globe.position.set(0, TABLE_Y + 1.55, 0);
+    scene.add(globe);
+    state.globe = globe;
+    const globeRing = new T.Mesh(new T.TorusGeometry(1.15, 0.008, 5, 96), new T.MeshBasicMaterial({
+      color: 0x9fe9ff, transparent: true, opacity: 0.45, blending: T.AdditiveBlending, depthWrite: false
+    }));
+    globeRing.position.set(0, TABLE_Y + 1.55, 0);
+    globeRing.rotation.x = 1.2;
+    scene.add(globeRing);
+    state.globeRing = globeRing;
 
     // 홀로그램 안건 패널
     const c = root.document.createElement('canvas');
@@ -1514,6 +1530,7 @@
     if (state.tableLight) state.tableLight.color.copy(state.pal.accent);
     if (state.underGlowMat) state.underGlowMat.color.copy(state.pal.accent);
     if (state.corePillarMat) state.corePillarMat.color.copy(state.pal.accent);
+
     if (state.topRingMat) state.topRingMat.color.copy(state.pal.accent);
     if (state.seamMat) state.seamMat.color.copy(state.pal.accent);
     for (const rm of state.ringMats) rm.color.copy(state.pal.accent);
@@ -1808,6 +1825,8 @@
       state.coreGroup.rotation.y = t * 0.3;
       state.coreGroup.position.y = TABLE_Y + 0.78 + Math.sin(t * 1.3) * 0.04;
     }
+    if (state.globe) { state.globe.rotation.y = t * 0.25; state.globe.rotation.x = Math.sin(t * 0.2) * 0.1; }
+    if (state.globeRing) { state.globeRing.rotation.z = t * 0.4; state.globeRing.rotation.y = t * 0.2; }
     if (state.coreWireA) { state.coreWireA.rotation.x = t * 0.55; state.coreWireA.rotation.y = t * 0.8; }
     if (state.coreWireB) { state.coreWireB.rotation.y = -t * 0.35; state.coreWireB.rotation.z = t * 0.2; }
     if (state.coreGlow) {
