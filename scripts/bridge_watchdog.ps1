@@ -41,6 +41,7 @@ $log     = Join-Path $repo '_work\bridge_watchdog.log'
 $lock    = Join-Path $repo '_work\bridge_watchdog.lock'
 $history = Join-Path $repo '_work\bridge_watchdog.history'
 $secret  = Join-Path $repo '.office_bridge.secret'
+$tunnelFile = Join-Path $repo '.office_bridge.tunnel'
 $bat     = Join-Path $repo 'scripts\start_office_bridge.bat'
 
 function L([string]$m) {
@@ -125,10 +126,14 @@ try {
     $ts1 = ''
     if ($h1) { $ts1 = [string]$h1.tunnel.state }
     $plan = Get-ActionPlan $h1 $ts1 (Test-Listen 8765)
-    if ($h1 -and $ts1 -eq 'unknown') {
+    if ($h1 -and $ts1 -ne 'ok') {
       $ag1 = @(Get-CimInstance Win32_Process -Filter "Name='ngrok.exe'" |
         Where-Object { $_.CommandLine -match '127\.0\.0\.1:8765' })
-      if ($ag1.Count -eq 0) { $plan = 'restart the bridge (tunnel unknown and no ngrok agent for 8765)' }
+      $url1 = ''
+      if (Test-Path -LiteralPath $tunnelFile) {
+        try { $url1 = ((Get-Content -LiteralPath $tunnelFile -Raw) -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1).Trim() } catch { }
+      }
+      if ($ag1.Count -eq 0 -and $url1) { $plan = 'restart the bridge (tunnel ' + $ts1 + ', no ngrok agent for 8765)' }
     }
     L ('check-only: ' + $plan)
     exit 0
@@ -155,6 +160,12 @@ try {
     exit 0
   }
 
+  # 읽어 둔 공개 주소가 있으면 "터널이 있어야 하는 환경"이다 — 이 판단이 off/unknown 에도 통한다.
+  $expectedUrl = ''
+  if (Test-Path -LiteralPath $tunnelFile) {
+    try { $expectedUrl = ((Get-Content -LiteralPath $tunnelFile -Raw) -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1).Trim() } catch { }
+  }
+
   if ($h -and ($tunnelState -eq 'lost' -or $tunnelState -eq 'mismatch')) {
     # tunnel only - the bridge process is left alone. Ask the bridge to reopen the tunnel,
     # then look again: if it does not come back, restart the whole 8765 side below.
@@ -176,24 +187,26 @@ try {
       exit 0
     }
     L 'tunnel reopen did not take effect - restarting the 8765 side'
-  } elseif ($h -and $tunnelState -eq 'unknown') {
-    # ngrok 웹 인터페이스가 없으면 'unknown' 이다. ngrok 에이전트가 아예 없으면
-    # 다른 터널이 아니라 진짜 끊긴 것이므로 8765 쪽 전체 재기동으로 넘어간다.
+  } elseif ($h -and $tunnelState -ne 'ok') {
+    # off/unknown — 터널 에이전트 자체가 사라진 경우가 대부분이다(2026-12-11 08:47 실측:
+    # ngrok 을 죽이면 공개 주소가 404 ERR_NGROK_3200 이 되고 상태는 unknown 이 된다).
+    # 공개 주소를 읽어 둔 환경에서 ngrok 에이전트가 없으면 8765 쪽 전체를 재기동한다.
     $agents = @(Get-CimInstance Win32_Process -Filter "Name='ngrok.exe'" |
       Where-Object { $_.CommandLine -match '127\.0\.0\.1:8765' })
     if ($agents.Count -gt 0) {
-      L 'bridge up, tunnel unknown but the ngrok agent is running - nothing safe to do here'
+      L ('bridge up, tunnel ' + $tunnelState + ' but the ngrok agent is running - nothing safe to do here')
       exit 0
     }
-    L 'tunnel agent missing (no ngrok for 127.0.0.1:8765) - restarting the 8765 side'
-  } elseif ($h) {
-    L ('bridge up, tunnel state ' + $tunnelState + ' - nothing safe to do here')
-    exit 0
+    if (-not $expectedUrl) {
+      L ('bridge up, tunnel ' + $tunnelState + ', no expected url - local-only run, nothing to do')
+      exit 0
+    }
+    L ('tunnel agent missing (expected ' + $expectedUrl + ', state ' + $tunnelState + ') - restarting the 8765 side')
   }
 
-  # ---- bridge is not answering ----------------------------------------------
+  # ---- restart the 8765 side -------------------------------------------------
   $listening = Test-Listen 8765
-  L ('probe failed: listening=' + $listening + ' 8770pids=' + ($p8770 -join ','))
+  L ('restarting: listening=' + $listening + ' 8770pids=' + ($p8770 -join ','))
 
   $young = @(Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" |
     Where-Object { $_.CommandLine -match 'launch_office\.py' -and $_.CreationDate -gt $startedAt.AddSeconds(-$CooldownSeconds) })
