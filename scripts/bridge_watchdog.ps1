@@ -47,6 +47,7 @@ $history = Join-Path $repo '_work\bridge_watchdog.history'
 $strike  = Join-Path $repo '_work\bridge_watchdog.strikes'
 $secret  = Join-Path $repo '.office_bridge.secret'
 $tunnelF = Join-Path $repo '.office_bridge.tunnel'
+$ngrokCfg = Join-Path $repo '.office_ngrok.json'
 $bat     = Join-Path $repo 'scripts\start_office_bridge.bat'
 
 function L([string]$m) {
@@ -81,12 +82,20 @@ function Get-NgrokAgents {
 }
 
 function Get-ExpectedUrl {
-  # 1) 기대 주소를 적어 둔 파일  2) 살아 있는 ngrok 커맨드라인의 --url=
+  # 1) 마지막으로 열렸던 공개 주소  2) 고정 도메인 설정(.office_ngrok.json, 터널이 죽어도 남는다)
+  # 3) 살아 있는 ngrok 커맨드라인의 --url=
   $url = ''
   if (Test-Path -LiteralPath $tunnelF) {
     try {
       $lines = @((Get-Content -LiteralPath $tunnelF -Raw) -split "`n" | Where-Object { $_.Trim() })
       if ($lines.Count -gt 0) { $url = $lines[$lines.Count - 1].Trim() }
+    } catch { }
+  }
+  if (-not $url -and (Test-Path -LiteralPath $ngrokCfg)) {
+    try {
+      $cfg = Get-Content -LiteralPath $ngrokCfg -Raw | ConvertFrom-Json
+      $dom = [string]$cfg.domain
+      if ($dom.Trim()) { $url = 'https://' + $dom.Trim() }
     } catch { }
   }
   if (-not $url) {
