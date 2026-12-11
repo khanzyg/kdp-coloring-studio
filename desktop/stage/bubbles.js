@@ -239,15 +239,18 @@
       for (let i = 0; i < list.length; i += 1) {
         for (let j = 0; j < i; j += 1) {
           const prev = list[j];
-          const overlapX = Math.min(prev.node._x + prev.w, list[i].node._x + list[i].w)
-            - Math.max(prev.node._x, list[i].node._x);
-          if (overlapX <= 0) continue;
+          if (list[i].node._x + list[i].w <= prev.node._x || list[i].node._x >= prev.node._x + prev.w) continue;
           if (list[i].node._y < prev.node._y + prev.h + gap) {
             list[i].node._y = prev.node._y + prev.h + gap;
           }
         }
-        const limit = H - list[i].h - bottomReserve;
-        if (list[i].node._y > limit) list[i].node._y = limit;
+      }
+      // 바닥을 넘으면 레인 전체를 위로 밀어 올린다(같은 y로 겹쳐 쌓지 않는다).
+      if (!list.length) return;
+      const last = list[list.length - 1];
+      const overflow = (last.node._y + last.h) - (H - bottomReserve);
+      if (overflow > 0) {
+        for (const it of list) it.node._y = Math.max(topMargin, it.node._y - overflow);
       }
     }
     resolveLane(laneL);
@@ -273,8 +276,35 @@
       }
     }
 
-    // 최종 적용 + 꼬리/앵커 점
+    // 최종 겹침 정리 — 공간이 모자라면 우선순위(작업 중/오류 > 완료 > 대기)가 낮은 카드를 접는다.
+    function rectOverlap(a, b) {
+      const ox = Math.min(a.node._x + a.w, b.node._x + b.w) - Math.max(a.node._x, b.node._x);
+      const oy = Math.min(a.node._y + a.h, b.node._y + b.h) - Math.max(a.node._y, b.node._y);
+      return ox > 2 && oy > 2;
+    }
+    const byId = new Map(state.agents.map((a) => [a.id, a]));
+    function priority(item) {
+      const a = byId.get(item.id);
+      const s = a ? a.status : 'idle';
+      if (s === 'running' || s === 'error') return 0;
+      if (s === 'ok') return 1;
+      return 2;
+    }
+    items.sort((a, b) => priority(a) - priority(b));
+    const kept = [];
     for (const item of items) {
+      if (kept.some((k) => rectOverlap(k, item))) {
+        item.node.el.setAttribute('data-show', '0');
+        item.node.anchor.style.opacity = '0';
+        item.hidden = true;
+      } else {
+        kept.push(item);
+      }
+    }
+    const visible = kept.filter((i) => !i.hidden);
+
+    // 최종 적용 + 꼬리/앵커 점
+    for (const item of visible) {
       const node = item.node;
       const x = Math.round(node._x);
       const y = Math.round(node._y);
