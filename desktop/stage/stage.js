@@ -320,6 +320,12 @@
           onFail: () => {
             stageEl.setAttribute('data-3d', '0');
             if (root.StageScene) { try { root.StageScene.init(); } catch (_) {} }
+          },
+          onRecover: () => {
+            stageEl.setAttribute('data-3d', '1');
+            if (root.StageScene) root.StageScene.stop();
+            if (root.StageBubbles) root.StageBubbles.setVisible(true);
+            if (root.StageWorld) root.StageWorld.resize();
           }
         });
       } catch (err) { worldOk = false; }
@@ -439,9 +445,14 @@
     async function poll() {
       clearTimeout(state.pollTimer);
       if (state.paused) return;
+      const seq = (state.pollSeq || 0) + 1;
+      state.pollSeq = seq;
+      const pinnedAt = state.pinned;
       let nextDelay = POLL_IDLE_MS;
       try {
         const data = await fetchSnapshot(state.rev === null ? undefined : state.rev);
+        // 핀이 바뀌었거나 더 새 폴링이 시작됐으면 이 응답은 버린다(늦게 온 이전 작업이 화면을 덮지 않게).
+        if (seq !== state.pollSeq || pinnedAt !== state.pinned) return;
         if (data && data.unchanged) {
           state.rev = hasRev(data.rev) ? data.rev : state.rev;
           state.snapshotAt = state.snapshotAt || Date.now();
@@ -460,7 +471,7 @@
           if (state.snapshot && state.snapshot.phase === 'running') nextDelay = POLL_ACTIVE_MS;
         }
       } catch (_) { /* 네트워크 실패는 다음 폴링에서 회복한다 */ }
-      if (!state.paused) state.pollTimer = setTimeout(poll, nextDelay);
+      if (!state.paused && seq === state.pollSeq) state.pollTimer = setTimeout(poll, nextDelay);
     }
 
     function setPinnedJob(jobId) {
