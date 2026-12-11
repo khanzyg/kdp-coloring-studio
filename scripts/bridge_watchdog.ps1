@@ -1,16 +1,19 @@
 ﻿# Mungchi bridge watchdog (2026-12-11)
 # Purpose: keep the PC office bridge (127.0.0.1:8765) and its ngrok tunnel alive.
-#   * /health answers and tunnel.state == ok     -> nothing to do
-#   * /health answers but tunnel lost/mismatch   -> ask the bridge to reopen the tunnel (local only),
-#                                                   and if that does not take effect, restart the 8765 side
-#   * /health answers, tunnel unknown, but no ngrok agent for 8765 -> restart the 8765 side
-#   * /health does not answer                    -> clean the 8765 side and start it again
+#   * /health answers + tunnel.state ok                 -> nothing to do
+#   * /health answers + tunnel lost/mismatch            -> ask the bridge to reopen the tunnel
+#                                                          (local only), then re-look; if it does not
+#                                                          come back -> restart the 8765 side
+#   * /health answers + tunnel off/unknown (agent gone
+#     or a stuck ngrok session)                         -> the public url is checked from the PC:
+#                                                          dead twice in a row -> restart the 8765 side
+#   * /health does not answer                           -> restart the 8765 side
 #
 # Scope guards (port 8770, revenue control room, is never touched):
 #   * python candidates: CommandLine matches launch_office.py or pc_office_server.py only
 #   * ngrok candidates: CommandLine matches 127.0.0.1:8765 only
 #   * 8765 listener owner: killed only when its image name is python/pythonw/ngrok
-#   * second net: any PID in the 8770 listener set is skipped, and 8770 pids are logged before/after
+#   * second net: any PID in the 8770 listener set is skipped, 8770 pids logged before/after
 #
 # Duplicate-run guards:
 #   1) named mutex (best effort - a mutex problem never silences the watchdog)
@@ -31,7 +34,8 @@ param(
   [int]$CooldownSeconds = 90,
   [int]$MaxRestartsPerHour = 3,
   [int]$HealthTimeoutSeconds = 4,
-  [int]$StartupWaitSeconds = 120
+  [int]$StartupWaitSeconds = 120,
+  [int]$PublicUrlStrikesToRestart = 2
 )
 
 $ErrorActionPreference = 'Continue'
@@ -40,8 +44,9 @@ $repo    = Split-Path -Parent (Split-Path -Parent $here)
 $log     = Join-Path $repo '_work\bridge_watchdog.log'
 $lock    = Join-Path $repo '_work\bridge_watchdog.lock'
 $history = Join-Path $repo '_work\bridge_watchdog.history'
+$strike  = Join-Path $repo '_work\bridge_watchdog.strikes'
 $secret  = Join-Path $repo '.office_bridge.secret'
-$tunnelFile = Join-Path $repo '.office_bridge.tunnel'
+$tunnelF = Join-Path $repo '.office_bridge.tunnel'
 $bat     = Join-Path $repo 'scripts\start_office_bridge.bat'
 
 function L([string]$m) {
@@ -70,6 +75,56 @@ function Test-Listen([int]$port) {
   return @(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue).Count -gt 0
 }
 
+function Get-NgrokAgents {
+  return @(Get-CimInstance Win32_Process -Filter "Name='ngrok.exe'" |
+    Where-Object { $_.CommandLine -match '127\.0\.0\.1:8765' })
+}
+
+function Get-ExpectedUrl {
+  # 1) 기대 주소를 적어 둔 파일  2) 살아 있는 ngrok 커맨드라인의 --url=
+  $url = ''
+  if (Test-Path -LiteralPath $tunnelF) {
+    try {
+      $lines = @((Get-Content -LiteralPath $tunnelF -Raw) -split "`n" | Where-Object { $_.Trim() })
+      if ($lines.Count -gt 0) { $url = $lines[$lines.Count - 1].Trim() }
+    } catch { }
+  }
+  if (-not $url) {
+    $agents = Get-NgrokAgents
+    foreach ($a in $agents) {
+      $m = [regex]::Match([string]$a.CommandLine, '--url=(\S+)')
+      if ($m.Success) { $url = $m.Groups[1].Value.Trim(); break }
+    }
+  }
+  return $url
+}
+
+function Test-PublicUrl([string]$url) {
+  if (-not $url) { return $false }
+  $target = $url.Trim().TrimEnd('/')
+  if ($target -notmatch '^https?://') { $target = 'https://' + $target }
+  $target = $target + '/health'
+  try {
+    $resp = Invoke-WebRequest -Uri $target -TimeoutSec 6 -UseBasicParsing
+    $body = [string]$resp.Content
+    return ($resp.StatusCode -ge 200 -and $resp.StatusCode -lt 300 -and $body.TrimStart().StartsWith('{'))
+  } catch { return $false }
+}
+
+function Get-Strikes {
+  if (-not (Test-Path -LiteralPath $strike)) { return 0 }
+  $n = 0
+  try {
+    $txt = ((Get-Content -LiteralPath $strike -Raw) -replace '\s', '')
+    if (-not [int]::TryParse($txt, [ref]$n)) { $n = 0 }
+  } catch { $n = 0 }
+  return $n
+}
+
+function Set-Strikes([int]$n) {
+  try { Set-Content -LiteralPath $strike -Value ([string]$n) -Encoding UTF8 } catch { }
+}
+
 function Get-RecentRestarts {
   if (-not (Test-Path -LiteralPath $history)) { return @() }
   $cut = (Get-Date).AddHours(-1)
@@ -85,10 +140,14 @@ function Add-RestartStamp {
   try { Add-Content -LiteralPath $history -Value ((Get-Date).ToString('s')) -Encoding UTF8 } catch { }
 }
 
-function Get-ActionPlan($health, [string]$tunnelState, [bool]$listening) {
+function Get-ActionPlan($health, [string]$tunnelState, [bool]$listening, [string]$url, [int]$agents) {
   if ($health -and $tunnelState -eq 'ok') { return 'nothing (healthy)' }
-  if ($health -and ($tunnelState -eq 'lost' -or $tunnelState -eq 'mismatch')) { return 'reopen the tunnel' }
-  if ($health) { return 'nothing (tunnel state ' + $tunnelState + ' is not ours to fix)' }
+  if ($health -and ($tunnelState -eq 'lost' -or $tunnelState -eq 'mismatch')) { return 'reopen the tunnel, then restart if it stays down' }
+  if ($health) {
+    if (Test-PublicUrl $url) { return 'nothing (public url answers)' }
+    if (-not $url -and $agents -eq 0) { return 'nothing (no tunnel expected)' }
+    return 'restart the bridge on the next run (public url not answering)'
+  }
   if ($listening) { return 'restart the bridge (8765 listening but not answering)' }
   return 'restart the bridge (8765 not listening)'
 }
@@ -115,7 +174,7 @@ try {
   # ---- Status: print only, change nothing -----------------------------------
   if ($Status) {
     $h0 = Get-BridgeHealth
-    if ($h0) { 'bridge=up tunnel=' + $h0.tunnel.state + ' 8770=' + ($p8770 -join ',') }
+    if ($h0) { 'bridge=up tunnel=' + $h0.tunnel.state + ' strikes=' + (Get-Strikes) + ' 8770=' + ($p8770 -join ',') }
     else { 'bridge=down 8765listen=' + (Test-Listen 8765) + ' 8770=' + ($p8770 -join ',') }
     exit 0
   }
@@ -125,17 +184,8 @@ try {
     $h1 = Get-BridgeHealth
     $ts1 = ''
     if ($h1) { $ts1 = [string]$h1.tunnel.state }
-    $plan = Get-ActionPlan $h1 $ts1 (Test-Listen 8765)
-    if ($h1 -and $ts1 -ne 'ok') {
-      $ag1 = @(Get-CimInstance Win32_Process -Filter "Name='ngrok.exe'" |
-        Where-Object { $_.CommandLine -match '127\.0\.0\.1:8765' })
-      $url1 = ''
-      if (Test-Path -LiteralPath $tunnelFile) {
-        try { $url1 = ((Get-Content -LiteralPath $tunnelFile -Raw) -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1).Trim() } catch { }
-      }
-      if ($ag1.Count -eq 0 -and $url1) { $plan = 'restart the bridge (tunnel ' + $ts1 + ', no ngrok agent for 8765)' }
-    }
-    L ('check-only: ' + $plan)
+    $plan = Get-ActionPlan $h1 $ts1 (Test-Listen 8765) (Get-ExpectedUrl) ((Get-NgrokAgents).Count)
+    L ('check-only: ' + $plan + ' (strikes=' + (Get-Strikes) + ')')
     exit 0
   }
 
@@ -157,14 +207,12 @@ try {
 
   if ($h -and $tunnelState -eq 'ok') {
     L ('ok: bridge up, tunnel ok (uptime {0:N0}s)' -f [double]$h.uptime_seconds)
+    Set-Strikes 0
     exit 0
   }
 
-  # 읽어 둔 공개 주소가 있으면 "터널이 있어야 하는 환경"이다 — 이 판단이 off/unknown 에도 통한다.
-  $expectedUrl = ''
-  if (Test-Path -LiteralPath $tunnelFile) {
-    try { $expectedUrl = ((Get-Content -LiteralPath $tunnelFile -Raw) -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1).Trim() } catch { }
-  }
+  $expectedUrl = Get-ExpectedUrl
+  $agents = Get-NgrokAgents
 
   if ($h -and ($tunnelState -eq 'lost' -or $tunnelState -eq 'mismatch')) {
     # tunnel only - the bridge process is left alone. Ask the bridge to reopen the tunnel,
@@ -184,24 +232,29 @@ try {
     $h2 = Get-BridgeHealth
     if ($h2 -and [string]$h2.tunnel.state -eq 'ok') {
       L 'tunnel reopened - bridge left running'
+      Set-Strikes 0
       exit 0
     }
     L 'tunnel reopen did not take effect - restarting the 8765 side'
   } elseif ($h -and $tunnelState -ne 'ok') {
-    # off/unknown — 터널 에이전트 자체가 사라진 경우가 대부분이다(2026-12-11 08:47 실측:
-    # ngrok 을 죽이면 공개 주소가 404 ERR_NGROK_3200 이 되고 상태는 unknown 이 된다).
-    # 공개 주소를 읽어 둔 환경에서 ngrok 에이전트가 없으면 8765 쪽 전체를 재기동한다.
-    $agents = @(Get-CimInstance Win32_Process -Filter "Name='ngrok.exe'" |
-      Where-Object { $_.CommandLine -match '127\.0\.0\.1:8765' })
-    if ($agents.Count -gt 0) {
-      L ('bridge up, tunnel ' + $tunnelState + ' but the ngrok agent is running - nothing safe to do here')
+    # off/unknown - the ngrok agent is usually gone, or a stuck session holds the domain.
+    # 2026-12-11 08:47 실측: ngrok 을 죽이면 공개 주소가 404 ERR_NGROK_3200 이 되고 상태는 off/unknown.
+    if (-not $expectedUrl -and $agents.Count -eq 0) {
+      L ('bridge up, tunnel ' + $tunnelState + ', no expected url and no agent - local-only run, nothing to do')
       exit 0
     }
-    if (-not $expectedUrl) {
-      L ('bridge up, tunnel ' + $tunnelState + ', no expected url - local-only run, nothing to do')
+    if (Test-PublicUrl $expectedUrl) {
+      L ('bridge up, tunnel ' + $tunnelState + ' but the public url answers - nothing to do')
+      Set-Strikes 0
       exit 0
     }
-    L ('tunnel agent missing (expected ' + $expectedUrl + ', state ' + $tunnelState + ') - restarting the 8765 side')
+    $n = (Get-Strikes) + 1
+    Set-Strikes $n
+    if ($n -lt $PublicUrlStrikesToRestart) {
+      L ('public url not answering (strike ' + $n + '/' + $PublicUrlStrikesToRestart + ', state ' + $tunnelState + ') - restarting on the next run')
+      exit 0
+    }
+    L ('public url not answering (strike ' + $n + ', state ' + $tunnelState + ', expected ' + $expectedUrl + ') - restarting the 8765 side')
   }
 
   # ---- restart the 8765 side -------------------------------------------------
@@ -221,15 +274,13 @@ try {
     exit 2
   }
 
-  # ---- restart: only the 8765 side ------------------------------------------
   Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
   L '=== restart start ==='
 
   $targets = @()
   $targets += @(Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" |
     Where-Object { $_.CommandLine -match 'launch_office\.py|pc_office_server\.py' })
-  $targets += @(Get-CimInstance Win32_Process -Filter "Name='ngrok.exe'" |
-    Where-Object { $_.CommandLine -match '127\.0\.0\.1:8765' })
+  $targets += @(Get-NgrokAgents)
   foreach ($owner in (Get-PortOwners 8765)) {
     $proc = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $owner) -ErrorAction SilentlyContinue
     if (-not $proc) { continue }
@@ -269,15 +320,16 @@ try {
   }
   Start-Process -FilePath $bat -ArgumentList '--no-open' -WorkingDirectory $repo -WindowStyle Minimized
   Add-RestartStamp
+  Set-Strikes 0
   L 'launcher spawned'
 
   $ok = $false
   for ($i = 0; $i -lt [int]($StartupWaitSeconds / 2); $i++) {
     Start-Sleep -Seconds 2
-    $h2 = Get-BridgeHealth
-    if ($h2) {
-      L ('recovered: uptime=' + [math]::Round([double]$h2.uptime_seconds, 1) + ' version=' + $h2.version +
-         ' bridge=' + $h2.bridge.state + ' tunnel=' + $h2.tunnel.state)
+    $h3 = Get-BridgeHealth
+    if ($h3) {
+      L ('recovered: uptime=' + [math]::Round([double]$h3.uptime_seconds, 1) + ' version=' + $h3.version +
+         ' bridge=' + $h3.bridge.state + ' tunnel=' + $h3.tunnel.state)
       $ok = $true
       break
     }
