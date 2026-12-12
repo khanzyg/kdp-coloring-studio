@@ -59,9 +59,12 @@ Get-Content _work\bridge_watchdog.log -Tail 5     # 2분마다 한 줄씩 쌓이
 ```
 
 - 작업의 `LastTaskResult` 가 `0` 이고 `NextRunTime` 이 2분 뒤로 계속 갱신되면 정상.
-- 창이 뜨는지 눈이 아니라 기록으로 확인하려면 `work/win-flash/fix/watch_windows.py` 같은
-  감시기로 `IsWindowVisible` 인 콘솔 창(`ConsoleWindowClass`, `CASCADIA_HOSTING_WINDOW_CLASS`)을
-  50ms 간격으로 세어 본다.
+- 창이 뜨는지 눈이 아니라 기록으로 확인하려면 `scripts/watch_windows.py` 로
+  `IsWindowVisible` 인 콘솔 창(`ConsoleWindowClass`, `CASCADIA_HOSTING_WINDOW_CLASS`)을
+  50ms 간격으로 세어 본다. 감시를 띄우는 작업 자신의 창이 구간에 섞이지 않게 `--delay` 를 준다.
+  ```
+  python scripts\watch_windows.py --delay 60 --seconds 330 --out _work\window_watch.log
+  ```
 
 ## 5. 되돌리기
 
