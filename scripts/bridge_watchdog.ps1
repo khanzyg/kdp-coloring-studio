@@ -59,6 +59,23 @@ function L([string]$m) {
   } catch { }
 }
 
+function Start-BridgeHidden {
+  # 브리지를 '창이 1픽셀도 뜨지 않는' 상태로 띄운다(2026-12-12).
+  #   Start-Process -WindowStyle Hidden 만으로는 cmd 콘솔이 잠깐 보이는 경우가 있다
+  #   (창을 숨김 상태로 '생성'하는 게 아니라, 만들어 놓고 숨기는 중간 상태가 노출됨).
+  #   wscript.exe 는 콘솔이 없고, WshShell.Run 의 창 스타일 0 은 자식 콘솔을
+  #   처음부터 숨김 상태로 만든다. 그래서 run_hidden.vbs 를 한 단계 끼워 띄운다.
+  $vbs = Join-Path $PSScriptRoot 'run_hidden.vbs'
+  $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
+  if ((Test-Path -LiteralPath $vbs) -and (Test-Path -LiteralPath $wscript)) {
+    Start-Process -FilePath $wscript -ArgumentList @('//nologo', ('"' + $vbs + '"'), ('"' + $bat + '"'), '--no-open') `
+      -WorkingDirectory $repo -WindowStyle Hidden -ErrorAction Stop
+    return
+  }
+  # 폴백: 예전 방식(콘솔이 아주 짧게 보일 수 있음)
+  Start-Process -FilePath $bat -ArgumentList '--no-open' -WorkingDirectory $repo -WindowStyle Hidden -ErrorAction Stop
+}
+
 function Get-BridgeProbe {
   $probe = @{ Alive = $false; Health = $null; Mode = 'skipped'; PingMs = 0; Error = '' }
   $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -464,7 +481,7 @@ try {
     Remove-Item -LiteralPath $lock -ErrorAction SilentlyContinue
     exit 1
   }
-  Start-Process -FilePath $bat -ArgumentList '--no-open' -WorkingDirectory $repo -WindowStyle Hidden -ErrorAction Stop
+  Start-BridgeHidden
   Add-RestartStamp
   Set-Strikes 0
   $launchAt = $timer.Elapsed.TotalSeconds
