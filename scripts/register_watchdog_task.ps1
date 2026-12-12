@@ -20,13 +20,21 @@
 
 param(
   [string]$TaskName = 'BridgeWatchdog',
-  [string]$TaskPath = '\Mungchi',
+  [string]$TaskPath = '\Mungchi\',
   [int]$IntervalMinutes = 2,
   [switch]$Status,
   [switch]$Remove
 )
 
 $ErrorActionPreference = 'Stop'
+
+# 작업 폴더는 항상 '\'로 시작하고 '\'로 끝나게 맞춘다(예: '\Mungchi\', 루트는 '\').
+# Get-ScheduledTask 의 -TaskPath 는 끝 구분자까지 맞춰야 같은 작업을 찾는다(2026-12-12 실측:
+# '\Mungchi' 로 조회하면 방금 등록한 '\Mungchi\BridgeWatchdog' 를 못 찾았다).
+$TaskPath = $TaskPath.Trim()
+if (-not $TaskPath) { $TaskPath = '\' }
+if (-not $TaskPath.StartsWith('\')) { $TaskPath = '\' + $TaskPath }
+if (-not $TaskPath.EndsWith('\')) { $TaskPath = $TaskPath + '\' }
 
 $scriptsDir = $PSScriptRoot
 if (-not $scriptsDir) { $scriptsDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
@@ -83,10 +91,6 @@ foreach ($f in @($ps1, $vbs)) {
 }
 if (-not (Test-Path -LiteralPath $wscript)) { throw ('wscript.exe 를 찾지 못했습니다: {0}' -f $wscript) }
 if ($IntervalMinutes -lt 1) { throw 'IntervalMinutes 는 1 이상이어야 합니다.' }
-if (-not $TaskPath.StartsWith('\')) { $TaskPath = '\' + $TaskPath }
-$TaskPath = $TaskPath.TrimEnd('\')
-if (-not $TaskPath) { $TaskPath = '\' }
-
 $action = New-ScheduledTaskAction -Execute $wscript `
   -Argument ('//nologo "{0}"' -f $vbs) -WorkingDirectory $repo
 
