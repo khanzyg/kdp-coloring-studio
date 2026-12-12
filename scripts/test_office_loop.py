@@ -6,6 +6,9 @@ import http.client
 import json
 import os
 from pathlib import Path
+import signal
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -26,7 +29,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import subprocess
+import signal
 import sys
 import time
 from urllib.parse import urlsplit
@@ -48,16 +51,22 @@ assert args.board_token and args.board_token not in str(sys.argv)
 assert args.board_final == "always"
 
 script = runner.fake_factory(here / "fake.json")
+live = runner.make_adapter
 def factory(speaker, options):
     reply = script(speaker, options)
     def answer(prompt, timeout, repair=False):
         artifacts = Path(options.artifacts)
         (artifacts / "observed-argv.json").write_text(json.dumps(sys.argv[1:]))
-        if options.topic == "cancel" and speaker == "gemini":
-            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(15)"],
-                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.DEVNULL)
-            (artifacts / "pids.json").write_text(json.dumps([os.getpid(), child.pid]))
+        if options.topic in ("cancel", "crash") and speaker == "gemini":
+            # Keep the real session, Job Object, marker handshake and worker.
+            # Replace only the external provider executable with an offline CLI.
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            argv = [sys.executable, str(here / "offline_cli.py"), str(artifacts / "pids.json")]
+            runner._WORKER_CODE = (
+                "import os,runpy,sys; sys.path.insert(0,os.path.dirname(sys.argv[1])); "
+                "f=runpy.run_path(sys.argv[1])['_runtime_worker']; "
+                "f.__globals__['_cli_command']=lambda *args: " + repr(argv) + "; raise SystemExit(f())")
+            return live(speaker, options)(prompt, timeout, repair=repair)
         if options.topic in ("gated", "cancel", "busy"):
             deadline = time.monotonic() + 10
             while not (here / ("release-" + speaker)).exists():
@@ -69,6 +78,14 @@ def factory(speaker, options):
 
 runner.make_adapter = factory
 raise SystemExit(runner.main())
+"""
+
+OFFLINE_CLI = """
+import json, os, subprocess, sys, time
+from pathlib import Path
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+Path(sys.argv[1]).write_text(json.dumps([os.getppid(), os.getpid(), child.pid]))
+child.wait()
 """
 
 
@@ -85,11 +102,24 @@ def process_alive(pid):
             return kernel.WaitForSingleObject(ctypes.c_void_p(handle), 0) == 258
         finally:
             kernel.CloseHandle(ctypes.c_void_p(handle))
+    if sys.platform.startswith("linux") and Path("/proc/self/stat").is_file():
+        try:
+            raw = Path(f"/proc/{pid}/stat").read_bytes()
+        except FileNotFoundError:
+            return False
+        return raw.rsplit(b")", 1)[1].split()[0] != b"Z"
     try:
         os.kill(pid, 0)
-        return True
     except ProcessLookupError:
         return False
+    status = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True)
+    if status.returncode or not status.stdout.strip():
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        raise RuntimeError(f"Cannot inspect live PID {pid}: ps exited {status.returncode}")
+    return not status.stdout.strip().startswith(b"Z")
 
 
 class LoopTests(unittest.TestCase):
@@ -102,6 +132,7 @@ class LoopTests(unittest.TestCase):
         self.root = Path(self.tmp)
         stub = self.root / "stub.py"
         stub.write_text(STUB.replace("RUNNER_PATH", repr(str(runner)), 1), encoding="utf-8")
+        (self.root / "offline_cli.py").write_text(OFFLINE_CLI, encoding="utf-8")
         fake = {}
         for speaker, target in (("codex", "gemini"), ("gemini", "codex")):
             meta = {"next_target": target, "intent": "agree", "summary": speaker + " summary",
@@ -228,7 +259,9 @@ class LoopTests(unittest.TestCase):
 
     def test_cancel_stops_child_and_grandchild_and_preserves_artifacts(self):
         (self.root / "release-codex").touch()
-        jid = self.start("cancel")
+        _, board = self.call("POST", "/api/board", {"title": "cancel", "body": "test"})
+        board_id = board["topic"]["id"]
+        jid = self.start("cancel", board_id=board_id)
         artifact_dir = Path(self.wait(lambda: self.snapshot(jid).get("artifacts")))
         pids_file = artifact_dir / "pids.json"
         self.wait(lambda: pids_file.is_file() and pids_file.stat().st_size)
@@ -239,20 +272,66 @@ class LoopTests(unittest.TestCase):
             return []
         self.wait(lambda: any(e["type"] == "agent.progress" and "gemini" in json.dumps(e)
                               for e in self.snapshot(jid)["events"]))
-        pids = json.loads(pids_file.read_text())
+        adapter, provider, grandchild = json.loads(pids_file.read_text())
+        marker = artifact_dir / ".council-run"
+        active = json.loads(marker.read_text())
+        self.assertEqual(active["adapter_pid"], adapter)
+        pids = [active["runner_pid"], adapter, provider, grandchild]
+        self.assertEqual(len(set(pids)), 4)
         self.assertTrue(all(process_alive(pid) for pid in pids))
+        messages = self.server.board.get_topic(board_id)["messages"]
+        self.assertEqual(len(messages), 1)
+        if os.name != "nt":
+            self.assertEqual(os.getsid(pids[0]), pids[0])
+            self.assertEqual([os.getsid(pid) for pid in pids[1:]], [adapter] * 3)
         status, _ = self.call("POST", "/jobs/" + jid + "/cancel", {})
         self.assertEqual(status, 200)
         self.wait(lambda: not any(process_alive(pid) for pid in pids))
         job = self.snapshot(jid)
         self.assertEqual((job["status"], job["outcome"]), ("canceled", "canceled"))
+        topic = self.server.board.get_topic(board_id)
+        self.assertEqual((topic["status"], topic["messages"]), ("open", messages))
         self.assertEqual(Path(job["artifacts"]), artifact_dir)
         self.assertTrue((artifact_dir / ".council-run").is_file())
+        self.assertIsNone(json.loads(marker.read_text())["adapter_pid"])
         captured = read_events()
         self.assertEqual([(e["step"], e["agent"]) for e in captured],
                          [("turn_start", "codex"), ("turn_end", "codex"), ("turn_start", "gemini")])
         self.assertIn("codex summary", captured[1]["tail"])
         self.assertNotIn(self.secret, partial.read_text(encoding="utf-8"))
+
+    def test_runner_crash_releases_separate_adapter_and_descendants(self):
+        jid = self.start("crash")
+        directory = Path(self.wait(lambda: self.snapshot(jid).get("artifacts")))
+        pids_file = directory / "pids.json"
+        self.wait(lambda: pids_file.is_file() and pids_file.stat().st_size)
+        pids = json.loads(pids_file.read_text())
+        active = json.loads((directory / ".council-run").read_text())
+        self.assertEqual(active["adapter_pid"], pids[0])
+        self.assertTrue(all(process_alive(pid) for pid in pids))
+        os.kill(active["runner_pid"], signal.SIGTERM if os.name == "nt" else signal.SIGKILL)
+        self.wait(lambda: not any(process_alive(pid) for pid in pids))
+        self.assertEqual(self.done(jid)["outcome"], "failed")
+        self.assertIsNone(json.loads((directory / ".council-run").read_text())["adapter_pid"])
+
+    def test_unrelated_adapter_pid_is_ignored(self):
+        jid = self.start("crash")
+        directory = Path(self.wait(lambda: self.snapshot(jid).get("artifacts")))
+        pids_file = directory / "pids.json"
+        self.wait(lambda: pids_file.is_file() and pids_file.stat().st_size)
+        pids = json.loads(pids_file.read_text())
+        marker = directory / ".council-run"
+        active = json.loads(marker.read_text())
+        with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                              start_new_session=os.name != "nt") as other:
+            try:
+                marker.write_text(json.dumps(dict(active, adapter_pid=other.pid)), encoding="utf-8")
+                status, _ = self.call("POST", "/jobs/" + jid + "/cancel", {})
+                self.assertEqual(status, 200)
+                self.wait(lambda: not any(process_alive(pid) for pid in pids))
+                self.assertIsNone(other.poll())
+            finally:
+                other.kill()
 
     def test_missing_runner(self):
         path = self.root / "missing.py"

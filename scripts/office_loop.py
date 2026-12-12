@@ -7,6 +7,7 @@ import re
 import signal
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -157,17 +158,107 @@ def _failed(loop):
             "board_id": loop.board_id}
 
 
-def stop_process(kind, proc):
-    # On POSIX the real runner starts each provider in its own session. SIGINT lets its
-    # active provider's finally block terminate that session before the runner exits.
-    if kind == "loop" and os.name != "nt" and proc.poll() is None:
+def _adapter_pid(marker, runner_pid):
+    try:
+        with marker.open(encoding="utf-8") as handle:
+            record = json.loads(handle.read(512))
+        if isinstance(record, dict) and record.get("runner_pid") == runner_pid:
+            pid = record.get("adapter_pid")
+            if type(pid) is int and 1 < pid <= 2**31 - 1 and pid != runner_pid:
+                return pid
+    except (OSError, ValueError, RecursionError):
+        pass
+    return None
+
+
+def _stop_posix_adapter(pid, runner_pid):
+    # A marker may be stale or damaged. Confirm both the direct parent and
+    # the independent session before sending a signal to a process group.
+    try:
+        if sys.platform.startswith("linux") and Path("/proc/self/stat").is_file():
+            # The command field in parentheses can itself contain ')' or spaces.
+            fields = Path(f"/proc/{pid}/stat").read_bytes().rsplit(b")", 1)[1].split()
+            parent = int(fields[1])
+        else:
+            parent = int(subprocess.check_output(["ps", "-o", "ppid=", "-p", str(pid)],
+                                                 stderr=subprocess.DEVNULL, timeout=1))
+        if parent == runner_pid and os.getsid(pid) == pid and os.getpgid(pid) == pid:
+            os.killpg(pid, signal.SIGKILL)
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        pass
+
+
+def _stop_windows_adapter(pid, runner_pid):
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return
+    try:
+        # PROCESS_BASIC_INFORMATION ends with UniqueProcessId and InheritedFromUniqueProcessId.
+        info = (ctypes.c_void_p * 6)()
+        query = ctypes.WinDLL("ntdll").NtQueryInformationProcess
+        status = query(wintypes.HANDLE(handle), 0, ctypes.byref(info), ctypes.sizeof(info), None)
+        if status == 0 and info[4] == pid and info[5] == runner_pid:
+            taskkill = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32" / "taskkill.exe"
+            subprocess.run([str(taskkill), "/F", "/T", "/PID", str(pid)], timeout=2,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _clear_adapter(marker, runner_pid):
+    if _adapter_pid(marker, runner_pid) is not None:
+        pending = marker.with_suffix(".stopped")
         try:
-            os.killpg(proc.pid, signal.SIGINT)
-            proc.wait(timeout=3)
-            return
-        except (OSError, subprocess.TimeoutExpired):
+            pending.write_text(json.dumps({"runner_pid": runner_pid, "adapter_pid": None}), encoding="utf-8")
+            os.replace(pending, marker)
+        except OSError:
             pass
-    local_council.kill_process_tree(proc)
+
+
+def stop_process(kind, proc):
+    marker = getattr(proc, "council_marker", None)
+    if kind != "loop" or not isinstance(marker, Path):
+        local_council.kill_process_tree(proc)
+        return
+    with proc.council_stop_lock:
+        if proc.poll() is not None:
+            return
+        try:
+            with marker.with_name(".council-cancel").open("x"):
+                pass
+        except OSError:
+            pass
+        adapter = _adapter_pid(marker, proc.pid)
+        if adapter is not None:
+            if os.name == "nt":
+                _stop_windows_adapter(adapter, proc.pid)
+            else:
+                _stop_posix_adapter(adapter, proc.pid)
+        if os.name == "nt":
+            # Closing the runner also closes its kill-on-close provider Job Object.
+            local_council.kill_process_tree(proc)
+        else:
+            try:
+                leader = os.getsid(proc.pid) == proc.pid and os.getpgid(proc.pid) == proc.pid
+                proc.kill()
+                if leader:
+                    os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            return
+        _clear_adapter(marker, proc.pid)
 
 
 def _result(directory, loop, token, code):
@@ -226,6 +317,8 @@ def run(server, job, loop):
                                 cwd=str(Path(__file__).resolve().parent.parent), env=env,
                                 start_new_session=os.name != "nt",
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        proc.council_marker = directory / ".council-run"
+        proc.council_stop_lock = threading.Lock()
         if not server.jobs.register_process(job_id, proc):
             return
         with proc.stdout as stream:
@@ -259,9 +352,14 @@ def run(server, job, loop):
             try:
                 if proc.poll() is None:
                     stop_process("loop", proc)
-                proc.wait()
+                proc.wait(timeout=3)
+                # A hard crash bypasses the runner's marker cleanup.
+                with proc.council_stop_lock:
+                    _clear_adapter(proc.council_marker, proc.pid)
+            except subprocess.TimeoutExpired:
+                reason = "회의 러너 종료를 확인하지 못했습니다."
+            finally:
                 if proc.stdout:
                     proc.stdout.close()
-            finally:
                 server.jobs.unregister_process(job_id, proc)
         server.jobs.finish_loop(job_id, result, responses, reason, markdown)
