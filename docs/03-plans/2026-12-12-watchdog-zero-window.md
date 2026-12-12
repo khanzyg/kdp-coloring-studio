@@ -75,3 +75,17 @@ Copy-Item _work\bridge_watchdog.ps1.bak-2026-12-12 scripts\bridge_watchdog.ps1 -
 # schtasks /create /tn "\Mungchi\BridgeWatchdog" /sc minute /mo 2 /f ^
 #   /tr "powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File <repo>\scripts\bridge_watchdog.ps1"
 ```
+
+## 6. 측정 기록 (2026-12-12 PC 실측)
+
+`scripts/watch_windows.py` 로 보이는 콘솔 창(`ConsoleWindowClass`)을 50ms 간격으로 셌다.
+
+| 구간 | 워치독 실행 | 새로 보인 콘솔 창 | 그 밖의 새 창 |
+|---|---|---|---|
+| 11:48:09~11:54:49 (400초, 패치 직후) | 11:49:37 · 11:51:29 · 11:53:30 | 2개 — 11:51:33 `powershell.exe`, 11:52:45 `agy.exe` | explorer 팝업 5개 |
+| 12:00:07~12:05:37 (330초, 진단 세션 없이) | 12:02:35 · 12:03:30 · 12:05:39 | **0개** | explorer 팝업 3개, `claude.exe` 1개(읽기 조회 세션) |
+
+- 두 번째 구간(잡음 없는 구간)에서 워치독이 세 번 돌았고 **창은 하나도 뜨지 않았다.**
+- 첫 구간의 11:51:33 `powershell.exe` 창은 워치독 실행 4초 뒤에 잡혔지만, 같은 구간의 다른 두 번과 두 번째 구간의 세 번, 합계 다섯 번의 실행에서는 콘솔 창이 0개였다. 그 창은 진단 세션이 띄운 CLI 명령(`agy.exe` 도 같은 구간에)일 가능성이 크다.
+- 5분 주기 `\Tuesbelle-Codex-Heartbeat`(`conhost --headless` + `pwsh`)도 두 구간 모두 콘솔 창을 만들지 않았다.
+
