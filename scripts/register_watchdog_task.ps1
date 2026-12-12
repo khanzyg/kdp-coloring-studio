@@ -62,8 +62,9 @@ function Show-Task {
   foreach ($tr in $t.Triggers) {
     Write-Host ('  트리거: {0} 반복={1}' -f $tr.CimClass.CimClassName, $tr.Repetition.Interval)
   }
-  Write-Host ('  배터리에서도 실행={0} / 배터리 전환시 중지={1} / 놓친 실행 보충={2} / 중복={3} / 제한시간={4}' -f `
-    (-not $t.Settings.DisallowStartIfOnBatteries), (-not $t.Settings.StopIfGoingOnBatteries), `
+  # 설정은 원래 이름 그대로 보여 준다(값을 뒤집어 "중지=True"처럼 읽히는 오해를 막는다).
+  Write-Host ('  설정: DisallowStartIfOnBatteries={0} StopIfGoingOnBatteries={1} StartWhenAvailable={2} MultipleInstances={3} ExecutionTimeLimit={4}' -f `
+    $t.Settings.DisallowStartIfOnBatteries, $t.Settings.StopIfGoingOnBatteries, `
     $t.Settings.StartWhenAvailable, $t.Settings.MultipleInstances, $t.Settings.ExecutionTimeLimit)
   if ($i) {
     Write-Host ('  마지막 실행={0} 결과={1} 다음 실행={2}' -f $i.LastRunTime, $i.LastTaskResult, $i.NextRunTime)
