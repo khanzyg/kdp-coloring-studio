@@ -120,6 +120,7 @@ import office_routes  # noqa: E402  (경로표 — if/elif 대신)
 import desk_proxy_worker  # noqa: E402  (피클 데스크 대리 초안 — 릴레이 설정 공용)
 import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
 import office_board  # noqa: E402  (공유 안건·메시지 보드)
+import office_loop  # noqa: E402  (순차 회의 러너)
 import office_callers  # noqa: E402  (외부 AI 호출자 명부·권한 등급)
 import office_proc  # noqa: E402  (git 실행 — 매달리지 않는 실행기)
 import office_tunnel  # noqa: E402  (터널 상태 감시 — 원격 구분 신호)
@@ -184,7 +185,8 @@ INBOX_FILES_DIR_NAME = ".office_inbox_files"
 NGROK_FILE_NAME = ".office_ngrok.json"   # ngrok 무료 고정 도메인·authtoken (0600, gitignore)
 
 # 회의 종류를 화면에 그대로 쓴다(1명 지시를 "4대장 회의"로 부르던 문제).
-KIND_LABELS = {"run": "4대장 회의", "local-run": "PC 즉시 지시", "exec": "단건 지시"}
+KIND_LABELS = {"run": "4대장 회의", "local-run": "PC 즉시 지시", "exec": "단건 지시",
+               "loop": "티키타카 루프"}
 # 실행 위임(/exec)은 도구가 열려 있으니 "설명만 하지 말고 실행하라"를 지시문 끝에 붙인다.
 # (회의·PC 즉시 지시에는 붙이지 않는다 — 읽기전용이라 실행을 요구하면 실패로 끝난다)
 EXEC_NOTICE = (
@@ -226,7 +228,7 @@ REQUIRE_LOCAL_CLIENT_HEADER = os.environ.get("OFFICE_LOCAL_CLIENT_HEADER", "on")
     not in ("0", "off", "false", "no")
 # 본문이 JSON 이어야 하는 POST 경로(폼 text/plain 으로 보내는 CSRF 를 막는다).
 JSON_ONLY_PATHS = frozenset({
-    "/run", "/exec", "/api/local-run", "/api/self-update", "/api/ngrok-config",
+    "/run", "/exec", "/api/loop", "/api/local-run", "/api/self-update", "/api/ngrok-config",
     "/api/desk-relay-config", "/api/projects", "/api/mungchi-reply", "/api/inbox/ack",
     "/api/callers",
 })
@@ -1137,13 +1139,13 @@ class JobStore:
                 self._event_locked(job, "job.finished", outcome="failed", reason=reason)
                 self._release_slot_locked(job)
                 self._threads.pop(job["job_id"], None)
-                procs_to_kill.extend(self._procs.pop(job["job_id"], []))
+                procs_to_kill.extend((job["kind"], proc) for proc in self._procs.pop(job["job_id"], []))
                 self._save_job_locked(job)
                 reaped.append(job["job_id"])
             if reaped:
                 self._prune_locked()
-        for proc in procs_to_kill:
-            local_council.kill_process_tree(proc)
+        for kind, proc in procs_to_kill:
+            office_loop.stop_process(kind, proc)
         return reaped
 
     def _save_job_locked(self, job: Dict[str, Any], *, required: bool = False) -> bool:
@@ -1286,6 +1288,8 @@ class JobStore:
                 "slot_released": False,
             }
             self._event_locked(job, "job.started")
+            if kind == "loop":
+                job["artifacts"] = str(Path(tempfile.gettempdir()) / f"council-loop-{job_id}")
             self._save_job_locked(job, required=True)
             self._active += 1
             self._total += 1
@@ -1346,6 +1350,59 @@ class JobStore:
             self._event_locked(job, "agent.progress", agent=key, tail=tail, **progress)
             return True
 
+    def loop_progress(self, job_id: str, event: Dict[str, Any]) -> bool:
+        """순차 회의의 한 발언을 저장한다. 같은 참가자가 다시 발언할 수 있다."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job or job["status"] != "running":
+                return False
+            key = event["agent"]
+            agent = job["agents"].get(key)
+            if agent:
+                agent.update(stream_tail=event["tail"], step=event["step"])
+                if event["step"] == "turn_start":
+                    agent["status"] = "running"
+                elif event["step"] == "turn_end":
+                    agent["status"] = event["status"]
+                    agent["chars"] = event["chars"]
+                    agent["seconds"] = event["seconds"]
+                    if event["status"] == "ok":
+                        job["answers"][key] = event["tail"]
+                        job["errors"].pop(key, None)
+                        agent["error"] = ""
+                    else:
+                        agent["error"] = job["errors"][key] = event["tail"]
+            if event.get("board_id"):
+                job["board_id"] = event["board_id"]
+            self._event_locked(job, "agent.progress", **event)
+            self._save_job_locked(job)
+            return True
+
+    def finish_loop(self, job_id: str, result: Dict[str, Any], responses: Dict[str, str],
+                    reason: str, transcript: str) -> None:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job or job["status"] != "running":
+                self._finish_job_locked(job_id)
+                return
+            job["loop_result"] = result
+            job["board_id"] = result.get("board_id") or job["board_id"]
+            for key, agent in job["agents"].items():
+                if key in responses:
+                    agent.update(status="ok", error="")
+                    job["errors"].pop(key, None)
+                    if responses[key]:
+                        job["answers"][key] = responses[key]
+                elif agent["status"] in ("pending", "running"):
+                    agent.update(status="error", error=reason or "확인된 발언 없음")
+                    job["errors"][key] = agent["error"]
+            job["minutes"] = {"status": "saved" if transcript else "failed",
+                              "path": str(Path(job["artifacts"]) / "transcript.md") if transcript else "",
+                              "markdown": transcript}
+            if reason:
+                job["errors"]["loop"] = reason
+            self._finish_job_locked(job_id)
+
     def finish_agent(self, job_id: str, key: str, status: str, output: str,
                      error: str, seconds: float,
                      model: Optional[Dict[str, Any]] = None) -> None:
@@ -1383,24 +1440,27 @@ class JobStore:
 
     def finish_job(self, job_id: str) -> None:
         with self._lock:
-            job = self._jobs.get(job_id)
-            if not job:
-                # 이미 정리된 잡(200건 상한 초과 등) — 다른 잡의 슬롯을 깎지 않는다.
-                self._threads.pop(job_id, None)
-                return
-            if not self._release_slot_locked(job):
-                # 워치독·시작 실패·이전 완료 처리가 끝낸 잡은 늦게 덮어쓰지 않는다.
-                return
-            if job["status"] == "canceled":
-                # cancel() 이 이미 canceled·finished_at 을 남겼다 — 'done' 으로 덮지 않는다.
-                job["canceled_finished"] = True
-            elif job["status"] == "running":
-                job["status"] = "done"
-                job["finished_at"] = time.time()
-            self._event_locked(job, "job.finished", outcome=_job_outcome(job))
-            self._save_job_locked(job)
-            self._prune_locked()
+            self._finish_job_locked(job_id)
+
+    def _finish_job_locked(self, job_id: str) -> None:
+        job = self._jobs.get(job_id)
+        if not job:
+            # 이미 정리된 잡(200건 상한 초과 등) — 다른 잡의 슬롯을 깎지 않는다.
             self._threads.pop(job_id, None)
+            return
+        if not self._release_slot_locked(job):
+            # 워치독·시작 실패·이전 완료 처리가 끝낸 잡은 늦게 덮어쓰지 않는다.
+            return
+        if job["status"] == "canceled":
+            # cancel() 이 이미 canceled·finished_at 을 남겼다 — 'done' 으로 덮지 않는다.
+            job["canceled_finished"] = True
+        elif job["status"] == "running":
+            job["status"] = "done"
+            job["finished_at"] = time.time()
+        self._event_locked(job, "job.finished", outcome=_job_outcome(job))
+        self._save_job_locked(job)
+        self._prune_locked()
+        self._threads.pop(job_id, None)
 
     # -- 사용자 중단 -------------------------------------------------------
     def cancel_event(self, job_id: str) -> Optional[threading.Event]:
@@ -1422,7 +1482,7 @@ class JobStore:
                 event = job.get("cancel_event")
                 kill_now = isinstance(event, threading.Event) and event.is_set()
         if kill_now:
-            local_council.kill_process_tree(proc)
+            office_loop.stop_process(job["kind"] if job else "", proc)
             return False
         return True
 
@@ -1510,7 +1570,7 @@ class JobStore:
             snapshot = self._snapshot_locked(job)
         # 프로세스 죽이기는 lock 밖에서 (taskkill·wait 가 오래 걸릴 수 있다).
         for proc in procs:
-            local_council.kill_process_tree(proc)
+            office_loop.stop_process(job["kind"], proc)
         return "canceled", snapshot
 
     def _prune_locked(self) -> None:
@@ -1615,6 +1675,7 @@ class JobStore:
             "context_chars": job.get("context_chars", 0),
             "caller": office_callers.public_caller(job.get("caller")),
             "board_id": job.get("board_id", ""),
+            **{k: job[k] for k in ("artifacts", "loop_result") if k in job},
             "agents": {k: dict(v) for k, v in job["agents"].items()},
             "answers": dict(job["answers"]),
             "errors": dict(job["errors"]),
@@ -1744,6 +1805,9 @@ def _job_outcome(job: Dict[str, Any]) -> Optional[str]:
         return "canceled"
     if job.get("status") == "running":
         return None
+    if job.get("kind") == "loop":
+        status = (job.get("loop_result") or {}).get("status")
+        return "success" if status in office_loop.SUCCESS else "failed"
     agents = job.get("agents") or {}
     statuses = [str((info or {}).get("status") or "") for info in agents.values()]
     if not statuses:
@@ -3345,7 +3409,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
     # -- POST 처리 --------------------------------------------------------
     def _start_job(self, kind: str, topic: str, agents: List[str], timeout: int,
                    prompts: Dict[str, str], via: str, project: Optional[Dict[str, Any]] = None,
-                   context: Dict[str, Any] | None = None, board_id: str = "") -> None:
+                   context: Dict[str, Any] | None = None, board_id: str = "",
+                   loop: Optional[office_loop.Loop] = None) -> None:
         project = project or {}
         context = context or {}
         caller = getattr(self, "_caller", None)
@@ -3363,7 +3428,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
         how = " · 실행권한" if kind == "exec" else ""
         self.server.add_timeline("job", f"{KIND_LABELS.get(kind, kind)} 요청({via}){where}{how} · {topic[:80]}",
                                  agent="mungchi", caller=caller)
-        worker = threading.Thread(target=run_job, args=(self.server, job, prompts), daemon=True)
+        if loop is None:
+            worker = threading.Thread(target=run_job, args=(self.server, job, prompts), daemon=True)
+        else:
+            worker = threading.Thread(target=office_loop.run, args=(self.server, job, loop), daemon=True)
         try:
             worker.start()
         except RuntimeError as exc:
@@ -3394,7 +3462,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "timeout": timeout,
             "topic": topic,
             # 실행 위임이면 권한 열림 + 실제 붙는 플래그(회의·로컬 지시는 read-only)
-            "permissions": "exec" if kind == "exec" else "read-only",
+            "permissions": "exec" if kind == "exec" or (loop and loop.tools_profile == "write") else "read-only",
             "exec_flags": exec_flags,
             "project_id": job.get("project_id", ""),
             "project_label": job.get("project_label", ""),
@@ -3525,6 +3593,35 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
         self._start_job("exec", topic, [key], timeout, {key: command}, "external",
                         project)
+
+    def _handle_loop(self) -> None:
+        data = self._read_json()
+        if data is None:
+            return
+        try:
+            loop = office_loop.validate(data, MAX_TOPIC_CHARS, self.server.token)
+        except office_loop.InputError as exc:
+            self._bad_request(exc.code, str(exc))
+            return
+        timeout, err = validate_timeout(data.get("timeout", MAX_TIMEOUT))
+        if err or timeout < 120:
+            self._bad_request("bad_timeout", f"'timeout'은 120~{MAX_TIMEOUT}초 사이여야 합니다.")
+            return
+        if loop.tools_profile == "write" and not office_callers.role_allows(
+                self._caller["role"], office_callers.ROLE_EXEC):
+            self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "forbidden_role",
+                            "required_role": office_callers.ROLE_EXEC,
+                            "detail": "쓰기 도구를 사용하는 회의에는 실행 권한이 필요합니다."})
+            return
+        if loop.board_id and self.server.board.get_topic(loop.board_id) is None:
+            self._bad_request("bad_board", "'board_id' 안건을 찾지 못했습니다.")
+            return
+        if not loop.runner.is_file():
+            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE,
+                            {"ok": False, "error": "loop_runner_missing", "detail": str(loop.runner)})
+            return
+        self._start_job("loop", loop.topic, loop.participants, timeout, {}, "external",
+                        board_id=loop.board_id, loop=loop)
 
     def _handle_local_run(self) -> None:
         if not self._is_local_request() and not self._bearer_ok():

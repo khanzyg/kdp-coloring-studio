@@ -103,6 +103,7 @@ _ROLE_RULES: Tuple[Tuple[str, str, str, str], ...] = (
     ("GET", "exact", "/api/ngrok-config", ROLE_EXEC),
     ("GET", "exact", "/api/desk-relay-config", ROLE_EXEC),
     ("POST", "exact", "/run", ROLE_COUNCIL),
+    ("POST", "exact", "/api/loop", ROLE_COUNCIL),
     ("POST", "wrap", "/jobs/|/cancel", ROLE_COUNCIL),
     ("POST", "exact", "/api/inbox", ROLE_COUNCIL),
     ("POST", "exact", "/api/inbox/ack", ROLE_COUNCIL),
