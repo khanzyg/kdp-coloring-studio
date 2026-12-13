@@ -7886,7 +7886,7 @@ function ogxTickTicker(){
     const live=j=>j.status==='running'||j.status==='queued';
     const shown=jobs.filter(live)
       .concat(jobs.filter(j=>!live(j)).slice(0,JOB_CARD_DONE_MAX));
-    const sig=shown.map(j=>j.job_id+j.status+(j.outcome||'')).join('|')+'#'+(state.openJobCard||'')
+    const sig=shown.map(j=>j.job_id+j.status+(j.outcome||'')+(j.queue_position||'')).join('|')+'#'+(state.openJobCard||'')
       +'#'+(state.jobSummaries[state.openJobCard]||'').length+'#'+Object.keys(state.cancelingJobs).join(',')+'#'+(state.confirmStopJob||'');
     if(box.dataset.sig!==sig){ box.dataset.sig=sig; box.innerHTML=shown.map(jobCardHTML).join(''); }
     const now=Date.now();

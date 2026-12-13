@@ -59,8 +59,8 @@ class _ServerCase(unittest.TestCase):
         self.addCleanup(self._stop)
 
     def _stop(self) -> None:
-        for job in self.server.jobs.running():
-            self.server.jobs.cancel(job["job_id"])
+        # 대기열 워커가 새로 뜨지 않도록 정리 경로(drain_jobs)로 끝낸다.
+        self.server.drain_jobs(timeout=5.0)
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=5)
@@ -203,6 +203,130 @@ class ExecQueueApiTests(_ServerCase):
         self.assertEqual(body["error"], "busy")
 
 
+class LaunchOwnershipTests(_ServerCase):
+    """덱스 리뷰 P1 — 같은 job_id 의 워커가 두 경로에서 두 번 시작되면 안 된다."""
+
+    def test_handler_and_queue_cannot_both_start_job(self) -> None:
+        jobs = self.server.jobs
+        started: list = []
+        jobs.set_dispatch_hook(lambda job: started.append(job["job_id"]))
+        busy = jobs.create("exec", "긴 작업", ["codex"], 60)
+        queued = jobs.create("exec", "대기 작업", ["codex"], 60, queue_if_busy=True)
+        self.assertEqual(queued["status"], "queued")
+
+        jobs.finish_job(busy["job_id"])          # 대기 작업 승격 + 훅이 워커를 띄운다
+        self.assertEqual(started.count(queued["job_id"]), 1)
+        # 그 뒤에 핸들러가 같은 잡을 띄우려 하면 실패해야 한다(두 번째 워커 금지)
+        self.assertFalse(jobs.launch(queued["job_id"]))
+        self.assertEqual(started.count(queued["job_id"]), 1)
+
+    def test_launch_is_claimed_only_once(self) -> None:
+        job = self.server.jobs.create("exec", "작업", ["claude"], 60)
+        self.assertTrue(self.server.jobs.launch(job["job_id"]))
+        self.assertFalse(self.server.jobs.launch(job["job_id"]))
+
+    def test_cancel_of_running_job_does_not_start_next_before_child_exits(self) -> None:
+        from unittest import mock
+        jobs = self.server.jobs
+        first = jobs.create("exec", "실행 중", ["grok"], 60)
+        second = jobs.create("exec", "대기", ["grok"], 60, queue_if_busy=True)
+        release = threading.Event()
+        original = pc_office_server.office_loop.stop_process
+
+        def slow_stop(kind, proc):
+            release.wait(5.0)
+            return original(kind, proc)
+
+        with mock.patch.object(pc_office_server.office_loop, "stop_process", slow_stop):
+            working = threading.Thread(target=jobs.cancel, args=(first["job_id"],))
+            working.start()
+            time.sleep(0.3)
+            # 자식 CLI 정리가 끝나기 전에는 같은 에이전트의 다음 작업을 올리지 않는다.
+            self.assertEqual(jobs.snapshot(second["job_id"])["status"], "queued")
+            release.set()
+            working.join(5)
+        jobs.cancel(second["job_id"])
+
+    def test_queue_cap_rejects_extra_exec(self) -> None:
+        jobs = self.server.jobs
+        jobs.create("exec", "실행 중", ["codex"], 60)
+        for number in range(pc_office_server.MAX_QUEUED_JOBS):
+            self.assertIsNotNone(jobs.create("exec", f"대기 {number}", ["codex"], 60,
+                                             queue_if_busy=True))
+        overflow = jobs.create("exec", "넘침", ["codex"], 60, queue_if_busy=True)
+        self.assertIsNone(overflow)
+        self.assertEqual(jobs.queue_state()["total"], pc_office_server.MAX_QUEUED_JOBS)
+
+    def test_queued_jobs_do_not_evict_finished_results(self) -> None:
+        jobs = pc_office_server.JobStore(max_kept=3)
+        first = jobs.create("exec", "끝난 작업 1", ["claude"], 60)
+        jobs.finish_agent(first["job_id"], "claude", "ok", "결과", "", 0.1)
+        jobs.finish_job(first["job_id"])
+        second = jobs.create("exec", "끝난 작업 2", ["grok"], 60)
+        jobs.finish_agent(second["job_id"], "grok", "ok", "결과2", "", 0.1)
+        jobs.finish_job(second["job_id"])
+        running = jobs.create("exec", "도는 중", ["codex"], 60)
+        queued = jobs.create("exec", "대기", ["codex"], 60, queue_if_busy=True)
+        self.assertEqual(queued["status"], "queued")
+        # 보관 상한(3)은 '끝난/도는 작업'만 센다 — 대기 건이 밀어내면 안 된다.
+        self.assertIsNotNone(jobs.snapshot(first["job_id"]))
+        self.assertIsNotNone(jobs.snapshot(second["job_id"]))
+        self.assertEqual(jobs.stats()["queued"], 1)
+        jobs.cancel(running["job_id"])
+        jobs.cancel(queued["job_id"])
+
+
+class ForeignProjectLiveTests(unittest.TestCase):
+    """다른 프로젝트에서 도는 작업은 agents 에는 보이되 jobs 목록을 오염시키지 않는다(덕스 P1)."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="mungchi-foreign-test-"))
+        self.other = self.tmp / "other-project"
+        self.other.mkdir()
+        self.server = pc_office_server.OfficeBridgeServer(
+            ("127.0.0.1", 0), None, token="live-test-token",
+            presets=_slow_presets(), token_file=None, tunnel_file=None, state_file=None,
+            save_minutes_enabled=False,
+            projects=pc_office_server.ProjectRegistry(None, SCRIPTS_DIR),
+            inbox_dir=self.tmp / "inbox")
+        entry, err = self.server.projects.register(str(self.other), label="다른 프로젝트")
+        self.assertIsNotNone(entry, err)
+        self.other_id = entry["id"]
+        self.default_id = self.server.projects.default_id()
+        self.addCleanup(self._stop)
+
+    def _stop(self) -> None:
+        self.server.drain_jobs(timeout=5.0)
+        self.server.server_close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_foreign_running_agent_stays_out_of_jobs_but_visible(self) -> None:
+        jobs = self.server.jobs
+        foreign = jobs.create("exec", "다른 프로젝트 작업", ["claude"], 60, project_id=self.other_id)
+        done = jobs.create("exec", "이쪽 작업", ["codex"], 60, project_id=self.default_id)
+        jobs.mark_running(foreign["job_id"], "claude")
+        jobs.finish_agent(done["job_id"], "codex", "ok", "끝", "", 0.2)
+        jobs.finish_job(done["job_id"])
+
+        payload = self.server.live_payload(self.default_id)
+        self.assertEqual([j["job_id"] for j in payload["jobs"]], [done["job_id"]])
+        self.assertEqual([row["job_id"] for row in payload["running_elsewhere"]],
+                         [foreign["job_id"]])
+        self.assertEqual(payload["agents"]["claude"]["state"], "working")
+        self.assertTrue(payload["agents"]["claude"]["foreign"])
+        self.assertEqual(payload["studio"]["agents"]["claude"]["state"], "running")
+
+    def test_foreign_queue_change_invalidates_rev(self) -> None:
+        jobs = self.server.jobs
+        jobs.create("exec", "다른 프로젝트 작업", ["claude"], 60, project_id=self.other_id)
+        first = self.server.live_payload(self.default_id)
+        # 다른 프로젝트에 대기 작업이 생기면 이 화면의 rev 도 올라야 한다(폴링으로 반영).
+        jobs.create("exec", "대기 작업", ["claude"], 60, project_id=self.other_id, queue_if_busy=True)
+        second = self.server.live_payload(self.default_id, rev=first["rev"])
+        self.assertNotIn("unchanged", second)
+        self.assertEqual(second["queue"]["total"], 1)
+
+
 class LiveStateConsistencyTests(unittest.TestCase):
     """focus 작업이 끝났어도 다른 작업에서 도는 에이전트는 '작업 중'으로 보여야 한다."""
 
@@ -217,8 +341,7 @@ class LiveStateConsistencyTests(unittest.TestCase):
         self.addCleanup(self._stop)
 
     def _stop(self) -> None:
-        for job in self.server.jobs.running():
-            self.server.jobs.cancel(job["job_id"])
+        self.server.drain_jobs(timeout=5.0)
         self.server.server_close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
