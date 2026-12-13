@@ -1801,14 +1801,18 @@ class JobStore:
                 released_early = True
             self._save_job_locked(job)
             self._prune_locked()      # 취소로 '끝난 작업'이 늘었으면 보관 상한을 맞춘다
+            # 슬롯을 바로 돌려준 경우: 반환과 대기자 선택을 같은 락에서 한다(새치기 방지).
+            started_after = self._dispatch_locked() if released_early else []
             procs = list(self._procs.get(job_id, []))
             snapshot = self._snapshot_locked(job)
         # 대기 중이던 잡을 취소했으면 대기열 순서만 당겨진다 — 다음 잡은 슬롯이 빌 때 올라간다.
         # (실행 중인 잡을 취소한 경우에는 여기서 다음 잡을 올리지 않는다 — 자식 CLI 가 아직
         #  살아 있어 같은 에이전트가 겹칠 수 있다. 그 잡의 워커가 끝나며 finish_job 이 이어받는다.)
-        # 단, 워커가 없어 슬롯을 바로 돌려준 경우에는 지금 올려야 한다.
-        if status == "queued" or released_early:
+        # 단, 워커가 없어 슬롯을 바로 돌려준 경우에는 위에서 같은 락으로 이미 다음 잡을 골랐다.
+        if status == "queued":
             self.pump()
+        if started_after:
+            self._launch_started(started_after)
         # 프로세스 죽이기는 lock 밖에서 (taskkill·wait 가 오래 걸릴 수 있다).
         for proc in procs:
             office_loop.stop_process(job["kind"], proc)
