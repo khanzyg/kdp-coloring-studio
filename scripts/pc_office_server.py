@@ -125,6 +125,7 @@ import office_callers  # noqa: E402  (외부 AI 호출자 명부·권한 등급)
 import office_proc  # noqa: E402  (git 실행 — 매달리지 않는 실행기)
 import office_tunnel  # noqa: E402  (터널 상태 감시 — 원격 구분 신호)
 from office_permissions import restrict_to_owner
+from office_redaction import mask_tail
 
 SERVICE_NAME = "mungchi-pc-office-bridge"
 SERVICE_VERSION = "2.7.0"
@@ -999,21 +1000,6 @@ def decode_image_payload(item: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]]
 
 
 # --------------------------------------------------------------------- 작업 저장소
-
-
-_HOME_PATH = r"(?:[a-z]:[\\/]users[\\/]|/home/)"
-_TAIL_PATH = re.compile(
-    rf"""(?i)(["']){_HOME_PATH}[^\r\n]*?\1|{_HOME_PATH}[^\s"'<>]*"""
-)
-_TAIL_SECRET = re.compile(
-    r"""(?ix)\b(?:sk-[\w.-]+|bearer[ \t]+[^\s"'<>]+|token=[^\s&"'<>]+)"""
-    r"|[\w.%+-]+@[\w.-]+\.[\w-]+"
-)
-
-
-def mask_tail(text: str) -> str:
-    tail = _TAIL_PATH.sub("…", text[-200:])
-    return _TAIL_SECRET.sub("***", tail)
 
 
 class JobStore:

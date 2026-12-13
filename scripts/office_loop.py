@@ -13,6 +13,7 @@ from pathlib import Path
 
 import local_council
 import office_board
+from office_redaction import redact
 
 
 SUCCESS = ("consensus", "handoff", "degraded")
@@ -334,6 +335,7 @@ def run(server, job, loop):
                 event = progress(line.decode("utf-8", "replace"), loop, server.token)
                 if not event or job["cancel_event"].is_set():
                     continue
+                event["tail"] = redact(event["tail"])
                 turn = event["step"] in ("turn_start", "turn_end")
                 if turn:
                     # The runner writes its transcript only on normal exit. A forced stop

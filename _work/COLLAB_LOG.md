@@ -12,3 +12,4 @@
 - 2026-12-12 KST · 코덱스 취소 담당 · [러너·어댑터 트리 수명 검사](reports/2026-12-12/codex_council_cancel.md) · 윈도우 임시 브리지 10/10, 런타임 8/8
 - 2026-12-12 KST · 코덱스 통합 담당 · [설치·문서·두 경로 회귀](reports/2026-12-12/codex_council_polish_integration.md) · 설치 자체 시험 72/72, 윈도우·리눅스 각각 두 경로 10/10, 설치 40/40·보호 76/76 · 최종 인계문 `~/council-loop-artifacts/polish-20261212-1624/final/demo/HANDOFF.md`, 화면 `final/demo/HANDOFF.png`
 - 2026-12-12 KST · 코덱스 수정·실호출·배포 담당 · [회장 인계 선택지 누락 검증](reports/2026-12-12/codex_council_empty_options_release.md) · 선택지 안내 2건 재현, 설치·소스 각각 73/73, 격리 HTTP 각각 10/10, 실제 CLI 릴레이 2건과 게시판 대조 완료 · 운영 사무실 화면 적용 확인 필요
+- 2026-12-13 KST · 코덱스 · [PR #99 순차 회의 진행 기록 마스킹](reports/2026-12-13/codex_loop_progress_redaction.md) · 격리 테스트 170/170, 임포트 양방향 통과
