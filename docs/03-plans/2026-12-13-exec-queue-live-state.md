@@ -77,11 +77,23 @@ date: 2026-12-13
 | (P2) 대기 202 에 `exec_flags`·`project_label`·`context_*` 누락 | 공통 필드 채움 |
 | (P3) 미시작 작업에 `started_at` | 대기 잡은 `started_at=None`, 승격 때 기록 |
 
-시험은 9건 → **16건**으로 늘려 위 경계를 고정했다(이중 시작·취소 순서·대기 상한·보관 경계·다른 프로젝트 rev).
+시험은 9건 → **19건**으로 늘려 위 경계를 고정했다(이중 시작·취소 순서·대기 상한·보관 경계·다른 프로젝트 rev).
+
+### 3차 — 재검수에서 나온 P1 3건
+
+| 지적 | 수정 |
+|---|---|
+| 취소된 작업의 자식 CLI 가 살아 있는 동안 같은 에이전트의 새 지시가 실행권을 얻음 | 에이전트 점유를 `status` 가 아니라 **슬롯을 놓기 전까지**로 판정(`slot_released` 가 아닌 잡의 키). |
+| 접수 직후 `launch()` 전에 취소되면 `202 running` 응답 + 슬롯 1개 미반환 | 워커가 없는 실행 중 잡을 취소하면 `cancel()` 이 슬롯을 바로 반환하고 `launched` 를 세워 재시작을 막는다. 핸들러는 스냅숏 상태가 running 이 아니면 있는 상태(canceled)로 응답. |
+| 보관 상한 200에서 대기자가 승격되면 방금 끝난 결과가 즉시 삭제 | 승격 시점에 정리(`_prune_locked`)하고, `DONE_HOLD_SECONDS` 안에 끝난 결과는 후순위로 미룬다. |
+| (P2) 승격 워커 `start()` 실패 시 다음 대기자가 다음 `pump()`까지 대기 | 실패로 슬롯이 돌아오면 바로 한 번 더 `pump()`. |
+| (P2) `agents[key].topic/bubble`, `queue.jobs[].topic` 으로 다른 프로젝트 안건·답변이 샘 | 화면 밖 작업은 상태만 싣고 `topic/bubble/stream_tail/step` 을 비운다. 큐 행도 다른 프로젝트 제목은 빈 값 + `foreign`. |
+| (P2) 대기 접수 때 가린 제목이 승격 타임라인에 원문으로 | 승격 타임라인도 `mask_tail`. |
+| (P3) 429 안내가 4슬롯만 설명 | 대기열 상한도 함께 안내. |
 
 ## 시험
 
-`python scripts/test_office_exec_queue.py -v` (16건)
+`python scripts/test_office_exec_queue.py -v` (19건)
 
 - busy 에이전트 → 202 queued, jobId·순번, `/jobs`·`/api/live` 노출
 - 앞 작업 종료 뒤 자동 시작, 같은 에이전트 동시 실행 없음

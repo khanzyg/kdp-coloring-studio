@@ -257,6 +257,76 @@ class LaunchOwnershipTests(_ServerCase):
         self.assertIsNone(overflow)
         self.assertEqual(jobs.queue_state()["total"], pc_office_server.MAX_QUEUED_JOBS)
 
+    def test_canceled_job_keeps_agent_until_slot_released(self) -> None:
+        """취소된 작업의 자식 CLI 가 살아 있는 동안 같은 에이전트의 새 지시·대기 작업은 시작하지 않는다."""
+        from unittest import mock
+        jobs = self.server.jobs
+        first = jobs.create("exec", "실행 중", ["codex"], 60)
+        self.assertTrue(jobs.launch(first["job_id"]))   # 워커가 떴다고 가정(자식 있음)
+        dummy = object()
+        jobs.register_process(first["job_id"], dummy)
+        release = threading.Event()
+
+        def slow_stop(kind, proc):
+            release.wait(5.0)
+            return None
+
+        with mock.patch.object(pc_office_server.office_loop, "stop_process", slow_stop):
+            working = threading.Thread(target=jobs.cancel, args=(first["job_id"],))
+            working.start()
+            time.sleep(0.2)
+            # 자식 종료가 끝나지 않았으니 에이전트는 아직 점유 중이다.
+            new_job = jobs.create("exec", "새 지시", ["codex"], 60, queue_if_busy=True)
+            self.assertEqual(new_job["status"], "queued")
+            waiting = jobs.create("exec", "이미 대기하던 지시", ["codex"], 60, queue_if_busy=True)
+            jobs.pump()
+            self.assertEqual(jobs.snapshot(waiting["job_id"])["status"], "queued")
+            release.set()
+            working.join(5)
+        jobs.finish_job(first["job_id"])      # 워커가 끝나며 슬롯을 돌려준다
+        jobs.cancel(new_job["job_id"])
+        jobs.cancel(waiting["job_id"])
+
+    def test_cancel_before_launch_releases_slot(self) -> None:
+        jobs = self.server.jobs
+        job = jobs.create("exec", "접수 직후 취소", ["claude"], 60)
+        self.assertEqual(jobs.stats()["active"], 1)
+        status, payload = self.post(f"/jobs/{job['job_id']}/cancel")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(jobs.snapshot(job["job_id"])["status"], "canceled")
+        self.assertEqual(jobs.stats()["active"], 0)      # 슬롯이 잠기지 않는다
+        self.assertFalse(jobs.launch(job["job_id"]))
+
+    def test_cancel_before_launch_releases_slot(self) -> None:
+        jobs = self.server.jobs
+        job = jobs.create("exec", "접수 직후 취소", ["claude"], 60)
+        self.assertEqual(jobs.stats()["active"], 1)
+        status, payload = self.post(f"/jobs/{job['job_id']}/cancel")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(jobs.snapshot(job["job_id"])["status"], "canceled")
+        self.assertEqual(jobs.stats()["active"], 0)      # 슬롯이 잠기지 않는다
+        self.assertFalse(jobs.launch(job["job_id"]))     # 끝난(취소된) 잡은 다시 시작하지 않는다
+
+    def test_fresh_finished_result_is_not_pruned_first(self) -> None:
+        from unittest import mock
+        store = pc_office_server.JobStore(max_kept=2)
+        old = 1_800_000_000
+        with mock.patch.object(time, "time", return_value=old):
+            stale1 = store.create("exec", "옛 작업 1", ["claude"], 60)
+            store.finish_agent(stale1["job_id"], "claude", "ok", "1", "", 0.1)
+            store.finish_job(stale1["job_id"])
+        with mock.patch.object(time, "time", return_value=old + 10):
+            stale2 = store.create("exec", "옛 작업 2", ["grok"], 60)
+            store.finish_agent(stale2["job_id"], "grok", "ok", "2", "", 0.1)
+            store.finish_job(stale2["job_id"])
+        # 세 번째(방금 끝난) 작업이 상한을 넘기면 오래된 결과부터 지운다.
+        fresh = store.create("exec", "방금 끝난 작업", ["codex"], 60)
+        store.finish_agent(fresh["job_id"], "codex", "ok", "3", "", 0.1)
+        store.finish_job(fresh["job_id"])
+        self.assertIsNotNone(store.snapshot(fresh["job_id"]))
+        self.assertIsNone(store.snapshot(stale1["job_id"]))
+        self.assertIsNotNone(store.snapshot(stale2["job_id"]))
+
     def test_queued_jobs_do_not_evict_finished_results(self) -> None:
         jobs = pc_office_server.JobStore(max_kept=3)
         first = jobs.create("exec", "끝난 작업 1", ["claude"], 60)
@@ -314,6 +384,10 @@ class ForeignProjectLiveTests(unittest.TestCase):
                          [foreign["job_id"]])
         self.assertEqual(payload["agents"]["claude"]["state"], "working")
         self.assertTrue(payload["agents"]["claude"]["foreign"])
+        # 다른 프로젝트의 안건·답변 원문은 이 화면 응답에 싣지 않는다.
+        self.assertEqual(payload["agents"]["claude"]["topic"], "")
+        self.assertEqual(payload["agents"]["claude"]["bubble"], "")
+        self.assertEqual(payload["agents"]["claude"]["stream_tail"], "")
         self.assertEqual(payload["studio"]["agents"]["claude"]["state"], "running")
 
     def test_foreign_queue_change_invalidates_rev(self) -> None:
@@ -325,6 +399,9 @@ class ForeignProjectLiveTests(unittest.TestCase):
         second = self.server.live_payload(self.default_id, rev=first["rev"])
         self.assertNotIn("unchanged", second)
         self.assertEqual(second["queue"]["total"], 1)
+        # 다른 프로젝트의 안건 원문은 이 화면에 싣지 않는다.
+        self.assertEqual(second["queue"]["jobs"][0]["topic"], "")
+        self.assertTrue(second["queue"]["jobs"][0]["foreign"])
 
 
 class LiveStateConsistencyTests(unittest.TestCase):
