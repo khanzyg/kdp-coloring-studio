@@ -19,6 +19,8 @@
 .ken-canvas { display: block; width: 100%; height: 100%; }
 [data-world="ken"] .gl-canvas { display: none; }
 [data-world="mecha"] .ken-canvas { display: none; }
+/* 검객 무대는 붉은 역광 톤 — 메카용 청록 안개·바닥 격자·바닥 빛을 끈다 */
+[data-world="ken"] .haze-layer, [data-world="ken"] .floor-plane, [data-world="ken"] .floor-glow { display: none; }
 
 .stage-root[data-3d="boot"] .gl-host { opacity: 0; }
 .stage-root[data-3d="0"] .gl-host { display: none; }
