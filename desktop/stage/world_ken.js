@@ -22,7 +22,11 @@
   const LANTERNS = [[5.0, 2.3, -2.8], [-5.4, 2.3, -3.4]];
   const SUN_DIR = new T.Vector3(0.2, 0.06, -1).normalize();   // 낮은 해: 눈높이, 화면 오른쪽 1/3
   const STEP_H = 0.25;                                        // 후열이 서는 돌단 높이
-  const ROW_SCALE = { front: 1.15, back: 0.92, focus: 1.2 };
+  const ROW_SCALE = { front: 1.15, back: 0.92 };
+  // exec 주인공 구분: 주인공만 키우고 밝히고, 나머지는 죽이고 뒤로 물린다
+  const FOCUS = { scale: 1.12, glow: 1.6, dimGlow: 0.25, dimMat: 0.6, back: 0.7, z: 2.2, cone: 0.2, camR: 9.0, lookShift: 0.5 };
+  const ACC_GLOW = 0.7, WEAPON_K = 0.85;                      // 무기 길이 15% 축소(오대검 제외)
+  const ARM_R = -0.35, ARM_L = -0.25;                         // 어깨 기본 각(오른팔은 밖으로, 왼손은 오비)
   const SPOT_EXEC = 3.2, BLOOM_BASE = 0.85, EXPOSURE = 0.88;
   const onStep = (x, z) => (Math.abs(x) < 4.6 && z < -0.7 && z > -2.3 ? STEP_H : 0);
 
@@ -32,7 +36,7 @@
     width: 1, height: 1, time: 0, raf: 0, act: 'idle', actAt: 0,
     avatars: new Map(), focus: null, cast: null, lastBubble: {}, seeded: false,
     camPos: new T.Vector3(0, 2.6, 8.2), camLook: new T.Vector3(0, 1.5, 0), camOverride: null,
-    overlay: null, spot: null, pool: null, reeds: null, petals: null, embers: null, slashes: [], slashTex: null, clock: null
+    overlay: null, spot: null, cone: null, pool: null, reeds: null, petals: null, embers: null, slashes: [], slashTex: null, clock: null
   };
 
   const rnd = (a, b) => a + Math.random() * (b - a);
@@ -41,19 +45,28 @@
   const std = (color, extra) => new T.MeshStandardMaterial(Object.assign({ color: lin(color), roughness: 0.85, metalness: 0.05 }, extra || {}));
   const basic = (color, extra) => new T.MeshBasicMaterial(Object.assign({ color: lin(color) }, extra || {}));
   // 액센트(오비·하치마키·칼날): 바탕은 어둡게, 색은 발광으로만 → 조명에 하얗게 날아가지 않는다.
-  const glowMat = (hex, intensity, extra) => new T.MeshStandardMaterial(Object.assign({
-    color: lin(hex).multiplyScalar(0.25), emissive: lin(hex), emissiveIntensity: intensity, roughness: 0.6
-  }, extra || {}));
+  let track = null;                                        // buildSwordsman 동안만: 그 검객의 재질 목록
+  const glowMat = (hex, intensity, extra) => {
+    const m = new T.MeshStandardMaterial(Object.assign({
+      color: lin(hex).multiplyScalar(0.25), emissive: lin(hex), emissiveIntensity: intensity, roughness: 0.6
+    }, extra || {}));
+    if (track) track.glows.push({ m, base: intensity });
+    return m;
+  };
   // 실루엣 옷감: 몸은 거의 검정, 해 쪽 가장자리에만 크림색 림(프레넬)을 얹는다.
   const rimDir = { value: new T.Vector3(0, 0, -1) };       // 시점 공간의 해 방향(매 프레임 갱신)
   function cloth(color, extra) {
     const m = std(color, Object.assign({ roughness: 1, metalness: 0 }, extra || {}));
+    m.userData.rim = { value: 1 };
+    m.userData.base = m.color.clone();
+    if (track) track.cloths.push(m);
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uRimDir = rimDir;
-      sh.fragmentShader = 'uniform vec3 uRimDir;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
+      sh.uniforms.uRimGain = m.userData.rim;
+      sh.fragmentShader = 'uniform vec3 uRimDir;\nuniform float uRimGain;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
         '#include <emissivemap_fragment>\n' +
         'float rimF = pow(1.0 - saturate(dot(normalize(vViewPosition), normal)), 1.5) * smoothstep(-0.6, 0.4, dot(normal, uRimDir));\n' +
-        'totalEmissiveRadiance += vec3(1.0, 0.86, 0.62) * rimF * 1.25;');
+        'totalEmissiveRadiance += vec3(1.0, 0.86, 0.62) * rimF * 1.25 * uRimGain;');
     };
     return m;
   }
@@ -161,6 +174,15 @@
     spot.position.set(0, 11, 6);
     state.scene.add(spot, spot.target);
     state.spot = spot;
+    const cc = document.createElement('canvas');                // 위는 밝고 바닥으로 갈수록 사라지는 빛기둥
+    cc.width = 4; cc.height = 64;
+    const cg = cc.getContext('2d'), grad = cg.createLinearGradient(0, 0, 0, 64);
+    grad.addColorStop(0, 'rgba(255,230,190,1)'); grad.addColorStop(1, 'rgba(255,230,190,0.08)');
+    cg.fillStyle = grad; cg.fillRect(0, 0, 4, 64);
+    state.cone = mesh(new T.ConeGeometry(1.25, 9, 28, 1, true), new T.MeshBasicMaterial({
+      map: new T.CanvasTexture(cc), transparent: true, opacity: 0, depthWrite: false,
+      blending: T.AdditiveBlending, side: T.DoubleSide, fog: false
+    }), 0, 4.5, 0, state.scene);
     LANTERNS.forEach(([x, y, z]) => {
       const lamp = new T.PointLight(0xff4a2a, 1.3, 12, 2);
       lamp.position.set(x, y, z + 0.4);
@@ -331,15 +353,24 @@
       mesh(new T.BoxGeometry(wide, len, 0.02), steel, 0, 0.2 + len / 2, 0, k);
       return k;
     };
-    const hold = (obj, hand) => { obj.rotation.x = 1.15; hand.add(obj); return obj; };
-    if (kind === 'twin') { hold(katana(1.0, 0.06), av.handR); hold(katana(1.0, 0.06), av.handL); }
-    if (kind === 'odachi') hold(katana(1.9, 0.13), av.handR);
+    const UP = new T.Vector3(0, 1, 0), hq = new T.Quaternion();
+    const hold = (obj, hand, dir, k) => {                       // dir = 몸 기준 무기 방향
+      av.group.updateMatrixWorld(true);
+      hand.getWorldQuaternion(hq).conjugate();
+      obj.quaternion.copy(hq).multiply(new T.Quaternion().setFromUnitVectors(UP, dir.clone().normalize()));
+      obj.scale.setScalar(k || WEAPON_K);
+      hand.add(obj);
+      return obj;
+    };
+    const OUT = new T.Vector3(0.5, 1, 0.1), LOW = new T.Vector3(-0.8, 0.45, 0.4);
+    if (kind === 'twin') { hold(katana(1.0, 0.06), av.handR, OUT); hold(katana(1.0, 0.06), av.handL, LOW); }
+    if (kind === 'odachi') hold(katana(1.9, 0.13), av.handR, new T.Vector3(0.6, 1, 0.05), 1);
     if (kind === 'brush') {
       const b = new T.Group();
       mesh(new T.CylinderGeometry(0.05, 0.05, 1.5, 8), wood, 0, 0.5, 0, b);
       mesh(new T.CylinderGeometry(0.1, 0.07, 0.14, 8), acc, 0, 1.3, 0, b);
       mesh(new T.ConeGeometry(0.13, 0.5, 10), dark, 0, 1.62, 0, b);
-      hold(b, av.handR);
+      hold(b, av.handR, OUT);
     }
     if (kind === 'fan') {
       const f = new T.Group();
@@ -352,7 +383,7 @@
         rib.position.set(Math.cos(a) * 0.39, 0.05 + Math.sin(a) * 0.39, 0);
         rib.rotation.z = a - Math.PI / 2;
       }
-      hold(f, av.handR);
+      hold(f, av.handR, OUT);
     }
     if (kind === 'mallet') {
       const m = new T.Group();
@@ -361,13 +392,12 @@
       head.rotation.z = Math.PI / 2;
       mesh(new T.TorusGeometry(0.2, 0.025, 6, 16), acc, 0.2, 1.15, 0, m).rotation.y = Math.PI / 2;
       mesh(new T.TorusGeometry(0.2, 0.025, 6, 16), acc, -0.2, 1.15, 0, m).rotation.y = Math.PI / 2;
-      hold(m, av.handR);
+      hold(m, av.handR, OUT);
       const shield = new T.Group();
       mesh(new T.CylinderGeometry(0.42, 0.42, 0.06, 20), cloth(0x1c1014), 0, 0, 0, shield).rotation.x = Math.PI / 2;
       mesh(new T.TorusGeometry(0.42, 0.035, 6, 24), acc, 0, 0, 0, shield);
       mesh(new T.SphereGeometry(0.1, 10, 8), steel, 0, 0, 0.05, shield);
-      shield.position.set(0, 0, 0.12);
-      av.handL.add(shield);
+      hold(shield, av.handL, UP, 0.6).position.set(0, 0, 0.08);  // 방패가 몸을 가리지 않게 0.6배
     }
     if (kind === 'kama') {
       const k = new T.Group();
@@ -375,10 +405,11 @@
       const blade = mesh(new T.TorusGeometry(0.3, 0.03, 4, 12, Math.PI * 0.6), steel, -0.3, 0.7, 0, k);
       blade.scale.z = 0.3;
       mesh(new T.CylinderGeometry(0.05, 0.05, 0.05, 8), acc, 0, 0.7, 0, k);
-      hold(k, av.handR);
+      hold(k, av.handR, OUT);
       // 사슬 + 추(왼손)
-      for (let i = 1; i <= 7; i++) mesh(new T.SphereGeometry(0.03, 6, 5), steel, 0, -i * 0.07, 0.02 * i, av.handL);
-      mesh(new T.SphereGeometry(0.09, 10, 8), acc, 0, -0.58, 0.16, av.handL);
+      const chain = hold(new T.Group(), av.handL, UP, 1);       // 세계 기준으로 아래로 늘어진다
+      for (let i = 1; i <= 7; i++) mesh(new T.SphereGeometry(0.03, 6, 5), steel, 0, -i * 0.07, 0.02 * i, chain);
+      mesh(new T.SphereGeometry(0.09, 10, 8), acc, 0, -0.58, 0.16, chain);
     }
   }
 
@@ -387,11 +418,12 @@
 
   function buildSwordsman(def, i) {
     const g = new T.Group();
+    track = { cloths: [], glows: [] };
     // 몸은 거의 검정 실루엣. 캐릭터 색은 오비·하치마키·칼날·눈빛에만.
     const kimono = cloth(0x1c0f1a), hakama = cloth(0x120a12), sleeve = cloth(0x221220);
     const skin = cloth(0x6b4034, { roughness: 0.7 });
     const hair = cloth(0x0a0608);
-    const accMat = glowMat(def.color, 0.7);
+    const accMat = glowMat(def.color, ACC_GLOW);
     const eyeMat = basic(def.color);
 
     // 8등신: 발목에서 퍼지는 하카마 자락 + 허리~무릎은 몸에 붙는다
@@ -411,13 +443,21 @@
     cap.rotation.x = -0.25;
     mesh(new T.CylinderGeometry(0.026, 0.035, 0.09, 8), hair, 0, 0.16, -0.025, head);  // 상투
     mesh(new T.SphereGeometry(0.046, 8, 6), hair, 0, 0.215, -0.025, head);
-    const band = mesh(new T.TorusGeometry(0.131, 0.016, 6, 20), accMat, 0, 0.04, 0, head); // 하치마키
+    // 얼굴: 카메라 쪽 반구에 저광택 살색 판(그늘에서도 살로 읽히게 약한 자체발광) + 턱 + 해 쪽 옆얼굴 림
+    const face = std(0x6b4034, { roughness: 0.95, metalness: 0, emissive: lin(0x6b4034), emissiveIntensity: 0.55 });
+    face.userData.base = face.color.clone(); face.userData.emi = 0.55;
+    track.cloths.push(face);
+    mesh(new T.SphereGeometry(0.1345, 16, 10, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.3, Math.PI * 0.62), face, 0, 0, 0, head);
+    mesh(new T.SphereGeometry(0.07, 10, 8), face, 0, -0.088, 0.05, head).scale.set(0.95, 0.75, 1);   // 턱
+    mesh(new T.SphereGeometry(0.137, 6, 10, Math.PI * 0.8, Math.PI * 0.07, Math.PI * 0.32, Math.PI * 0.56),
+      basic(0xffd9b0, { side: T.DoubleSide }), 0, 0, 0, head);                                          // 옆얼굴 림(해 쪽 = +x)
+    const band = mesh(new T.TorusGeometry(0.124, 0.015, 6, 20), accMat, 0, 0.058, 0, head); // 하치마키(이마)
     band.rotation.x = Math.PI / 2;
     [-1, 1].forEach((s) => {
       const tail = mesh(new T.BoxGeometry(0.03, 0.26, 0.008), accMat, s * 0.03, -0.07, -0.16, head);
       tail.rotation.set(0.5, 0, s * 0.25);
     });
-    [-0.046, 0.046].forEach((x) => mesh(new T.SphereGeometry(0.011, 6, 5), eyeMat, x, -0.004, 0.126, head)); // 눈빛(액센트 점)
+    [-0.044, 0.044].forEach((x) => mesh(new T.SphereGeometry(0.0055, 6, 5), eyeMat, x, -0.006, 0.133, head)); // 눈빛(액센트 점)
     // 발밑 접지 그림자
     const shadow = mesh(new T.PlaneGeometry(1.5, 1.1), new T.MeshBasicMaterial({
       map: shadowTex(), transparent: true, opacity: 0.9, depthWrite: false, fog: false
@@ -428,21 +468,31 @@
     const arm = (s) => {
       const a = new T.Group();
       a.position.set(s * 0.29, 1.66, 0);
-      mesh(new T.CylinderGeometry(0.065, 0.15, 0.6, 10), sleeve, 0, -0.3, 0, a).scale.z = 0.7; // 넓은 소매
-      mesh(new T.SphereGeometry(0.05, 8, 6), skin, 0, -0.62, 0, a);
+      mesh(new T.CylinderGeometry(0.07, 0.1, 0.36, 10), sleeve, 0, -0.18, 0, a).scale.z = 0.8;   // 위팔
+      const el = new T.Group();                                                                 // 팔꿈치
+      el.position.set(0, -0.34, 0);
+      a.add(el);
+      mesh(new T.CylinderGeometry(0.09, 0.13, 0.3, 10), sleeve, 0, -0.13, 0, el).scale.z = 0.75; // 아래팔(넓은 소매)
+      mesh(new T.SphereGeometry(0.062, 10, 8), face, 0, -0.33, 0, el);                           // 손(주먹) = 무기 손잡이 자리
       const hand = new T.Object3D();
-      hand.position.set(0, -0.64, 0);
-      a.add(hand);
-      a.rotation.set(-0.75, 0, s * 0.22);
+      hand.position.set(0, -0.33, 0);
+      el.add(hand);
+      if (s > 0) { a.rotation.set(ARM_R, 0, 0.7); el.rotation.x = -0.8; }                         // 오른팔: 몸 밖으로 뻗는다
+      else { a.rotation.set(ARM_L, 0, -0.12); el.rotation.set(-0.95, 0, 0.55); }                  // 왼손: 오비 근처
       g.add(a);
       return { a, hand };
     };
     const R = arm(1), L = arm(-1);
+    const saya = mesh(new T.CylinderGeometry(0.03, 0.024, 0.85, 8), cloth(0x0d070a), -0.24, 1.04, -0.12, g); // 칼집(왼쪽 허리, 비스듬히)
+    saya.rotation.set(1.15, 0, 0.12);
+    mesh(new T.CylinderGeometry(0.034, 0.034, 0.05, 8), accMat, 0, 0.4, 0, saya);
     const av = {
       id: def.id, def, group: g, head, armR: R.a, armL: L.a, handR: R.hand, handL: L.hand, accMat,
-      speaking: false, swing: 0, phase: i * 1.7, home: new T.Vector3(), targetRot: 0, targetScale: 1
+      speaking: false, swing: 0, phase: i * 1.7, home: new T.Vector3(), targetRot: 0, targetScale: 1,
+      cloths: track.cloths, glows: track.glows, dim: 1, glowK: 1
     };
     buildWeapon(def.weapon, def.color, av);
+    track = null;
     state.scene.add(g);
     state.avatars.set(def.id, av);
   }
@@ -633,7 +683,10 @@
         av.home.set(o * 1.3, 0, back ? -1.5 : 1.0);         // 지그재그 2열 → 깊이
         av.targetRot = -o * 0.07;
         av.targetScale = back ? ROW_SCALE.back : ROW_SCALE.front;
-        if (state.act === 'exec' && state.focus === av.id) { av.home.z = 2.7; av.targetScale = ROW_SCALE.focus; }
+        if (state.act === 'exec' && state.focus) {
+          if (state.focus === av.id) { av.home.z = FOCUS.z; av.targetScale *= FOCUS.scale; }
+          else av.home.z -= FOCUS.back;                     // 카메라 반대쪽으로 물러난다
+        }
       }
       av.home.y = onStep(av.home.x, av.home.z);
       av.group.scale.setScalar(av.group.scale.x + (av.targetScale - av.group.scale.x) * Math.min(1, dt * 3));
@@ -649,18 +702,26 @@
     for (const av of state.avatars.values()) {
       const active = av.speaking && state.act !== 'blocked';
       av.swing = Math.max(0, av.swing - dt * 3.2);
-      let armX = -0.75 + Math.sin(t * 1.2 + av.phase) * 0.05;
-      if (active) armX = -1.5 + Math.sin(t * 5 + av.phase) * 0.12;
+      let armX = ARM_R + Math.sin(t * 1.2 + av.phase) * 0.05;
+      if (active) armX = -0.9 + Math.sin(t * 5 + av.phase) * 0.1;
       if (state.act === 'finale') armX = -2.6;
-      if (state.act === 'blocked') armX = -0.3;
+      if (state.act === 'blocked') armX = 0;
       armX += Math.sin(av.swing * Math.PI) * 1.5;         // 베기
       av.armR.rotation.x += (armX - av.armR.rotation.x) * Math.min(1, dt * 10);
-      const leftX = state.act === 'finale' ? -2.6 : (state.act === 'blocked' ? -0.3 : -0.75);
+      const leftX = state.act === 'finale' ? -2.6 : (state.act === 'blocked' ? -0.05 : ARM_L);
       av.armL.rotation.x += (leftX - av.armL.rotation.x) * Math.min(1, dt * 6);
       const headX = state.act === 'blocked' ? 0.4 : (active ? -0.08 : 0);
       av.head.rotation.x += (headX - av.head.rotation.x) * Math.min(1, dt * 4);
-      const glow = active ? 1.6 + Math.sin(t * 6) * 0.3 : 0.7;
-      av.accMat.emissiveIntensity += (glow - av.accMat.emissiveIntensity) * Math.min(1, dt * 6);
+      const dimmed = state.act === 'exec' && state.focus && !av.speaking;   // 주인공 아닌 5명
+      const glow = active ? FOCUS.glow + Math.sin(t * 6) * 0.15 : (dimmed ? FOCUS.dimGlow : ACC_GLOW);
+      av.glowK += (glow / ACC_GLOW - av.glowK) * Math.min(1, dt * 6);
+      for (const gl of av.glows) gl.m.emissiveIntensity = gl.base * av.glowK;
+      av.dim += ((dimmed ? FOCUS.dimMat : 1) - av.dim) * Math.min(1, dt * 4);
+      for (const m of av.cloths) {
+        m.color.copy(m.userData.base).multiplyScalar(av.dim);
+        if (m.userData.rim) m.userData.rim.value = av.dim;
+        if (m.userData.emi) m.emissiveIntensity = m.userData.emi * av.dim;
+      }
     }
   }
 
@@ -671,8 +732,9 @@
       tmpV.copy(state.camOverride.pos); tmpLook.copy(state.camOverride.look);
     } else if (state.act === 'exec' && focus) {
       const side = focus.group.position.x >= 0 ? -1 : 1;
-      tmpV.copy(focus.group.position).add(new T.Vector3(side * 1.7, 2.0, 4.2 - Math.min(1.2, sinceAct * 0.4)));
-      tmpLook.copy(focus.group.position).setY(1.55);
+      const fx = focus.home.x, fz = focus.home.z, fd = Math.hypot(fx, fz) || 1;
+      tmpLook.set((fx / fd) * FOCUS.lookShift, 1.5, (fz / fd) * FOCUS.lookShift);
+      tmpV.set(side * 2.0, 1.3, 8.66).setLength(FOCUS.camR).add(tmpLook);
     } else if (state.act === 'council') {
       const a = t * 0.12;
       tmpV.set(Math.sin(a) * 8.8, 3.8, Math.cos(a) * 8.8);
@@ -701,7 +763,10 @@
     const spotOn = state.act === 'exec' && focus;
     state.spot.intensity += ((spotOn ? SPOT_EXEC : 0) - state.spot.intensity) * Math.min(1, dt * 4);
     state.pool.material.opacity += ((spotOn ? 0.9 : 0) - state.pool.material.opacity) * Math.min(1, dt * 4);
+    state.cone.material.opacity += ((spotOn ? FOCUS.cone : 0) - state.cone.material.opacity) * Math.min(1, dt * 4);
+    state.cone.visible = state.cone.material.opacity > 0.005;
     if (focus) {
+      state.cone.position.set(focus.group.position.x, focus.group.position.y + 4.5, focus.group.position.z);
       state.spot.target.position.lerp(focus.group.position, Math.min(1, dt * 5));
       state.spot.position.set(focus.group.position.x, 11, focus.group.position.z + 5);
       state.pool.position.set(focus.group.position.x, 0.012, focus.group.position.z);
