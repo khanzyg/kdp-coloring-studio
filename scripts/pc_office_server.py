@@ -1167,11 +1167,15 @@ class JobStore:
         failed = False
         for job in started:
             try:
-                hook(job)
+                ok = hook(job)
             except Exception as exc:  # noqa: BLE001 - 훅 실패가 다른 대기 잡을 막으면 안 된다
                 reason = f"대기열 작업을 시작하지 못했습니다: {type(exc).__name__}: {exc}"
                 self.abort_start(job["job_id"], reason)
                 emit(f"[warn] {reason}")
+                failed = True
+                continue
+            if ok is False:
+                # 훅이 예외 대신 False 로 알려 온 경우(스레드 시작 실패)도 슬롯이 돌아왔다.
                 failed = True
         if failed:
             # 시작 실패로 슬롯이 돌아왔다 — 다음 대기자를 바로 올린다.
@@ -1810,16 +1814,12 @@ class JobStore:
         queued_count = sum(1 for job in self._jobs.values() if job.get("status") == "queued")
         overflow = (len(self._jobs) - queued_count) - self._max_kept
         if overflow > 0:
+            # **끝난 시각** 순으로 지운다(시작시각 순이 아니라).
+            # 오래 돌다 방금 끝난 작업은 시작이 빨라도 결과를 읽을 시간을 먼저 준다 —
+            # 시작 순으로 지우면 그 작업의 결과가 완료 즉시 사라졌다(덕스 재검수 P1).
             done = sorted((job for job in self._jobs.values() if job.get("slot_released")),
-                          key=self._job_sort_key)
-            now = time.time()
-
-            def _fresh(job: Dict[str, Any]) -> bool:
-                finished = job.get("finished_at")
-                return bool(finished) and (now - float(finished)) < DONE_HOLD_SECONDS
-
-            # 방금 끝난 결과는 먼저 지우지 않는다 — 호출자가 읽을 시간을 준다(덕스 재검수 P1).
-            done = [job for job in done if not _fresh(job)] + [job for job in done if _fresh(job)]
+                          key=lambda job: (job.get("finished_at") or job.get("created_at") or 0.0,
+                                           self._recorded_total(job), job["job_id"]))
             for job in done[:overflow]:
                 job_id = job["job_id"]
                 self._jobs.pop(job_id)
@@ -2375,13 +2375,13 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             # 복구된 잡·테스트가 만든 잡처럼 프롬프트가 없으면 안건을 그대로 쓴다.
             prompts = {key: str(job.get("topic") or "") for key in job["agents"]}
         loop = job.get("_loop")
-        if loop is None:
-            worker = threading.Thread(target=run_job, args=(self, job, prompts), daemon=True)
-        else:
-            worker = threading.Thread(target=office_loop.run, args=(self, job, loop), daemon=True)
         try:
+            if loop is None:
+                worker = threading.Thread(target=run_job, args=(self, job, prompts), daemon=True)
+            else:
+                worker = threading.Thread(target=office_loop.run, args=(self, job, loop), daemon=True)
             worker.start()
-        except RuntimeError as exc:
+        except Exception as exc:  # noqa: BLE001 - 스레드 생성/시작 실패로 슬롯을 잠그면 안 된다
             reason = f"작업 스레드를 시작하지 못했습니다: {type(exc).__name__}: {exc}"
             self.jobs.abort_start(job_id, reason)
             self.add_timeline("system", f"작업 시작 실패 · {reason}", agent="mungchi")
@@ -2394,9 +2394,9 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             emit(f"[{clock_kst()}] {job_id} 대기열에서 시작 · {', '.join(job['agents'])}")
         return True
 
-    def _launch_queued_job(self, job: Dict[str, Any]) -> None:
-        """대기열에서 깨워진 잡을 띄우는 훅(JobStore.pump)."""
-        self.spawn_job_worker(job, via="queue")
+    def _launch_queued_job(self, job: Dict[str, Any]) -> bool:
+        """대기열에서 깨워진 잡을 띄우는 훅(JobStore.pump). 실패하면 False."""
+        return self.spawn_job_worker(job, via="queue")
 
     # -- 워치독·종료 정리 -------------------------------------------------
     def start_watchdog(self, interval: float = WATCHDOG_INTERVAL_SECONDS) -> None:
@@ -2947,8 +2947,12 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         active = self.projects.get(project_id)
         # 무대는 '고정 작업 하나'가 아니라 에이전트별 실제 작업을 합쳐 만든다(상태 불일치 수정).
         merged_entries: Dict[str, Any] = {}
+        foreign_ids = set(view.get("foreign_ids") or [])
         for key, snapshot in (view.get("sources") or {}).items():
             info = (snapshot.get("agents") or {}).get(key)
+            if info and snapshot.get("job_id") in foreign_ids:
+                # 다른 프로젝트 작업은 상태·초만 — 오류·진행 문구는 무대에 싣지 않는다.
+                info = {k: info.get(k) for k in ("status", "seconds", "chars")}
             if info:
                 merged_entries[key] = {"info": info, "job": snapshot}
         if not view.get("sources"):
@@ -3932,13 +3936,31 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "detail": "앞 작업이 끝나면 자동으로 시작됩니다(취소: POST /jobs/<id>/cancel).",
             })
             return
+        if started_here:
+            # 이 요청이 시작 책임을 가져갔다 — 취소됐더라도 워커를 반드시 띄운다.
+            # (취소된 잡의 워커가 즉시 끝나며 슬롯을 돌려준다. 띄우지 않으면 슬롯이 잠긴다.)
+            self.server.add_timeline("job",
+                                     f"{KIND_LABELS.get(kind, kind)} 요청({via}){where}{how} · "
+                                     f"{mask_tail(str(topic))[:80]}",
+                                     agent="mungchi", caller=caller)
+            if not self.server.spawn_job_worker(job, via=via):
+                # 슬롯을 잡아 두고 스레드를 못 띄우면 4슬롯이 영구 고갈된다 — abort_start 가 돌려줬다.
+                self._send_json(HTTPStatus.SERVICE_UNAVAILABLE,
+                                {"ok": False, "error": "worker_start_failed",
+                                 "job_id": job["job_id"],
+                                 "detail": "작업 스레드를 시작하지 못했습니다."})
+                return
+            snapshot = self.server.jobs.snapshot(job["job_id"]) or {}
         if snapshot.get("status") != "running":
-            # 접수 직후(워커를 띄우기 전) 취소·정리된 잡 — 'running' 이라고 거짓말하지 않는다.
+            # 접수 직후(또는 응답 전에) 취소·완료된 잡 — 'running' 이라고 거짓말하지 않는다.
+            status_now = snapshot.get("status")
+            detail = ("시작 전에 취소되어 실행하지 않았습니다." if status_now == "canceled"
+                      else "응답 전에 이미 끝난 작업입니다.")
             self._send_json(HTTPStatus.ACCEPTED, {
                 "ok": True,
                 "job_id": job["job_id"],
-                "status": snapshot.get("status"),
-                "canceled": snapshot.get("status") == "canceled",
+                "status": status_now,
+                "canceled": status_now == "canceled",
                 "kind": kind,
                 "kind_label": KIND_LABELS.get(kind, kind),
                 "agents": agents,
@@ -3954,21 +3976,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "created_at": iso_kst(job["created_at"]),
                 "caller": office_callers.public_caller(caller),
                 "board_id": board_id,
-                "detail": "시작 전에 취소되어 실행하지 않았습니다.",
+                "detail": detail,
             })
             return
-        if started_here:
-            self.server.add_timeline("job",
-                                     f"{KIND_LABELS.get(kind, kind)} 요청({via}){where}{how} · {topic[:80]}",
-                                     agent="mungchi", caller=caller)
-            if not self.server.spawn_job_worker(job, via=via):
-                # 슬롯을 잡아 두고 스레드를 못 띄우면 4슬롯이 영구 고갈된다 — abort_start 가 돌려줬다.
-                self._send_json(HTTPStatus.SERVICE_UNAVAILABLE,
-                                {"ok": False, "error": "worker_start_failed",
-                                 "job_id": job["job_id"],
-                                 "detail": "작업 스레드를 시작하지 못했습니다."})
-                return
-        # started_here 가 False 인데 queued 가 아니면: 대기열 훅이 이미 이 잡을 띄웠다.
+        # started_here 가 False 이고 스냅숏이 running: 대기열 훅이 이미 이 잡을 띄웠다.
         # 이 핸들러는 스레드를 또 띄우지 않고 응답만 한다(같은 job_id 워커 2개 방지).
         emit(f"[{clock_kst()}] {job['job_id']} 시작 · {', '.join(agents)} · {timeout}s · {via}"
              f" · {job.get('cwd') or REPO_ROOT}"

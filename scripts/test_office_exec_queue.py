@@ -307,22 +307,49 @@ class LaunchOwnershipTests(_ServerCase):
         self.assertEqual(jobs.stats()["active"], 0)      # 슬롯이 잠기지 않는다
         self.assertFalse(jobs.launch(job["job_id"]))     # 끝난(취소된) 잡은 다시 시작하지 않는다
 
+    def test_cancel_after_launch_is_released_by_worker(self) -> None:
+        """launch() 주장 직후 취소돼도 워커가 뜨고 끝나며 슬롯을 돌려줘야 한다(슬롯 잠김 방지)."""
+        jobs = self.server.jobs
+        job = jobs.create("exec", "취소될 작업", ["claude"], 60)
+        self.assertTrue(jobs.launch(job["job_id"]))
+        status, payload = self.post(f"/jobs/{job['job_id']}/cancel")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(jobs.stats()["active"], 1)      # 워커가 아직 슬롯을 놓지 않았다
+        self.assertTrue(self.server.spawn_job_worker(job))
+        self.assertTrue(self.wait_for(lambda: jobs.stats()["active"] == 0))
+        self.assertEqual(jobs.snapshot(job["job_id"])["status"], "canceled")
+
+    def test_all_fresh_results_are_deferred_not_dropped(self) -> None:
+        store = pc_office_server.JobStore(max_kept=1)
+        first = store.create("exec", "방금 1", ["claude"], 60)
+        store.finish_agent(first["job_id"], "claude", "ok", "1", "", 0.1)
+        store.finish_job(first["job_id"])
+        time.sleep(0.02)
+        second = store.create("exec", "방금 2", ["grok"], 60)
+        store.finish_agent(second["job_id"], "grok", "ok", "2", "", 0.1)
+        store.finish_job(second["job_id"])
+        # 상한대로 하나는 정리되지만, 기준은 '끝난 시각' — 가장 최근에 끝난 결과는 남는다.
+        self.assertIsNotNone(store.snapshot(second["job_id"]))
+        self.assertIsNone(store.snapshot(first["job_id"]))
+        self.assertEqual(store.stats()["kept"], 1)
+
     def test_fresh_finished_result_is_not_pruned_first(self) -> None:
         from unittest import mock
         store = pc_office_server.JobStore(max_kept=2)
-        old = 1_800_000_000
-        with mock.patch.object(time, "time", return_value=old):
+        now = time.time()
+        with mock.patch.object(time, "time", return_value=now - 1000):
             stale1 = store.create("exec", "옛 작업 1", ["claude"], 60)
             store.finish_agent(stale1["job_id"], "claude", "ok", "1", "", 0.1)
             store.finish_job(stale1["job_id"])
-        with mock.patch.object(time, "time", return_value=old + 10):
+        with mock.patch.object(time, "time", return_value=now - 500):
             stale2 = store.create("exec", "옛 작업 2", ["grok"], 60)
             store.finish_agent(stale2["job_id"], "grok", "ok", "2", "", 0.1)
             store.finish_job(stale2["job_id"])
         # 세 번째(방금 끝난) 작업이 상한을 넘기면 오래된 결과부터 지운다.
-        fresh = store.create("exec", "방금 끝난 작업", ["codex"], 60)
-        store.finish_agent(fresh["job_id"], "codex", "ok", "3", "", 0.1)
-        store.finish_job(fresh["job_id"])
+        with mock.patch.object(time, "time", return_value=now):
+            fresh = store.create("exec", "방금 끝난 작업", ["codex"], 60)
+            store.finish_agent(fresh["job_id"], "codex", "ok", "3", "", 0.1)
+            store.finish_job(fresh["job_id"])
         self.assertIsNotNone(store.snapshot(fresh["job_id"]))
         self.assertIsNone(store.snapshot(stale1["job_id"]))
         self.assertIsNotNone(store.snapshot(stale2["job_id"]))
