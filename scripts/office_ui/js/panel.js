@@ -64,6 +64,8 @@
       }
       const label = job.status === 'running'
         ? '4대장이 답변을 쓰고 있습니다 <i></i><i></i><i></i><br>도착하는 대로 여기에 펼쳐집니다.'
+        : job.status === 'queued'
+        ? '대기열에서 기다리는 중입니다 — 앞 작업이 끝나면 자동으로 시작합니다.'
         : '답변이 없습니다. 오른쪽 아래에서 4대장에게 지시해 보세요.';
       if(hint.dataset.label !== label){ hint.dataset.label = label; hint.innerHTML = label; }
     } else if(hint){ hint.remove(); }
@@ -169,6 +171,7 @@
   }
   function jobCardState(j){
     if(j.status==='running') return 'running';
+    if(j.status==='queued') return 'queued';
     if(j.status==='canceled') return 'canceled';
     if(j.status==='error' || j.outcome==='failed') return 'failed';
     return 'done';
@@ -178,28 +181,30 @@
     const names=(j.agent_names&&j.agent_names.length) ? j.agent_names.join('·') : (j.kind_label||'작업');
     const dots=(j.agents||[]).map(a=>`<i class="jc-dot" style="background:${(META[a.key]||{}).color||'#94a3b8'}"></i>`).join('');
     const badge = st==='running' ? (exec ? '단건 지시 · 작업 중' : '회의 진행 중')
+                : st==='queued' ? ('대기열'+(j.queue_position?' · '+j.queue_position+'번째':''))
                 : st==='canceled' ? '중지됨'
                 : st==='failed' ? '실패'
                 : '완료 · '+fmtSpan(j.elapsed||0);
-    const open = st!=='running' && state.openJobCard===j.job_id;
+    const open = st!=='running' && st!=='queued' && state.openJobCard===j.job_id;
     const busy = !!state.cancelingJobs[j.job_id];
     return `<div class="job-card is-${st}" data-job="${id}">`
-      + `<button type="button" class="jc-main" data-open="${id}"${st==='running'?' disabled':` aria-expanded="${open}"`}>`
+      + `<button type="button" class="jc-main" data-open="${id}"${st==='running'||st==='queued'?' disabled':` aria-expanded="${open}"`}>`
       +   `<span class="jc-row"><span class="jc-who">${dots}${escapeHTML(names)}</span>`
       +   `<span class="jc-badge">${st==='running'?'<i class="jc-pulse"></i>':''}${escapeHTML(badge)}</span>`
       +   (st==='running' ? `<span class="jc-time">${fmtClock(j.elapsed||0)}</span>` : '')+`</span>`
       +   `<span class="jc-topic">${escapeHTML(j.topic||'(제목 없음)')}</span>`
       +   (st==='failed' && j.error ? `<span class="jc-err">${escapeHTML(j.error)}</span>` : '')
       + `</button>`
-      + (st==='running' ? `<button type="button" class="jc-stop" data-stop="${id}"${busy?' disabled':''}>${busy?'중지 중…':(state.confirmStopJob===j.job_id?'한 번 더 눌러 중지':'⏹ 중지')}</button>` : '')
+      + (st==='running'||st==='queued' ? `<button type="button" class="jc-stop" data-stop="${id}"${busy?' disabled':''}>${busy?'중지 중…':(state.confirmStopJob===j.job_id?'한 번 더 눌러 중지':'⏹ 중지')}</button>` : '')
       + (open ? `<div class="jc-body">${escapeHTML(state.jobSummaries[j.job_id]||'결과를 불러오는 중…')}</div>` : '')
       + `</div>`;
   }
   function renderJobCards(jobs){
     const box=$('#job-cards'); if(!box) return;
-    const shown=jobs.filter(j=>j.status==='running')
-      .concat(jobs.filter(j=>j.status!=='running').slice(0,JOB_CARD_DONE_MAX));
-    const sig=shown.map(j=>j.job_id+j.status+(j.outcome||'')).join('|')+'#'+(state.openJobCard||'')
+    const live=j=>j.status==='running'||j.status==='queued';
+    const shown=jobs.filter(live)
+      .concat(jobs.filter(j=>!live(j)).slice(0,JOB_CARD_DONE_MAX));
+    const sig=shown.map(j=>j.job_id+j.status+(j.outcome||'')+(j.queue_position||'')).join('|')+'#'+(state.openJobCard||'')
       +'#'+(state.jobSummaries[state.openJobCard]||'').length+'#'+Object.keys(state.cancelingJobs).join(',')+'#'+(state.confirmStopJob||'');
     if(box.dataset.sig!==sig){ box.dataset.sig=sig; box.innerHTML=shown.map(jobCardHTML).join(''); }
     const now=Date.now();

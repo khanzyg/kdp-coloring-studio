@@ -142,6 +142,9 @@ MAX_CONTEXT_CHARS = 120_000
 MAX_PROMPT_CHARS = 200_000
 MAX_OUTPUT_CHARS = 120_000
 MAX_ACTIVE_JOBS = 4
+#: 대기열에 설 수 있는 단건 지시 수(전체). 넘으면 429 busy 로 거절한다 —
+#: 보관 상한(MAX_JOBS_KEPT)은 '끝난 작업 이력'이라 대기 중 지시는 따로 센다.
+MAX_QUEUED_JOBS = 50
 MAX_JOBS_KEPT = 200
 TUNNEL_RESTART_COOLDOWN_SECONDS = 60
 DEFAULT_JOBS_LIMIT = 20
@@ -1025,6 +1028,10 @@ class JobStore:
         self._prune_pending: set[str] = set()
         self._latest_id: Optional[str] = None
         self._closed = False          # 종료 정리 중 — 새 잡을 받지 않는다
+        # 에이전트별 대기열(2026-12-13 말랑이 제보) — busy 라고 튕기지 않고 접수해 두었다가
+        # 앞 작업이 끝나면 순서대로 깨운다. 큐에 있는 잡은 슬롯(_active)을 잡지 않는다.
+        self._queue: List[str] = []
+        self._dispatch_hook: Optional[Any] = None
         self._directory = directory
         if directory is not None:
             self._restore()
@@ -1050,6 +1057,144 @@ class JobStore:
         if len(events) > MAX_JOB_EVENTS:
             oldest_progress = next((i for i, e in enumerate(events) if e["type"] == "agent.progress"), 0)
             del events[oldest_progress]
+
+    # -- 대기열(queue) -----------------------------------------------------
+    def set_dispatch_hook(self, hook: Optional[Any]) -> None:
+        """대기열에서 꺼낸 잡을 실제로 띄우는 콜백(서버가 run_job 스레드를 시작한다).
+
+        JobStore 는 락 밖에서 이 훅을 부른다 — 훅이 다시 잡을 만들거나 끝낼 수 있기 때문이다.
+        """
+        self._dispatch_hook = hook
+
+    def _busy_agents_locked(self) -> set:
+        """아직 에이전트를 놓지 않은 작업이 붙잡고 있는 키 — 같은 키는 겹쳐 돌리지 않는다.
+
+        status 만 보면 안 된다: 취소된 작업도 자식 CLI 가 끔기고 슬롯을 반환하기 전까지는
+        그 에이전트를 잡고 있다. 그래서 '대기 중이 아닌데 슬롯을 아직 놓지 않은' 잡의 키를
+        모두 센다(덕스 재검수 P1 — 취소 종료 중에 같은 에이전트의 새 지시가 끼어들었음).
+        """
+        busy: set = set()
+        for job in self._jobs.values():
+            if job.get("status") == "queued" or job.get("slot_released"):
+                continue
+            busy.update((job.get("agents") or {}).keys())
+        return busy
+
+    def _queue_position_locked(self, job: Dict[str, Any]) -> Optional[int]:
+        if job.get("status") != "queued":
+            return None
+        try:
+            return self._queue.index(job["job_id"]) + 1
+        except ValueError:
+            return None
+
+    def queue_state_locked(self) -> Dict[str, Any]:
+        """대기열 현황 — 에이전트별 순번을 포함해 화면이 '몇 번째'라고 말할 수 있게 한다."""
+        by_agent: Dict[str, int] = {}
+        positions: Dict[str, int] = {}
+        rows: List[Dict[str, Any]] = []
+        for job_id in list(self._queue):
+            job = self._jobs.get(job_id)
+            if not job or job.get("status") != "queued":
+                continue
+            positions[job_id] = len(rows) + 1
+            for key in job.get("agents") or {}:
+                by_agent[key] = by_agent.get(key, 0) + 1
+            rows.append({
+                "job_id": job_id,
+                "rev": int(job.get("rev") or 1),
+                "position": len(rows) + 1,
+                "agents": list((job.get("agents") or {}).keys()),
+                # 안건을 생략한 /exec 는 프롬프트 앞부분이 제목이 된다 — 공유되는 자리라 가린다.
+                "topic": mask_tail(str(job.get("topic") or ""))[:120],
+                "project_id": job.get("project_id", ""),
+                "caller": office_callers.public_caller(job.get("caller")),
+                "created_at": iso_kst(job.get("created_at")),
+            })
+        return {"total": len(rows), "by_agent": by_agent, "positions": positions, "jobs": rows}
+
+    def queue_state(self) -> Dict[str, Any]:
+        with self._lock:
+            return self.queue_state_locked()
+
+    def _dispatch_locked(self) -> List[Dict[str, Any]]:
+        """지금 띄울 수 있는 대기 잡을 FIFO 순서로 꺼낸다(락 안에서만 부른다).
+
+        조건: 빈 슬롯이 있고, 그 잡의 에이전트가 전부 놀고 있어야 한다. 순서를 지키되
+        앞 잡이 붙잡은 에이전트 때문에 막히면 뒤의 다른 에이전트 잡을 먼저 띄운다.
+        """
+        started: List[Dict[str, Any]] = []
+        if self._closed:
+            return started
+        while self._active < self._max_active:
+            busy = self._busy_agents_locked()
+            pick: Optional[Dict[str, Any]] = None
+            for job_id in list(self._queue):
+                job = self._jobs.get(job_id)
+                if not job or job.get("status") != "queued":
+                    self._queue.remove(job_id)
+                    continue
+                if set((job.get("agents") or {}).keys()) & busy:
+                    continue
+                pick = job
+                break
+            if pick is None:
+                break
+            self._queue.remove(pick["job_id"])
+            pick["status"] = "running"
+            pick["started_at"] = time.time()
+            pick["queue_position"] = None
+            pick["launched"] = True      # 훅이 이 잡의 워커를 띄운다(핸들러는 띄우지 않는다)
+            self._active += 1
+            self._event_locked(pick, "job.started")
+            self._save_job_locked(pick)
+            started.append(pick)
+        if started:
+            # 승각 대기자가 비대기 보관량을 늘렸다 — 지금 정리해야 상한이 200을 넘지 않는다.
+            self._prune_locked()
+        return started
+
+    def pump(self) -> None:
+        """슬롯이 비었을 때 대기열을 깨운다 — 락 밖에서 훅으로 실제 스레드를 띄운다."""
+        with self._lock:
+            started = self._dispatch_locked()
+        self._launch_started(started)
+
+    def _launch_started(self, started: List[Dict[str, Any]]) -> None:
+        hook = self._dispatch_hook
+        if not started or hook is None:
+            return
+        failed = False
+        for job in started:
+            try:
+                ok = hook(job)
+            except Exception as exc:  # noqa: BLE001 - 훅 실패가 다른 대기 잡을 막으면 안 된다
+                reason = f"대기열 작업을 시작하지 못했습니다: {type(exc).__name__}: {exc}"
+                self.abort_start(job["job_id"], reason)
+                emit(f"[warn] {reason}")
+                failed = True
+                continue
+            if ok is False:
+                # 훅이 예외 대신 False 로 알려 온 경우(스레드 시작 실패)도 슬롯이 돌아왔다.
+                failed = True
+        if failed:
+            # 시작 실패로 슬롯이 돌아왔다 — 다음 대기자를 바로 올린다.
+            self.pump()
+
+    def launch(self, job_id: str) -> bool:
+        """이 작업의 워커를 띄울 책임을 딱 한 번만 가져간다(2026-12-13 덱스 리뷰 P1).
+
+        new 작업은 create 직후 핸들러가, 대기 작업은 pump→훅이 띄운다. 그 사이에 앞 작업이
+        끝나 대기 작업이 승격되면 **두 경로가 같은 잡의 워커를 각각 띄울 수 있었다**
+        (같은 job_id 워커 2개 · 모의 시험으로 재현). 그래서 시작 책임을 락 안에서 한 번만
+        주장하고, 진 쪽은 스레드를 띄우지 않는다.
+        """
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job or job.get("status") != "running" or job.get("launched"):
+                return False
+            job["launched"] = True
+            return True
 
     def attach_worker(self, job_id: str, thread: Any) -> None:
         """잡을 돌리는 스레드를 등록한다 — 워치독이 '스레드는 죽었는데 running' 을 찾는다.
@@ -1138,7 +1283,8 @@ class JobStore:
         if self._directory is None:
             return True
         path = self._directory / (job["job_id"] + ".json")
-        data = {k: v for k, v in job.items() if k not in ("cancel_event", "_progress_clock", "restored")}
+        data = {k: v for k, v in job.items() if k not in ("cancel_event", "_progress_clock", "restored",
+                                                          "_prompts", "_loop")}
         try:
             write_private_text(path, json.dumps(data, ensure_ascii=False))
         except OSError as exc:
@@ -1152,7 +1298,7 @@ class JobStore:
         job = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(job, dict) or job.get("job_id") != path.stem:
             raise ValueError("작업 ID 불일치")
-        if job.get("status") not in ("running", "done", "canceled", "error"):
+        if job.get("status") not in ("running", "queued", "done", "canceled", "error"):
             raise ValueError("작업 상태 오류")
         if not isinstance(job.get("topic"), str) or not isinstance(job.get("kind"), str):
             raise ValueError("작업 제목 또는 종류 오류")
@@ -1173,7 +1319,7 @@ class JobStore:
         try:
             for key in ("created_at", "started_at", "finished_at", "canceled_at"):
                 stamp = job.get(key)
-                if stamp is None and key in ("finished_at", "canceled_at"):
+                if stamp is None and key in ("started_at", "finished_at", "canceled_at"):
                     continue
                 if type(stamp) not in (int, float):
                     raise ValueError("작업 시각 형식 오류")
@@ -1205,6 +1351,20 @@ class JobStore:
             if job["status"] == "running":
                 self._mark_canceled_locked(job, now, RESTART_INTERRUPTED_REASON)
                 self._save_job_locked(job)
+            elif job["status"] == "queued":
+                # 대기 중이던 지시는 브리지가 재시작됐다고 저절로 실행할 수 없다 —
+                # 돌리지 않고 정직하게 취소로 남긴다(화면에서 사라지지 않게).
+                job.update(status="canceled", canceled_at=job.get("queued_at") or now,
+                           finished_at=now, interrupted=True,
+                           interrupted_reason=RESTART_INTERRUPTED_REASON,
+                           queue_restored_canceled=True)
+                job["minutes"] = {"status": "canceled", "path": "", "markdown": ""}
+                for key, agent in job["agents"].items():
+                    if agent.get("status") in ("pending", "running"):
+                        agent.update(status="error", canceled=True,
+                                     error=f"{RESTART_INTERRUPTED_REASON}으로 대기열이 취소되었습니다.")
+                self._event_locked(job, "job.canceled", keys=list(job["agents"]))
+                self._save_job_locked(job)
             self._jobs[path.stem] = job
             self._total = max(self._total, self._recorded_total(job))
         self._total = max(self._total, len(self._jobs))
@@ -1227,20 +1387,46 @@ class JobStore:
                project_id: str = "", project_label: str = "", cwd: str = "",
                context_digest: str = "", context_chars: int = 0,
                caller: Optional[Dict[str, Any]] = None,
-               board_id: str = "") -> Optional[Dict[str, Any]]:
+               board_id: str = "", queue_if_busy: bool = False,
+               prompts: Optional[Dict[str, str]] = None,
+               loop: Any = None) -> Optional[Dict[str, Any]]:
+        """새 작업을 만든다. 반환 None 은 '자리가 없다'는 뜻이다.
+
+        queue_if_busy=True(단건 지시 /exec)면 자리가 없을 때 거절하지 않고 status="queued"
+        로 접수해 job_id 를 바로 돌려준다. 그 잡은 슬롯(_active)을 잡지 않고 대기열에 서서
+        앞 작업이 끝나면 JobStore.pump() 가 깨운다 — 화면에는 순번이 그대로 보인다.
+        """
         with self._lock:
-            if self._closed or self._active >= self._max_active:
+            if self._closed:
                 return None
+            slots_full = self._active >= self._max_active
+            agent_busy = bool(set(agents) & self._busy_agents_locked())
+            # 같은 에이전트의 지시가 이미 기다리고 있으면 새 지시는 뒤로 선다(새치기 금지).
+            waiting = any(set(agents) & set((self._jobs.get(jid) or {}).get("agents") or {})
+                          for jid in self._queue)
+            if not queue_if_busy:
+                # 기존 계약(회의·로컬 지시): 슬롯만 본다 — 가득 차면 None(호출부가 429).
+                if slots_full:
+                    return None
+                queued = False
+            else:
+                # 단건 지시(/exec): 에이전트가 바쁘거나 슬롯이 차도 접수해 대기열에 둔다.
+                queued = slots_full or agent_busy or waiting
+                if queued and len(self._queue) >= MAX_QUEUED_JOBS:
+                    return None      # 대기열 상한 — 유한한 자원임을 숨기지 않는다(호출부 429)
             job_id = "job_" + uuid.uuid4().hex[:12]
             now = time.time()
             job: Dict[str, Any] = {
                 "job_id": job_id,
                 "accepted_total": self._total + 1,
                 "kind": kind,
-                "status": "running",
+                "status": "queued" if queued else "running",
                 "topic": topic,
                 "created_at": now,
-                "started_at": now,
+                # 대기 중인 잡은 아직 시작하지 않았다 — '시작 시각'은 워커를 띄울 때 적는다.
+                "started_at": None if queued else now,
+                "queued_at": now if queued else None,
+                "queue_position": None,
                 "finished_at": None,
                 "timeout": timeout,
                 "project_id": project_id,
@@ -1272,12 +1458,28 @@ class JobStore:
                 "events": [],
                 "reaped": False,
                 "slot_released": False,
+                "launched": False,        # 워커를 띄울 책임을 아직 아무도 가져가지 않았다
             }
-            self._event_locked(job, "job.started")
+            # 대기열에서 깨어날 때 프롬프트·루프를 그대로 쓸 수 있게 붙여 둔다(저장 안 함).
+            job["_prompts"] = dict(prompts or {})
+            job["_loop"] = loop
+            if queued:
+                self._queue.append(job_id)
+                job["queue_position"] = len(self._queue)
+                self._event_locked(job, "job.queued", position=job["queue_position"])
+            else:
+                self._event_locked(job, "job.started")
             if kind == "loop":
                 job["artifacts"] = str(Path(tempfile.gettempdir()) / f"council-loop-{job_id}")
-            self._save_job_locked(job, required=True)
-            self._active += 1
+            try:
+                self._save_job_locked(job, required=True)
+            except OfficeStorageError:
+                # 저장에 실패했으면 큐에도 남기지 않는다(유령 대기 건이 순번을 밀어내지 않게).
+                if job_id in self._queue:
+                    self._queue.remove(job_id)
+                raise
+            if not queued:
+                self._active += 1
             self._total += 1
             self._jobs[job_id] = job
             self._latest_id = job_id
@@ -1425,13 +1627,29 @@ class JobStore:
             self._save_job_locked(job)
 
     def finish_job(self, job_id: str) -> None:
+        # 슬롯 반환과 다음 대기자 선택을 **한 락 구간**에서 한다.
+        # (나누면 반환 직후 들어온 새 지시가 먼저 줄을 서 이미 기다리던 건을 새치기한다 — 덱스 리뷰 P2)
         with self._lock:
             self._finish_job_locked(job_id)
+            started = self._dispatch_locked()
+        self._launch_started(started)
 
     def _finish_job_locked(self, job_id: str) -> None:
         job = self._jobs.get(job_id)
         if not job:
             # 이미 정리된 잡(200건 상한 초과 등) — 다른 잡의 슬롯을 깎지 않는다.
+            self._threads.pop(job_id, None)
+            return
+        if job.get("status") == "queued":
+            # 대기 중인 잡은 슬롯을 잡고 있지 않다 — 슬롯 계산 없이 대기열에서 빼기만 한다.
+            if job_id in self._queue:
+                self._queue.remove(job_id)
+            job["slot_released"] = True
+            job["status"] = "canceled" if job.get("canceled_at") else "done"
+            job["finished_at"] = job.get("finished_at") or time.time()
+            self._event_locked(job, "job.finished", outcome=_job_outcome(job))
+            self._save_job_locked(job)
+            self._prune_locked()
             self._threads.pop(job_id, None)
             return
         if not self._release_slot_locked(job):
@@ -1505,12 +1723,33 @@ class JobStore:
             return [{"job_id": j["job_id"], "worker": self._threads.get(j["job_id"])}
                     for j in self._jobs.values() if j["status"] == "running"]
 
+    def cancel_queued(self, reason: Optional[str] = None) -> List[str]:
+        """대기열에 남은 지시를 일괄 취소한다(브리지 종료 정리용)."""
+        with self._lock:
+            ids = [jid for jid in list(self._queue)
+                   if (self._jobs.get(jid) or {}).get("status") == "queued"]
+            for jid in ids:
+                job = self._jobs.get(jid)
+                if job is None:
+                    continue
+                self._mark_canceled_locked(job, time.time(), reason)
+                self._save_job_locked(job)
+            # 대기 건이 '끝난 작업'으로 넘어왔으니 보관 상한을 다시 맞춘다.
+            self._prune_locked()
+            return ids
+
     def _mark_canceled_locked(self, job: Dict[str, Any], now: float,
                               interrupted_reason: Optional[str]) -> None:
         event = job.get("cancel_event")
         if isinstance(event, threading.Event):
             event.set()
+        if job["job_id"] in self._queue:
+            self._queue.remove(job["job_id"])
+        was_queued = job.get("status") == "queued"
         job.update(status="canceled", canceled_at=now, finished_at=now)
+        if was_queued:
+            # 대기 중이던 잡은 슬롯을 돌려줄 것이 없다 — 바로 정리 대상으로 둔다.
+            job["slot_released"] = True
         if interrupted_reason:
             job.update(interrupted=True, interrupted_reason=interrupted_reason)
             reason = f"{interrupted_reason}으로 응답 수신이 중단되었습니다."
@@ -1524,7 +1763,8 @@ class JobStore:
             if agent.get("status") in ("pending", "running"):
                 agent.update(status="error", canceled=True, error=reason)
                 if agent.get("seconds") is None:
-                    agent["seconds"] = round(max(0.0, now - job["started_at"]), 1)
+                    began = job.get("started_at") or now
+                    agent["seconds"] = round(max(0.0, now - began), 1)
                 job["errors"][key] = reason
                 blocked.append(key)
         job["canceled_keys"] = blocked
@@ -1551,19 +1791,45 @@ class JobStore:
             if status in ("done", "error"):
                 return "already_finished", self._snapshot_locked(job)
             self._mark_canceled_locked(job, time.time(), interrupted_reason)
+            released_early = False
+            if (status == "running" and not job.get("launched")
+                    and not job.get("slot_released")):
+                # 아직 워커가 없으면 finish_job 이 슬롯을 돌려줄 수 없다 — 여기서 반환한다.
+                # (접수 직후 launch() 전에 취소되면 슬롯이 영원히 잠기던 문제 — 덕스 재검수 P1)
+                self._release_slot_locked(job)
+                job["launched"] = True   # 핸들러가 이 잡을 다시 띄우지 않게
+                released_early = True
             self._save_job_locked(job)
+            self._prune_locked()      # 취소로 '끝난 작업'이 늘었으면 보관 상한을 맞춘다
+            # 슬롯을 바로 돌려준 경우: 반환과 대기자 선택을 같은 락에서 한다(새치기 방지).
+            started_after = self._dispatch_locked() if released_early else []
             procs = list(self._procs.get(job_id, []))
             snapshot = self._snapshot_locked(job)
+        # 대기 중이던 잡을 취소했으면 대기열 순서만 당겨진다 — 다음 잡은 슬롯이 빌 때 올라간다.
+        # (실행 중인 잡을 취소한 경우에는 여기서 다음 잡을 올리지 않는다 — 자식 CLI 가 아직
+        #  살아 있어 같은 에이전트가 겹칠 수 있다. 그 잡의 워커가 끝나며 finish_job 이 이어받는다.)
+        # 단, 워커가 없어 슬롯을 바로 돌려준 경우에는 위에서 같은 락으로 이미 다음 잡을 골랐다.
+        if status == "queued":
+            self.pump()
+        if started_after:
+            self._launch_started(started_after)
         # 프로세스 죽이기는 lock 밖에서 (taskkill·wait 가 오래 걸릴 수 있다).
         for proc in procs:
             office_loop.stop_process(job["kind"], proc)
         return "canceled", snapshot
 
     def _prune_locked(self) -> None:
-        overflow = len(self._jobs) - self._max_kept
+        # 대기 중인 지시는 '끝난 작업 이력'이 아니다 — 보관 상한에서 빼야
+        # 대기 건이 많은 날 방금 끝난 작업의 결과가 즉시 지워지지 않는다(덱스 리뷰 P1).
+        queued_count = sum(1 for job in self._jobs.values() if job.get("status") == "queued")
+        overflow = (len(self._jobs) - queued_count) - self._max_kept
         if overflow > 0:
+            # **끝난 시각** 순으로 지운다(시작시각 순이 아니라).
+            # 오래 돌다 방금 끝난 작업은 시작이 빨라도 결과를 읽을 시간을 먼저 준다 —
+            # 시작 순으로 지우면 그 작업의 결과가 완료 즉시 사라졌다(덕스 재검수 P1).
             done = sorted((job for job in self._jobs.values() if job.get("slot_released")),
-                          key=self._job_sort_key)
+                          key=lambda job: (job.get("finished_at") or job.get("created_at") or 0.0,
+                                           self._recorded_total(job), job["job_id"]))
             for job in done[:overflow]:
                 job_id = job["job_id"]
                 self._jobs.pop(job_id)
@@ -1633,6 +1899,9 @@ class JobStore:
     def _snapshot_locked(self, job: Dict[str, Any], with_markdown: bool = False,
                          *, now: Optional[float] = None) -> Dict[str, Any]:
         end = job["finished_at"] or (time.time() if now is None else now)
+        # 대기 중이거나 아직 시작하지 않은 잡은 경과 시간 0으로 본다.
+        began = job.get("started_at")
+        elapsed = 0.0 if (job.get("status") == "queued" or not began) else max(0.0, end - began)
         minutes = dict(job.get("minutes") or {})
         if not with_markdown:
             minutes.pop("markdown", None)
@@ -1652,8 +1921,11 @@ class JobStore:
             "kind_label": KIND_LABELS.get(job["kind"], job["kind"]),
             "topic": job["topic"],
             "created_at": iso_kst(job["created_at"]),
+            "started_at": iso_kst(job.get("started_at")),
+            "queued_at": iso_kst(job.get("queued_at")),
+            "queue_position": self._queue_position_locked(job),
             "finished_at": iso_kst(job["finished_at"]),
-            "elapsed": round(max(0.0, end - job["started_at"]), 1),
+            "elapsed": round(elapsed, 1),
             "timeout": job["timeout"],
             "project_id": job.get("project_id", ""),
             "project_label": job.get("project_label", ""),
@@ -1684,6 +1956,8 @@ class JobStore:
 
     def _recent_row_locked(self, job: Dict[str, Any], now: float) -> Dict[str, Any]:
         end = job["finished_at"] or now
+        began = job.get("started_at")
+        elapsed = 0.0 if (job.get("status") == "queued" or not began) else max(0.0, end - began)
         agents = job["agents"]
         agent_status = {key: agent.get("status") for key, agent in agents.items()}
         return {
@@ -1695,7 +1969,10 @@ class JobStore:
             **self._recovery_fields(job),
             "topic": job["topic"][:120],
             "created_at": iso_kst(job["created_at"]),
-            "elapsed": round(max(0.0, end - job["started_at"]), 1),
+            "queued": job.get("status") == "queued",
+            "queue_position": self._queue_position_locked(job),
+            "started_at": iso_kst(job.get("started_at")),
+            "elapsed": round(elapsed, 1),
             "timeout": job["timeout"],
             "project_id": job.get("project_id", ""),
             "caller": office_callers.public_caller(job.get("caller")),
@@ -1736,33 +2013,65 @@ class JobStore:
             if focus is None and jobs:
                 focus = jobs[0] if project_id else self._jobs.get(self._latest_id) or jobs[0]
             running = [job for job in jobs if job["status"] == "running"]
+            # 에이전트 상태는 '이 화면에 보이는 작업'이 아니라 **모든 running 작업**에서 고른다.
+            # (2026-12-13 제보: 다른 프로젝트·단건 지시가 돌고 있는데 화면엔 idle 로 보였음)
+            global_running = sorted((job for job in self._jobs.values()
+                                     if job.get("status") == "running"),
+                                    key=self._job_sort_key, reverse=True)
             sources: Dict[str, str] = {}
-            for job in [*running, *([focus] if focus else []), *jobs]:
+            for job in [*global_running, *running, *([focus] if focus else []), *jobs]:
+                if job.get("status") == "queued" and job is not focus:
+                    continue          # 대기 중인 잡은 '일하는 중'의 근거가 아니다
                 for key in AGENT_ORDER:
                     if key in job["agents"]:
                         sources.setdefault(key, job["job_id"])
                 if len(sources) == len(AGENT_ORDER):
                     break
-            source_ids = set(sources.values()) | {job["job_id"] for job in running}
+            source_ids = set(sources.values()) | {job["job_id"] for job in [*running, *global_running]}
             visible_ids = source_ids | {job["job_id"] for job in jobs[:DEFAULT_JOBS_LIMIT]}
             snapshots = {source_id: self._snapshot_locked(self._jobs[source_id], now=now)
                          for source_id in set(sources.values())}
             focus_snapshot = None
             if focus:
                 focus_snapshot = snapshots.get(focus["job_id"]) or self._snapshot_locked(focus, now=now)
+            live_jobs = [job for job in jobs if job["job_id"] in visible_ids]
+            # 이 화면(프로젝트) 밖에서 도는 작업은 목록에 섮지 않고 따로 알린다 —
+            # 화면 목록의 프로젝트 경계는 그대로 두고, 에이전트가 '일하는 중'인 이유는 숨기지 않는다.
+            present = {job["job_id"] for job in live_jobs}
+            foreign = [job for job in global_running if job["job_id"] not in present]
+            queue = self.queue_state_locked()
+            # rev digest 재료: 이 화면의 running·queued 와 화면 밖 running, 전역 큐 전부
+            # (큐 순번만 바뀜도 폴링이 갱신되게).
+            busy_ids = [(job["job_id"], int(job.get("rev") or 1), job.get("status"))
+                        for job in live_jobs if job.get("status") in ("running", "queued")]
+            seen_busy = {job_id for job_id, _, _ in busy_ids}
+            busy_ids.extend((job["job_id"], int(job.get("rev") or 1), "running")
+                            for job in foreign if job["job_id"] not in seen_busy)
+            busy_ids.extend((row["job_id"], row["rev"], "queued")
+                            for row in queue["jobs"] if row["job_id"] not in seen_busy)
             return {
                 "now": now,
                 "job": focus_snapshot,
-                "jobs": [self._recent_row_locked(job, now) for job in jobs if job["job_id"] in visible_ids],
+                "jobs": [self._recent_row_locked(job, now) for job in live_jobs],
+                "foreign_ids": [job["job_id"] for job in foreign],
+                "running_elsewhere": [
+                    {"job_id": job["job_id"], "project_id": job.get("project_id", ""),
+                     "status": job.get("status"), "kind": job.get("kind"),
+                     "agents": list((job.get("agents") or {}).keys()),
+                     "elapsed": round(max(0.0, now - (job.get("started_at") or now)), 1)}
+                    for job in foreign],
                 "sources": {key: snapshots[source_id] for key, source_id in sources.items()},
                 "source_revs": [(job["job_id"], int(job.get("rev") or 1))
-                                for job in jobs if job["job_id"] in source_ids],
+                                for job in live_jobs if job["job_id"] in source_ids],
+                "busy_ids": busy_ids,
+                "queue": queue,
                 "stats": self._stats_locked(),
             }
 
     def _stats_locked(self) -> Dict[str, Any]:
         return {
             "active": self._active,
+            "queued": len(self._queue),
             "total": self._total,
             "kept": len(self._jobs),
             "restored_at": self._restored_at,
@@ -1776,7 +2085,12 @@ class JobStore:
 
 def _job_phase(job: Dict[str, Any]) -> str:
     """계약 phase — queued/running/finished."""
-    return "running" if job.get("status") == "running" else "finished"
+    status = job.get("status")
+    if status == "running":
+        return "running"
+    if status == "queued":
+        return "queued"
+    return "finished"
 
 
 def _job_outcome(job: Dict[str, Any]) -> Optional[str]:
@@ -1790,6 +2104,8 @@ def _job_outcome(job: Dict[str, Any]) -> Optional[str]:
     if job.get("status") == "canceled":
         return "canceled"
     if job.get("status") == "running":
+        return None
+    if job.get("status") == "queued":
         return None
     if job.get("kind") == "loop":
         status = (job.get("loop_result") or {}).get("status")
@@ -1918,7 +2234,8 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
     keys = list(job["agents"].keys())
     where = f" · {job['project_label']}" if job.get("project_label") else ""
     try:
-        server.add_timeline("job", f"회의 시작{where} · {job['topic'][:80]}", agent="mungchi")
+        server.add_timeline("job", f"회의 시작{where} · {mask_tail(str(job['topic'] or ''))[:80]}",
+                            agent="mungchi")
         with ThreadPoolExecutor(max_workers=len(keys)) as pool:
             futures = {}
             for key in keys:
@@ -2026,6 +2343,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         except OSError as exc:
             emit(f"[warn] 첨부 폴더를 만들지 못했습니다: {exc}")
         self.jobs = JobStore(directory=state_file.with_suffix(".jobs") if state_file else None)
+        # 대기열에서 꺼낸 잡은 서버가 실제 스레드로 띄운다(JobStore 는 락 밖에서 부른다).
+        self.jobs.set_dispatch_hook(self._launch_queued_job)
         self.started_at = time.time()
         # 외부 AI 명부(없으면 기존 단일 토큰만 통한다)와 공유 안건 보드.
         self.callers = office_callers.CallerRegistry(callers_file)
@@ -2054,6 +2373,42 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         self._auth_fail: Dict[str, List[float]] = {}
         self._load_state()
 
+    # -- 대기열 실행 -----------------------------------------------------
+    def spawn_job_worker(self, job: Dict[str, Any], *, via: str = "external") -> bool:
+        """잡 하나의 CLI 스레드를 띄우고 워커를 등록한다(핸들러·대기열 훅 공용).
+
+        시작 책임은 `JobStore.launch()` 가 한 번만 배정한다 — 이 함수는 이미 책임을
+        가져간 쪽만 부르므로 같은 job_id 에 워커가 두 개 뜨지 않는다(덕스 리뷰 P1).
+        """
+        job_id = job["job_id"]
+        prompts = job.get("_prompts") or {}
+        if not prompts:
+            # 복구된 잡·테스트가 만든 잡처럼 프롬프트가 없으면 안건을 그대로 쓴다.
+            prompts = {key: str(job.get("topic") or "") for key in job["agents"]}
+        loop = job.get("_loop")
+        try:
+            if loop is None:
+                worker = threading.Thread(target=run_job, args=(self, job, prompts), daemon=True)
+            else:
+                worker = threading.Thread(target=office_loop.run, args=(self, job, loop), daemon=True)
+            worker.start()
+        except Exception as exc:  # noqa: BLE001 - 스레드 생성/시작 실패로 슬롯을 잠그면 안 된다
+            reason = f"작업 스레드를 시작하지 못했습니다: {type(exc).__name__}: {exc}"
+            self.jobs.abort_start(job_id, reason)
+            self.add_timeline("system", f"작업 시작 실패 · {reason}", agent="mungchi")
+            emit(f"[warn] {reason}")
+            return False
+        self.jobs.attach_worker(job_id, worker)
+        if via == "queue":
+            self.add_timeline("job", f"대기열에서 시작 · {mask_tail(str(job['topic'] or ''))[:80]}",
+                              agent="mungchi")
+            emit(f"[{clock_kst()}] {job_id} 대기열에서 시작 · {', '.join(job['agents'])}")
+        return True
+
+    def _launch_queued_job(self, job: Dict[str, Any]) -> bool:
+        """대기열에서 깨워진 잡을 띄우는 훅(JobStore.pump). 실패하면 False."""
+        return self.spawn_job_worker(job, via="queue")
+
     # -- 워치독·종료 정리 -------------------------------------------------
     def start_watchdog(self, interval: float = WATCHDOG_INTERVAL_SECONDS) -> None:
         """고착 running 잡을 주기적으로 회수하는 백그라운드 스레드."""
@@ -2068,6 +2423,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                     for job_id in self.jobs.reap_stale():
                         self.add_timeline("system", f"고착 작업 회수 · {job_id}", agent="mungchi")
                         emit(f"[{clock_kst()}] {job_id} 워치독 회수(슬롯 반환)")
+                    self.jobs.pump()   # 회수로 비운 슬롯에 대기열 작업을 올린다
                 except Exception as exc:  # noqa: BLE001 - 워치독이 서비스를 죽이면 안 된다
                     emit(f"[warn] 워치독 오류: {type(exc).__name__}: {exc}")
 
@@ -2190,6 +2546,9 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         """종료 전 정리: 실행 중 잡을 모두 취소해 자식 CLI 프로세스 트리를 죽이고,
         스레드가 끝날 때까지 제한 시간만큼 기다린다. 반환: 취소한 잡 수."""
         running = self.jobs.close()          # 락 안에서 목록 확보 + 신규 접수 차단
+        queued_canceled = self.jobs.cancel_queued(RESTART_INTERRUPTED_REASON)
+        if queued_canceled:
+            emit(f"[stop] 대기열 {len(queued_canceled)}건 취소 · 재시작 뒤 자동 실행하지 않습니다")
         workers = []
         canceled = 0
         for entry in running:
@@ -2441,7 +2800,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
     def _live_rev(self, view: Tuple[Optional[str], Optional[str]],
                   job: Optional[Dict[str, Any]], recent_jobs: List[Dict[str, Any]],
                   board_stats: Dict[str, Any], callers: List[Dict[str, Any]],
-                  source_revs: List[Tuple[str, int]], tunnel_state: str = "") -> int:
+                  source_revs: List[Tuple[str, int]], tunnel_state: str = "",
+                  busy_ids: Optional[List[Tuple[str, int, str]]] = None) -> int:
         """화면 작업과 에이전트 원본 작업 rev, 보드 seq, 명부, 작업 목록 변경 때 rev를 올린다.
 
         화면(프로젝트·고정 작업)마다 마지막 digest와 rev를 기억한다. 처음 보는 화면은 작업 rev에서
@@ -2477,6 +2837,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 str(latest.get("status") or ""),
             ),
             "source_revs": source_revs,
+            # running·queued 작업의 rev·상태 — 대기열 순번이 바뀌어도 화면이 갱신된다.
+            "busy_ids": busy_ids or [],
             # 시간값(checked_at·gap)은 넣지 않는다 — 상태가 바뀔 때만 rev 가 오른다.
             "tunnel_state": str(tunnel_state or ""),
         }, ensure_ascii=False, separators=(",", ":"))
@@ -2505,6 +2867,15 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         now = view["now"]
         phase = _live_phase(job, now, DONE_HOLD_SECONDS)
         recent_jobs = view["jobs"]
+        # 화면 밖(다른 프로젝트)에서 도는 작업 — 목록에는 싣지 않고 별도 칸으로만 알린다.
+        running_elsewhere = view.get("running_elsewhere") or []
+        if project_id:
+            # 다른 프로젝트에서 도는 작업은 '상태'만 알리고 안건 원문은 이 화면에 싣지 않는다.
+            for row in recent_jobs:
+                own = row.get("project_id") or ""
+                if own and own != project_id:
+                    row["topic"] = mask_tail(str(row.get("topic") or ""))[:120]
+                    row["foreign"] = True
         callers = self.callers.roster()
         board_stats = self.board.stats()
         pinned = requested_id if job and job["job_id"] == requested_id else None
@@ -2513,13 +2884,21 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         except Exception:  # noqa: BLE001 - 상태 읽기가 폴링을 막으면 안 된다
             tunnel_state = ""
         current_rev = self._live_rev((project_id, pinned), job, recent_jobs, board_stats, callers,
-                                     view["source_revs"], tunnel_state)
+                                     view["source_revs"], tunnel_state, view.get("busy_ids"))
         as_of = iso_kst(now)
         clock = {"rev": current_rev, "phase": phase, "now": as_of, "clock": clock_kst(now),
                  "agents_as_of": as_of, "jobs_as_of": as_of}
         if rev == current_rev and (not job_id or pinned):
             return {"ok": True, "unchanged": True, **clock}
         agents: Dict[str, Dict[str, Any]] = {}
+        queue = view.get("queue") or {"total": 0, "by_agent": {}, "jobs": []}
+        if project_id:
+            for row in queue.get("jobs") or []:
+                own = row.get("project_id") or ""
+                if own and own != project_id:
+                    row["topic"] = ""      # 다른 프로젝트 안건 원문은 이 화면에 싣지 않는다
+                    row["foreign"] = True
+        visible_job_ids = {row["job_id"] for row in recent_jobs}
         for key in AGENT_ORDER:
             source = view["sources"].get(key)
             entry = {
@@ -2558,9 +2937,40 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                     else:
                         entry["bubble"] = (info.get("error") or status)[:80]
                     entry["topic"] = source["topic"]
+                if source.get("status") == "queued":
+                    # 대기 중인 잡의 pending 에이전트는 '일하는 중'이 아니다(무대는 idle).
+                    entry["state"] = "queued"
+                # 이 화면 목록에 없는 작업(다른 프로젝트)에서 왔으면 그 사실을 숨기지 않는다.
+                entry["foreign"] = source["job_id"] not in visible_job_ids
+                if entry["foreign"]:
+                    # 다른 프로젝트의 안건·답변 원문은 이 화면에 싣지 않는다(상태만 알린다).
+                    entry.update(bubble="", topic="", stream_tail="", step="")
+            # 이 에이전트에게 대기 중인 단건 지시가 있으면 몇 번째인지 그대로 보여 준다.
+            queued_for_agent = queue["by_agent"].get(key, 0)
+            entry["queue"] = queued_for_agent
+            if queued_for_agent:
+                head = next((row for row in queue["jobs"]
+                             if key in (row.get("agents") or [])), None)
+                entry["queue_head_job"] = head["job_id"] if head else None
+                entry["queue_head_position"] = head["position"] if head else None
             agents[key] = entry
         stats = self.inbox_stats()
         active = self.projects.get(project_id)
+        # 무대는 '고정 작업 하나'가 아니라 에이전트별 실제 작업을 합쳐 만든다(상태 불일치 수정).
+        merged_entries: Dict[str, Any] = {}
+        foreign_ids = set(view.get("foreign_ids") or [])
+        for key, snapshot in (view.get("sources") or {}).items():
+            info = (snapshot.get("agents") or {}).get(key)
+            if info and snapshot.get("job_id") in foreign_ids:
+                # 다른 프로젝트 작업은 상태·초만 — 오류·진행 문구는 무대에 싣지 않는다.
+                info = {k: info.get(k) for k in ("status", "seconds", "chars")}
+            if info:
+                merged_entries[key] = {"info": info, "job": snapshot}
+        if not view.get("sources"):
+            studio_block = build_studio(job, now_ts=now)
+        else:
+            studio_block = build_studio_merged(merged_entries, now_ts=now,
+                                               job_id=(job or {}).get("job_id"))
         return {
             "ok": True,
             **clock,
@@ -2573,11 +2983,13 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             "projects": self.projects.list_public(local=False),
             "default_project_id": self.projects.default_id(),
             "jobs": recent_jobs,
+            "running_elsewhere": running_elsewhere,
             "done_hold_seconds": int(DONE_HOLD_SECONDS),
             "job": job,
             "agents": agents,
-            # 야간 방송국의 무대·램프는 현재 선택한 작업을 보여 준다.
-            "studio": build_studio(job, now_ts=now),
+            "queue": queue,
+            # 야간 방송국의 무대·램프는 에이전트별 실제 작업을 합쳐 보여 준다.
+            "studio": studio_block,
             "timeline": self.timeline_tail(40),
             "inbox": {"pending": stats["pending"], "total": stats["total"],
                       "items": self.list_inbox(False, 30, local=False)},
@@ -2619,6 +3031,8 @@ def _live_phase(job: Optional[Dict[str, Any]], now: float, hold: float) -> str:
         return "idle"
     if job.get("status") == "running":
         return "running"
+    if job.get("status") == "queued":
+        return "queued"
     finished = job.get("finished_at")
     if finished and now - _parse_iso(finished) >= hold:
         return "idle"
@@ -2714,6 +3128,84 @@ def build_studio(job: Optional[Dict[str, Any]], *, now_ts: float,
         "blocked_line": blocked_line,
         "mc_state": mc_state,
         "total": len(AGENT_ORDER),
+    }
+
+
+def build_studio_merged(entries: Dict[str, Any], *, now_ts: float,
+                        done_hold_seconds: float = DONE_HOLD_SECONDS,
+                        job_id: Optional[str] = None) -> Dict[str, Any]:
+    """여러 작업에 흩어진 에이전트 상태를 하나의 무대로 합친다(2026-12-13 상태 불일치 수정).
+
+    기존 build_studio 는 '화면에 고정된 작업 하나'만 봐서, 다른 작업(단건 지시·다른 프로젝트)이
+    돌고 있어도 무대는 전원 대기로 보였다. 여기서는 에이전트별로 **그 에이전트가 실제로 도는
+    작업**의 기록을 골라(entries[key] = {"info":…, "job":…}) 상태를 만든다.
+    """
+    states: Dict[str, Dict[str, Any]] = {
+        key: {"state": "idle", "state_label": STUDIO_STATE_LABELS["idle"],
+              "reason": None, "seconds": None, "chars": 0}
+        for key in AGENT_ORDER}
+    progress: Dict[str, Any] = {}
+    for key in AGENT_ORDER:
+        row = entries.get(key) or {}
+        info = row.get("info") or {}
+        job = row.get("job") or None
+        if not info and not job:
+            continue
+        status = info.get("status")
+        running_job = bool(job and job.get("status") == "running")
+        finished = (job or {}).get("finished_at")
+        fresh = bool(finished and (now_ts - _parse_iso(finished)) < done_hold_seconds)
+        entry = states[key]
+        if status == "running":
+            state = "running"
+        elif status == "ok":
+            state = "done" if (running_job or fresh) else "idle"
+        elif status in ("error", "timeout"):
+            state = "blocked" if (running_job or fresh) else "idle"
+        elif status == "pending":
+            state = "idle"
+        elif running_job:
+            # 참여자 자리는 있는데 레코드가 비었거나 모르는 상태 — 응답 없음으로 둔다.
+            state = "blocked"
+        else:
+            state = "idle"
+        entry["state"] = state
+        entry["state_label"] = STUDIO_STATE_LABELS[state]
+        entry["seconds"] = info.get("seconds") if isinstance(info.get("seconds"), (int, float)) else None
+        entry["chars"] = int(info.get("chars") or 0)
+        if state == "blocked":
+            entry["reason"] = _studio_reason(info, job or {})
+        if info.get("progress"):
+            progress[key] = dict(info["progress"])
+
+    counts = {state: 0 for state in STUDIO_STATES}
+    for entry in states.values():
+        counts[entry["state"]] += 1
+    blocked_keys = [key for key in AGENT_ORDER if states[key]["state"] == "blocked"]
+    blocked_line = None
+    if blocked_keys:
+        first = blocked_keys[0]
+        blocked_line = f"{AGENT_LABELS.get(first, first)} · {states[first]['reason']}"
+        if len(blocked_keys) > 1:
+            blocked_line += f" · 외 {len(blocked_keys) - 1}명"
+    if counts["running"]:
+        mc_state = "running"
+    elif counts["blocked"]:
+        mc_state = "blocked"
+    elif counts["done"]:
+        mc_state = "done"
+    else:
+        mc_state = "idle"
+    return {
+        "job_id": job_id,
+        "agents": states,
+        "progress": progress,
+        "counts": counts,
+        "on_air": counts["running"] > 0,
+        "blocked_line": blocked_line,
+        "mc_state": mc_state,
+        "total": len(AGENT_ORDER),
+        "merged": True,
     }
 
 
@@ -2995,10 +3487,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self.close_connection = True
         self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": error, "detail": detail})
 
-    def _busy(self) -> None:
+    def _busy(self, detail: str = "") -> None:
+        message = detail or (f"동시에 돌릴 수 있는 작업이 {MAX_ACTIVE_JOBS}개이거나 "
+                             f"대기열({MAX_QUEUED_JOBS}건)이 가득 찼습니다. 잠시 뒤 다시 시도하세요.")
         self._send_json(HTTPStatus.TOO_MANY_REQUESTS,
-                        {"ok": False, "error": "busy",
-                         "detail": f"동시에 돌릴 수 있는 회의가 {MAX_ACTIVE_JOBS}개입니다. 잠시 뒤 다시 시도하세요."},
+                        {"ok": False, "error": "busy", "detail": message},
                         {"Retry-After": "10"})
 
     # -- 로컬/인증 ---------------------------------------------------------
@@ -3396,7 +3889,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
     def _start_job(self, kind: str, topic: str, agents: List[str], timeout: int,
                    prompts: Dict[str, str], via: str, project: Optional[Dict[str, Any]] = None,
                    context: Dict[str, Any] | None = None, board_id: str = "",
-                   loop: Optional[office_loop.Loop] = None) -> None:
+                   loop: Optional[office_loop.Loop] = None,
+                   queue_if_busy: bool = False) -> None:
         project = project or {}
         context = context or {}
         caller = getattr(self, "_caller", None)
@@ -3406,35 +3900,98 @@ class BridgeHandler(BaseHTTPRequestHandler):
             cwd=project.get("canonical_root", ""),
             context_digest=context.get("digest", ""), context_chars=context.get("total_chars", 0),
             caller=caller, board_id=board_id,
+            queue_if_busy=queue_if_busy, prompts=prompts, loop=loop,
         )
         if job is None:
             self._busy()
             return
         where = f" · {project['label']}" if project else ""
         how = " · 실행권한" if kind == "exec" else ""
-        self.server.add_timeline("job", f"{KIND_LABELS.get(kind, kind)} 요청({via}){where}{how} · {topic[:80]}",
-                                 agent="mungchi", caller=caller)
-        if loop is None:
-            worker = threading.Thread(target=run_job, args=(self.server, job, prompts), daemon=True)
-        else:
-            worker = threading.Thread(target=office_loop.run, args=(self.server, job, loop), daemon=True)
-        try:
-            worker.start()
-        except RuntimeError as exc:
-            # 슬롯을 잡아 두고 스레드를 못 띄우면 4슬롯이 영구 고갈된다 — 바로 돌려준다.
-            reason = f"작업 스레드를 시작하지 못했습니다: {type(exc).__name__}: {exc}"
-            self.server.jobs.abort_start(job["job_id"], reason)
-            self.server.add_timeline("system", f"회의 시작 실패 · {reason}", agent="mungchi")
-            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE,
-                            {"ok": False, "error": "worker_start_failed",
-                             "job_id": job["job_id"], "detail": reason})
-            return
-        self.server.jobs.attach_worker(job["job_id"], worker)
         exec_flags: List[str] = []
         if kind == "exec":
             for key in agents:
                 exec_flags += list(local_council.exec_spec(key, self.server.presets[key])
                                    .get("exec_flags") or [])
+        # 이 잡의 워커를 띄울 책임을 한 번만 가져간다(대기열 훅과의 이중 시작 방지).
+        started_here = self.server.jobs.launch(job["job_id"])
+        snapshot = self.server.jobs.snapshot(job["job_id"]) or {}
+        if snapshot.get("status") == "queued":
+            position = snapshot.get("queue_position")
+            self.server.add_timeline(
+                "job", f"대기열 접수({via}){where}{how} · {mask_tail(str(topic))[:60]} · {position}번째",
+                agent="mungchi", caller=caller)
+            emit(f"[{clock_kst()}] {job['job_id']} 대기열 접수 · {', '.join(agents)} · "
+                 f"{position}번째 · {via}")
+            self._send_json(HTTPStatus.ACCEPTED, {
+                "ok": True,
+                "job_id": job["job_id"],
+                "status": "queued",
+                "queued": True,
+                "queue_position": position,
+                "queue_total": self.server.jobs.queue_state().get("total", 0),
+                "kind": kind,
+                "kind_label": KIND_LABELS.get(kind, kind),
+                "agents": agents,
+                "timeout": timeout,
+                "topic": topic,
+                "permissions": "exec" if kind == "exec" else "read-only",
+                "exec_flags": exec_flags,
+                "project_id": job.get("project_id", ""),
+                "project_label": job.get("project_label", ""),
+                "context_chars": job.get("context_chars", 0),
+                "context_digest": job.get("context_digest", ""),
+                "poll": f"/jobs/{job['job_id']}",
+                "created_at": iso_kst(job["created_at"]),
+                "caller": office_callers.public_caller(caller),
+                "board_id": board_id,
+                "detail": "앞 작업이 끝나면 자동으로 시작됩니다(취소: POST /jobs/<id>/cancel).",
+            })
+            return
+        if started_here:
+            # 이 요청이 시작 책임을 가져갔다 — 취소됐더라도 워커를 반드시 띄운다.
+            # (취소된 잡의 워커가 즉시 끝나며 슬롯을 돌려준다. 띄우지 않으면 슬롯이 잠긴다.)
+            self.server.add_timeline("job",
+                                     f"{KIND_LABELS.get(kind, kind)} 요청({via}){where}{how} · "
+                                     f"{mask_tail(str(topic))[:80]}",
+                                     agent="mungchi", caller=caller)
+            if not self.server.spawn_job_worker(job, via=via):
+                # 슬롯을 잡아 두고 스레드를 못 띄우면 4슬롯이 영구 고갈된다 — abort_start 가 돌려줬다.
+                self._send_json(HTTPStatus.SERVICE_UNAVAILABLE,
+                                {"ok": False, "error": "worker_start_failed",
+                                 "job_id": job["job_id"],
+                                 "detail": "작업 스레드를 시작하지 못했습니다."})
+                return
+            snapshot = self.server.jobs.snapshot(job["job_id"]) or {}
+        if snapshot.get("status") != "running":
+            # 접수 직후(또는 응답 전에) 취소·완료된 잡 — 'running' 이라고 거짓말하지 않는다.
+            status_now = snapshot.get("status")
+            detail = ("작업이 취소되었습니다." if status_now == "canceled"
+                      else "응답 전에 이미 끝난 작업입니다.")
+            self._send_json(HTTPStatus.ACCEPTED, {
+                "ok": True,
+                "job_id": job["job_id"],
+                "status": status_now,
+                "canceled": status_now == "canceled",
+                "kind": kind,
+                "kind_label": KIND_LABELS.get(kind, kind),
+                "agents": agents,
+                "timeout": timeout,
+                "topic": topic,
+                "permissions": "exec" if kind == "exec" else "read-only",
+                "exec_flags": exec_flags,
+                "project_id": job.get("project_id", ""),
+                "project_label": job.get("project_label", ""),
+                "context_chars": job.get("context_chars", 0),
+                "context_digest": job.get("context_digest", ""),
+                "poll": f"/jobs/{job['job_id']}",
+                "created_at": iso_kst(job["created_at"]),
+                "caller": office_callers.public_caller(caller),
+                "board_id": board_id,
+                "detail": detail,
+            })
+            return
+        # started_here 가 False 이고 스냅숏이 running: 대기열 훅이 이미 이 잡을 띄웠다.
+        # 이 핸들러는 스레드를 또 띄우지 않고 응답만 한다(같은 job_id 워커 2개 방지).
         emit(f"[{clock_kst()}] {job['job_id']} 시작 · {', '.join(agents)} · {timeout}s · {via}"
              f" · {job.get('cwd') or REPO_ROOT}"
              + (f" · 실행권한 {' '.join(exec_flags)}" if kind == "exec" else ""))
@@ -3578,7 +4135,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                               f"프롬프트는 {MAX_PROMPT_CHARS:,}자 이하여야 합니다.")
             return
         self._start_job("exec", topic, [key], timeout, {key: command}, "external",
-                        project)
+                        project, queue_if_busy=True)
 
     def _handle_loop(self) -> None:
         data = self._read_json()
