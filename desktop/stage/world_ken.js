@@ -28,15 +28,19 @@
   const ACC_GLOW = 0.7, WEAPON_K = 0.85;                      // 무기 길이 15% 축소(오대검 제외)
   const ARM_R = -0.35, ARM_L = -0.25;                         // 어깨 기본 각(오른팔은 밖으로, 왼손은 오비)
   const SPOT_EXEC = 3.2, BLOOM_BASE = 0.85, EXPOSURE = 0.88;
+  const FINALE_FLASH_ALPHA = 0.4, FINALE_FLASH_LIFE = 0.35;
+  const FINALE_BLOOM_BASE = 1.0, FINALE_BLOOM_GAIN = 0.3;
+  const FINALE_BLOOM_RISE = 0.12, FINALE_BLOOM_LIFE = 1.2;
+  const PETAL_SIZE = 0.16, FINALE_PETAL_SIZE = 0.22;
   const onStep = (x, z) => (Math.abs(x) < 4.6 && z < -0.7 && z > -2.3 ? STEP_H : 0);
 
   const state = {
     ready: false, lost: false, paused: false, lite: false, opts: null, host: null, canvas: null,
     renderer: null, scene: null, camera: null, composer: null, bloom: null,
-    width: 1, height: 1, time: 0, raf: 0, act: 'idle', actAt: 0,
+    width: 1, height: 1, time: 0, raf: 0, act: 'idle', actAt: 0, finaleAt: null,
     avatars: new Map(), focus: null, cast: null, lastBubble: {}, seeded: false,
     camPos: new T.Vector3(0, 2.6, 8.2), camLook: new T.Vector3(0, 1.5, 0), camOverride: null,
-    overlay: null, spot: null, cone: null, pool: null, reeds: null, petals: null, embers: null, slashes: [], slashTex: null, clock: null
+    overlay: null, finaleFlash: null, spot: null, cone: null, pool: null, reeds: null, petals: null, embers: null, slashes: [], slashTex: null, clock: null
   };
 
   const rnd = (a, b) => a + Math.random() * (b - a);
@@ -101,6 +105,11 @@
     if (!state.renderer || !state.renderer.getContext()) return false;
     state.host.appendChild(canvas);
     state.canvas = canvas;
+    const finaleFlash = document.createElement('div');
+    finaleFlash.className = 'ken-finale-flash';
+    finaleFlash.setAttribute('aria-hidden', 'true');
+    state.host.appendChild(finaleFlash);
+    state.finaleFlash = finaleFlash;
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); state.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { state.lost = false; });
 
@@ -524,7 +533,7 @@
     g.bezierCurveTo(17, -20, 22, 8, 0, 27); g.fill();
     const petalTex = new T.CanvasTexture(c);
     petalTex.encoding = T.sRGBEncoding;
-    state.petals = mk(PETALS, 0xd98aa6, 0.16, false, petalTex);
+    state.petals = mk(PETALS, 0xd98aa6, PETAL_SIZE, false, petalTex);
     state.embers = mk(EMBERS, 0xff8a3c, 0.09, true);
     for (let i = 0; i < PETALS; i++) spawnPetal(i, true);
     for (let i = 0; i < EMBERS; i++) spawnEmber(i, true);
@@ -545,9 +554,9 @@
   function burstPetals() {
     const p = state.petals;
     for (let i = 0; i < p.n; i++) {
-      const k = i * 3, a = rnd(0, Math.PI * 2), sp = rnd(2, 7);
+      const k = i * 3, a = rnd(0, Math.PI * 2), sp = rnd(3, 9);
       p.pos[k] = rnd(-1, 1); p.pos[k + 1] = rnd(0.6, 2.2); p.pos[k + 2] = rnd(-1, 1);
-      p.vel[k] = Math.cos(a) * sp; p.vel[k + 1] = rnd(3, 8); p.vel[k + 2] = Math.sin(a) * sp;
+      p.vel[k] = Math.cos(a) * sp; p.vel[k + 1] = rnd(4, 10); p.vel[k + 2] = Math.sin(a) * sp;
     }
   }
   function updateParticles(dt, t) {
@@ -628,22 +637,22 @@
     }
   }
 
-  /* ── 화면 오버레이: 섬광 · 붉은 비네트 · 속도선(전체화면 쿼드 1장) ───── */
+  /* ── 화면 오버레이: 붉은 비네트 · 속도선(전체화면 쿼드 1장) ───── */
   function buildOverlay() {
     const mat = new T.ShaderMaterial({
       transparent: true, depthTest: false, depthWrite: false, fog: false,
-      uniforms: { uFlash: { value: 0 }, uRed: { value: 0 }, uSpeed: { value: 0 }, uTime: { value: 0 } },
+      uniforms: { uRed: { value: 0 }, uSpeed: { value: 0 }, uTime: { value: 0 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: [
-        'varying vec2 vUv; uniform float uFlash, uRed, uSpeed, uTime;',
+        'varying vec2 vUv; uniform float uRed, uSpeed, uTime;',
         'float hash(float n){ return fract(sin(n) * 43758.5453); }',
         'void main(){',
         '  vec2 p = vUv - 0.5; float d = length(p) * 1.414;',
         '  float vig = smoothstep(0.35, 1.0, d) * uRed * 0.85;',
         '  float ang = atan(p.y, p.x);',
         '  float line = step(0.9, hash(floor(ang * 34.0) + floor(uTime * 14.0) * 7.0)) * smoothstep(0.5, 0.95, d) * uSpeed * 0.3;',
-        '  float a = max(max(vig, uFlash), line);',
-        '  vec3 col = mix(vec3(0.72,0.04,0.05), vec3(1.0,0.96,0.86), clamp(max(uFlash, line) / max(a, 0.0001), 0.0, 1.0));',
+        '  float a = max(vig, line);',
+        '  vec3 col = mix(vec3(0.72,0.04,0.05), vec3(1.0,0.96,0.86), clamp(line / max(a, 0.0001), 0.0, 1.0));',
         '  float dark = smoothstep(0.42, 1.02, d) * 0.82;',                 // 상시 비네트(가장자리를 눌러 무대처럼)
         '  float oa = a + dark * (1.0 - a);',
         '  gl_FragColor = vec4(col * a / max(oa, 0.0001), oa);',
@@ -741,7 +750,7 @@
       tmpLook.set(0, 1.3, 0);
     } else if (state.act === 'finale') {
       const k = Math.min(1, sinceAct / 4);
-      tmpV.set(0, 3 + k * 7.5, 13 + k * 6);
+      tmpV.set(0, 3 + k * 2.8, 13 + k * 6);
       tmpLook.set(0, 1.6 + k * 1.2, 0);
     } else if (state.act === 'blocked') {
       tmpV.set(Math.sin(t * 0.2) * 0.6, 0.75, 11.5);
@@ -773,13 +782,25 @@
     }
     const u = state.overlay;
     u.uTime.value = t;
-    u.uFlash.value = Math.max(0, u.uFlash.value - dt * 1.6);
     u.uRed.value += ((state.act === 'blocked' ? 1 : 0) - u.uRed.value) * Math.min(1, dt * 3);
     u.uSpeed.value += ((spotOn && !state.lite ? 1 : 0) - u.uSpeed.value) * Math.min(1, dt * 4);
+  }
+
+  function updateFinaleEffects() {
+    // DOM 합성은 렌더러의 블룸을 거친 뒤에 적용한다. 프레임 지연과 무관하게 수명을 제한한다.
+    const elapsed = (root.performance.now() - state.finaleAt) / 1000;
+    const flashProgress = Math.min(1, elapsed / FINALE_FLASH_LIFE);
+    const tail = Math.exp(-5);
+    const alpha = FINALE_FLASH_ALPHA * (Math.exp(-5 * flashProgress) - tail) / (1 - tail);
+    state.finaleFlash.style.opacity = alpha;
+    const fade = Math.max(0, 1 - elapsed / FINALE_BLOOM_LIFE);
+    state.petals.pts.material.size = PETAL_SIZE + (FINALE_PETAL_SIZE - PETAL_SIZE) * fade;
     if (state.bloom) {
-      const target = state.act === 'finale' ? 1.25 : BLOOM_BASE;
-      state.bloom.strength += (target - state.bloom.strength) * Math.min(1, dt * 1.5);
+      const pulse = elapsed < FINALE_BLOOM_RISE ? elapsed / FINALE_BLOOM_RISE
+        : Math.max(0, (FINALE_BLOOM_LIFE - elapsed) / (FINALE_BLOOM_LIFE - FINALE_BLOOM_RISE)) ** 2;
+      state.bloom.strength = FINALE_BLOOM_BASE + FINALE_BLOOM_GAIN * pulse;
     }
+    if (elapsed >= FINALE_BLOOM_LIFE) state.finaleAt = null;
   }
 
   /* ── 말풍선 앵커(6명 전부) ───────────────────────────────────────────── */
@@ -813,6 +834,7 @@
     updateParticles(dt, t);
     updateSlashes(dt);
     updateCamera(dt, t);
+    if (state.finaleAt !== null) updateFinaleEffects();
     if (state.composer && !state.lite) state.composer.render(dt);
     else state.renderer.render(state.scene, state.camera);
     updateBubbles();
@@ -836,12 +858,18 @@
 
   function setAct(act) {
     if (!ACTS[act] || state.act === act) return;
+    if (state.act === 'finale') {
+      state.finaleAt = null;
+      state.finaleFlash.style.opacity = 0;
+      state.petals.pts.material.size = PETAL_SIZE;
+      if (state.bloom) state.bloom.strength = BLOOM_BASE;
+    }
     state.act = act;
     state.actAt = state.time;
     state.camOverride = null;
     if (act === 'finale') {
+      state.finaleAt = root.performance.now();
       burstPetals();
-      if (state.overlay) state.overlay.uFlash.value = 1;
     }
   }
 
