@@ -15,6 +15,10 @@
 }
 .gl-canvas { display: block; width: 100%; height: 100%; outline: none; cursor: grab; }
 .gl-canvas:active { cursor: grabbing; }
+/* 무대 세계 전환 — 비활성 세계의 캔버스는 숨긴다 */
+.ken-canvas { display: block; width: 100%; height: 100%; }
+[data-world="ken"] .gl-canvas { display: none; }
+[data-world="mecha"] .ken-canvas { display: none; }
 
 .stage-root[data-3d="boot"] .gl-host { opacity: 0; }
 .stage-root[data-3d="0"] .gl-host { display: none; }

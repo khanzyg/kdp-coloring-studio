@@ -1662,7 +1662,7 @@
   /* ── 프레임 루프 ─────────────────────────────────────────────────────── */
   function animate() {
     state.raf = root.requestAnimationFrame(animate);
-    if (state.lost) return;
+    if (state.paused || state.lost) return;
     const dt = Math.min(0.05, state.clock.getDelta());
     state.time += dt;
     const t = state.time;
@@ -1964,8 +1964,13 @@
     if (speaker) setSpeaker(speaker);
   }
 
+  function setPaused(v) {
+    state.paused = !!v;
+    if (!state.paused && state.clock) state.clock.getDelta(); // 재개 시 dt 튐 방지
+  }
+
   root.StageWorld = {
-    init, update, setCamera, setPerfMode, setSpeaker, setCast, resize, setAct,
+    init, update, setCamera, setPerfMode, setSpeaker, setCast, resize, setAct, setPaused,
     get ready() { return state.ready; },
     get _state() { return state; },
     debugAdvance(seconds, step) {
