@@ -740,6 +740,35 @@ test('cast.json(대본) 계약 — 대사·큐 유지', () => {
   assert.ok(cueIds.includes('summon_chime'));
 });
 
+test('무대 세계: 저장값도 주소도 없으면 메카', () => {
+  assert.strictEqual(stage.resolveWorld(null, null), 'mecha');
+  assert.strictEqual(stage.resolveWorld(undefined, undefined), 'mecha');
+});
+
+test('무대 세계: ?theme=ken 이 저장값보다 먼저다', () => {
+  assert.strictEqual(stage.resolveWorld('ken', null), 'ken');
+  assert.strictEqual(stage.resolveWorld('ken', 'mecha'), 'ken');
+  assert.strictEqual(stage.resolveWorld('mecha', 'ken'), 'mecha');
+});
+
+test('무대 세계: 주소에 없으면 저장값을 유지한다', () => {
+  assert.strictEqual(stage.resolveWorld(null, 'ken'), 'ken');
+  assert.strictEqual(stage.resolveWorld('', 'ken'), 'ken');
+});
+
+test('무대 세계: 모르는 값은 메카로, 주소만 틀리면 저장값으로', () => {
+  assert.strictEqual(stage.resolveWorld('ninja', null), 'mecha');
+  assert.strictEqual(stage.resolveWorld(null, '<script>'), 'mecha');
+  assert.strictEqual(stage.resolveWorld('ninja', 'ken'), 'ken');
+});
+
+test('무대 세계: boot 뒤 기본은 메카이고, 검객 세계가 없으면 전환해도 메카에 남는다', () => {
+  const ctx = loadStage({ boot: true });
+  assert.strictEqual(ctx.MungchiStage.world, 'mecha');
+  assert.strictEqual(ctx.MungchiStage.setWorld('ken'), 'mecha');
+  assert.strictEqual(ctx.MungchiStage.world, 'mecha');
+});
+
 console.log(`\n${passed} passed${process.exitCode ? ' (일부 실패)' : ''}`);
 // boot 시험이 폴링 타이머를 남기므로 프로세스를 정리하고 끝낸다.
 process.exit(process.exitCode || 0);

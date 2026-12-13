@@ -264,6 +264,21 @@
   }
 
   /* ── 부트스트랩 ─────────────────────────────────────────────────────── */
+  // ── 무대 세계 선택: ?theme= > 저장값 > 메카. 모르는 값은 건너뛴다.
+  const WORLDS = ['mecha', 'ken'];
+  const WORLD_KEY = 'stage.theme.v1';
+  function resolveWorld(query, stored) {
+    if (WORLDS.includes(query)) return query;
+    if (WORLDS.includes(stored)) return stored;
+    return 'mecha';
+  }
+  function queryTheme() {
+    try { return new root.URLSearchParams(root.location.search).get('theme'); } catch (_) { return null; }
+  }
+  function storedTheme() {
+    try { return root.localStorage.getItem(WORLD_KEY); } catch (_) { return null; }
+  }
+
   function boot() {
     const doc = root.document;
     if (!doc) return;
@@ -283,7 +298,8 @@
       clockTimer: 0,
       paused: false,
       lite: false,
-      forceAct: CFG.forceAct || ''
+      forceAct: CFG.forceAct || '',
+      world: 'mecha'
     };
 
     if (root.StageRoster) {
@@ -308,9 +324,10 @@
       });
     }
     let worldOk = false;
+    let worldOpts = null;
     if (root.StageWorld && glCanvas && glHost) {
       try {
-        worldOk = root.StageWorld.init({
+        worldOpts = {
           canvas: glCanvas,
           host: glHost,
           stage: stageEl,
@@ -327,7 +344,8 @@
             if (root.StageBubbles) root.StageBubbles.setVisible(true);
             if (root.StageWorld) root.StageWorld.resize();
           }
-        });
+        };
+        worldOk = root.StageWorld.init(worldOpts);
       } catch (err) { worldOk = false; }
     }
     stageEl.setAttribute('data-3d', worldOk ? '1' : '0');
@@ -335,11 +353,48 @@
     // WebGL 이 없을 때만 2D 폴백(기존 무대)을 켠다 — 정보·계약은 그대로 남는다.
     if (!worldOk && root.StageScene) root.StageScene.init();
 
+    // ── 무대 세계(메카 ↔ 검객) — 한 번에 한 세계만 그리고, 스냅숏·막·말풍선 앵커도 그 세계에만 준다.
+    const worlds = { mecha: root.StageWorld, ken: root.StageKen };
+    function activeWorld() {
+      const w = worlds[state.world];
+      return w && w.ready ? w : null;
+    }
+    function applyWorld(name) {
+      let next = resolveWorld(name, null);
+      if (next === 'ken') {
+        // 검객은 처음 고를 때만 만든다. WebGL 이 없거나 초기화가 실패하면 메카에 남는다.
+        let ok = false;
+        try { ok = !!(worldOk && root.StageKen && root.StageKen.init(worldOpts)); } catch (_) { ok = false; }
+        if (!ok) next = 'mecha';
+      }
+      state.world = next;
+      stageEl.dataset.world = next;
+      for (const key of WORLDS) {
+        const w = worlds[key];
+        if (w && w.ready && w.setPaused) w.setPaused(key !== next);
+      }
+      const w = activeWorld();
+      if (w) {
+        w.setPerfMode(state.lite ? 'lite' : 'normal');
+        w.resize();
+        if (state.act) w.setAct(state.act);
+        if (state.snapshot) {
+          w.update(state.snapshot, state.act, { cast: state.cast, callers: (state.raw && state.raw.callers) || [] });
+        } else if (state.cast) w.setCast(state.cast);
+      }
+      const btn = doc.getElementById('btn-world');
+      if (btn) btn.textContent = next === 'ken' ? '🤖 메카' : '⚔ 검객'; // 라벨 = 누르면 갈 세계
+      try { root.localStorage.setItem(WORLD_KEY, next); } catch (_) { /* 저장 불가 환경은 이번 세션만 유지 */ }
+      return next;
+    }
+    function toggleWorld() { return applyWorld(state.world === 'ken' ? 'mecha' : 'ken'); }
+
     function setPerfMode(mode) {
       state.lite = mode === 'lite';
       stageEl.setAttribute('data-perf', state.lite ? 'lite' : 'normal');
       if (root.StageScene) root.StageScene.setPerfMode(mode);
-      if (root.StageWorld && root.StageWorld.ready) root.StageWorld.setPerfMode(state.lite ? 'lite' : 'normal');
+      const w = activeWorld();
+      if (w) w.setPerfMode(state.lite ? 'lite' : 'normal');
     }
     const fpsGuard = createFpsGuard(() => setPerfMode('lite'));
 
@@ -349,7 +404,8 @@
       stageEl.setAttribute('data-act', act);
       rigEl.setAttribute('data-act', act);
       if (root.StageScene) root.StageScene.setAct(act);
-      if (root.StageWorld && root.StageWorld.ready) root.StageWorld.setAct(act);
+      const w = activeWorld();
+      if (w) w.setAct(act);
       if (root.StageConsole) {
         if (act === 'council') root.StageConsole.cue('summon_chime');
         else if (act === 'finale') root.StageConsole.cue('finale_burst');
@@ -375,15 +431,16 @@
       state.rev = snap.rev;
       const act = state.forceAct || deriveAct(snap, Date.now());
       applyAct(act);
+      const world = activeWorld();
 
       if (root.StageRoster) {
         const speaker = root.StageRoster.renderSeats(snap, doc);
         root.StageRoster.renderGuests(raw.callers || [], doc, Date.now());
         if (root.StageScene) root.StageScene.setLightLines(speaker);
-        if (root.StageWorld && root.StageWorld.ready) root.StageWorld.setSpeaker(speaker);
+        if (world) world.setSpeaker(speaker);
       }
-      if (root.StageWorld && root.StageWorld.ready) {
-        root.StageWorld.update(snap, act, { cast: state.cast, callers: raw.callers || [] });
+      if (world) {
+        world.update(snap, act, { cast: state.cast, callers: raw.callers || [] });
       }
       if (root.StageConsole) root.StageConsole.render(snap, raw, act);
 
@@ -506,6 +563,16 @@
       }
     }, CLOCK_TICK_MS);
 
+    applyWorld(resolveWorld(CFG.theme || queryTheme(), storedTheme()));
+    const worldBtn = doc.getElementById('btn-world');
+    if (worldBtn) worldBtn.addEventListener('click', toggleWorld);
+    doc.addEventListener('keydown', (event) => {
+      const tag = (event.target && event.target.tagName) || '';
+      if (tag === 'TEXTAREA' || tag === 'INPUT') return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return; // Ctrl+W(창 닫기)는 건드리지 않는다
+      if (event.key === 'w' || event.key === 'W') toggleWorld();
+    });
+
     if (!state.lite) fpsGuard.start();
     poll();
 
@@ -514,11 +581,14 @@
       setPerfMode,
       setCastScript(json, onCue) {
         state.cast = json; state.onCue = onCue;
-        if (root.StageWorld && root.StageWorld.ready) root.StageWorld.setCast(json);
+        const w = activeWorld();
+        if (w) w.setCast(json);
         if (root.StageBubbles) root.StageBubbles.setCast(json);
       },
       focusSeat: (key) => root.StageConsole && root.StageConsole.openSeat(key),
       setPinnedJob,
+      setWorld: (name) => applyWorld(name),
+      get world() { return state.world; },
       get state() { return state; }
     };
 
@@ -531,7 +601,7 @@
 
   root.MungchiStageDebug = {
     normalizeSnapshot, mapAgentStatus, CueLedger, CAST, deriveAct, actFromSnapshot,
-    computeLiveRev, MAX_PARTICLES, POLL_ACTIVE_MS, POLL_IDLE_MS
+    computeLiveRev, resolveWorld, MAX_PARTICLES, POLL_ACTIVE_MS, POLL_IDLE_MS
   };
 
   if (root.document) {
