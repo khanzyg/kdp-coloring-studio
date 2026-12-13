@@ -10,3 +10,4 @@
 ## 2026-12-08 · 작업실 신설
 - 이 저장소(`mungchi-studio`)를 2026-12-08에 만들었다. 아직 코덱스가 쓴 기록은 없다.
 - 첫 작업은 `briefs/open/2026-12-08-studio-smoke-test.md`(연동 시험)다.
+- 2026-12-13 · 생활·주방 후보 10개를 보드에 5개씩 제출했다. 근거와 문구는 [후보 목록](../../products/2026-12-13-codex-household-kitchen-candidates.md)에 있다.
