@@ -1,0 +1,71 @@
+---
+title: "단건 지시(/exec) 대기열과 화면 상태 일치"
+status: implemented
+date: 2026-12-13
+---
+
+# 단건 지시(/exec) 대기열과 화면 상태 일치
+
+말랑이(뮤즈)가 공유 보드 `top_64f1af0b09`("[협업실 문제 제보] 브리지 재시작·상태 표시 불일치·busy 지시 거부")에 올린
+2·3번 문제를 고친 기록이다. 10:39 재시작 건은 장애가 아니라 PR #100·#2 반영을 위한 재시작 공백을
+`\\Mungchi\\BridgeWatchdog` 이 복구한 것이라 코드 변경이 없다.
+
+## 문제 2 — agents/jobs 상태 불일치
+
+관측(2026-12-13 10:49 KST): 클로드·제미나이·그록 작업이 실제로 running 인데 화면의 에이전트 카드가
+셋 다 idle, 실행 중 카운트가 0.
+
+원인:
+
+1. `live_view` 의 에이전트 출처(`sources`)가 **그 화면에 보이는 작업 목록**만 훑었다. `project_id` 로
+   거른 화면에서는 다른 프로젝트·소속 없는 단건 지시(`/exec`)의 running 작업이 후보에서 빠져,
+   오래된(끝난) 작업의 상태가 그 에이전트의 상태로 굳었다.
+2. `studio`(무대·램프·인앱 4상태)는 **focus 작업 하나**로만 계산됐다. 최신 작업이 끝난 작업이면
+   다른 작업에서 도는 에이전트까지 전원 대기로 보였고, 인앱은 `studio.counts` 를 실행 중 카운트로
+   쓰기 때문에 0 이 됐다.
+
+수정:
+
+- `sources` 는 **모든 running 작업**(project 필터 밖 포함)을 먼저 보고, 그다음 focus·목록 순으로 고른다.
+  대기 중(`queued`) 작업은 '일하는 중'의 근거로 쓰지 않는다.
+- `build_studio_merged()` 를 추가해 에이전트별로 **그 에이전트가 실제로 도는 작업**의 기록을 합쳐
+  무대 상태(idle/running/done/blocked)와 카운트를 만든다. 기존 `build_studio(job)` 는 그대로 둔다.
+- `/api/live` 의 `jobs` 목록에는 다른 프로젝트에서 도는 running 작업도 함께 실어 화면이 숨기지 않게 한다.
+- rev digest 에 `busy_ids`(running·queued 작업의 rev·상태)를 넣어 대기열 순번 변화도 폴링에서 갱신된다.
+
+## 문제 3 — busy 에이전트 지시가 대기열 없이 거부됨
+
+관측: 에이전트에게 일이 있으면 단건 지시가 429 `busy` 로 튕겼고, 4슬롯이 차도 마찬가지였다.
+
+수정(`JobStore`):
+
+- `create(..., queue_if_busy=True, prompts=…, loop=…)`: `/exec` 는 슬롯이 차거나 그 에이전트가
+  running 이면 거절 대신 `status="queued"` 로 접수한다. 대기 잡은 슬롯(`_active`)을 잡지 않는다.
+- 응답: `202 {status:"queued", queued:true, job_id, queue_position, queue_total, detail}`.
+  기존 클라이언트는 `job_id` 만 봐도 폴링할 수 있고, `status` 로 분기할 수 있다.
+- `pump()`: 잡이 끝나(`finish_job`)·취소되고·워치독이 회수해 슬롯이 비면, 락 밖에서
+  `_launch_queued_job()` 훅으로 대기 잡을 띄운다. 같은 에이전트의 작업은 겹쳐 돌지 않고,
+  앞 잡이 붙잡은 에이전트 때문에 막히면 뒤의 다른 에이전트 잡을 먼저 올린다(FIFO 유지).
+- 회의(`/run`)·PC 즉시 지시(`local-run`)는 기존 계약 그대로 — 4슬롯이 차면 429 `busy`.
+- `/api/live` 노출: `queue {total, by_agent, positions, jobs[]}`, `agents[key].queue`,
+  `agents[key].queue_head_job·queue_head_position`, `server.queued`. 작업 행에는
+  `queued`, `queue_position`, `queued_at`, `started_at` 이 붙고 `phase` 는 `queued`.
+- 취소: `POST /jobs/<id>/cancel` 은 대기 잡도 취소한다(슬롯 계산 없이 큐에서 제거).
+- 재시작: 대기 중이던 잡은 자동 실행하지 않는다. 복구 시 `canceled` + `interrupted`
+  (`interrupted_reason: 서버 재시작`)로 남겨 화면에서 사라지지 않게 한다.
+- 종료: `drain_jobs()` 가 대기열도 `cancel_queued()` 로 정리한다.
+
+## PC 화면
+
+- 작업 카드: `is-queued` 상태, 배지 `대기열 · N번째`, 중지 버튼 유지, 답변 영역 안내 문구.
+- 상태 핀: `studio.on_air` 를 함께 봐서 focus 가 끝난 작업이어도 실제 작업이 돌면 `ON AIR`.
+
+## 시험
+
+`python scripts/test_office_exec_queue.py -v` (9건)
+
+- busy 에이전트 → 202 queued, jobId·순번, `/jobs`·`/api/live` 노출
+- 앞 작업 종료 뒤 자동 시작, 같은 에이전트 동시 실행 없음
+- 5번째 `/exec` 는 queued(429 아님), `/run` 은 429 유지
+- 대기 잡 취소, 재시작 뒤 canceled 복구
+- focus 가 끝난 작업이어도 running 에이전트가 `working`/`running` 으로 보임(제보 재현 회귀)

@@ -52,7 +52,9 @@ def _inside(base: Path, rel: str) -> Path:
 
 def _read(path: Path) -> str:
     # newline="" — 줄 끝을 바꾸지 않아야 결과가 바이트 단위로 같다.
-    return path.read_text(encoding="utf-8", newline="")
+    # (Path.read_text 의 newline 인자는 3.13+ 이므로 open 으로 연다 — 3.12 CI 에서도 빌드가 돈다)
+    with path.open("r", encoding="utf-8", newline="") as fh:
+        return fh.read()
 
 
 def _expand_b64(text: str) -> str:

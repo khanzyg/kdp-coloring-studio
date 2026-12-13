@@ -92,9 +92,10 @@
     renderTimeline(d.timeline||[]);
     renderChat(d);
     renderAnswers(job);
-    $('#status-pill').className = 'pill ' + (job && job.status==='running' ? 'live'
+    const onAir = !!(job && job.status==='running') || !!(studio && studio.on_air);
+    $('#status-pill').className = 'pill ' + (onAir ? 'live'
       : (job && job.status==='canceled' ? 'stop' : (isFresh?'done':'')));
-    $('#status-pill').textContent = job && job.status==='running' ? 'ON AIR'
+    $('#status-pill').textContent = onAir ? 'ON AIR'
       : (job && job.status==='canceled' ? 'STOPPED' : (isFresh?'DONE':'IDLE'));
     // ⏹️ 작업 중단 버튼 — 보던 회의가 아니어도 지금 돌고 있는 작업을 중단할 수 있게 한다.
     const runningJobId = (job && job.status==='running') ? job.job_id

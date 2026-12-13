@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""test_office_exec_queue.py — 단건 지시(/exec) 대기열과 상태 표시 일치 회귀 시험.
+
+2026-12-13 말랑이 제보(`top_64f1af0b09`) 두 건을 고정한다.
+
+  · busy 거절 대신 접수: 에이전트가 이미 일하는 중이거나 4슬롯이 차면 /exec 는 429 대신
+    status="queued" + job_id + queue_position 을 돌려주고, 앞 작업이 끝나면 자동으로 시작한다.
+  · 상태 표시 일치: 화면에 고정된 작업(focus)이 끝난 작업이어도, 다른 작업에서 실제로 도는
+    에이전트는 /api/live 의 agents·studio·stats 에서 '작업 중'으로 보여야 한다.
+  · 기존 계약 유지: 회의(/run)는 슬롯이 차면 지금처럼 429 busy 로 거절한다.
+
+실행
+  python scripts/test_office_exec_queue.py -v
+"""
+from __future__ import annotations
+
+import http.client
+import json
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import pc_office_server  # noqa: E402
+
+TOKEN = "queue-test-token"
+SLOW = "import time; time.sleep(2.0); print('천천히 끝난 답변')"
+
+
+def _slow_presets() -> dict:
+    python = sys.executable
+    return {
+        key: {"label": pc_office_server.AGENT_LABELS[key], "cmd": [python, "-c", SLOW], "timeout": 60}
+        for key in pc_office_server.AGENT_ORDER
+    }
+
+
+class _ServerCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="mungchi-queue-test-"))
+        self.server = pc_office_server.OfficeBridgeServer(
+            ("127.0.0.1", 0), pc_office_server.BridgeHandler, token=TOKEN,
+            presets=_slow_presets(),
+            token_file=None, tunnel_file=None, state_file=None,
+            save_minutes_enabled=False,
+            projects=pc_office_server.ProjectRegistry(None, SCRIPTS_DIR),
+            inbox_dir=self.tmp / "inbox")
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever,
+                                       kwargs={"poll_interval": 0.05}, daemon=True)
+        self.thread.start()
+        self.addCleanup(self._stop)
+
+    def _stop(self) -> None:
+        for job in self.server.jobs.running():
+            self.server.jobs.cancel(job["job_id"])
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _request(self, method: str, path: str, body=None):
+        headers = {"Authorization": "Bearer " + TOKEN}
+        data = None
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            data = json.dumps(body)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        try:
+            conn.request(method, path, body=data, headers=headers)
+            response = conn.getresponse()
+            raw = response.read().decode("utf-8") or "{}"
+            return response.status, json.loads(raw)
+        finally:
+            conn.close()
+
+    def get(self, path: str):
+        return self._request("GET", path)
+
+    def post(self, path: str, body=None):
+        return self._request("POST", path, body if body is not None else {})
+
+    def wait_for(self, predicate, seconds: float = 25.0) -> bool:
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            if predicate():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def snapshot(self, job_id: str) -> dict:
+        return self.server.jobs.snapshot(job_id) or {}
+
+
+class ExecQueueApiTests(_ServerCase):
+    """/exec 는 busy 로 튕기지 않고 대기열에 접수하고, 순서대로 자동 실행한다."""
+
+    def test_busy_agent_gets_queued_job_id_and_position(self) -> None:
+        status, first = self.post("/exec", {"agent": "codex", "prompt": "첫 작업", "timeout": 30})
+        self.assertEqual(status, 202, first)
+        self.assertEqual(first["status"], "running")
+
+        status, second = self.post("/exec", {"agent": "codex", "prompt": "둘째 작업", "timeout": 30})
+        self.assertEqual(status, 202, second)          # 429 가 아니다
+        self.assertEqual(second["status"], "queued")
+        self.assertTrue(second["queued"])
+        self.assertEqual(second["queue_position"], 1)
+        self.assertTrue(second["job_id"].startswith("job_"))
+        self.assertIn("앞 작업이 끝나면", second["detail"])
+
+        snap = self.snapshot(second["job_id"])
+        self.assertEqual(snap["status"], "queued")
+        self.assertEqual(snap["phase"], "queued")
+        self.assertEqual(snap["queue_position"], 1)
+        self.assertEqual(snap["agents"]["codex"]["status"], "pending")
+        self.assertIsNone(snap["outcome"])
+        self.assertEqual(snap["elapsed"], 0.0)          # 대기 중에는 경과 시간이 0
+
+        # /jobs 목록·/api/live 에도 큐가 정직하게 보인다.
+        _, listing = self.get("/jobs?limit=10")
+        row = next(j for j in listing["jobs"] if j["job_id"] == second["job_id"])
+        self.assertEqual(row["status"], "queued")
+        self.assertTrue(row["queued"])
+        self.assertEqual(row["queue_position"], 1)
+        self.assertEqual(listing["queued"], 1)
+        self.assertEqual(listing["active"], 1)          # 대기 잡은 슬롯을 잡지 않는다
+
+        _, live = self.get("/api/live")
+        self.assertEqual(live["agents"]["codex"]["state"], "working")   # 지금 첫 작업이 돈다
+        self.assertEqual(live["agents"]["codex"]["queue"], 1)
+        self.assertEqual(live["agents"]["codex"]["queue_head_position"], 1)
+        self.assertEqual(live["server"]["queued"], 1)
+        self.assertEqual(live["queue"]["total"], 1)
+        self.assertEqual([row["job_id"] for row in live["queue"]["jobs"]], [second["job_id"]])
+
+    def test_queued_job_runs_automatically_when_previous_finishes(self) -> None:
+        _, first = self.post("/exec", {"agent": "grok", "prompt": "첫 작업", "timeout": 30})
+        _, second = self.post("/exec", {"agent": "grok", "prompt": "둘째 작업", "timeout": 30})
+        self.assertEqual(second["status"], "queued")
+        self.assertTrue(self.wait_for(lambda: self.snapshot(first["job_id"]).get("status") == "done"))
+        self.assertTrue(self.wait_for(
+            lambda: self.snapshot(second["job_id"]).get("status") == "done"))
+        snap = self.snapshot(second["job_id"])
+        self.assertEqual(snap["agents"]["grok"]["status"], "ok")
+        self.assertIn("천천히 끝난 답변", snap["answers"]["grok"])
+        # 대기하던 작업은 첫 작업이 끝난 뒤에야 시작한다.
+        self.assertGreaterEqual(snap["started_at"], self.snapshot(first["job_id"])["finished_at"])
+        self.assertIsNone(snap["queue_position"])
+
+    def test_same_agent_never_runs_twice_at_once(self) -> None:
+        _, first = self.post("/exec", {"agent": "claude", "prompt": "첫 작업", "timeout": 30})
+        _, second = self.post("/exec", {"agent": "claude", "prompt": "둘째 작업", "timeout": 30})
+        _, running = self.get("/api/live")
+        self.assertEqual(running["queue"]["by_agent"].get("claude"), 1)
+
+        pair = {first["job_id"], second["job_id"]}
+        deadline = time.time() + 25
+        while time.time() < deadline:
+            live = self.get("/api/live")[1]
+            live_ids = {row["job_id"] for row in live["jobs"] if row["status"] == "running"}
+            self.assertLessEqual(len(live_ids & pair), 1,
+                                 "같은 에이전트 작업 두 개가 동시에 running 이었습니다")
+            if self.snapshot(second["job_id"]).get("status") == "done":
+                break
+            time.sleep(0.05)
+        self.assertEqual(self.snapshot(second["job_id"]).get("status"), "done")
+
+    def test_fifth_exec_is_queued_not_rejected(self) -> None:
+        for agent in pc_office_server.AGENT_ORDER:
+            status, body = self.post("/exec", {"agent": agent, "prompt": f"{agent} 작업", "timeout": 30})
+            self.assertEqual(status, 202, body)
+        status, extra = self.post("/exec", {"agent": "codex", "prompt": "다섯째", "timeout": 30})
+        self.assertEqual(status, 202, extra)
+        self.assertEqual(extra["status"], "queued")
+        self.assertEqual(extra["queue_position"], 1)
+        live = self.get("/api/live")[1]
+        self.assertEqual(live["server"]["active"], 4)
+        self.assertEqual(live["server"]["queued"], 1)
+
+    def test_cancel_queued_job_leaves_queue(self) -> None:
+        self.post("/exec", {"agent": "gemini", "prompt": "첫 작업", "timeout": 30})
+        _, queued = self.post("/exec", {"agent": "gemini", "prompt": "둘째 작업", "timeout": 30})
+        status, body = self.post(f"/jobs/{queued['job_id']}/cancel")
+        self.assertEqual(status, 200, body)
+        snap = self.snapshot(queued["job_id"])
+        self.assertEqual(snap["status"], "canceled")
+        self.assertEqual(self.server.jobs.queue_state()["total"], 0)
+        self.assertLessEqual(self.server.jobs.stats()["active"], 1)
+
+    def test_conference_run_still_rejects_when_slots_full(self) -> None:
+        for agent in pc_office_server.AGENT_ORDER:
+            status, body = self.post("/exec", {"agent": agent, "prompt": f"{agent} 작업", "timeout": 30})
+            self.assertEqual(status, 202, body)
+        status, body = self.post("/run", {"topic": "다섯 번째 회의", "agents": ["codex"]})
+        self.assertEqual(status, 429, body)
+        self.assertEqual(body["error"], "busy")
+
+
+class LiveStateConsistencyTests(unittest.TestCase):
+    """focus 작업이 끝났어도 다른 작업에서 도는 에이전트는 '작업 중'으로 보여야 한다."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="mungchi-live-test-"))
+        self.server = pc_office_server.OfficeBridgeServer(
+            ("127.0.0.1", 0), None, token="live-test-token",
+            presets=_slow_presets(), token_file=None, tunnel_file=None, state_file=None,
+            save_minutes_enabled=False,
+            projects=pc_office_server.ProjectRegistry(None, None),
+            inbox_dir=self.tmp / "inbox")
+        self.addCleanup(self._stop)
+
+    def _stop(self) -> None:
+        for job in self.server.jobs.running():
+            self.server.jobs.cancel(job["job_id"])
+        self.server.server_close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_running_agent_is_visible_even_when_focus_job_finished(self) -> None:
+        jobs = self.server.jobs
+        running = jobs.create("exec", "클로드 장기 작업", ["claude"], 60)
+        finished = jobs.create("exec", "코덱스 짧은 작업", ["codex"], 60)
+        self.assertIsNotNone(running)
+        self.assertIsNotNone(finished)
+        jobs.mark_running(running["job_id"], "claude")
+        jobs.mark_running(finished["job_id"], "codex")
+        jobs.finish_agent(finished["job_id"], "codex", "ok", "끝", "", 1.0)
+        jobs.finish_job(finished["job_id"])
+
+        payload = self.server.live_payload()
+        self.assertEqual(payload["job"]["job_id"], finished["job_id"])     # focus 는 끝난 작업
+        self.assertEqual(payload["agents"]["claude"]["state"], "working")  # 실제로는 돌고 있다
+        self.assertEqual(payload["agents"]["claude"]["job_id"], running["job_id"])
+        self.assertEqual(payload["studio"]["agents"]["claude"]["state"], "running")
+        self.assertEqual(payload["studio"]["counts"]["running"], 1)
+        self.assertTrue(payload["studio"]["on_air"])
+        self.assertEqual(payload["server"]["active"], 1)
+
+    def test_queued_job_does_not_look_like_working(self) -> None:
+        jobs = self.server.jobs
+        running = jobs.create("exec", "코덱스 긴 작업", ["codex"], 60)
+        queued = jobs.create("exec", "코덱스 대기 작업", ["codex"], 60, queue_if_busy=True)
+        self.assertEqual(queued["status"], "queued")
+        jobs.mark_running(running["job_id"], "codex")
+        payload = self.server.live_payload()
+        self.assertEqual(payload["agents"]["codex"]["job_id"], running["job_id"])
+        self.assertEqual(payload["agents"]["codex"]["state"], "working")
+        self.assertEqual(payload["agents"]["codex"]["queue"], 1)
+        self.assertEqual(payload["agents"]["grok"]["queue"], 0)
+        self.assertEqual(payload["server"]["queued"], 1)
+        self.assertEqual(payload["queue"]["jobs"][0]["job_id"], queued["job_id"])
+
+    def test_queue_survives_restart_as_canceled(self) -> None:
+        state = self.tmp / "state.json"
+        presets = _slow_presets()
+        server = pc_office_server.OfficeBridgeServer(
+            ("127.0.0.1", 0), None, token="live-test-token", presets=presets,
+            token_file=None, tunnel_file=None, state_file=state, save_minutes_enabled=False,
+            projects=pc_office_server.ProjectRegistry(None, None), inbox_dir=self.tmp / "inbox")
+        try:
+            server.jobs.create("exec", "먼저 도는 작업", ["codex"], 60)
+            queued = server.jobs.create("exec", "대기 중이던 작업", ["codex"], 60, queue_if_busy=True)
+            self.assertEqual(queued["status"], "queued")
+        finally:
+            # 대기열을 건드리지 않고 그대로 닫는다(재시작 시나리오).
+            server.server_close()
+
+        restored = pc_office_server.OfficeBridgeServer(
+            ("127.0.0.1", 0), None, token="live-test-token", presets=presets,
+            token_file=None, tunnel_file=None, state_file=state, save_minutes_enabled=False,
+            projects=pc_office_server.ProjectRegistry(None, None), inbox_dir=self.tmp / "inbox")
+        try:
+            snap = restored.jobs.snapshot(queued["job_id"]) or {}
+            self.assertEqual(snap.get("status"), "canceled")
+            self.assertTrue(snap.get("interrupted"))
+            self.assertEqual(restored.jobs.queue_state()["total"], 0)
+            self.assertEqual(restored.jobs.stats()["active"], 0)
+        finally:
+            restored.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
