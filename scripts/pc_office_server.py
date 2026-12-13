@@ -1734,6 +1734,8 @@ class JobStore:
                     continue
                 self._mark_canceled_locked(job, time.time(), reason)
                 self._save_job_locked(job)
+            # 대기 건이 '끝난 작업'으로 넘어왔으니 보관 상한을 다시 맞춘다.
+            self._prune_locked()
             return ids
 
     def _mark_canceled_locked(self, job: Dict[str, Any], now: float,
@@ -1789,19 +1791,23 @@ class JobStore:
             if status in ("done", "error"):
                 return "already_finished", self._snapshot_locked(job)
             self._mark_canceled_locked(job, time.time(), interrupted_reason)
+            released_early = False
             if (status == "running" and not job.get("launched")
                     and not job.get("slot_released")):
                 # 아직 워커가 없으면 finish_job 이 슬롯을 돌려줄 수 없다 — 여기서 반환한다.
                 # (접수 직후 launch() 전에 취소되면 슬롯이 영원히 잠기던 문제 — 덕스 재검수 P1)
                 self._release_slot_locked(job)
                 job["launched"] = True   # 핸들러가 이 잡을 다시 띄우지 않게
+                released_early = True
             self._save_job_locked(job)
+            self._prune_locked()      # 취소로 '끝난 작업'이 늘었으면 보관 상한을 맞춘다
             procs = list(self._procs.get(job_id, []))
             snapshot = self._snapshot_locked(job)
         # 대기 중이던 잡을 취소했으면 대기열 순서만 당겨진다 — 다음 잡은 슬롯이 빌 때 올라간다.
         # (실행 중인 잡을 취소한 경우에는 여기서 다음 잡을 올리지 않는다 — 자식 CLI 가 아직
         #  살아 있어 같은 에이전트가 겹칠 수 있다. 그 잡의 워커가 끝나며 finish_job 이 이어받는다.)
-        if status == "queued":
+        # 단, 워커가 없어 슬롯을 바로 돌려준 경우에는 지금 올려야 한다.
+        if status == "queued" or released_early:
             self.pump()
         # 프로세스 죽이기는 lock 밖에서 (taskkill·wait 가 오래 걸릴 수 있다).
         for proc in procs:
@@ -2224,7 +2230,8 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
     keys = list(job["agents"].keys())
     where = f" · {job['project_label']}" if job.get("project_label") else ""
     try:
-        server.add_timeline("job", f"회의 시작{where} · {job['topic'][:80]}", agent="mungchi")
+        server.add_timeline("job", f"회의 시작{where} · {mask_tail(str(job['topic'] or ''))[:80]}",
+                            agent="mungchi")
         with ThreadPoolExecutor(max_workers=len(keys)) as pool:
             futures = {}
             for key in keys:
@@ -3954,7 +3961,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if snapshot.get("status") != "running":
             # 접수 직후(또는 응답 전에) 취소·완료된 잡 — 'running' 이라고 거짓말하지 않는다.
             status_now = snapshot.get("status")
-            detail = ("시작 전에 취소되어 실행하지 않았습니다." if status_now == "canceled"
+            detail = ("작업이 취소되었습니다." if status_now == "canceled"
                       else "응답 전에 이미 끝난 작업입니다.")
             self._send_json(HTTPStatus.ACCEPTED, {
                 "ok": True,

@@ -229,13 +229,14 @@ class LaunchOwnershipTests(_ServerCase):
         from unittest import mock
         jobs = self.server.jobs
         first = jobs.create("exec", "실행 중", ["grok"], 60)
+        self.assertTrue(jobs.launch(first["job_id"]))     # 워커가 떴고 자식이 있다
+        jobs.register_process(first["job_id"], object())
         second = jobs.create("exec", "대기", ["grok"], 60, queue_if_busy=True)
         release = threading.Event()
-        original = pc_office_server.office_loop.stop_process
 
         def slow_stop(kind, proc):
             release.wait(5.0)
-            return original(kind, proc)
+            return None
 
         with mock.patch.object(pc_office_server.office_loop, "stop_process", slow_stop):
             working = threading.Thread(target=jobs.cancel, args=(first["job_id"],))
@@ -245,6 +246,7 @@ class LaunchOwnershipTests(_ServerCase):
             self.assertEqual(jobs.snapshot(second["job_id"])["status"], "queued")
             release.set()
             working.join(5)
+        jobs.finish_job(first["job_id"])
         jobs.cancel(second["job_id"])
 
     def test_queue_cap_rejects_extra_exec(self) -> None:
@@ -286,16 +288,6 @@ class LaunchOwnershipTests(_ServerCase):
         jobs.finish_job(first["job_id"])      # 워커가 끝나며 슬롯을 돌려준다
         jobs.cancel(new_job["job_id"])
         jobs.cancel(waiting["job_id"])
-
-    def test_cancel_before_launch_releases_slot(self) -> None:
-        jobs = self.server.jobs
-        job = jobs.create("exec", "접수 직후 취소", ["claude"], 60)
-        self.assertEqual(jobs.stats()["active"], 1)
-        status, payload = self.post(f"/jobs/{job['job_id']}/cancel")
-        self.assertEqual(status, 200, payload)
-        self.assertEqual(jobs.snapshot(job["job_id"])["status"], "canceled")
-        self.assertEqual(jobs.stats()["active"], 0)      # 슬롯이 잠기지 않는다
-        self.assertFalse(jobs.launch(job["job_id"]))
 
     def test_cancel_before_launch_releases_slot(self) -> None:
         jobs = self.server.jobs
@@ -353,6 +345,23 @@ class LaunchOwnershipTests(_ServerCase):
         self.assertIsNotNone(store.snapshot(fresh["job_id"]))
         self.assertIsNone(store.snapshot(stale1["job_id"]))
         self.assertIsNotNone(store.snapshot(stale2["job_id"]))
+
+    def test_canceling_queued_jobs_restores_retention_cap(self) -> None:
+        store = pc_office_server.JobStore(max_kept=2)
+        for key, label in (("claude", "하나"), ("grok", "둘")):
+            job = store.create("exec", f"끝난 작업 {label}", [key], 60)
+            store.finish_agent(job["job_id"], key, "ok", "결과", "", 0.1)
+            store.finish_job(job["job_id"])
+        running = store.create("exec", "도는 중", ["codex"], 60)
+        queued = [store.create("exec", f"대기 {n}", ["codex"], 60, queue_if_busy=True)
+                  for n in range(3)]
+        self.assertGreaterEqual(store.stats()["kept"], 4)   # 대기 건은 보관 상한에 안 센다
+        for job in queued:
+            store.cancel(job["job_id"])
+        # 취소된 대기 건이 '끝난 작업'으로 넘어왔으니 상한(2)+도는 작업(1)으로 돌아와야 한다.
+        self.assertEqual(store.stats()["queued"], 0)
+        self.assertLessEqual(store.stats()["kept"], 3)
+        store.cancel(running["job_id"])
 
     def test_queued_jobs_do_not_evict_finished_results(self) -> None:
         jobs = pc_office_server.JobStore(max_kept=3)
