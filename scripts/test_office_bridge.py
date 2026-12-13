@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import http.client
+import io
 import json
 import os
 import shutil
@@ -35,6 +36,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import local_council  # noqa: E402
+import office_loop  # noqa: E402
 import pc_office_server  # noqa: E402
 from office_test_support import assert_private_file, use_fixture_commands
 from pc_office_server import KST
@@ -790,6 +792,50 @@ class ProgressStoreTests(unittest.TestCase):
         quoted = r'open "C:\Users\Example Person\private file.txt" then go'
         self.assertEqual(pc_office_server.mask_tail(quoted), "open … then go")
         self.assertEqual(pc_office_server.mask_tail(sample + "한" * 200), "한" * 200)
+
+
+class LoopProgressRedactionTests(unittest.TestCase):
+    def test_turn_tails_are_redacted_in_all_progress_outputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            server = pc_office_server.OfficeBridgeServer(
+                ("127.0.0.1", 0), None, token="bridge-fixture", presets={},
+                token_file=None, tunnel_file=None, state_file=None, inbox_dir=root)
+            self.addCleanup(server.server_close)
+            participants = ["codex", "claude"]
+            loop = office_loop.validate({"topic": "fixture", "participants": participants,
+                                         "max_rounds": 6}, 200, server.token)
+            job = server.jobs.create("loop", loop.topic, participants, 120)
+            artifacts = root / "turns"
+            job["artifacts"] = str(artifacts)
+
+            private = r"Bearer unrelated-provider-secret person@example.org C:\Users\fixture\notes.txt"
+            lines = [json.dumps({"event": "turn_end", "speaker": speaker, "round": 1,
+                                 "turn": turn, "status": status, "summary": private + " " + "가" * 200})
+                     for turn, (speaker, status) in enumerate(zip(participants, ("ok", "error")), 1)]
+            # An interrupted runner emits turns but leaves no final transcript or result.
+            proc = mock.Mock(stdout=io.BytesIO("\n".join(lines).encode()), pid=12345)
+            proc.poll.return_value = proc.wait.return_value = 1
+            with mock.patch.object(office_loop.subprocess, "Popen", return_value=proc):
+                office_loop.run(server, job, loop)
+
+            snap = server.jobs.snapshot(job["job_id"])
+            events = [e["tail"] for e in snap["events"] if e["type"] == "agent.progress"]
+            timeline = [e["text"] for e in server.timeline_tail()]
+            partial = [json.loads(line)["tail"] for line in
+                       (artifacts / "turns.partial.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(events), 2)
+            self.assertEqual(timeline, events)
+            self.assertEqual(partial, events)
+            for turn, (speaker, tail) in enumerate(zip(participants, events), 1):
+                with self.subTest(speaker=speaker):
+                    self.assertTrue(tail.startswith(f"[R1 {turn}/12] {office_loop.NAMES[speaker]} · *** *** … "))
+                    for sensitive in private.split():
+                        self.assertNotIn(sensitive, tail)
+                    self.assertEqual(snap["agents"][speaker]["stream_tail"], tail)
+            self.assertEqual(snap["answers"]["codex"], events[0])
+            self.assertEqual(snap["errors"]["claude"], events[1])
+            self.assertEqual(snap["agents"]["claude"]["error"], events[1])
 
 
 class LivePayloadStudioTests(unittest.TestCase):
