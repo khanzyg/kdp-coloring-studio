@@ -197,7 +197,7 @@ class LoopTests(unittest.TestCase):
     def done(self, jid):
         def terminal():
             job = self.snapshot(jid)
-            return job if job["status"] != "running" else None
+            return job if job["status"] not in ("queued", "running") else None
         return self.wait(terminal)
 
     def test_route_table(self):

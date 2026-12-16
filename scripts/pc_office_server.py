@@ -3191,6 +3191,8 @@ def build_studio_merged(entries: Dict[str, Any], *, now_ts: float,
         state = "idle" if display == "queued" else display
         entry = states[key]
         entry["display_state"] = display
+        if display == "idle" and job and job.get("status") != "running":
+            continue
         entry["state"] = state
         entry["state_label"] = STUDIO_STATE_LABELS[state]
         entry["seconds"] = info.get("seconds") if isinstance(info.get("seconds"), (int, float)) else None
