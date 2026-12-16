@@ -39,3 +39,9 @@
 | --- | --- | --- | --- | --- |
 | 공개 점검, 작업 중 재시작 차단, 배너 수정 및 격리 시험 | 코덱스 6.2 솔 · 중간 | `scripts/bridge_watchdog.ps1`, `scripts/pc_office_server.py`, `astra-playbook/SKILL.md`, `claudex-route/SKILL.md` | 패치와 시험 보고서 | ngrok 안내문 오판 해소, 실행 중인 작업 보호, 배너의 인증값 접근·출력 제거 |
 | 최종 검수 | 덱스형 | 같은 소스와 시험 결과 | 변경 파일과 검증 결과 | 실터널 헤더 유무 비교, 재시작 차단 경로 대조, 운영 반영 범위 명시 |
+
+## 2026-12-16 브리지 최종 기술 검수
+
+| 업무 | 단독 담당 | 공용 스킬 | 산출물·확인 |
+| --- | --- | --- | --- |
+| 멱등·대기·상태·미디어·모델·배포 보호 수정 및 기술 검수 | 코덱스 지피티 6.3 아스트라 울트라 | astra-playbook/SKILL.md, astra-playbook/references/quality.md, claudex-route/SKILL.md | [기술 검수서](reports/2026-12-16/codex_bridge_final_review.md)와 격리 화면 5장. 운영 반영은 지휘자 담당 |
