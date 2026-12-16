@@ -39,3 +39,10 @@
 | --- | --- | --- | --- | --- |
 | 공개 점검, 작업 중 재시작 차단, 배너 수정 및 격리 시험 | 코덱스 6.2 솔 · 중간 | `scripts/bridge_watchdog.ps1`, `scripts/pc_office_server.py`, `astra-playbook/SKILL.md`, `claudex-route/SKILL.md` | 패치와 시험 보고서 | ngrok 안내문 오판 해소, 실행 중인 작업 보호, 배너의 인증값 접근·출력 제거 |
 | 최종 검수 | 덱스형 | 같은 소스와 시험 결과 | 변경 파일과 검증 결과 | 실터널 헤더 유무 비교, 재시작 차단 경로 대조, 운영 반영 범위 명시 |
+
+## 2026-12-16 오뜨 직조소
+
+| 업무 | 담당 | 스킬 | 산출물 | 확인 기준 |
+| --- | --- | --- | --- | --- |
+| 브릿지 프리셋 전환, 실행 기록 대조, 보드 게시 | 기존 브릿지 세션 · 코덱스 6.2 아스트라 높음 | astra-playbook, claudex-route | council.config.json, 실행기 및 검사 결과 | 모델 거부 시 중단, 새 세션의 실제 모델·강도와 보드 본문 재확인 |
+| 오뜨 직조소 테마 설계·구현·화면 검수 | 새 프리셋 세션 · 코덱스 6.3 아스트라 울트라 | astra-playbook, design-taste-frontend, verification-before-completion | scripts/office_ui, 조립된 브릿지 화면 및 검증 증거 | 테마 전환·추가 좌석·실제 작업 시간 및 상태·모션을 사용자 화면에서 확인 |
