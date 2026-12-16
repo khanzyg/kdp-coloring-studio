@@ -200,6 +200,17 @@ class JobsPersistenceTests(unittest.TestCase):
                     self.assertEqual([row["job_id"] for row in listing["jobs"]],
                                      list(reversed(job_ids[-expected_count:])))
 
+    def test_live_revision_and_boot_after_restart(self):
+        with office_fixture(self.root) as (server, _):
+            first = get(server, "/api/live")
+            self.assertFalse(first["stale"])
+            self.assertEqual(first["snapshot_at"], first["jobs_as_of"])
+        with office_fixture(self.root) as (server, _):
+            second = get(server, f"/api/live?rev={first['rev']}")
+            self.assertGreater(second["rev"], first["rev"])
+            self.assertNotEqual(second["boot_id"], first["boot_id"])
+            self.assertFalse(second.get("unchanged"))
+
     def test_live_projects_an_older_running_agent_and_invalidates_its_revision(self):
         with office_fixture(self.root) as (server, project_id):
             jobs = server.jobs

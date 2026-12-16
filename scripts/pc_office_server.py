@@ -2043,7 +2043,8 @@ class JobStore:
             "outcome": _job_outcome(job),
             "finished_at": iso_kst(job["finished_at"]),
             "agent_names": [agent.get("label") or key for key, agent in agents.items()],
-            "agents": [{"key": key, "label": agent.get("label") or key, "status": agent_status[key]}
+            "agents": [{"key": key, "label": agent.get("label") or key, "status": agent_status[key],
+                        "display_state": agent_display_state(agent, job, now)}
                        for key, agent in agents.items()],
             "agent_status": agent_status,
             "error": next((_first_line(str(agent["error"]), 120) for agent in agents.values()
@@ -2429,6 +2430,15 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         self._health_lock = threading.Lock()
         self._health_cache: Tuple[float, Optional[Dict[str, Any]]] = (0.0, None)
         self._auth_lock = threading.Lock()
+        self.boot_id = uuid.uuid4().hex
+        self._revision_path = state_file.with_suffix(".live-rev") if state_file else None
+        self._revision_limit = self._revision_counter = 0
+        if self._revision_path and bridge_feature("LIVE_REV"):
+            try:
+                self._revision_counter = int(self._revision_path.read_text(encoding="ascii"))
+            except FileNotFoundError:
+                # First migration has no recorded high-water mark.
+                self._revision_counter = time.time_ns() // 1_000_000
         self._live_rev_lock = threading.Lock()
         self._live_revs: Dict[Tuple[Optional[str], Optional[str]], Tuple[str, int]] = {}
         self._auth_fail: Dict[str, List[float]] = {}
@@ -2898,6 +2908,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 str(latest.get("status") or ""),
             ),
             "source_revs": source_revs,
+            "agent_states": [[a["display_state"] for a in row["agents"]] for row in recent_jobs],
             # running·queued 작업의 rev·상태 — 대기열 순번이 바뀌어도 화면이 갱신된다.
             "busy_ids": busy_ids or [],
             # 시간값(checked_at·gap)은 넣지 않는다 — 상태가 바뀔 때만 rev 가 오른다.
@@ -2906,14 +2917,20 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         digest = hashlib.sha1(basis.encode("utf-8")).hexdigest()
         with self._live_rev_lock:
             seen = self._live_revs.pop(view, None)
-            if seen is None:
-                rev = job_rev
-            elif seen[0] == digest:
+            if seen and seen[0] == digest:
                 rev = seen[1]
             else:
-                rev = max(seen[1] + 1, job_rev)
+                rev = max(self._revision_counter + 1, job_rev)
+                if self._revision_path and rev > self._revision_limit and bridge_feature("LIVE_REV"):
+                    # Reserve before publishing. A crash can skip numbers but cannot reuse one.
+                    limit = rev + 4095
+                    try:
+                        write_private_text(self._revision_path, str(limit))
+                    except OSError as exc:
+                        raise OfficeStorageError("화면 리비전 저장 실패") from exc
+                    self._revision_limit = limit
+                self._revision_counter = rev
             self._live_revs[view] = (digest, rev)
-            # shortcut: 화면 256개를 넘으면 가장 오래된 것부터 잊는다(그 화면은 작업 rev에서 다시 출발). 화면 수가 그만큼 늘면 전역 카운터로 바꾼다.
             while len(self._live_revs) > LIVE_REV_VIEWS_KEPT:
                 del self._live_revs[next(iter(self._live_revs))]
         return rev
@@ -2947,7 +2964,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         current_rev = self._live_rev((project_id, pinned), job, recent_jobs, board_stats, callers,
                                      view["source_revs"], tunnel_state, view.get("busy_ids"))
         as_of = iso_kst(now)
-        clock = {"rev": current_rev, "phase": phase, "now": as_of, "clock": clock_kst(now),
+        clock = {"snapshot_at": as_of, "boot_id": self.boot_id, "stale_after_seconds": 10,
+                 "stale": time.time() - now >= 10, "rev": current_rev, "phase": phase, "now": as_of, "clock": clock_kst(now),
                  "agents_as_of": as_of, "jobs_as_of": as_of}
         if rev == current_rev and (not job_id or pinned):
             return {"ok": True, "unchanged": True, **clock}
@@ -2965,6 +2983,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             entry = {
                 "label": AGENT_LABELS.get(key, key),
                 "state": "idle",
+                "display_state": "idle",
                 "status": "idle",
                 "job_id": source["job_id"] if source else None,
                 "seconds": None,
@@ -2987,12 +3006,10 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 entry["model_applied"] = bool(model.get("applied"))
                 status = info["status"]
                 entry["status"] = status
-                if status in ("pending", "running"):
-                    entry["state"] = "working"
-                elif status in ("ok", "error", "timeout"):
-                    finished = source.get("finished_at")
-                    fresh = finished and (now - _parse_iso(finished)) < DONE_HOLD_SECONDS
-                    entry.update(state="done" if fresh else "idle", seconds=info.get("seconds"))
+                display = agent_display_state(info, source, now)
+                entry.update(display_state=display, state="working" if display == "running" else display)
+                if status in ("ok", "error", "timeout"):
+                    entry.update(seconds=info.get("seconds"))
                     if status == "ok":
                         entry["bubble"] = _first_line(source["answers"].get(key, ""), 90)
                     else:
@@ -3124,72 +3141,30 @@ def build_studio(job: Optional[Dict[str, Any]], *, now_ts: float,
     - 시계를 직접 읽지 않는다 — 테스트가 고정 시각을 넣는다.
     - 입력 job 은 수정하지 않는다.
     """
-    blank = lambda: {"state": "idle", "state_label": STUDIO_STATE_LABELS["idle"],
-                     "reason": None, "seconds": None, "chars": 0}
-    states: Dict[str, Dict[str, Any]] = {key: blank() for key in AGENT_ORDER}
-    job_id = job.get("job_id") if job else None
+    entries = {key: {"info": info, "job": job} for key, info in ((job or {}).get("agents") or {}).items()}
+    result = build_studio_merged(entries, now_ts=now_ts, done_hold_seconds=done_hold_seconds,
+                                 job_id=(job or {}).get("job_id"))
+    result.pop("merged")
+    return result
 
-    agents = (job or {}).get("agents") or {}
-    if job and _live_phase(job, now_ts, done_hold_seconds) != "idle":
-        running_job = job.get("status") == "running"
-        for key, info in (job.get("agents") or {}).items():
-            if key not in states:
-                continue
-            info = info or {}
-            status = info.get("status")
-            entry = states[key]
-            if status == "running":
-                state = "running"
-            elif status == "ok":
-                state = "done"
-            elif status in ("error", "timeout"):
-                state = "blocked"
-            elif status == "pending":
-                state = "idle"
-            elif running_job:
-                # 참여자 자리는 있는데 레코드가 비었거나 모르는 상태 — 응답 없음으로 덮는다.
-                state = "blocked"
-            else:
-                state = "idle"
-            entry["state"] = state
-            entry["state_label"] = STUDIO_STATE_LABELS[state]
-            entry["seconds"] = info.get("seconds") if isinstance(info.get("seconds"), (int, float)) else None
-            entry["chars"] = int(info.get("chars") or 0)
-            if state == "blocked":
-                entry["reason"] = _studio_reason(info, job)
 
-    counts = {state: 0 for state in STUDIO_STATES}
-    for entry in states.values():
-        counts[entry["state"]] += 1
-
-    blocked_keys = [key for key in AGENT_ORDER if states[key]["state"] == "blocked"]
-    blocked_line = None
-    if blocked_keys:
-        first = blocked_keys[0]
-        blocked_line = f"{AGENT_LABELS.get(first, first)} · {states[first]['reason']}"
-        if len(blocked_keys) > 1:
-            blocked_line += f" · 외 {len(blocked_keys) - 1}명"
-
-    if counts["running"]:
-        mc_state = "running"
-    elif counts["blocked"]:
-        mc_state = "blocked"
-    elif counts["done"]:
-        mc_state = "done"
-    else:
-        mc_state = "idle"
-
-    return {
-        "job_id": job_id,
-        "agents": states,
-        "progress": {key: dict(info["progress"]) for key, info in agents.items()
-                     if info and info.get("progress")},
-        "counts": counts,
-        "on_air": counts["running"] > 0,
-        "blocked_line": blocked_line,
-        "mc_state": mc_state,
-        "total": len(AGENT_ORDER),
-    }
+def agent_display_state(info: dict, job: dict, now: float, hold: float = DONE_HOLD_SECONDS) -> str:
+    if job.get("status") == "queued":
+        return "queued"
+    running = job.get("status") == "running"
+    finished = job.get("finished_at")
+    if isinstance(finished, str):
+        finished = _parse_iso(finished)
+    if not running and finished and now - finished >= hold:
+        return "idle"
+    status = info.get("status")
+    if status == "running" and running:
+        return "running"
+    if status == "ok":
+        return "done"
+    if status in ("error", "timeout") or (running and status not in ("running", "pending")):
+        return "blocked"
+    return "idle"
 
 
 def build_studio_merged(entries: Dict[str, Any], *, now_ts: float,
@@ -3212,24 +3187,10 @@ def build_studio_merged(entries: Dict[str, Any], *, now_ts: float,
         job = row.get("job") or None
         if not info and not job:
             continue
-        status = info.get("status")
-        running_job = bool(job and job.get("status") == "running")
-        finished = (job or {}).get("finished_at")
-        fresh = bool(finished and (now_ts - _parse_iso(finished)) < done_hold_seconds)
+        display = agent_display_state(info, job or {}, now_ts, done_hold_seconds)
+        state = "idle" if display == "queued" else display
         entry = states[key]
-        if status == "running":
-            state = "running"
-        elif status == "ok":
-            state = "done" if (running_job or fresh) else "idle"
-        elif status in ("error", "timeout"):
-            state = "blocked" if (running_job or fresh) else "idle"
-        elif status == "pending":
-            state = "idle"
-        elif running_job:
-            # 참여자 자리는 있는데 레코드가 비었거나 모르는 상태 — 응답 없음으로 둔다.
-            state = "blocked"
-        else:
-            state = "idle"
+        entry["display_state"] = display
         entry["state"] = state
         entry["state_label"] = STUDIO_STATE_LABELS[state]
         entry["seconds"] = info.get("seconds") if isinstance(info.get("seconds"), (int, float)) else None

@@ -120,23 +120,41 @@
     return '/api/live'+(q.length?'?'+q.join('&'):'');
   }
   let liveRequest=null, contextRequest=null;
+  let snapshotStamp='', stampSeen=0, snapshotLimit=10000, serverStale=false;
+  function renderSnapshotStatus(){
+    const node=$('#snapshot-status');
+    if(!node || !snapshotStamp) return;
+    const stale=serverStale || performance.now()-stampSeen>=snapshotLimit;
+    const label='기준 '+new Date(snapshotStamp).toLocaleTimeString('ko-KR',{hour12:false})
+      +(stale?' · 정체':state.liveFailures?' · 갱신 오류':'');
+    if(node.textContent!==label) node.textContent=label;
+  }
   async function poll(){
+    renderSnapshotStatus();
     const url=liveUrl();
     if(liveRequest && liveRequest.url===url) return;
     if(liveRequest) liveRequest.controller.abort();
     const request={url,controller:new AbortController()};
     liveRequest=request;
+    const deadline=setTimeout(()=>request.controller.abort(), 10000);
     try{
       const data=await api(url,{signal:request.controller.signal});
       if(liveRequest!==request || liveUrl()!==url) return;
       state.liveFailures=0;
+      const stamp=data.snapshot_at || data.now;
+      if(stamp && snapshotStamp!==stamp){ snapshotStamp=stamp; stampSeen=performance.now(); }
+      snapshotLimit=(data.stale_after_seconds || 10)*1000;
+      serverStale=Boolean(data.stale);
+      renderSnapshotStatus();
       applyLive(data);
       setBridge(true);
     }catch(e){
-      if(liveRequest!==request || liveUrl()!==url || e.name==='AbortError') return;
+      if(liveRequest!==request || liveUrl()!==url) return;
       state.liveFailures=(state.liveFailures||0)+1;
+      renderSnapshotStatus();
       if(state.liveFailures>=2) setBridge(false);
     }finally{
+      clearTimeout(deadline);
       if(liveRequest===request) liveRequest=null;
     }
   }

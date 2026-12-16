@@ -1414,10 +1414,13 @@ class ExecPermissionBridgeTest(unittest.TestCase):
         self.assertEqual(full["agents"]["claude"]["step"], "")
         self.assertIsNone(full["agents"]["claude"]["bps"])
         self.assertNotIn("claude", full["studio"]["progress"])
-        for query in (f"rev={rev}&job_id={jid}", f"project_id=one&rev={rev}"):
+        for scope in (f"job_id={jid}", "project_id=one"):
+            rev = self._live(scope)["rev"]
+            query = f"{scope}&rev={rev}"
             delta = self._live(query)
             self.assertEqual(set(delta), {"ok", "rev", "phase", "unchanged", "clock", "now",
-                                          "agents_as_of", "jobs_as_of"})
+                                          "agents_as_of", "jobs_as_of", "snapshot_at", "boot_id",
+                                          "stale_after_seconds", "stale"})
             self.assertEqual(delta["agents_as_of"], delta["jobs_as_of"])
             self.assertTrue(delta["unchanged"])
             self.assertEqual((delta["rev"], delta["phase"]), (rev, "finished"))
