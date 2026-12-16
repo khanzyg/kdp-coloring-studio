@@ -1,0 +1,13 @@
+{
+  "codex": {
+    "model_id": "gpt-6.3-astra",
+    "model_env": "",
+    "model_fallback": false,
+    "prompt_stdin": true,
+    "cmd": [
+      "codex", "exec", "--model", "gpt-6.3-astra",
+      "-c", "model_reasoning_effort=\"ultra\"",
+      "--json", "--skip-git-repo-check", "--sandbox", "read-only", "-"
+    ]
+  }
+}

@@ -1033,13 +1033,26 @@ class TopModelPinTest(FakeCliCase):
 
     def test_env_override_changes_model(self) -> None:
         import argparse
+        baseline = local_council.load_config(argparse.Namespace(config=None))["codex"]["model_id"]
         with mock.patch.dict(os.environ, {"COUNCIL_CLAUDE_MODEL": "claude-opus-5-5"}):
             presets = local_council.load_config(argparse.Namespace(config=None))
         cmd = presets["claude"]["cmd"]
         self.assertEqual(cmd[cmd.index("--model") + 1], "claude-opus-5-5")
         self.assertEqual(presets["claude"]["model_id"], "claude-opus-5-5")
         # 다른 CLI 는 그대로
-        self.assertEqual(presets["codex"]["model_id"], "gpt-6.2-astra")
+        self.assertEqual(presets["codex"]["model_id"], baseline)
+
+    def test_project_codex_rejection_stops_without_default_model(self) -> None:
+        import argparse
+        spec = local_council.load_config(argparse.Namespace(config=None))["codex"]
+        self.assertEqual(spec["model_id"], "gpt-6.3-astra")
+        self.assertIn('model_reasoning_effort="ultra"', spec["cmd"])
+        rejection = {"status": "error", "error": "unsupported model", "seconds": 1}
+        with mock.patch.object(local_council, "run_cli", return_value=rejection) as run:
+            result = local_council.run_one("codex", spec, "test", "", 10, model_fallback=True)
+        run.assert_called_once()
+        self.assertEqual(result["status"], "error")
+        self.assertFalse(result["model"]["applied"])
 
     def test_config_file_model_is_kept(self) -> None:
         import argparse, json as _json
