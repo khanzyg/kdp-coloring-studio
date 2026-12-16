@@ -24,6 +24,7 @@
 param(
   [switch]$CheckOnly,
   [switch]$Status,
+  [ValidatePattern('^[0-9a-f]{40}$')][string]$DeployCommit,
   [int]$CooldownSeconds = 90,
   [int]$MaxRestartsPerHour = 3,
   [int]$HealthTimeoutSeconds = 4,
@@ -37,6 +38,12 @@ param(
 $ErrorActionPreference = 'Continue'
 $here    = $MyInvocation.MyCommand.Path
 $repo    = Split-Path -Parent (Split-Path -Parent $here)
+# Deployment can be invoked from a verified release worktree. Operate only on its primary checkout.
+if ($DeployCommit) {
+  $common = git -C $repo rev-parse --path-format=absolute --git-common-dir
+  if ($LASTEXITCODE -ne 0 -or -not $common) { throw 'Cannot resolve primary checkout' }
+  $repo = Split-Path -Parent $common
+}
 $log     = Join-Path $repo '_work\bridge_watchdog.log'
 $lock    = Join-Path $repo '_work\bridge_watchdog.lock'
 $history = Join-Path $repo '_work\bridge_watchdog.history'
@@ -405,6 +412,24 @@ try {
       }
     }
   }
+  if ($DeployCommit) {
+    # Refuse a changed candidate or a checkout that cannot fast-forward cleanly.
+    $candidate = git -C $PSScriptRoot rev-parse HEAD
+    $primary = git -C $repo symbolic-ref --short HEAD
+    if ($candidate -cne $DeployCommit -or $primary -cne 'main') { L 'release: checkout changed'; exit 2 }
+    $base = git -C $repo rev-parse HEAD
+    git -C $repo merge-base --is-ancestor $base $DeployCommit
+    if ($LASTEXITCODE -ne 0) { L 'release: history diverged'; exit 2 }
+    $files = @(git -C $repo -c core.quotepath=false diff --name-only $base $DeployCommit)
+    if ($LASTEXITCODE -ne 0) { L 'release: cannot verify candidate paths'; exit 2 }
+    if ($files.Count) {
+      $conflicts = @(git -C $repo status --porcelain --untracked-files=all -- $files)
+      if ($LASTEXITCODE -ne 0 -or $conflicts.Count) { L 'release: overlapping local edits'; exit 2 }
+    }
+    if (-not $listening -or -not $probe.Alive -or -not $haveMutex) { L 'release: bridge unavailable'; exit 2 }
+    $reason = 'approved release ' + $DeployCommit
+    $reopen = $false
+  }
   if ($reason) { $action = 'restart: ' + $reason }
   $decision = $summary + ' action=' + $action + ' probe_strikes=' + $probeCount + ' public_strikes=' + $publicCount
   if ($CheckOnly) { L ('check-only: ' + $decision); $decision; exit 0 }
@@ -524,6 +549,17 @@ try {
     exit 1
   }
   Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
+  if ($DeployCommit) {
+    # Intake is closed and the old bridge has exited. Git refuses overlapping edits.
+    $releaseFailed = ((git -C $repo rev-parse HEAD) -cne $base -or
+                      (git -C $repo symbolic-ref --short HEAD) -cne 'main')
+    if (-not $releaseFailed) {
+      $mergeOutput = git -C $repo merge --ff-only $DeployCommit 2>&1
+      $releaseFailed = $LASTEXITCODE -ne 0
+    }
+    if ($releaseFailed) { L 'release: fast-forward failed; starting previous checkout' }
+    else { L ('release: installed ' + $DeployCommit) }
+  }
   Start-BridgeHidden
   Add-RestartStamp
   Set-Strikes 0
@@ -546,7 +582,7 @@ try {
   Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
   L ('8770 after restart pids=' + ((Get-PortOwners 8770) -join ','))
   L ('restart done total={0:F1}s recovered={1}' -f $timer.Elapsed.TotalSeconds, $ok)
-  if (-not $ok) { exit 1 }
+  if (-not $ok -or ($DeployCommit -and $releaseFailed)) { exit 1 }
   exit 0
 } catch {
   L ('watchdog aborted: ' + $_.Exception.Message)
