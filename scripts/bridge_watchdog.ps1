@@ -72,15 +72,17 @@ function Start-BridgeHidden {
   #   (창을 숨김 상태로 '생성'하는 게 아니라, 만들어 놓고 숨기는 중간 상태가 노출됨).
   #   wscript.exe 는 콘솔이 없고, WshShell.Run 의 창 스타일 0 은 자식 콘솔을
   #   처음부터 숨김 상태로 만든다. 그래서 run_hidden.vbs 를 한 단계 끼워 띄운다.
-  $vbs = Join-Path $PSScriptRoot 'run_hidden.vbs'
+  $launchArgs = @('--no-open')
+  if ($DeployCommit) { $launchArgs += '--no-update' }
+  $vbs = Join-Path $repo 'scripts\run_hidden.vbs'
   $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
   if ((Test-Path -LiteralPath $vbs) -and (Test-Path -LiteralPath $wscript)) {
-    Start-Process -FilePath $wscript -ArgumentList @('//nologo', ('"' + $vbs + '"'), ('"' + $bat + '"'), '--no-open') `
+    Start-Process -FilePath $wscript -ArgumentList (@('//nologo', ('"' + $vbs + '"'), ('"' + $bat + '"')) + $launchArgs) `
       -WorkingDirectory $repo -WindowStyle Hidden -ErrorAction Stop
     return
   }
   # 폴백: 예전 방식(콘솔이 아주 짧게 보일 수 있음)
-  Start-Process -FilePath $bat -ArgumentList '--no-open' -WorkingDirectory $repo -WindowStyle Hidden -ErrorAction Stop
+  Start-Process -FilePath $bat -ArgumentList $launchArgs -WorkingDirectory $repo -WindowStyle Hidden -ErrorAction Stop
 }
 
 function Get-BridgeProbe {
@@ -480,6 +482,10 @@ try {
 
   $freeAt = $null
   $hadBridge = $before.Owners.Count -gt 0 -or $before.Targets.Count -gt 0
+  if ($DeployCommit -and -not $hadBridge) {
+    L 'release: observed bridge disappeared before idle shutdown approval'
+    exit 2
+  }
   if ($hadBridge) {
     if ($before.Owners.Count -ne 1 -or -not $before.Servers.ContainsKey($before.Owners[0])) {
       L 'defer: bridge job state unknown (no single verified 8765 server)'
@@ -555,9 +561,9 @@ try {
                       (git -C $repo symbolic-ref --short HEAD) -cne 'main')
     if (-not $releaseFailed) {
       $mergeOutput = git -C $repo merge --ff-only $DeployCommit 2>&1
-      $releaseFailed = $LASTEXITCODE -ne 0
+      $releaseFailed = $LASTEXITCODE -ne 0 -or (git -C $repo rev-parse HEAD) -cne $DeployCommit
     }
-    if ($releaseFailed) { L 'release: fast-forward failed; starting previous checkout' }
+    if ($releaseFailed) { L 'release: fast-forward failed; starting current checkout without update' }
     else { L ('release: installed ' + $DeployCommit) }
   }
   Start-BridgeHidden
@@ -582,6 +588,11 @@ try {
   Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
   L ('8770 after restart pids=' + ((Get-PortOwners 8770) -join ','))
   L ('restart done total={0:F1}s recovered={1}' -f $timer.Elapsed.TotalSeconds, $ok)
+  if ($DeployCommit -and ((git -C $repo rev-parse HEAD) -cne $DeployCommit -or
+                          (git -C $repo symbolic-ref --short HEAD) -cne 'main')) {
+    L 'release: checkout changed during startup'
+    exit 1
+  }
   if (-not $ok -or ($DeployCommit -and $releaseFailed)) { exit 1 }
   exit 0
 } catch {
