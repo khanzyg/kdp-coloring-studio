@@ -4868,6 +4868,319 @@
     #app[data-office-theme="abyss-lumen"] .ab-bub{opacity:.5}
   }
 
+/* styles/themes/silk-loom.css — 코어 디자인 토큰 */
+#app[data-office-theme="silk-loom"],
+body:has(#app[data-office-theme="silk-loom"]) {
+  --sl-bg-canvas: #0E1014;
+  --sl-bg-surface: #15181F;
+  --sl-bg-elevated: #1C2029;
+  --sl-bg-recessed: #101319;
+  --sl-bg-ticket: #191714;
+  --sl-bg-topbar: linear-gradient(180deg, #16181F 0%, #101218 100%);
+  --sl-bg-panel: rgba(17, 20, 26, 0.94);
+
+  --sl-border-subtle: #262A34;
+  --sl-border-strong: #383D4B;
+  --sl-border-input: #6D6A65;
+  --sl-border-brass: #8F7549;
+  --sl-border-brass-soft: rgba(201, 169, 110, 0.28);
+  --sl-specular-top: rgba(242, 237, 228, 0.06);
+
+  --sl-ink-primary: #F2EDE4;
+  --sl-ink-secondary: #B8B2A7;
+  --sl-ink-muted: #8E8980;
+  --sl-ink-inverse: #12110E;
+
+  --sl-accent-gold: #C9A96E;
+  --sl-accent-gold-hi: #E2C897;
+  --sl-accent-gold-dim: #7D653C;
+  --sl-accent-gold-wash: rgba(201, 169, 110, 0.12);
+
+  --sl-yarn-codex: #C96A78;
+  --sl-yarn-claude: #7AA2C9;
+  --sl-yarn-gemini: #6BB89E;
+  --sl-yarn-grok: #CFA25C;
+  --sl-yarn-extra: #A58CD4;
+
+  --sl-swatch-codex: #2D171D;
+  --sl-swatch-claude: #162230;
+  --sl-swatch-gemini: #152923;
+  --sl-swatch-grok: #2B2214;
+  --sl-swatch-extra: #201A2E;
+  --sl-swatch-tag-bg: #12141A;
+
+  --sl-ok: #65CFA0;
+  --sl-ok-bg: #13261F;
+  --sl-ok-border: #2C614B;
+  --sl-run-fg: #E2C897;
+  --sl-run-bg: #251F15;
+  --sl-run-border: #8F7549;
+  --sl-done-fg: #8AD8B5;
+  --sl-done-bg: #132620;
+  --sl-done-border: #326853;
+  --sl-err-fg: #EC8A92;
+  --sl-err-bg: #2D161A;
+  --sl-err-border: #7D353E;
+  --sl-idle-fg: #B8B2A7;
+  --sl-idle-bg: #1B1F28;
+  --sl-idle-border: #323846;
+
+  --sl-ticket-hole-border: #826E4D;
+  --sl-ticket-punch: #C9A96E;
+  --sl-ticket-punch-err: #E0727C;
+
+  --sl-radius-card: 6px;
+  --sl-radius-panel: 14px;
+  --sl-radius-badge: 4px;
+  --sl-radius-pill: 999px;
+  --sl-shadow-card: inset 0 1px 0 var(--sl-specular-top), 0 8px 24px rgba(0, 0, 0, 0.32);
+  --sl-shadow-active: inset 0 1px 0 rgba(226, 200, 151, 0.14), 0 0 0 1px rgba(201, 169, 110, 0.18), 0 12px 28px rgba(0, 0, 0, 0.42);
+
+  --sl-font-sans: Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", -apple-system, sans-serif;
+  --sl-font-mono: ui-monospace, Menlo, Consolas, monospace;
+  --sl-ease-silk: cubic-bezier(0.45, 0.05, 0.55, 0.95);
+  --sl-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --sl-dur-shuttle: 3.2s;
+  --sl-dur-shimmer: 2.8s;
+  --sl-dur-pulse: 2.6s;
+  --sl-dur-hover: 180ms;
+}
+
+body:has(#app[data-office-theme="silk-loom"]),
+#app[data-office-theme="silk-loom"] {
+  background:var(--sl-bg-canvas);color:var(--sl-ink-primary);
+  font-family:var(--sl-font-sans);font-variant-numeric:tabular-nums;
+}
+#app[data-office-theme="silk-loom"] #stage {
+  background:radial-gradient(60% 35% at 32% 0%,rgba(201,169,110,.065),transparent 70%),
+    repeating-linear-gradient(135deg,rgba(242,237,228,.018) 0 1px,transparent 1px 5px),
+    repeating-linear-gradient(45deg,rgba(201,169,110,.014) 0 1px,transparent 1px 6px),var(--sl-bg-canvas);
+}
+#app[data-office-theme="silk-loom"] #stage::after{content:none}
+#app[data-office-theme="silk-loom"] #stage > :not([data-theme-stage="silk-loom"]){display:none}
+#app[data-office-theme="silk-loom"] [data-theme-stage="silk-loom"]{display:block}
+.sl-room {
+  position:absolute;inset:0 auto 0 0;width:1034px;padding:12px 22px 18px;
+  display:grid;grid-template-rows:202px 354px minmax(0,1fr);gap:16px;
+  contain:layout paint;isolation:isolate;font:400 13px/1.45 var(--sl-font-sans);font-variant-numeric:tabular-nums;
+}
+.sl-room :is(h1,h2,h3,p){margin:0}
+.sl-room h2{font-size:16px;letter-spacing:-.02em;line-height:24px}
+.sl-room :is(.sl-brief,.sl-card,.sl-log){
+  min-width:0;overflow:hidden;border-radius:var(--sl-radius-card);border:1px solid var(--sl-border-subtle);
+  background:var(--sl-bg-surface);box-shadow:var(--sl-shadow-card);
+}
+.sl-room :is(.sl-dateline,.sl-timing,.sl-progress,.sl-conductor,.sl-rosterhead,.sl-byline,.sl-measures,.sl-budget,.sl-loghead){
+  display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;
+}
+.sl-room :is(.sl-project,h3,.sl-role,.sl-tag,.feed-row>span,.sl-ticket th){
+  white-space:nowrap;text-overflow:ellipsis;overflow:hidden;
+}
+.sl-brief{display:grid;grid-template-columns:minmax(0,1fr) 330px}
+.sl-order{display:grid;grid-template-rows:26px minmax(0,1fr) 32px 23px;min-width:0;padding:17px 22px 12px}
+.sl-dateline,.sl-timing,.sl-progress{font-size:12px;color:var(--sl-ink-secondary)}
+.sl-dateline .sl-tab{color:var(--sl-ink-inverse);background:var(--sl-accent-gold);padding:4px 10px;border-radius:4px;font-weight:700;flex:none}
+.sl-project{margin-right:auto;padding-left:4px;font-weight:600}
+.sl-phase{color:var(--sl-accent-gold-hi);flex:none}
+.sl-dateline time{font:600 13px var(--sl-font-mono);padding-left:12px;margin-left:4px;border-left:1px solid var(--sl-border-strong)}
+.sl-order h1,.sl-task{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;word-break:keep-all}
+.sl-order h1{align-self:center;font-size:30px;font-weight:700;letter-spacing:-.03em;line-height:1.24;-webkit-line-clamp:2}
+.sl-timing{border-top:1px solid var(--sl-border-strong);padding-top:7px}
+.sl-timing b,.sl-measures b,.sl-budget b{font:700 14px var(--sl-font-mono);color:var(--sl-ink-primary);margin-left:4px}
+.sl-timing b{font-size:15px}
+.sl-timing .sl-eta{font:600 13px var(--sl-font-sans);color:var(--sl-accent-gold-hi)}
+.sl-progress strong{min-width:74px;text-align:right;color:var(--sl-accent-gold-hi)}
+.sl-globaltrack,.sl-track{height:4px;background:var(--sl-bg-recessed);flex:1;overflow:hidden}
+.sl-globaltrack i{display:block;height:100%;background:var(--sl-accent-gold)}
+.sl-machine{display:grid;grid-template-rows:1fr 36px;background:radial-gradient(ellipse at 50% 30%,#342B20,transparent 76%),#191714;border-left:1px solid var(--sl-border-brass-soft)}
+.sl-loom{align-self:center;width:100%;height:160px}
+.sl-conductor{padding:0 18px;background:#1E1B16;border-top:1px solid var(--sl-border-brass-soft)}
+.sl-conductor small{font-size:11px;color:var(--sl-ink-secondary);margin-left:4px}
+.sl-conductor span{font-size:12px;color:var(--sl-accent-gold-hi);font-weight:600}
+
+/* 견본첩과 다섯 번째 베틀 */
+.sl-roster{display:grid;grid-template-rows:42px minmax(0,1fr);gap:8px;min-width:0}
+.sl-stitch{flex:1;margin:0 10px;border-top:1px dashed var(--sl-border-strong)}
+.sl-signal{border:1px solid var(--sl-border-strong);border-radius:999px;font:600 11px var(--sl-font-mono);padding:5px 12px;color:var(--sl-ink-secondary)}
+.sl-signal.on{color:var(--sl-ok);background:var(--sl-ok-bg);border-color:var(--sl-ok-border)}
+.sl-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) 142px;gap:10px}
+.sl-room[data-extra-active="1"] .sl-cards{grid-template-columns:repeat(5,minmax(0,1fr))}
+.sl-room[data-extra-active="0"] .sl-card[data-agent="extra"],
+.sl-room[data-extra-active="1"] .is-empty-slot{display:none}
+.sl-card{position:relative;display:grid;grid-template-rows:74px 1fr 34px 30px 4px;transition:transform var(--sl-dur-hover) ease-out}
+.sl-card[data-agent="codex"]{--yarn:var(--sl-yarn-codex)}
+.sl-card[data-agent="claude"]{--yarn:var(--sl-yarn-claude)}
+.sl-card[data-agent="gemini"]{--yarn:var(--sl-yarn-gemini)}
+.sl-card[data-agent="grok"]{--yarn:var(--sl-yarn-grok)}
+.sl-card[data-agent="extra"]{--yarn:var(--sl-yarn-extra)}
+.sl-swatch{position:relative;min-width:0}
+.sl-card svg{display:block;width:100%;height:74px}
+.sl-tag{position:absolute;top:12px;left:12px;max-width:calc(100% - 24px);padding:4px 8px;
+  color:var(--sl-ink-primary);background:var(--sl-swatch-tag-bg);border:1px dashed var(--sl-border-brass);
+  font:600 11px/1.3 var(--sl-font-mono);letter-spacing:.08em;border-radius:2px}
+.sl-copy{padding:12px 13px 4px;min-width:0}
+.sl-byline h3{font-size:19px;letter-spacing:-.025em}
+.sl-state{flex:none;display:flex;align-items:center;gap:6px;font-size:11px;padding:3px 7px;border:1px dashed var(--sl-idle-border);
+  border-radius:var(--sl-radius-badge);color:var(--sl-idle-fg);background:var(--sl-idle-bg)}
+.sl-state::before{content:"";width:7px;height:7px;border:1px solid;border-radius:50%}
+.sl-room .sl-card[data-state="running"]{border-color:var(--sl-run-border);box-shadow:var(--sl-shadow-active)}
+.sl-card[data-state="running"] .sl-state{color:var(--sl-run-fg);background:var(--sl-run-bg);border:1px solid var(--sl-run-border)}
+.sl-card[data-state="running"] .sl-state::before{width:10px;height:6px;background:currentColor;border:0;border-radius:1px}
+.sl-card[data-state="done"] .sl-state{color:var(--sl-done-fg);background:var(--sl-done-bg);border:1px solid var(--sl-done-border)}
+.sl-card[data-state="done"] .sl-state::before{content:"✓";width:auto;height:auto;line-height:1;border:0}
+.sl-room .sl-card[data-state="blocked"]{border-color:var(--sl-err-border)}
+.sl-card[data-state="blocked"] .sl-state{color:var(--sl-err-fg);background:var(--sl-err-bg);border:1px solid var(--sl-err-border)}
+.sl-card[data-state="blocked"] .sl-state::before{width:7px;height:9px;border:0;border-inline:2px solid;border-radius:0}
+.sl-room .sl-role{font-size:12px;font-weight:600;margin-top:4px;color:var(--yarn)}
+.sl-room .sl-task{font-size:13px;line-height:1.48;letter-spacing:-.01em;margin-top:12px;-webkit-line-clamp:3}
+.sl-card[data-state="idle"] .sl-task{color:var(--sl-ink-secondary)}
+.sl-card[data-state="blocked"] .sl-task{color:var(--sl-err-fg)}
+.sl-measures,.sl-budget,.sl-connect{font-size:11px;color:var(--sl-ink-secondary);margin:0 12px;white-space:nowrap}
+.sl-measures{border-top:1px dotted var(--sl-border-strong)}
+.sl-budget{padding-bottom:7px}
+.sl-budget b{color:var(--sl-accent-gold-hi)}
+.sl-track{position:relative}
+.sl-card[data-state="running"] .sl-track{background:color-mix(in srgb,var(--yarn) 52%,var(--sl-bg-recessed))}
+.sl-card[data-state="done"] .sl-track{background:var(--yarn)}
+.sl-card[data-state="blocked"] .sl-track{background:var(--sl-err-border)}
+.sl-room .is-empty-slot{font:inherit;text-align:center;cursor:pointer;padding:0;background:rgba(21,24,31,.48);border:1px dashed var(--sl-accent-gold-dim);color:var(--sl-ink-secondary)}
+.sl-room .is-empty-slot:hover{border-color:var(--sl-accent-gold)}
+.sl-invite{align-self:center;font-size:12px}
+.sl-invite strong{display:block;font-size:15px;color:var(--sl-ink-primary);margin-bottom:6px}
+.is-empty-slot .sl-measures{border-color:var(--sl-accent-gold-dim)}
+.sl-connect{font-weight:600;color:var(--sl-accent-gold-hi)}
+
+/* 일지와 천공표 */
+.sl-lower{display:grid;grid-template-columns:minmax(0,1fr) 398px;gap:16px;min-height:0}
+.sl-log{padding:0 17px}
+.sl-loghead{height:46px;border-bottom:1px solid var(--sl-border-brass)}
+.sl-loghead span{font-size:12px;color:var(--sl-ink-secondary)}
+.sl-loghead b{color:var(--sl-accent-gold-hi);font:700 14px var(--sl-font-mono);margin-left:6px}
+.sl-feed{padding-top:5px}
+.sl-feed .feed-row{display:grid;grid-template-columns:64px 58px minmax(0,1fr);align-items:center;gap:8px;height:28px;font-size:12px}
+.sl-feed .feed-row+.feed-row{border-top:1px dotted #2A2E39}
+.sl-feed time{font:500 12px var(--sl-font-mono);color:var(--sl-ink-muted)}
+.sl-feed b{color:var(--sl-accent-gold-hi);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sl-feed [data-kind="job"] b{color:var(--sl-yarn-codex)}
+.sl-feed [data-kind="reply"] b{color:var(--sl-yarn-claude)}
+.sl-feed [data-kind="done"] b{color:var(--sl-yarn-gemini)}
+.sl-feed .feed-empty{display:block;color:var(--sl-ink-secondary);padding-top:12px}
+.sl-ticket{position:relative;padding:11px 13px 12px 29px;border:1px solid var(--sl-accent-gold-dim);border-radius:2px;
+  background:var(--sl-bg-ticket);clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)}
+.sl-ticket::before{content:"";position:absolute;inset:12px auto 12px 9px;width:8px;background:radial-gradient(circle,#3D3426 3px,transparent 3.5px) center/8px 16px}
+.sl-ticket table{table-layout:fixed;border-collapse:collapse;width:100%;height:calc(100% - 33px);margin-top:9px;font-size:11px;color:var(--sl-ink-secondary)}
+.sl-ticket :is(td,th){text-align:center;padding:0 1px;border-top:1px dotted #3D3426}
+.sl-ticket th:first-child{width:38px;text-align:left}
+.sl-ticket th:last-child{width:28px}
+.sl-ticket td:not(.sl-total)::before{content:"";display:block;margin:auto;width:19px;height:13px;border-radius:2px;border:1px solid var(--sl-ticket-hole-border)}
+.sl-ticket td[data-punched]::before{background:var(--sl-ticket-punch);box-shadow:inset 0 1px 0 #E2C897}
+.sl-ticket [data-weft="blocked"] td[data-punched]::before{background:var(--sl-ticket-punch-err);box-shadow:inset 0 1px 0 #EC8A92}
+.sl-total{font:700 15px var(--sl-font-mono);color:var(--sl-ink-primary)}
+.sl-room[data-extra-active="0"] [data-thread="extra"]{opacity:.38}
+.sl-room[data-extra-active="0"] td[data-thread="extra"]::before{border-style:dashed}
+
+/* 기존 선택기와 컨트롤 패널. 다른 테마의 공용 규칙은 그대로 둔다. */
+#app[data-office-theme="silk-loom"] {
+  --codex:var(--sl-yarn-codex);--claude:var(--sl-yarn-claude);--gemini:var(--sl-yarn-gemini);--grok:var(--sl-yarn-grok);
+  color-scheme:dark;
+  & #topbar{background:var(--sl-bg-topbar);border-bottom:1px solid rgba(201,169,110,.30);color:var(--sl-ink-primary);backdrop-filter:none}
+  & .brand .logo{background:linear-gradient(#2A2218,#171410);border:1px solid var(--sl-accent-gold);box-shadow:none;border-radius:50%}
+  & #brand-sub,& #panel-title-sub{color:var(--sl-accent-gold);font-size:11px;letter-spacing:.08em}
+  & :is(#proj-btn,#theme-btn,#self-update,#mute,#conn-btn,.meet-actions button:not(.danger),.presets button,.modes button,#attach-btn,.ctx-refresh){
+    background:var(--sl-bg-elevated);color:var(--sl-ink-primary);border:1px solid var(--sl-border-subtle);box-shadow:none;border-radius:6px;font-size:11px}
+  & :is(#proj-meta,#theme-menu small,#theme-menu .tm-head,#theme-menu .tm-head i,.pj-meta,.caret){color:var(--sl-ink-secondary);font-size:11px}
+  & :is(#proj-menu,#theme-menu,#conn-pop){background:var(--sl-bg-surface);border-color:var(--sl-border-strong);box-shadow:var(--sl-shadow-card);border-radius:10px}
+  & #theme-menu button{color:var(--sl-ink-primary)}
+  & #theme-menu button:is(:hover,[aria-pressed="true"]),& .modes button.on,& .seg button.on{
+    background:var(--sl-run-bg);border-color:var(--sl-border-brass);color:var(--sl-run-fg);box-shadow:inset 0 -2px var(--sl-accent-gold-hi)}
+  & :is(.tm-chk,#proj-name,.pj-dot,.save-badge,.seg button,.ans-hint b){color:var(--sl-accent-gold-hi)}
+  & .pj-dot{background:var(--sl-accent-gold);box-shadow:none}
+  & #panel{background:var(--sl-bg-panel);color:var(--sl-ink-primary);border:1px solid var(--sl-border-subtle);border-radius:var(--sl-radius-panel);
+    box-shadow:var(--sl-shadow-card);backdrop-filter:none;scrollbar-color:var(--sl-border-strong) transparent}
+  & :is(.meet-card,.ctx-card,.ans,.chat-log,.ext-panel,.seg,.job-card,.ans-hint,.msg.sys){
+    background:var(--sl-bg-surface);border-color:var(--sl-border-strong);border-radius:6px;color:var(--sl-ink-primary)}
+  & .meet-card{background:var(--sl-bg-elevated);box-shadow:inset 0 1px var(--sl-accent-gold)}
+  & :is(.meet-topic,.ans summary,.ans .body,.tl .txt,.jc-who,.jc-topic,.ctx-title,.ext-panel h4){color:var(--sl-ink-primary)}
+  & :is(.job-card.is-running,.job-card.is-queued){border-color:var(--sl-border-brass);background:var(--sl-bg-surface)}
+  & :is(.jc-time,.jc-badge,.jc-row,.jc-err,.ans summary .st,.save-badge,.pill,.ctx-toggle,.ext-panel small,.ext-help,.msg.sys,.ans-hint,.tl time,.chat button,.meet-actions button){font-size:11px}
+  & :is(.tag,.jc-badge,.msg.sys,.ans .body.empty,.ans-hint,.ctx-body,.ctx-toggle,.ext-help,.ext-panel small,.tl time,.ans summary .st){color:var(--sl-ink-secondary)}
+  & :is(.jc-time,.is-running .jc-badge,.is-queued .jc-badge){background:var(--sl-run-bg);color:var(--sl-run-fg)}
+  & :is(.jc-pulse,.ans-hint i){background:var(--sl-accent-gold);animation:sl-bobbin 2.2s infinite}
+  & :is(.is-done .jc-badge,.save-badge.ok,.pill.done){color:var(--sl-done-fg);background:var(--sl-done-bg);border-color:var(--sl-done-border)}
+  & :is(.jc-err,.save-badge.err,.is-failed .jc-badge,.jc-stop,.danger,.pill.stop){color:var(--sl-err-fg);background:var(--sl-err-bg);border-color:var(--sl-err-border)}
+  & .meet-meta .tag{background:var(--sl-bg-surface);border-color:var(--sl-border-strong);font-size:11px}
+  & .meet-progress{background:var(--sl-bg-recessed)}
+  & .meet-progress i{background:var(--sl-accent-gold);transition:none;box-shadow:none}
+  & .meet-progress i::after{animation:none;display:none}
+  & :is(#job-select,#job-select option,#chat-input,.ext-panel input:not([type=checkbox]),.ext-panel select){
+    background-color:var(--sl-bg-recessed);border-color:var(--sl-border-input);color:var(--sl-ink-primary);border-radius:6px;font-size:12px}
+  & #chat-input::placeholder{color:var(--sl-ink-muted)}
+  & #chat-input:focus{border-color:var(--sl-accent-gold);box-shadow:0 0 0 2px var(--sl-border-brass-soft)}
+  & #agent-chips .chip{color:var(--sl-ink-secondary);border-color:var(--sl-border-input);padding:4px 8px;box-shadow:none}
+  & #agent-chips .chip.on{color:var(--sl-ink-inverse);border-color:transparent}
+  & #agent-chips [data-agent="all"].on,& #send{background:var(--sl-accent-gold);color:var(--sl-ink-inverse);box-shadow:none;filter:none}
+  & .presets button{padding-inline:1px;word-break:keep-all}
+  & #send{font-size:12px;border-radius:6px}
+  & #send:hover{background:var(--sl-accent-gold-hi)}
+  & #health.ok,& #status-pill.live{position:relative;border:1px solid var(--sl-ok-border);background:var(--sl-ok-bg);color:var(--sl-ok);animation:none}
+  & #health.ok .dot,& #status-pill.live::before{content:"";position:relative;display:inline-block;width:8px;height:8px;border-radius:50%;color:var(--sl-ok);background:currentColor;box-shadow:none}
+  & #status-pill.live::before{margin-right:8px}
+  & #health.ok .dot::after,& #status-pill.live::after{content:"";position:absolute;inset:0;box-shadow:0 0 0 1px currentColor;border-radius:50%;animation:sl-pulse var(--sl-dur-pulse) ease-out infinite}
+  & #status-pill.live::after{inset:calc(50% - 4px) auto auto 10px;width:8px;height:8px}
+  & :is(button,.chip,.ans){transition:transform var(--sl-dur-hover) ease-out}
+  & button:enabled:hover,& .sl-card:hover{transform:translateY(-1px)}
+  & :is(#proj-btn,#theme-btn,#self-update,.presets button,.modes button,#attach-btn):hover{border-color:var(--sl-border-brass)}
+  & :focus-visible{outline:2px solid var(--sl-accent-gold-hi);outline-offset:2px}
+  & #ext-panel:focus{outline:2px solid var(--sl-accent-gold);outline-offset:-2px}
+}
+
+/* 도크는 body 직속이다. 카드 위를 가리지 않도록 왼쪽 견본첩 제목 옆에 맞춘다. */
+body:has(#app[data-office-theme="silk-loom"]) #guest-dock {
+  left:calc(50vw - min(36vw,57.6vh));top:calc(50vh - min(10.2vw,16.32vh));max-width:min(42vw,67.2vh);
+  flex-direction:row;align-items:center;overflow:auto;padding:4px 6px;gap:6px;
+  & .gd-title,& .gd-seat{flex:none;font-size:11px;background:var(--sl-bg-surface);border:1px solid var(--sl-border-subtle);
+    color:var(--sl-ink-secondary);border-radius:6px;box-shadow:none;transition:transform var(--sl-dur-hover) ease-out}
+  & .gd-title{padding:5px 9px}
+  & .gd-seat{width:auto;align-items:center;gap:6px;padding:3px 9px 3px 5px}
+  &:not(.folded) .gd-seat{display:flex}
+  & .gd-seat:hover,& .gd-title:hover{transform:translateY(-1px);border-color:var(--sl-border-brass)}
+  & .gd-seat .av{width:23px;height:23px;font-size:13px;margin:0;background:var(--sl-bg-recessed);box-shadow:none}
+  & .gd-seat .nm{font-size:11px;max-width:90px;color:var(--sl-ink-primary)}
+  & .gd-seat .st{font-size:11px;color:var(--sl-ink-secondary)}
+  & .online .av{border-color:var(--sl-ok)}
+  & .online .st{color:var(--sl-ok)}
+  & .seen .av{border-color:var(--sl-accent-gold)}
+  & .registered{opacity:1}
+  & .registered .av{border:1px dashed var(--sl-ink-muted)}
+  & .disabled{opacity:.42}
+  & .bd{font-size:11px;background:var(--sl-accent-gold);color:var(--sl-ink-inverse)}
+}
+
+@keyframes sl-shuttle{50%{transform:translateX(116px)}}
+@keyframes sl-reed{50%{transform:translateY(5px)}}
+@keyframes sl-glint{0%,100%{opacity:.38}50%{opacity:.88}}
+@keyframes sl-flow{from{transform:translateX(-100%)}to{transform:translateX(220%)}}
+@keyframes sl-bobbin{50%{opacity:.5}}
+@keyframes sl-pulse{from{transform:scale(1);opacity:.45}to{transform:scale(1.75);opacity:0}}
+@keyframes sl-punch{from{transform:scaleY(.25)}to{transform:scaleY(1)}}
+.sl-room[data-weaving] .sl-shuttle{animation:sl-shuttle var(--sl-dur-shuttle) var(--sl-ease-silk) infinite}
+.sl-room[data-weaving] .sl-reed{animation:sl-reed 1.6s var(--sl-ease-silk) infinite}
+.sl-room[data-weaving] .sl-gold{animation:sl-glint var(--sl-dur-shuttle) ease-in-out infinite}
+.sl-room:not([data-stale]) .sl-card[data-state="running"] .sl-track::after{
+  content:"";display:block;width:48%;height:100%;background:linear-gradient(90deg,transparent,var(--sl-accent-gold-hi),transparent);
+  animation:sl-flow var(--sl-dur-shimmer) ease-in-out infinite}
+.sl-room:not([data-stale]) .sl-card[data-state="running"] .sl-state::before{animation:sl-bobbin 2.2s ease-in-out infinite}
+.sl-ticket [data-punched]::before{animation:sl-punch 240ms var(--sl-ease-out)}
+.sl-room[data-stale] .sl-signal{color:var(--sl-err-fg);border-color:var(--sl-err-border)}
+#app[data-office-theme="silk-loom"]:has(.sl-room[data-stale]) #status-pill.live::after,
+#app[data-office-theme="silk-loom"]:has(.sl-room[data-stale]) .jc-pulse{animation:none}
+@media (prefers-reduced-motion:reduce){
+  body:has(#app[data-office-theme="silk-loom"]) *,
+  body:has(#app[data-office-theme="silk-loom"]) *::before,
+  body:has(#app[data-office-theme="silk-loom"]) *::after{animation:none!important;transition:none!important}
+  #app[data-office-theme="silk-loom"] :is(button:enabled:hover,.sl-card:hover),
+  body:has(#app[data-office-theme="silk-loom"]) #guest-dock :is(.gd-seat,.gd-title):hover{transform:none}
+}
 </style>
 </head>
 <body>
@@ -4891,13 +5204,13 @@
     <div class="health" id="health"><span class="dot"></span><span id="health-text">연결 중…</span></div>
     <div id="theme-switch" role="group" aria-label="화면 테마 전환">
       <button type="button" id="theme-btn" aria-haspopup="menu" aria-expanded="false"
-        title="화면 테마 고르기 — 8가지 테마">
+        title="화면 테마 고르기 — 9가지 테마">
         <span class="t-ic" id="theme-btn-ic">🌙</span>
         <span class="t-lb" id="theme-btn-lb">야간 방송국</span>
         <b class="caret">▾</b>
       </button>
       <div id="theme-menu" role="menu" hidden>
-        <div class="tm-head">THEME <i>8</i></div>
+        <div class="tm-head">THEME <i>9</i></div>
         <button type="button" role="menuitemradio" data-theme-target="night-studio" aria-pressed="true">
           <em>🌙</em><span class="tm-txt"><b>야간 방송국</b><small>부스에서 일하는 4대장</small></span><i class="tm-chk">✓</i></button>
         <button type="button" role="menuitemradio" data-theme-target="org-command" aria-pressed="false">
@@ -4914,6 +5227,8 @@
           <em>🏛️</em><span class="tm-txt"><b>스카이라인 아틀리에</b><small id="tm-sub-nano-studio">야경 펜트하우스 · 홀로그램 HUD</small></span><i class="tm-chk">✓</i></button>
         <button type="button" role="menuitemradio" data-theme-target="abyss-lumen" aria-pressed="false">
           <em>🌊</em><span class="tm-txt"><b>심해 발광 관제소</b><small id="tm-sub-abyss-lumen">Stitch 시안 · 살아 숨 쉬는 심해 무대</small></span><i class="tm-chk">✓</i></button>
+        <button type="button" role="menuitemradio" data-theme-target="silk-loom" aria-pressed="false">
+          <em>🪡</em><span class="tm-txt"><b>오뜨 직조소</b><small>ATELIER JACQUARD</small></span><i class="tm-chk">✓</i></button>
       </div>
     </div>
     <div class="copybar">
@@ -6323,6 +6638,175 @@
     <div class="ab-feed" data-feed></div>
   </footer>
 </div></div>
+    <div class="theme-stage" data-theme-stage="silk-loom"><div class="sl-room" data-extra-active="0" lang="ko">
+  <section class="sl-brief" aria-label="현재 안건과 지휘 상황">
+    <div class="sl-order">
+      <div class="sl-dateline">
+        <span class="sl-tab">현재 안건</span>
+        <span class="sl-project" data-slot="project"></span>
+        <span class="sl-phase"></span><time data-slot="clock"></time>
+      </div>
+      <h1 data-slot="topic"></h1>
+      <div class="sl-timing">
+        <span>경과 <b class="sl-elapsed"></b></span>
+        <span>제한 시간 잔여 <b class="sl-remaining"></b></span>
+        <span>완료까지 예상 <b class="sl-eta"></b></span>
+      </div>
+      <div class="sl-progress">
+        <span class="sl-globaltrack" aria-hidden="true"><i></i></span>
+        <strong class="sl-replies"></strong>
+      </div>
+    </div>
+
+    <div class="sl-machine">
+      <svg class="sl-loom" viewBox="0 0 330 157" aria-hidden="true" focusable="false">
+        <defs>
+          <pattern id="sl-linen" width="4" height="4" patternUnits="userSpaceOnUse">
+            <path d="M0 .5H4" stroke="#f2ede4" stroke-opacity=".24"/>
+            <path d="M.5 0V4" stroke="#08090c" stroke-opacity=".16"/>
+          </pattern>
+          <pattern id="sl-ruby" width="52" height="36" patternUnits="userSpaceOnUse">
+            <rect width="52" height="36" fill="#2D171D"/>
+            <path d="M26 1h5v4h6v4h5v5h6v8h-6v5h-5v4h-6v4H21v-4h-6v-4h-5v-5H4v-8h6V9h5V5h6V1z" fill="#E5B39E"/>
+            <path d="M22 8h8v5h6v10h-6v5h-8v-5h-6V13h6z" fill="#C96A78"/>
+            <path d="M23 15h6v6h-6zM0 0h5v4H0zm47 32h5v4h-5z" fill="#451B28"/>
+          </pattern>
+          <pattern id="sl-blue" width="46" height="36" patternUnits="userSpaceOnUse">
+            <rect width="46" height="36" fill="#162230"/>
+            <path d="M-12 4H0v6h9v6h9v6h10v-6h9v-6h9V4h12M-12 22H0v6h9v6h9v6h10v-6h9v-6h9v-6h12" fill="none" stroke="#C2D4E4" stroke-width="4"/>
+            <path d="M18 4h10v4H18zm0 22h10v4H18z" fill="#7AA2C9"/>
+          </pattern>
+          <pattern id="sl-leaf" width="42" height="44" patternUnits="userSpaceOnUse">
+            <rect width="42" height="44" fill="#152923"/>
+            <path d="M19 0h4v44h-4zM7 4h6v4h6v8h-6v-4H7zM23 18h6v-4h6v8h-6v4h-6zM7 27h6v4h6v8h-6v-4H7z" fill="#BCE0D2"/>
+            <path d="M0 13h4v4H0zm35 22h4v4h-4zM25 3h4v4h-4z" fill="#6BB89E"/>
+          </pattern>
+          <pattern id="sl-gold" width="36" height="36" patternUnits="userSpaceOnUse">
+            <rect width="36" height="36" fill="#2B2214"/>
+            <path d="M0 0h18v6h6v6h6v6H18v12h-6v-6H6v-6H0z" fill="#CFA25C"/>
+            <path d="M0 0h12v3H0zm18 18h12v3H18z" fill="#EAD3A7"/>
+          </pattern>
+          <pattern id="sl-amethyst" width="40" height="40" patternUnits="userSpaceOnUse">
+            <rect width="40" height="40" fill="#201A2E"/>
+            <path d="M0 20 20 0 40 20 20 40Z" fill="none" stroke="#A58CD4" stroke-width="4"/>
+            <path d="M14 20 20 14 26 20 20 26Z" fill="#D4C6EE"/>
+          </pattern>
+          <linearGradient id="sl-satin" x2="1" y2=".2">
+            <stop stop-color="#08090C" stop-opacity=".42"/>
+            <stop offset=".35" stop-color="#F2EDE4" stop-opacity=".08"/>
+            <stop offset=".68" stop-color="#08090C" stop-opacity=".34"/>
+            <stop offset="1" stop-color="#08090C" stop-opacity=".05"/>
+          </linearGradient>
+          <pattern id="sl-warp" width="4" height="4" patternUnits="userSpaceOnUse">
+            <rect width="4" height="4" fill="#492930"/>
+            <path d="M1 0v4" stroke="#DEC492" stroke-width="1.7"/>
+          </pattern>
+          <pattern id="sl-teeth" width="5" height="8" patternUnits="userSpaceOnUse">
+            <path d="M1 0v8" stroke="#141315" stroke-width="1.4"/>
+          </pattern>
+          <pattern id="sl-hem" width="10" height="6" patternUnits="userSpaceOnUse">
+            <path d="M0 0l5 4 5-4v6H0z" fill="#15181F"/>
+          </pattern>
+          <g id="sl-finish">
+            <rect width="240" height="78" fill="url(#sl-satin)"/>
+            <rect width="240" height="78" fill="url(#sl-linen)"/>
+            <path d="M0 68h240" stroke="#E2C897" stroke-opacity=".36" stroke-width="1" stroke-dasharray="5 2"/>
+            <rect y="72" width="240" height="6" fill="url(#sl-hem)"/>
+          </g>
+        </defs>
+
+        <ellipse cx="159" cy="132" rx="112" ry="10" fill="#08090C" opacity=".24"/>
+        <g stroke="#100F0C" stroke-width="2" stroke-linejoin="round">
+          <path d="M82 29l9 1-2 48-8-1zm196 18 8 2-5 47-8-2zM33 106l9 1-1 30-8-2zm191 18 9 1-2 26-8-1z" fill="#684B32"/>
+          <g transform="matrix(1 .1 -.62 .9 99 17)">
+            <path d="M-15-4h10v110h-10zm194 0h10v110h-10z" fill="#9A7D4A"/>
+            <rect x="-22" y="-6" width="218" height="12" rx="4" fill="#7D653C"/>
+            <rect x="-17" y="-5" width="207" height="4" rx="2" fill="#DEC492" stroke="none"/>
+            <rect class="sl-gold" width="173" height="94" fill="url(#sl-warp)" stroke="none"/>
+            <g class="sl-reed">
+              <rect x="-9" y="21" width="191" height="16" rx="1" fill="url(#sl-teeth)" stroke="none"/>
+              <path d="M-10 21h194v4H-10zm0 13h194v4H-10z" fill="#9A7D4A" stroke-width="1"/>
+            </g>
+            <g class="sl-shuttle">
+              <path d="M4 48l12-6h22l13 6-13 6H16z" fill="#803046" stroke-width="1.5"/>
+              <rect x="18" y="45" width="17" height="6" rx="3" fill="#E2C897" stroke="none"/>
+            </g>
+            <rect y="57" width="173" height="39" fill="url(#sl-ruby)" stroke="none"/>
+            <rect y="57" width="173" height="39" fill="url(#sl-linen)" stroke="none"/>
+            <rect x="-21" y="92" width="214" height="12" rx="5" fill="#9A7D4A"/>
+          </g>
+          <g transform="matrix(1 .1 0 1 42 102)">
+            <path d="M0 0h173v19c-35 4-57-3-91 0s-49 4-82 0z" fill="url(#sl-ruby)" stroke-width="1"/>
+            <path d="M1 15c34 4 52 0 80-1s56 5 91 0" fill="none" stroke="#DEC492" stroke-dasharray="4 2"/>
+          </g>
+        </g>
+      </svg>
+      <div class="sl-conductor">
+        <strong>뭉치 <small>총괄</small></strong>
+        <span data-slot="mcstate"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="sl-roster" aria-label="작업자별 진행 상황">
+    <div class="sl-rosterhead">
+      <h2>작업자 견본첩</h2>
+      <span class="sl-stitch" aria-hidden="true"></span>
+      <span class="sl-signal" role="status"></span>
+    </div>
+    <div class="sl-cards">
+      <template id="sl-card-template">
+        <article class="sl-card">
+          <div class="sl-swatch">
+            <svg viewBox="0 0 240 78" preserveAspectRatio="none" aria-hidden="true">
+              <rect width="240" height="78"/><use href="#sl-finish"/>
+            </svg>
+            <span class="sl-tag"></span>
+          </div>
+          <div class="sl-copy">
+            <div class="sl-byline"><h3></h3><b class="sl-state"></b></div>
+            <p class="sl-role"></p>
+            <p class="sl-task"></p>
+          </div>
+          <div class="sl-measures">
+            <span>경과 <b class="sl-time"></b></span><span>분량 <b class="sl-chars"></b></span>
+          </div>
+          <div class="sl-budget"><span>제한 잔여</span><b></b></div>
+          <div class="sl-track" aria-hidden="true"></div>
+        </article>
+      </template>
+      <button type="button" class="sl-card is-empty-slot" aria-controls="ext-panel" aria-label="추가 AI 슬롯 · 연결 안내 열기">
+        <svg viewBox="0 0 140 74" aria-hidden="true">
+          <path d="M28 0v74M42 0v74M56 0v74M70 0v74M84 0v74M98 0v74M112 0v74" stroke="#4A4236"/>
+          <path d="m36 37 22-15h24l22 15-22 15H58Z" fill="#191714" stroke="#C9A96E"/>
+          <path d="M62 37h16M70 29v16" stroke="#E2C897" stroke-width="2"/>
+        </svg>
+        <span class="sl-invite"><strong>추가 AI 슬롯</strong>5번 베틀 · 연결 대기</span>
+        <span class="sl-measures"><span>경과 —</span><span>분량 —</span></span>
+        <span class="sl-connect">연결 안내</span>
+      </button>
+    </div>
+  </section>
+
+  <div class="sl-lower">
+    <section class="sl-log" aria-label="최근 작업 기록">
+      <div class="sl-loghead"><h2>작업 일지</h2><span>안 읽은 메모 <b data-slot="pending"></b></span></div>
+      <div class="sl-feed" data-feed></div>
+    </section>
+    <section class="sl-ticket" aria-label="작업자 상태 천공표">
+      <h2>상태 천공표</h2>
+      <table aria-label="뚫린 칸은 해당 작업자의 현재 상태">
+        <thead><tr><th scope="col">상태</th><th scope="col" data-thread="codex"></th><th scope="col" data-thread="claude"></th><th scope="col" data-thread="gemini"></th><th scope="col" data-thread="grok"></th><th scope="col" data-thread="extra"></th><th scope="col">계</th></tr></thead>
+        <tbody>
+          <tr data-weft="idle"><th scope="row">대기</th><td></td><td></td><td></td><td></td><td data-thread="extra"></td><td class="sl-total"></td></tr>
+          <tr data-weft="running"><th scope="row">작업</th><td></td><td></td><td></td><td></td><td data-thread="extra"></td><td class="sl-total"></td></tr>
+          <tr data-weft="done"><th scope="row">완료</th><td></td><td></td><td></td><td></td><td data-thread="extra"></td><td class="sl-total"></td></tr>
+          <tr data-weft="blocked"><th scope="row">막힘</th><td></td><td></td><td></td><td></td><td data-thread="extra"></td><td class="sl-total"></td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</div></div>
   </div>
 
   <aside id="panel">
@@ -7051,7 +7535,7 @@
      ================================================================= */
   const THEME_KEY = 'mungchi_office_theme';
   /* 4대장 자율 테마 — 각자 콘셉트·무대·모션을 스스로 설계한 번들(data-office-theme). */
-  const THEME_IDS = ['codex','claude','gemini','grok','nano-studio','abyss-lumen'];
+  const THEME_IDS = ['codex','claude','gemini','grok','nano-studio','abyss-lumen','silk-loom'];
   const THEMES = {
     'night-studio': {brand:'뭉치 야간 방송국', sub:'NIGHT STUDIO · 4 AI 무과금 브리지', logo:'🏢', ic:'🌙', short:'야간 방송국',
       title:'뭉치 야간 방송국 · PC 협업 사무실'},
@@ -7063,6 +7547,7 @@
     'grok': {brand:"뭉치 온실 교정소", sub:"GREENHOUSE PROOF · MORNING LIGHT", logo:"🌿", ic:"🌿", short:"온실 교정지", shortSub:"🌿 온실 교정지", title:"🌿 온실 교정지 · 뭉치 온실 교정소"},
     'nano-studio': {brand:"뭉치 스카이라인 아틀리에", sub:"SKYLINE ATELIER · HOLOGRAM HUD", logo:"🏛️", ic:"🏛️", short:"스카이라인 아틀리에", shortSub:"🏛️ 야경 펜트하우스 · 홀로그램 HUD", title:"🏛️ 스카이라인 아틀리에 · 뭉치 협업 스튜디오"},
     'abyss-lumen': {brand:"뭉치 심해 발광 관제소", sub:"ABYSS LUMEN · BIOLUMINESCENT COMMAND", logo:"🌊", ic:"🌊", short:"심해 발광 관제소", shortSub:"🌊 심해 4,000m · 생물발광 관제", title:"🌊 심해 발광 관제소 · 뭉치 협업 관제소"},
+    'silk-loom': {brand:'뭉치 오뜨 직조소', sub:'ATELIER JACQUARD', logo:'🪡', short:'오뜨 직조소', shortSub:'ATELIER JACQUARD', title:'뭉치 오뜨 직조소 · ATELIER JACQUARD'},
   };
   const ORG_ROLE = {codex:'구현 · 코드 리뷰', claude:'기획 · 문장', gemini:'리서치 · 자료', grok:'비평 · 검증'};
   const ORG_MODEL = {codex:'CODEX', claude:'CLAUDE', gemini:'GEMINI', grok:'GROK'};
@@ -8672,6 +9157,160 @@ function ogxTickTicker(){
     };
   })();
 
+
+  /* 오뜨 직조소 — 안건은 선택한 작업, 각 베틀은 서버가 합산한 실제 담당 작업을 따른다. */
+  (function(){
+    const keys = [...AGENT_KEYS, 'extra'];
+    const patterns = ['ruby','blue','leaf','gold','amethyst'];
+    const valid = n => Number.isFinite(n) && n >= 0;
+    const time = n => valid(n) ? clockText(Math.floor(n)) : '—';
+    const remaining = job => job?.status === 'running' && valid(job.elapsed) && job.timeout > 0 && valid(job.timeout)
+      ? time(Math.ceil(Math.max(0, job.timeout - job.elapsed))) : '—';
+
+    // 제한 시간이나 응답률을 완료 예정으로 바꾸지 않는다. 최근 목록의 안건은 120자에서 잘린다.
+    function estimate(job, jobs){
+      if(job?.status !== 'running') return ['—', ''];
+      if(valid(job.eta_seconds)) return [time(Math.ceil(job.eta_seconds)), '서버가 제공한 예상 잔여 시간'];
+      const unknown = ['산정 불가', '같은 프로젝트·안건·유형·참여자의 성공 기록이 3건 이상 필요합니다.'];
+      if(!valid(job.elapsed) || !job.project_id || !job.kind || !job.topic || job.topic.length >= 120) return unknown;
+      const team = Object.keys(job.agents || {}).sort();
+      if(!team.length) return unknown;
+      const samples = new Map();
+      for(const row of jobs){
+        const statuses = row.agent_status || {};
+        if(row.job_id && row.job_id !== job.job_id && row.project_id === job.project_id &&
+           row.kind === job.kind && row.topic === job.topic && row.status === 'done' &&
+           !row.interrupted && !row.canceled && valid(row.elapsed) && row.elapsed > 0 &&
+           Object.keys(statuses).length === team.length && team.every(k => statuses[k] === 'ok')){
+          samples.set(row.job_id, row.elapsed);
+        }
+      }
+      const times = [...samples.values()].sort((a,b) => a-b);
+      if(times.length < 3) return unknown;
+      const mid = Math.floor(times.length / 2);
+      const median = (times[mid] + times[Math.floor((times.length-1)/2)]) / 2;
+      const basis = '동일 조건 성공 ' + times.length + '건의 중앙값 ' + time(median);
+      return median > job.elapsed ? ['약 ' + time(Math.ceil(median-job.elapsed)), basis]
+                                 : ['산정 불가', basis + ' 경과'];
+    }
+
+    function seat(key, live, m, jobs, guest){
+      const base = m.agents[key], agent = live.agents?.[key] || {};
+      const studio = live.studio?.agents?.[key];
+      const selected = live.job;
+      const source = agent.foreign ? null : agent.job_id ? jobs.get(agent.job_id)
+        : selected?.agents?.[key] ? selected : null;
+      const detail = source?.agents?.[key];
+      const status = agent.status || detail?.status || source?.agent_status?.[key];
+      const st = studio?.state || ({running:'running', ok:'done', error:'blocked', timeout:'blocked'})[status] || 'idle';
+      const queued = agent.state === 'queued' || source?.status === 'queued';
+      const idle = st === 'idle';
+      const task = agent.foreign ? '다른 프로젝트 작업' :
+        queued ? '대기열' + (agent.queue_head_position ? ' · ' + agent.queue_head_position + '번째' : '') :
+        st === 'running' ? agent.step || source?.topic || agent.topic || '응답을 기다리는 중입니다.' :
+        st === 'done' ? agent.bubble || source?.answers?.[key] || '응답을 마쳤습니다.' :
+        st === 'blocked' ? studio?.reason || detail?.error || '응답 없음' :
+        guest ? '접속 중 · 작업 대기' : '다음 지시를 기다립니다.';
+      return {
+        name: base?.name || guest?.name || agent.label || studio?.label || detail?.label || key,
+        role: base?.role || guest?.role_label || '외부 AI',
+        tag: base?.model || 'GUEST', state: st, task,
+        seconds: idle ? null : st === 'running' ? source?.elapsed ?? studio?.seconds ?? agent.seconds
+                                                : studio?.seconds ?? agent.seconds ?? detail?.seconds,
+        chars: idle ? null : studio?.chars ?? agent.chars ?? detail?.chars,
+        limit: st === 'running' ? remaining(source) : '—'
+      };
+    }
+
+    let lastLive = 0, expiry;
+    window.addEventListener('office:live', () => { lastLive = Date.now(); });
+    window['initTheme_silk-loom'] = function(){
+      const room = $('.sl-room'), empty = $('.is-empty-slot', room);
+      keys.forEach((key,i) => {
+        const card = $('#sl-card-template').content.firstElementChild.cloneNode(true);
+        card.dataset.agent = key;
+        $('rect', card).setAttribute('fill', 'url(#sl-' + patterns[i] + ')');
+        empty.before(card);
+      });
+      empty.addEventListener('click', () => {
+        const panel = $('#ext-panel');
+        if(!panel || panel.hidden) return toast('연결 후 오른쪽 참여 중인 AI에서 외부 AI를 추가하세요.');
+        panel.tabIndex = -1;
+        panel.focus({preventScroll:true});
+        panel.scrollIntoView({block:'nearest'});
+      });
+    };
+
+    window['renderTheme_silk-loom'] = function(live, m){
+      const room = $('.sl-room'), job = live?.job, recent = live?.jobs || [];
+      const jobs = new Map(recent.map(j => [j.job_id, j]));
+      if(job) jobs.set(job.job_id, job);
+      const candidates = new Set([...Object.keys(live?.studio?.agents || {}),
+        ...Object.keys(live?.agents || {}), ...Object.keys(job?.agents || {})]);
+      const extra = [...candidates].find(k => !THEME_AGENT_KEYS.includes(k));
+      const guest = live?.callers?.find(c => !THEME_AGENT_KEYS.includes(c.id) && c.enabled !== false &&
+        (c.state === 'online' || (!c.state && c.online)) && (!extra || c.id === extra));
+      const seats = AGENT_KEYS.map(k => seat(k,live || {},m,jobs));
+      if(extra || guest) seats.push(seat(extra || guest.id,live,m,jobs,guest));
+      room.dataset.extraActive = seats.length === 5 ? '1' : '0';
+      const running = seats.some(a => a.state === 'running');
+      const onAir = running || m.onAir || job?.status === 'running';
+      const put = (el, value) => { if(el.textContent !== value) el.textContent = value; };
+      const members = Object.values(job?.agents || {});
+      const answered = members.filter(a => a.status === 'ok').length;
+      const finished = members.filter(a => ['ok','error','timeout','canceled'].includes(a.status)).length;
+      put($('.sl-replies',room), members.length ? answered + '/' + members.length + ' 응답' : '응답 대기');
+      $('.sl-globaltrack i',room).style.width = (members.length ? 100*finished/members.length : 0) + '%';
+      put($('.sl-phase',room), ({queued:'대기열',running:'진행 중',done:'종료',canceled:'중단',error:'오류'})[job?.status] || '대기');
+      put($('.sl-elapsed',room), job?.status === 'queued' ? '—' : time(job?.elapsed));
+      put($('.sl-remaining',room), remaining(job));
+      const [eta,basis] = estimate(job,recent);
+      const etaEl = $('.sl-eta',room);
+      put(etaEl,eta);
+      etaEl.title = basis;
+      const cards = $$('.sl-card[data-agent]',room), rows = $$('[data-weft]',room);
+      $$('thead [data-thread]',room).forEach((th,i) => {
+        const a = seats[i], card = cards[i];
+        put(th, a?.name || '추가');
+        th.title = th.textContent;
+        rows.forEach(row => {
+          const cell = row.cells[i+1], punched = a?.state === row.dataset.weft;
+          cell.toggleAttribute('data-punched', punched);
+          cell.setAttribute('aria-label', !a ? '빈 자리' : punched ? '해당' : '해당 없음');
+        });
+        if(!a) return;
+        card.dataset.state = a.state;
+        put($('h3',card),a.name);
+        put($('.sl-tag',card),a.tag);
+        put($('.sl-state',card),ORG_ST[a.state] || '대기');
+        put($('.sl-role',card),a.role);
+        put($('.sl-task',card),a.task);
+        put($('.sl-time',card),time(a.seconds));
+        put($('.sl-chars',card),valid(a.chars) ? fmtChars(a.chars)+'자' : '—');
+        put($('.sl-budget b',card),a.limit);
+      });
+      rows.forEach(row => put($('.sl-total',row),String(seats.filter(a => a.state === row.dataset.weft).length)));
+      $$('h1,h3,.sl-task,.sl-tag,.sl-role,.sl-project,.feed-row > span',room).forEach(el => {
+        if(el.title !== el.textContent) el.title = el.textContent;
+      });
+      room.toggleAttribute('data-weaving', running);
+      const signal = $('.sl-signal',room);
+      signal.classList.toggle('on',onAir);
+      put(signal, !live ? '연결 대기' : onAir ? 'ON AIR' : 'STANDBY');
+      // 폴링이 끊기면 마지막 수치는 보존하고, 작업 중 연출을 멈춘다.
+      clearTimeout(expiry);
+      room.removeAttribute('data-stale');
+      if(live){
+        expiry = setTimeout(() => {
+          if(state.theme !== 'silk-loom') return;
+          room.setAttribute('data-stale','');
+          room.removeAttribute('data-weaving');
+          signal.classList.remove('on');
+          put(signal, '갱신 지연 · 마지막 수신 기준');
+        }, Math.max(0, lastLive + 5000 - Date.now()));
+      }
+    };
+  })();
 
   buildBooths(); buildChars(); buildConsoleRows(); buildOrgNodes(); wire(); syncChips(); renderAttachments();
   setTheme(readTheme(), true);   // 첫 진입에도 현재 테마를 남긴다(새로고침 유지)

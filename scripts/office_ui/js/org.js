@@ -5,7 +5,7 @@
      ================================================================= */
   const THEME_KEY = 'mungchi_office_theme';
   /* 4대장 자율 테마 — 각자 콘셉트·무대·모션을 스스로 설계한 번들(data-office-theme). */
-  const THEME_IDS = ['codex','claude','gemini','grok','nano-studio','abyss-lumen'];
+  const THEME_IDS = ['codex','claude','gemini','grok','nano-studio','abyss-lumen','silk-loom'];
   const THEMES = {
     'night-studio': {brand:'뭉치 야간 방송국', sub:'NIGHT STUDIO · 4 AI 무과금 브리지', logo:'🏢', ic:'🌙', short:'야간 방송국',
       title:'뭉치 야간 방송국 · PC 협업 사무실'},
@@ -17,6 +17,7 @@
     'grok': {brand:"뭉치 온실 교정소", sub:"GREENHOUSE PROOF · MORNING LIGHT", logo:"🌿", ic:"🌿", short:"온실 교정지", shortSub:"🌿 온실 교정지", title:"🌿 온실 교정지 · 뭉치 온실 교정소"},
     'nano-studio': {brand:"뭉치 스카이라인 아틀리에", sub:"SKYLINE ATELIER · HOLOGRAM HUD", logo:"🏛️", ic:"🏛️", short:"스카이라인 아틀리에", shortSub:"🏛️ 야경 펜트하우스 · 홀로그램 HUD", title:"🏛️ 스카이라인 아틀리에 · 뭉치 협업 스튜디오"},
     'abyss-lumen': {brand:"뭉치 심해 발광 관제소", sub:"ABYSS LUMEN · BIOLUMINESCENT COMMAND", logo:"🌊", ic:"🌊", short:"심해 발광 관제소", shortSub:"🌊 심해 4,000m · 생물발광 관제", title:"🌊 심해 발광 관제소 · 뭉치 협업 관제소"},
+    'silk-loom': {brand:'뭉치 오뜨 직조소', sub:'ATELIER JACQUARD', logo:'🪡', short:'오뜨 직조소', shortSub:'ATELIER JACQUARD', title:'뭉치 오뜨 직조소 · ATELIER JACQUARD'},
   };
   const ORG_ROLE = {codex:'구현 · 코드 리뷰', claude:'기획 · 문장', gemini:'리서치 · 자료', grok:'비평 · 검증'};
   const ORG_MODEL = {codex:'CODEX', claude:'CLAUDE', gemini:'GEMINI', grok:'GROK'};

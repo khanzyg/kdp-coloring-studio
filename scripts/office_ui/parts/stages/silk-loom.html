@@ -1,0 +1,169 @@
+    <div class="theme-stage" data-theme-stage="silk-loom"><div class="sl-room" data-extra-active="0" lang="ko">
+  <section class="sl-brief" aria-label="현재 안건과 지휘 상황">
+    <div class="sl-order">
+      <div class="sl-dateline">
+        <span class="sl-tab">현재 안건</span>
+        <span class="sl-project" data-slot="project"></span>
+        <span class="sl-phase"></span><time data-slot="clock"></time>
+      </div>
+      <h1 data-slot="topic"></h1>
+      <div class="sl-timing">
+        <span>경과 <b class="sl-elapsed"></b></span>
+        <span>제한 시간 잔여 <b class="sl-remaining"></b></span>
+        <span>완료까지 예상 <b class="sl-eta"></b></span>
+      </div>
+      <div class="sl-progress">
+        <span class="sl-globaltrack" aria-hidden="true"><i></i></span>
+        <strong class="sl-replies"></strong>
+      </div>
+    </div>
+
+    <div class="sl-machine">
+      <svg class="sl-loom" viewBox="0 0 330 157" aria-hidden="true" focusable="false">
+        <defs>
+          <pattern id="sl-linen" width="4" height="4" patternUnits="userSpaceOnUse">
+            <path d="M0 .5H4" stroke="#f2ede4" stroke-opacity=".24"/>
+            <path d="M.5 0V4" stroke="#08090c" stroke-opacity=".16"/>
+          </pattern>
+          <pattern id="sl-ruby" width="52" height="36" patternUnits="userSpaceOnUse">
+            <rect width="52" height="36" fill="#2D171D"/>
+            <path d="M26 1h5v4h6v4h5v5h6v8h-6v5h-5v4h-6v4H21v-4h-6v-4h-5v-5H4v-8h6V9h5V5h6V1z" fill="#E5B39E"/>
+            <path d="M22 8h8v5h6v10h-6v5h-8v-5h-6V13h6z" fill="#C96A78"/>
+            <path d="M23 15h6v6h-6zM0 0h5v4H0zm47 32h5v4h-5z" fill="#451B28"/>
+          </pattern>
+          <pattern id="sl-blue" width="46" height="36" patternUnits="userSpaceOnUse">
+            <rect width="46" height="36" fill="#162230"/>
+            <path d="M-12 4H0v6h9v6h9v6h10v-6h9v-6h9V4h12M-12 22H0v6h9v6h9v6h10v-6h9v-6h9v-6h12" fill="none" stroke="#C2D4E4" stroke-width="4"/>
+            <path d="M18 4h10v4H18zm0 22h10v4H18z" fill="#7AA2C9"/>
+          </pattern>
+          <pattern id="sl-leaf" width="42" height="44" patternUnits="userSpaceOnUse">
+            <rect width="42" height="44" fill="#152923"/>
+            <path d="M19 0h4v44h-4zM7 4h6v4h6v8h-6v-4H7zM23 18h6v-4h6v8h-6v4h-6zM7 27h6v4h6v8h-6v-4H7z" fill="#BCE0D2"/>
+            <path d="M0 13h4v4H0zm35 22h4v4h-4zM25 3h4v4h-4z" fill="#6BB89E"/>
+          </pattern>
+          <pattern id="sl-gold" width="36" height="36" patternUnits="userSpaceOnUse">
+            <rect width="36" height="36" fill="#2B2214"/>
+            <path d="M0 0h18v6h6v6h6v6H18v12h-6v-6H6v-6H0z" fill="#CFA25C"/>
+            <path d="M0 0h12v3H0zm18 18h12v3H18z" fill="#EAD3A7"/>
+          </pattern>
+          <pattern id="sl-amethyst" width="40" height="40" patternUnits="userSpaceOnUse">
+            <rect width="40" height="40" fill="#201A2E"/>
+            <path d="M0 20 20 0 40 20 20 40Z" fill="none" stroke="#A58CD4" stroke-width="4"/>
+            <path d="M14 20 20 14 26 20 20 26Z" fill="#D4C6EE"/>
+          </pattern>
+          <linearGradient id="sl-satin" x2="1" y2=".2">
+            <stop stop-color="#08090C" stop-opacity=".42"/>
+            <stop offset=".35" stop-color="#F2EDE4" stop-opacity=".08"/>
+            <stop offset=".68" stop-color="#08090C" stop-opacity=".34"/>
+            <stop offset="1" stop-color="#08090C" stop-opacity=".05"/>
+          </linearGradient>
+          <pattern id="sl-warp" width="4" height="4" patternUnits="userSpaceOnUse">
+            <rect width="4" height="4" fill="#492930"/>
+            <path d="M1 0v4" stroke="#DEC492" stroke-width="1.7"/>
+          </pattern>
+          <pattern id="sl-teeth" width="5" height="8" patternUnits="userSpaceOnUse">
+            <path d="M1 0v8" stroke="#141315" stroke-width="1.4"/>
+          </pattern>
+          <pattern id="sl-hem" width="10" height="6" patternUnits="userSpaceOnUse">
+            <path d="M0 0l5 4 5-4v6H0z" fill="#15181F"/>
+          </pattern>
+          <g id="sl-finish">
+            <rect width="240" height="78" fill="url(#sl-satin)"/>
+            <rect width="240" height="78" fill="url(#sl-linen)"/>
+            <path d="M0 68h240" stroke="#E2C897" stroke-opacity=".36" stroke-width="1" stroke-dasharray="5 2"/>
+            <rect y="72" width="240" height="6" fill="url(#sl-hem)"/>
+          </g>
+        </defs>
+
+        <ellipse cx="159" cy="132" rx="112" ry="10" fill="#08090C" opacity=".24"/>
+        <g stroke="#100F0C" stroke-width="2" stroke-linejoin="round">
+          <path d="M82 29l9 1-2 48-8-1zm196 18 8 2-5 47-8-2zM33 106l9 1-1 30-8-2zm191 18 9 1-2 26-8-1z" fill="#684B32"/>
+          <g transform="matrix(1 .1 -.62 .9 99 17)">
+            <path d="M-15-4h10v110h-10zm194 0h10v110h-10z" fill="#9A7D4A"/>
+            <rect x="-22" y="-6" width="218" height="12" rx="4" fill="#7D653C"/>
+            <rect x="-17" y="-5" width="207" height="4" rx="2" fill="#DEC492" stroke="none"/>
+            <rect class="sl-gold" width="173" height="94" fill="url(#sl-warp)" stroke="none"/>
+            <g class="sl-reed">
+              <rect x="-9" y="21" width="191" height="16" rx="1" fill="url(#sl-teeth)" stroke="none"/>
+              <path d="M-10 21h194v4H-10zm0 13h194v4H-10z" fill="#9A7D4A" stroke-width="1"/>
+            </g>
+            <g class="sl-shuttle">
+              <path d="M4 48l12-6h22l13 6-13 6H16z" fill="#803046" stroke-width="1.5"/>
+              <rect x="18" y="45" width="17" height="6" rx="3" fill="#E2C897" stroke="none"/>
+            </g>
+            <rect y="57" width="173" height="39" fill="url(#sl-ruby)" stroke="none"/>
+            <rect y="57" width="173" height="39" fill="url(#sl-linen)" stroke="none"/>
+            <rect x="-21" y="92" width="214" height="12" rx="5" fill="#9A7D4A"/>
+          </g>
+          <g transform="matrix(1 .1 0 1 42 102)">
+            <path d="M0 0h173v19c-35 4-57-3-91 0s-49 4-82 0z" fill="url(#sl-ruby)" stroke-width="1"/>
+            <path d="M1 15c34 4 52 0 80-1s56 5 91 0" fill="none" stroke="#DEC492" stroke-dasharray="4 2"/>
+          </g>
+        </g>
+      </svg>
+      <div class="sl-conductor">
+        <strong>뭉치 <small>총괄</small></strong>
+        <span data-slot="mcstate"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="sl-roster" aria-label="작업자별 진행 상황">
+    <div class="sl-rosterhead">
+      <h2>작업자 견본첩</h2>
+      <span class="sl-stitch" aria-hidden="true"></span>
+      <span class="sl-signal" role="status"></span>
+    </div>
+    <div class="sl-cards">
+      <template id="sl-card-template">
+        <article class="sl-card">
+          <div class="sl-swatch">
+            <svg viewBox="0 0 240 78" preserveAspectRatio="none" aria-hidden="true">
+              <rect width="240" height="78"/><use href="#sl-finish"/>
+            </svg>
+            <span class="sl-tag"></span>
+          </div>
+          <div class="sl-copy">
+            <div class="sl-byline"><h3></h3><b class="sl-state"></b></div>
+            <p class="sl-role"></p>
+            <p class="sl-task"></p>
+          </div>
+          <div class="sl-measures">
+            <span>경과 <b class="sl-time"></b></span><span>분량 <b class="sl-chars"></b></span>
+          </div>
+          <div class="sl-budget"><span>제한 잔여</span><b></b></div>
+          <div class="sl-track" aria-hidden="true"></div>
+        </article>
+      </template>
+      <button type="button" class="sl-card is-empty-slot" aria-controls="ext-panel" aria-label="추가 AI 슬롯 · 연결 안내 열기">
+        <svg viewBox="0 0 140 74" aria-hidden="true">
+          <path d="M28 0v74M42 0v74M56 0v74M70 0v74M84 0v74M98 0v74M112 0v74" stroke="#4A4236"/>
+          <path d="m36 37 22-15h24l22 15-22 15H58Z" fill="#191714" stroke="#C9A96E"/>
+          <path d="M62 37h16M70 29v16" stroke="#E2C897" stroke-width="2"/>
+        </svg>
+        <span class="sl-invite"><strong>추가 AI 슬롯</strong>5번 베틀 · 연결 대기</span>
+        <span class="sl-measures"><span>경과 —</span><span>분량 —</span></span>
+        <span class="sl-connect">연결 안내</span>
+      </button>
+    </div>
+  </section>
+
+  <div class="sl-lower">
+    <section class="sl-log" aria-label="최근 작업 기록">
+      <div class="sl-loghead"><h2>작업 일지</h2><span>안 읽은 메모 <b data-slot="pending"></b></span></div>
+      <div class="sl-feed" data-feed></div>
+    </section>
+    <section class="sl-ticket" aria-label="작업자 상태 천공표">
+      <h2>상태 천공표</h2>
+      <table aria-label="뚫린 칸은 해당 작업자의 현재 상태">
+        <thead><tr><th scope="col">상태</th><th scope="col" data-thread="codex"></th><th scope="col" data-thread="claude"></th><th scope="col" data-thread="gemini"></th><th scope="col" data-thread="grok"></th><th scope="col" data-thread="extra"></th><th scope="col">계</th></tr></thead>
+        <tbody>
+          <tr data-weft="idle"><th scope="row">대기</th><td></td><td></td><td></td><td></td><td data-thread="extra"></td><td class="sl-total"></td></tr>
+          <tr data-weft="running"><th scope="row">작업</th><td></td><td></td><td></td><td></td><td data-thread="extra"></td><td class="sl-total"></td></tr>
+          <tr data-weft="done"><th scope="row">완료</th><td></td><td></td><td></td><td></td><td data-thread="extra"></td><td class="sl-total"></td></tr>
+          <tr data-weft="blocked"><th scope="row">막힘</th><td></td><td></td><td></td><td></td><td data-thread="extra"></td><td class="sl-total"></td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</div></div>

@@ -15,7 +15,8 @@ class OfficeUiBuildTests(unittest.TestCase):
     def test_built_html_matches_committed_file(self) -> None:
         """조각만 고치고 조립을 잊으면 여기서 실패한다."""
         built = build_office_ui.build()
-        committed = (SCRIPTS_DIR / "pc_office_ui.html").read_text(encoding="utf-8", newline="")
+        with (SCRIPTS_DIR / "pc_office_ui.html").open(encoding="utf-8", newline="") as source:
+            committed = source.read()
         self.assertEqual(built, committed,
                          "python scripts/build_office_ui.py 로 다시 조립하세요.")
 

@@ -245,3 +245,157 @@
     };
   })();
 
+
+  /* 오뜨 직조소 — 안건은 선택한 작업, 각 베틀은 서버가 합산한 실제 담당 작업을 따른다. */
+  (function(){
+    const keys = [...AGENT_KEYS, 'extra'];
+    const patterns = ['ruby','blue','leaf','gold','amethyst'];
+    const valid = n => Number.isFinite(n) && n >= 0;
+    const time = n => valid(n) ? clockText(Math.floor(n)) : '—';
+    const remaining = job => job?.status === 'running' && valid(job.elapsed) && job.timeout > 0 && valid(job.timeout)
+      ? time(Math.ceil(Math.max(0, job.timeout - job.elapsed))) : '—';
+
+    // 제한 시간이나 응답률을 완료 예정으로 바꾸지 않는다. 최근 목록의 안건은 120자에서 잘린다.
+    function estimate(job, jobs){
+      if(job?.status !== 'running') return ['—', ''];
+      if(valid(job.eta_seconds)) return [time(Math.ceil(job.eta_seconds)), '서버가 제공한 예상 잔여 시간'];
+      const unknown = ['산정 불가', '같은 프로젝트·안건·유형·참여자의 성공 기록이 3건 이상 필요합니다.'];
+      if(!valid(job.elapsed) || !job.project_id || !job.kind || !job.topic || job.topic.length >= 120) return unknown;
+      const team = Object.keys(job.agents || {}).sort();
+      if(!team.length) return unknown;
+      const samples = new Map();
+      for(const row of jobs){
+        const statuses = row.agent_status || {};
+        if(row.job_id && row.job_id !== job.job_id && row.project_id === job.project_id &&
+           row.kind === job.kind && row.topic === job.topic && row.status === 'done' &&
+           !row.interrupted && !row.canceled && valid(row.elapsed) && row.elapsed > 0 &&
+           Object.keys(statuses).length === team.length && team.every(k => statuses[k] === 'ok')){
+          samples.set(row.job_id, row.elapsed);
+        }
+      }
+      const times = [...samples.values()].sort((a,b) => a-b);
+      if(times.length < 3) return unknown;
+      const mid = Math.floor(times.length / 2);
+      const median = (times[mid] + times[Math.floor((times.length-1)/2)]) / 2;
+      const basis = '동일 조건 성공 ' + times.length + '건의 중앙값 ' + time(median);
+      return median > job.elapsed ? ['약 ' + time(Math.ceil(median-job.elapsed)), basis]
+                                 : ['산정 불가', basis + ' 경과'];
+    }
+
+    function seat(key, live, m, jobs, guest){
+      const base = m.agents[key], agent = live.agents?.[key] || {};
+      const studio = live.studio?.agents?.[key];
+      const selected = live.job;
+      const source = agent.foreign ? null : agent.job_id ? jobs.get(agent.job_id)
+        : selected?.agents?.[key] ? selected : null;
+      const detail = source?.agents?.[key];
+      const status = agent.status || detail?.status || source?.agent_status?.[key];
+      const st = studio?.state || ({running:'running', ok:'done', error:'blocked', timeout:'blocked'})[status] || 'idle';
+      const queued = agent.state === 'queued' || source?.status === 'queued';
+      const idle = st === 'idle';
+      const task = agent.foreign ? '다른 프로젝트 작업' :
+        queued ? '대기열' + (agent.queue_head_position ? ' · ' + agent.queue_head_position + '번째' : '') :
+        st === 'running' ? agent.step || source?.topic || agent.topic || '응답을 기다리는 중입니다.' :
+        st === 'done' ? agent.bubble || source?.answers?.[key] || '응답을 마쳤습니다.' :
+        st === 'blocked' ? studio?.reason || detail?.error || '응답 없음' :
+        guest ? '접속 중 · 작업 대기' : '다음 지시를 기다립니다.';
+      return {
+        name: base?.name || guest?.name || agent.label || studio?.label || detail?.label || key,
+        role: base?.role || guest?.role_label || '외부 AI',
+        tag: base?.model || 'GUEST', state: st, task,
+        seconds: idle ? null : st === 'running' ? source?.elapsed ?? studio?.seconds ?? agent.seconds
+                                                : studio?.seconds ?? agent.seconds ?? detail?.seconds,
+        chars: idle ? null : studio?.chars ?? agent.chars ?? detail?.chars,
+        limit: st === 'running' ? remaining(source) : '—'
+      };
+    }
+
+    let lastLive = 0, expiry;
+    window.addEventListener('office:live', () => { lastLive = Date.now(); });
+    window['initTheme_silk-loom'] = function(){
+      const room = $('.sl-room'), empty = $('.is-empty-slot', room);
+      keys.forEach((key,i) => {
+        const card = $('#sl-card-template').content.firstElementChild.cloneNode(true);
+        card.dataset.agent = key;
+        $('rect', card).setAttribute('fill', 'url(#sl-' + patterns[i] + ')');
+        empty.before(card);
+      });
+      empty.addEventListener('click', () => {
+        const panel = $('#ext-panel');
+        if(!panel || panel.hidden) return toast('연결 후 오른쪽 참여 중인 AI에서 외부 AI를 추가하세요.');
+        panel.tabIndex = -1;
+        panel.focus({preventScroll:true});
+        panel.scrollIntoView({block:'nearest'});
+      });
+    };
+
+    window['renderTheme_silk-loom'] = function(live, m){
+      const room = $('.sl-room'), job = live?.job, recent = live?.jobs || [];
+      const jobs = new Map(recent.map(j => [j.job_id, j]));
+      if(job) jobs.set(job.job_id, job);
+      const candidates = new Set([...Object.keys(live?.studio?.agents || {}),
+        ...Object.keys(live?.agents || {}), ...Object.keys(job?.agents || {})]);
+      const extra = [...candidates].find(k => !THEME_AGENT_KEYS.includes(k));
+      const guest = live?.callers?.find(c => !THEME_AGENT_KEYS.includes(c.id) && c.enabled !== false &&
+        (c.state === 'online' || (!c.state && c.online)) && (!extra || c.id === extra));
+      const seats = AGENT_KEYS.map(k => seat(k,live || {},m,jobs));
+      if(extra || guest) seats.push(seat(extra || guest.id,live,m,jobs,guest));
+      room.dataset.extraActive = seats.length === 5 ? '1' : '0';
+      const running = seats.some(a => a.state === 'running');
+      const onAir = running || m.onAir || job?.status === 'running';
+      const put = (el, value) => { if(el.textContent !== value) el.textContent = value; };
+      const members = Object.values(job?.agents || {});
+      const answered = members.filter(a => a.status === 'ok').length;
+      const finished = members.filter(a => ['ok','error','timeout','canceled'].includes(a.status)).length;
+      put($('.sl-replies',room), members.length ? answered + '/' + members.length + ' 응답' : '응답 대기');
+      $('.sl-globaltrack i',room).style.width = (members.length ? 100*finished/members.length : 0) + '%';
+      put($('.sl-phase',room), ({queued:'대기열',running:'진행 중',done:'종료',canceled:'중단',error:'오류'})[job?.status] || '대기');
+      put($('.sl-elapsed',room), job?.status === 'queued' ? '—' : time(job?.elapsed));
+      put($('.sl-remaining',room), remaining(job));
+      const [eta,basis] = estimate(job,recent);
+      const etaEl = $('.sl-eta',room);
+      put(etaEl,eta);
+      etaEl.title = basis;
+      const cards = $$('.sl-card[data-agent]',room), rows = $$('[data-weft]',room);
+      $$('thead [data-thread]',room).forEach((th,i) => {
+        const a = seats[i], card = cards[i];
+        put(th, a?.name || '추가');
+        th.title = th.textContent;
+        rows.forEach(row => {
+          const cell = row.cells[i+1], punched = a?.state === row.dataset.weft;
+          cell.toggleAttribute('data-punched', punched);
+          cell.setAttribute('aria-label', !a ? '빈 자리' : punched ? '해당' : '해당 없음');
+        });
+        if(!a) return;
+        card.dataset.state = a.state;
+        put($('h3',card),a.name);
+        put($('.sl-tag',card),a.tag);
+        put($('.sl-state',card),ORG_ST[a.state] || '대기');
+        put($('.sl-role',card),a.role);
+        put($('.sl-task',card),a.task);
+        put($('.sl-time',card),time(a.seconds));
+        put($('.sl-chars',card),valid(a.chars) ? fmtChars(a.chars)+'자' : '—');
+        put($('.sl-budget b',card),a.limit);
+      });
+      rows.forEach(row => put($('.sl-total',row),String(seats.filter(a => a.state === row.dataset.weft).length)));
+      $$('h1,h3,.sl-task,.sl-tag,.sl-role,.sl-project,.feed-row > span',room).forEach(el => {
+        if(el.title !== el.textContent) el.title = el.textContent;
+      });
+      room.toggleAttribute('data-weaving', running);
+      const signal = $('.sl-signal',room);
+      signal.classList.toggle('on',onAir);
+      put(signal, !live ? '연결 대기' : onAir ? 'ON AIR' : 'STANDBY');
+      // 폴링이 끊기면 마지막 수치는 보존하고, 작업 중 연출을 멈춘다.
+      clearTimeout(expiry);
+      room.removeAttribute('data-stale');
+      if(live){
+        expiry = setTimeout(() => {
+          if(state.theme !== 'silk-loom') return;
+          room.setAttribute('data-stale','');
+          room.removeAttribute('data-weaving');
+          signal.classList.remove('on');
+          put(signal, '갱신 지연 · 마지막 수신 기준');
+        }, Math.max(0, lastLive + 5000 - Date.now()));
+      }
+    };
+  })();
