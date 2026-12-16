@@ -105,7 +105,7 @@ CLI를 비대화형(headless) 모드로 **동시에** 호출하고, 네 답변�
   `--model grok-4.7 --reasoning-effort high` 가 박혀 있고 코덱스·클로드·제미나이는
   CLI 기본값(계정 기본 모델)으로 떨어졌다. 지금은 네 CLI 모두 `--model` 로 못박는다.
 
-      codex  : codex exec --model gpt-6.2-astra -c model_reasoning_effort="high" … -
+      codex  : codex exec --model gpt-6.3-astra -c model_reasoning_effort="ultra" … -
       claude : claude -p --model claude-fable-5-2 --output-format text
       gemini : agy --model gemini-4-neon --effort high --input-format stream-json …
       grok   : grok --no-auto-update agent --always-approve --model grok-4.7
@@ -199,9 +199,9 @@ GROK_EFFORT = "high"
 
 # --------------------------------------------------- 간부 최상위 모델 고정 (2026-12-03 결정)
 # 회의는 각 AI 의 최상위 모델이 지휘자로 참여한다. 네 CLI 모두 `--model` 로 못박고,
-# PC의 CLI 버전이 그 모델·플래그를 모르면 한 번만 기본값으로 물러난다(모듈 설명 참고).
+# 코덱스는 지정 모델을 거부하면 중단한다. 다른 CLI는 기존 설정을 따른다.
 TOP_MODEL_IDS = {
-    "codex": "gpt-6.2-astra",        # Codex CLI 0.166.0+ · `codex debug models`
+    "codex": "gpt-6.3-astra",        # Codex CLI 0.166.0+ · `codex debug models`
     "claude": "claude-fable-5-2",    # Claude Code 2.1.321+ Fable 5.2 (PC 2.1.332)
     "gemini": "gemini-4-neon",       # `agy models` 의 Neon (+ --effort high)
     "grok": GROK_MODEL,              # Grok 4.7 (high) — PC 실측 그대로
@@ -231,12 +231,12 @@ MODEL_REJECT_PATTERNS = (
 
 CLI_PRESETS: dict[str, dict] = {
     "codex": {
-        "label": "코덱스",
+        "label": "코덱스", "loop_name": "덱스형",
         # `codex exec -` 는 프롬프트를 표준입력에서 읽는다(윈도우 cmd /c 잘림 회피).
         # `-m/--model` 은 codex·codex exec 공통 플래그이고, `-c model_reasoning_effort=`
-        # 로 추론 강도를 high 로 올린다(Astra 기본 effort 는 low).
+        # 로 추론 강도를 ultra 로 고정한다. 모델 거절 시 기본값으로 재시도하지 않는다.
         "cmd": ["codex", "exec", "--model", TOP_MODEL_IDS["codex"],
-                "-c", 'model_reasoning_effort="high"',
+                "-c", 'model_reasoning_effort="ultra"',
                 "--json", "--skip-git-repo-check", "--sandbox", "read-only", "-"],
         "model_id": TOP_MODEL_IDS["codex"],
         "model_env": MODEL_ENV["codex"],
@@ -246,7 +246,7 @@ CLI_PRESETS: dict[str, dict] = {
         "timeout": 900,
     },
     "claude": {
-        "label": "클로드",
+        "label": "클로드", "loop_name": "로두형",
         # `--model` 은 alias(sonnet·opus·fable) 또는 전체 ID 를 받는다. 계정 기본값이
         # Opus 5.5 로 떨어지지 않게 Fable 5.2 전체 ID 로 못박는다(v2.1.321+ 필요).
         "cmd": ["claude", "-p", "--model", TOP_MODEL_IDS["claude"],
@@ -259,7 +259,7 @@ CLI_PRESETS: dict[str, dict] = {
         "timeout": 900,
     },
     "gemini": {
-        "label": "제미나이",
+        "label": "제미나이", "loop_name": "나이형",
         # 2026-06-18 부로 개인 계정 `gemini` CLI 지원 종료 → Antigravity CLI(`agy`) 우선.
         #  · agy -p - 는 표준입력을 읽지 않는 버그가 있고, agy -p "{prompt}" 는 윈도우에서
         #    긴 프롬프트(7,000자↑·줄바꿈)가 잘린다. 그래서 공식 headless 문서의 스트림 JSON
@@ -293,7 +293,7 @@ CLI_PRESETS: dict[str, dict] = {
         },
     },
     "grok": {
-        "label": "그록",
+        "label": "그록", "loop_name": "그록",
         # 공식 ACP(Agent Client Protocol) 모드. -p/--prompt-file 헤드리스는 Windows
         # grok 1.0.100 에서 480초를 넘겨도 0자로 멈췄다(2026-12-04). ACP 는 프롬프트를
         # 명령줄이 아니라 JSON-RPC 로 주고받아 argv 길이 제한·줄바꿈 재해석이 없다.
@@ -367,7 +367,12 @@ CLI_PRESETS["reserved"] = {
     "label": "새 AI 슬롯", "enabled": False, "cmd": [], "prompt_stdin": True,
     "model_id": "", "model_env": "", "version": [], "timeout": 900,
 }
-ORDER = [key for key, spec in CLI_PRESETS.items() if spec.get("enabled", True) and spec["cmd"]]
+def enabled_agents(presets: dict) -> list[str]:
+    return [key for key, spec in presets.items()
+            if spec.get("enabled", True) and spec.get("cmd")]
+
+
+ORDER = enabled_agents(CLI_PRESETS)
 
 
 def reserved_slots() -> list[dict]:
@@ -1901,14 +1906,14 @@ def run_cli(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
 def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
             cwd: Path | str | None = None, *, cancel_event=None,
             on_spawn=None, on_exit=None, on_chunk=None, model_fallback: bool | None = None) -> dict:
-    """CLI 한 개를 돌린다 — 최상위 모델을 박고, 거부되면 한 번만 기본값으로 물러난다.
+    """CLI 한 개를 돌린다. 코덱스는 모델을 거부하면 재시도 없이 실패를 보고한다.
 
     cancel_event 가 set 되면(사용자 '작업 중단') 실행 중인 자식 프로세스를 죽이고
     status="canceled" 로 돌아간다. on_spawn/on_exit 는 자식 Popen 핸들을 브리지 서버의
     job_id 별 목록에 넣고 빼는 용도다.
 
     결과의 `model` 칸에 실제로 무엇이 붙었는지 남긴다:
-      {"requested": "gpt-6.2-astra", "applied": True, "source": "preset"}
+      {"requested": "gpt-6.3-astra", "applied": True, "source": "preset"}
       {"requested": "claude-fable-5-2", "applied": False, "fallback": "cli_default",
        "reason": "unexpected argument"}
     """
@@ -1918,6 +1923,11 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
     res["model"] = {"requested": model, "applied": bool(model),
                     "source": model_env_source(spec)}
     if not model:
+        return res
+    if key == "codex":
+        rejected, reason = model_rejection(res)
+        if rejected:
+            res["model"].update(applied=False, rejected=True, reason=reason)
         return res
     enabled = model_fallback_enabled() if model_fallback is None else bool(model_fallback)
     if not enabled:
@@ -2011,6 +2021,8 @@ def write_minutes(topic: str, results: list[dict], out_dir: Path, slug: str,
         requested = model.get("requested") or ""
         if not requested:
             model_cell = "(CLI 기본값)"
+        elif model.get("rejected"):
+            model_cell = f"{requested} (거부, 재시도 없음)"
         elif model.get("applied"):
             model_cell = f"`{requested}`"
         else:

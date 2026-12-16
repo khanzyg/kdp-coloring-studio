@@ -43,11 +43,13 @@ def _slow_presets() -> dict:
 
 
 class _ServerCase(unittest.TestCase):
+    fixture_presets = staticmethod(_slow_presets)
+
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="mungchi-queue-test-"))
         self.server = pc_office_server.OfficeBridgeServer(
             ("127.0.0.1", 0), pc_office_server.BridgeHandler, token=TOKEN,
-            presets=_slow_presets(),
+            presets=self.fixture_presets(),
             token_file=None, tunnel_file=None, state_file=None,
             save_minutes_enabled=False,
             projects=pc_office_server.ProjectRegistry(None, SCRIPTS_DIR),
@@ -97,6 +99,34 @@ class _ServerCase(unittest.TestCase):
 
     def snapshot(self, job_id: str) -> dict:
         return self.server.jobs.snapshot(job_id) or {}
+
+
+class AdapterRegistryTests(_ServerCase):
+    @staticmethod
+    def fixture_presets():
+        base = _slow_presets()
+        return {**base, "fixture": {**base["codex"], "label": "임시 CLI"},
+                "off": {**base["codex"], "enabled": False}}
+
+    def test_fifth_preset_runs_cancels_and_stays_out_of_external_loop(self):
+        live = self.get("/api/live")[1]
+        self.assertIn("fixture", live["agents"])
+        self.assertEqual(live["studio"]["total"], 5)
+        health = self.get("/health?lite=1")[1]
+        self.assertIn("fixture", health["agents"])
+        self.assertNotIn("fixture", health["loop_agents"])
+        self.assertNotIn("off", health["agents"])
+        self.assertEqual(self.post("/exec", {"agent": "off", "prompt": "test"})[0], 400)
+        self.assertEqual(self.post("/api/loop", {"participants": ["codex", "fixture"], "topic": "test"})[0], 400)
+        code, job = self.post("/exec", {"agent": "fixture", "prompt": "test"})
+        self.assertEqual(code, 202)
+        self.assertTrue(self.wait_for(lambda: bool(self.server.jobs._procs.get(job["job_id"]))))
+        child = self.server.jobs._procs[job["job_id"]][0]
+        self.assertEqual(self.post(job["poll"] + "/cancel")[0], 200)
+        self.assertTrue(self.wait_for(lambda: child.poll() is not None))
+        status, meeting = self.post("/run", {"agents": ["fixture"], "topic": "test"})
+        self.assertEqual(status, 202)
+        self.assertTrue(self.wait_for(lambda: self.snapshot(meeting["job_id"])["status"] == "done"))
 
 
 class ExecQueueApiTests(_ServerCase):
@@ -322,7 +352,11 @@ class ExecQueueApiTests(_ServerCase):
             self.assertEqual(status, 202, body)
         status, body = self.post("/run", {"topic": "다섯 번째 회의", "agents": ["codex"]})
         self.assertEqual(status, 202, body)
-        self.assertEqual((body["status"], body["timeout"]), ("queued", 900))
+        self.assertEqual((body["status"], body["timeout"]), ("queued", 180))
+        self.assertEqual(body["timeout_starts_at"], "started_at")
+        status, body = self.post("/api/local-run", {"topic": "긴 회의", "agents": ["codex"], "timeout": 900})
+        self.assertEqual((status, body["status"], body["timeout"]), (202, "queued", 900))
+        self.assertEqual(self.get("/health?lite=1")[1]["council_timeout_default"], 180)
 
 
 class LaunchOwnershipTests(_ServerCase):

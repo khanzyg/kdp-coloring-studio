@@ -279,9 +279,10 @@ def build_council_prompt(topic: str, context: str = "", role: str = "",
     return "\n".join(chunks)
 
 
-def validate_agents(raw: Any) -> Tuple[List[str], str]:
+def validate_agents(raw: Any, available=None) -> Tuple[List[str], str]:
+    available = AGENT_ORDER if available is None else available
     if raw is None:
-        return list(AGENT_ORDER), ""
+        raw = list(available)
     if isinstance(raw, str):
         raw = [part for part in raw.replace(" ", "").split(",") if part]
     if not isinstance(raw, list):
@@ -291,8 +292,8 @@ def validate_agents(raw: Any) -> Tuple[List[str], str]:
         if not isinstance(item, str):
             return [], "'agents' 안에는 CLI 이름(문자열)만 넣을 수 있습니다."
         key = item.strip().lower()
-        if key not in AGENT_ORDER:
-            return [], f"모르는 CLI: {item!r} (가능: {', '.join(AGENT_ORDER)})"
+        if key not in available:
+            return [], f"모르는 CLI: {item!r} (가능: {', '.join(available)})"
         if key not in picked:
             picked.append(key)
     if not picked:
@@ -1027,7 +1028,8 @@ class JobStore:
     """
 
     def __init__(self, max_kept: int = MAX_JOBS_KEPT, max_active: int = MAX_ACTIVE_JOBS,
-                 directory: Optional[Path] = None) -> None:
+                 directory: Optional[Path] = None, agent_labels: Optional[dict] = None) -> None:
+        self.agent_labels = agent_labels if agent_labels is not None else {k: AGENT_LABELS[k] for k in AGENT_ORDER}
         self._lock = threading.Lock()
         self._jobs: Dict[str, Dict[str, Any]] = {}
         self._procs: Dict[str, List[Any]] = {}      # job_id → 살아 있는 Popen 핸들
@@ -1476,7 +1478,7 @@ class JobStore:
                 "board_id": board_id,
                 "agents": {
                     key: {
-                        "label": AGENT_LABELS.get(key, key),
+                        "label": self.agent_labels.get(key, key),
                         "status": "pending",
                         "seconds": None,
                         "chars": 0,
@@ -2109,10 +2111,10 @@ class JobStore:
             for job in [*global_running, *running, *([focus] if focus else []), *jobs]:
                 if job.get("status") == "queued" and job is not focus:
                     continue          # 대기 중인 잡은 '일하는 중'의 근거가 아니다
-                for key in AGENT_ORDER:
+                for key in self.agent_labels:
                     if key in job["agents"]:
                         sources.setdefault(key, job["job_id"])
-                if len(sources) == len(AGENT_ORDER):
+                if len(sources) == len(self.agent_labels):
                     break
             source_ids = set(sources.values()) | {job["job_id"] for job in [*running, *global_running]}
             visible_ids = source_ids | {job["job_id"] for job in jobs[:DEFAULT_JOBS_LIMIT]}
@@ -2362,7 +2364,7 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
                     server.add_timeline(
                         "system",
                         f"{label}: 모델 {model.get('requested')} 거부({model.get('reason') or '?'}) "
-                        "→ CLI 기본값으로 실행",
+                        + ("→ 재시도 없이 중단" if model.get("rejected") else "→ CLI 기본값으로 실행"),
                         agent=key)
             if snap.get("status") == "canceled":
                 # 중단된 회의는 회의록을 새로 쓰지 않는다 — 이미 끝난 답변은 스냅숏에 그대로 남아 있다.
@@ -2412,7 +2414,9 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                  board_file: Optional[Path] = None) -> None:
         super().__init__(address, handler)
         self.token = token
-        self.presets = presets
+        self.presets = {k: presets[k] for k in local_council.enabled_agents(presets)}
+        self.agent_order = list(self.presets)
+        self.agent_labels = {k: spec.get("label", k) for k, spec in self.presets.items()}
         self.token_file = token_file
         self.tunnel_file = tunnel_file
         self.state_file = state_file
@@ -2429,7 +2433,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             self.inbox_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             emit(f"[warn] 첨부 폴더를 만들지 못했습니다: {exc}")
-        self.jobs = JobStore(directory=state_file.with_suffix(".jobs") if state_file else None)
+        self.jobs = JobStore(directory=state_file.with_suffix(".jobs") if state_file else None,
+                             agent_labels=self.agent_labels)
         # 대기열에서 꺼낸 잡은 서버가 실제 스레드로 띄운다(JobStore 는 락 밖에서 부른다).
         self.jobs.set_dispatch_hook(self._launch_queued_job)
         self.started_at = time.time()
@@ -2680,8 +2685,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         snap = self.jobs.snapshot(job_id) or {}
         if not snap.get("board_id") or snap.get("board_answers_posted"):
             return
-        authors = {key: {"id": key, "name": AGENT_LABELS.get(key, key), "icon": ""}
-                   for key in AGENT_ORDER}
+        authors = {key: {"id": key, "name": label, "icon": ""}
+                   for key, label in self.agent_labels.items()}
         posted = office_board.post_job_answers(self.board, snap, authors)
         if posted:
             self.jobs.record_board_answers(job_id, posted)
@@ -2875,7 +2880,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 "model_source": info.get("model_source") or "preset",
             }
 
-        keys = [k for k in AGENT_ORDER if k in self.presets]
+        keys = self.agent_order
         result: Dict[str, Dict[str, Any]] = {}
         if keys:
             with ThreadPoolExecutor(max_workers=len(keys)) as pool:
@@ -3011,10 +3016,10 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                     row["topic"] = ""      # 다른 프로젝트 안건 원문은 이 화면에 싣지 않는다
                     row["foreign"] = True
         visible_job_ids = {row["job_id"] for row in recent_jobs}
-        for key in AGENT_ORDER:
+        for key in self.agent_order:
             source = view["sources"].get(key)
             entry = {
-                "label": AGENT_LABELS.get(key, key),
+                "label": self.agent_labels.get(key, key),
                 "state": "idle",
                 "display_state": "idle",
                 "status": "idle",
@@ -3077,11 +3082,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 info = {k: info.get(k) for k in ("status", "seconds", "chars")}
             if info:
                 merged_entries[key] = {"info": info, "job": snapshot}
-        if not view.get("sources"):
-            studio_block = build_studio(job, now_ts=now)
-        else:
-            studio_block = build_studio_merged(merged_entries, now_ts=now,
-                                               job_id=(job or {}).get("job_id"))
+        studio_block = build_studio_merged(merged_entries, now_ts=now,
+                                           job_id=(job or {}).get("job_id"), order=self.agent_order)
         return {
             "ok": True,
             **clock,
@@ -3203,19 +3205,20 @@ def agent_display_state(info: dict, job: dict, now: float, hold: float = DONE_HO
 
 def build_studio_merged(entries: Dict[str, Any], *, now_ts: float,
                         done_hold_seconds: float = DONE_HOLD_SECONDS,
-                        job_id: Optional[str] = None) -> Dict[str, Any]:
+                        job_id: Optional[str] = None, order=None) -> Dict[str, Any]:
     """여러 작업에 흩어진 에이전트 상태를 하나의 무대로 합친다(2026-12-13 상태 불일치 수정).
 
     기존 build_studio 는 '화면에 고정된 작업 하나'만 봐서, 다른 작업(단건 지시·다른 프로젝트)이
     돌고 있어도 무대는 전원 대기로 보였다. 여기서는 에이전트별로 **그 에이전트가 실제로 도는
     작업**의 기록을 골라(entries[key] = {"info":…, "job":…}) 상태를 만든다.
     """
+    order = AGENT_ORDER if order is None else order
     states: Dict[str, Dict[str, Any]] = {
-        key: {"state": "idle", "state_label": STUDIO_STATE_LABELS["idle"],
+        key: {"state": "idle", "display_state": "idle", "state_label": STUDIO_STATE_LABELS["idle"],
               "reason": None, "seconds": None, "chars": 0}
-        for key in AGENT_ORDER}
+        for key in order}
     progress: Dict[str, Any] = {}
-    for key in AGENT_ORDER:
+    for key in order:
         row = entries.get(key) or {}
         info = row.get("info") or {}
         job = row.get("job") or None
@@ -3239,7 +3242,7 @@ def build_studio_merged(entries: Dict[str, Any], *, now_ts: float,
     counts = {state: 0 for state in STUDIO_STATES}
     for entry in states.values():
         counts[entry["state"]] += 1
-    blocked_keys = [key for key in AGENT_ORDER if states[key]["state"] == "blocked"]
+    blocked_keys = [key for key in order if states[key]["state"] == "blocked"]
     blocked_line = None
     if blocked_keys:
         first = blocked_keys[0]
@@ -3262,7 +3265,7 @@ def build_studio_merged(entries: Dict[str, Any], *, now_ts: float,
         "on_air": counts["running"] > 0,
         "blocked_line": blocked_line,
         "mc_state": mc_state,
-        "total": len(AGENT_ORDER),
+        "total": len(order),
         "merged": True,
     }
 
@@ -3759,15 +3762,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "time_kst": iso_kst(time.time()),
             "uptime_seconds": round(time.time() - self.server.started_at, 1),
             "cache_seconds": HEALTH_CACHE_SECONDS,
-            "agents": AGENT_ORDER,
+            "agents": self.server.agent_order,
             "adapter_slots": local_council.reserved_slots(),
             "idempotency": {"enabled": bridge_feature("IDEMPOTENCY"),
                             "retention": "checkpoint_and_keyed_archive" if self.server.jobs._directory else "process",
                             "recent_limit": MAX_JOBS_KEPT, "keyed_auto_expiry": False},
             "timeout_starts_at": "started_at",
-            "council_timeout_default": MAX_TIMEOUT if bridge_feature("COUNCIL_QUEUE") else DEFAULT_TIMEOUT,
+            "council_timeout_default": DEFAULT_TIMEOUT,
             "installed_list": installed,
-            "missing_list": [k for k in AGENT_ORDER if k not in installed],
+            "missing_list": [k for k in self.server.agent_order if k not in installed],
+            "loop_agents": [k for k in self.server.agent_order if k in office_loop.NAMES],
             "timeout_default": DEFAULT_TIMEOUT,
             "clis": clis,
             "installed": len(installed),
@@ -3819,7 +3823,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "POST /api/desk-relay-config": "대리 초안 릴레이 주소·키 저장(PC 로컬 전용)",
                 "GET /api/desk-relay-config": "대리 초안 릴레이 설정 확인(키 마스킹, PC 로컬 전용)",
             },
-            "agents": AGENT_ORDER,
+            "agents": self.server.agent_order,
         }
 
     def _send_job(self, job_id: str) -> None:
@@ -3933,8 +3937,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "version": SERVICE_VERSION,
             "port": self.server.server_address[1],
             "tunnel_url": self.server.tunnel_url(),
-            "agents": AGENT_ORDER,
-            "labels": {k: AGENT_LABELS.get(k, k) for k in AGENT_ORDER},
+            "agents": self.server.agent_order,
+            "labels": self.server.agent_labels,
             "default_project_id": self.server.projects.default_id(),
             "projects": self.server.projects.list_public(local=local),
         }
@@ -4166,11 +4170,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if err:
             self._bad_request(code or "bad_context", err)
             return
-        agents, err = validate_agents(data.get("agents"))
+        agents, err = validate_agents(data.get("agents"), self.server.agent_order)
         if err:
             self._bad_request("bad_agents", err)
             return
-        timeout, err = validate_timeout(data.get("timeout"), MAX_TIMEOUT if bridge_feature("COUNCIL_QUEUE") else DEFAULT_TIMEOUT)
+        timeout, err = validate_timeout(data.get("timeout"))
         if err:
             self._bad_request("bad_timeout", err)
             return
@@ -4198,9 +4202,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if data is None:
             return
         agent = data.get("agent")
-        if not isinstance(agent, str) or agent.strip().lower() not in AGENT_ORDER:
+        if not isinstance(agent, str) or agent.strip().lower() not in self.server.presets:
             self._bad_request("bad_agent",
-                              f"'agent' 는 {', '.join(AGENT_ORDER)} 중 하나여야 합니다.")
+                              f"'agent' 는 {', '.join(self.server.agent_order)} 중 하나여야 합니다.")
             return
         key = agent.strip().lower()
         prompt = data.get("prompt")
@@ -4248,6 +4252,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if err or timeout < 120:
             self._bad_request("bad_timeout", f"'timeout'은 120~{MAX_TIMEOUT}초 사이여야 합니다.")
             return
+        if any(key not in self.server.presets for key in loop.participants):
+            self._bad_request("bad_participants", "연결되지 않은 순차 회의 참가자가 있습니다.")
+            return
         if loop.tools_profile == "write" and not office_callers.role_allows(
                 self._caller["role"], office_callers.ROLE_EXEC):
             self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "forbidden_role",
@@ -4292,11 +4299,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if err:
             self._bad_request(code or "bad_context", err)
             return
-        agents, err = validate_agents(data.get("agents"))
+        agents, err = validate_agents(data.get("agents"), self.server.agent_order)
         if err:
             self._bad_request("bad_agents", err)
             return
-        timeout, err = validate_timeout(data.get("timeout"), MAX_TIMEOUT if bridge_feature("COUNCIL_QUEUE") else DEFAULT_TIMEOUT)
+        timeout, err = validate_timeout(data.get("timeout"))
         if err:
             self._bad_request("bad_timeout", err)
             return

@@ -17,7 +17,9 @@ from office_redaction import redact
 
 
 SUCCESS = ("consensus", "handoff", "degraded")
-NAMES = {"codex": "덱스형", "claude": "로두형", "gemini": "나이형", "grok": "그록"}
+# Only adapters explicitly supported by the installed sequential runner opt in.
+NAMES = {key: local_council.CLI_PRESETS[key]["loop_name"] for key in local_council.ORDER
+         if local_council.CLI_PRESETS[key].get("loop_name")}
 TEXT_TURN = re.compile(r"^\[R\d+ \d+/\d+\]\s*(\S+)")
 TOKEN_ENV = "COUNCIL_BOARD_TOKEN"
 
@@ -83,7 +85,7 @@ def validate(data, max_topic, token):
     if (not isinstance(participants, list) or not 2 <= len(participants) <= 4
             or not all(isinstance(key, str) and key in NAMES for key in participants)
             or len(set(participants)) != len(participants)):
-        raise InputError("bad_participants", "'participants'에는 서로 다른 CLI 이름 2~4개를 넣어 주세요.")
+        raise InputError("bad_participants", f"순차 회의 러너 지원 참가자 중 2~4명을 선택하세요. {', '.join(NAMES)}")
     rounds = integer("max_rounds", "bad_rounds", 5, 1, 12)
     turn_timeout = integer("turn_timeout", "bad_turn_timeout", 300, 60, 600)
     integer("timeout", "bad_timeout", 900, 120, 900)

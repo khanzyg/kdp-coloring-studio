@@ -1008,7 +1008,7 @@ class TopModelPinTest(FakeCliCase):
     """
 
     EXPECTED = {
-        "codex": ("--model", "gpt-6.2-astra"),
+        "codex": ("--model", "gpt-6.3-astra"),
         "claude": ("--model", "claude-fable-5-2"),
         "gemini": ("--model", "gemini-4-neon"),
         "grok": ("--model", "grok-4.7"),
@@ -1025,7 +1025,7 @@ class TopModelPinTest(FakeCliCase):
         codex = local_council.CLI_PRESETS["codex"]["cmd"]
         self.assertEqual(codex[-1], "-", "codex 는 표준입력 표시 `-` 가 마지막이어야 합니다")
         self.assertLess(codex.index("--model"), codex.index("-"))
-        self.assertIn('model_reasoning_effort="high"', codex, "추론 강도 high 도 같이 못박습니다")
+        self.assertIn('model_reasoning_effort="ultra"', codex, "추론 강도 ultra 도 같이 못박습니다")
         grok = local_council.CLI_PRESETS["grok"]["cmd"]
         self.assertEqual(grok[-1], "stdio")
         self.assertLess(grok.index("--model"), grok.index("stdio"))
@@ -1039,7 +1039,7 @@ class TopModelPinTest(FakeCliCase):
         self.assertEqual(cmd[cmd.index("--model") + 1], "claude-opus-5-5")
         self.assertEqual(presets["claude"]["model_id"], "claude-opus-5-5")
         # 다른 CLI 는 그대로
-        self.assertEqual(presets["codex"]["model_id"], "gpt-6.2-astra")
+        self.assertEqual(presets["codex"]["model_id"], "gpt-6.3-astra")
 
     def test_config_file_model_is_kept(self) -> None:
         import argparse, json as _json
@@ -1055,9 +1055,23 @@ class TopModelPinTest(FakeCliCase):
     def test_cmd_without_model_strips_flag_and_effort(self) -> None:
         stripped = local_council.cmd_without_model(local_council.CLI_PRESETS["codex"]["cmd"])
         self.assertNotIn("--model", stripped)
-        self.assertNotIn("gpt-6.2-astra", stripped)
+        self.assertNotIn("gpt-6.3-astra", stripped)
         self.assertFalse(any(str(t).startswith("model_reasoning_effort=") for t in stripped))
         self.assertEqual(stripped[-1], "-")
+
+    def test_codex_rejection_does_not_retry_with_a_default_model(self):
+        for execute in (False, True):
+            spec = local_council.CLI_PRESETS["codex"]
+            if execute:
+                spec = local_council.exec_spec("codex", spec)
+            self.assertIn("gpt-6.3-astra", spec["cmd"])
+            self.assertIn('model_reasoning_effort="ultra"', spec["cmd"])
+            with mock.patch.object(local_council, "run_cli", return_value={
+                    "status": "error", "error": "unknown model", "seconds": 1}) as run:
+                result = local_council.run_one("codex", spec, "fixture", "", 30, model_fallback=True)
+                self.assertTrue(result["model"]["rejected"])
+                self.assertFalse(result["model"]["applied"])
+                run.assert_called_once()
 
     def test_rejected_model_falls_back_once_and_keeps_server_alive(self) -> None:
         self.install("claude", FAKE_MODEL_PICKY)
@@ -1114,7 +1128,11 @@ class OrchestrationHeaderTest(unittest.TestCase):
 
     def test_agents_md_documents_the_rule(self) -> None:
         body = (local_council.REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
-        for needle in ("지휘자", "서브에이전트", "gpt-6.2-astra", "claude-fable-5-2",
+        decision = (local_council.REPO_ROOT / "docs/04-decisions/2026-12-16-president-bridge-codex-model.md")
+        current = decision.read_text(encoding="utf-8")
+        self.assertIn(local_council.TOP_MODEL_IDS["codex"], current)
+        self.assertIn('model_reasoning_effort="ultra"', current)
+        for needle in ("지휘자", "서브에이전트", "claude-fable-5-2",
                        "gemini-4-neon", "grok-4.7"):
             self.assertIn(needle, body, f"AGENTS.md 에 {needle} 가 필요합니다")
 
@@ -1161,7 +1179,7 @@ class ExecPermissionTest(FakeCliCase):
         self.assertEqual(cmd[cmd.index("--sandbox") + 1], "danger-full-access")
         self.assertIn("--skip-git-repo-check", cmd)
         self.assertEqual(cmd[-1], "-", "표준입력 표시 `-` 는 마지막이어야 합니다")
-        self.assertEqual(cmd[cmd.index("--model") + 1], "gpt-6.2-astra")
+        self.assertEqual(cmd[cmd.index("--model") + 1], "gpt-6.3-astra")
         self.assertEqual(preset, before, "실행용 사본이 원본 회의 프리셋을 바꾸면 안 됩니다")
         self.assertTrue(spec["exec_permissions"])
         self.assertIn("--sandbox danger-full-access", spec["exec_flags"])
