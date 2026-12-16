@@ -1910,11 +1910,6 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
     if not model:
         return res
     enabled = model_fallback_enabled() if model_fallback is None else bool(model_fallback)
-    if spec.get("model_fallback") is False:
-        rejected, reason = model_rejection(res)
-        if rejected:
-            res["model"].update(applied=False, reason=reason)
-        return res
     if not enabled:
         return res
     rejected, reason = model_rejection(res)
