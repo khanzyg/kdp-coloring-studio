@@ -133,6 +133,10 @@ class ExecQueueApiTests(_ServerCase):
         self.assertTrue(self.wait_for(lambda: self.snapshot(job["job_id"])["status"] == "done"))
         answer = self.get("/api/board/" + board)[1]["topic"]["messages"][-1]
         self.assertEqual((answer["job_id"], answer["author"]["id"]), (job["job_id"], "codex"))
+        self.assertEqual(self.snapshot(job["job_id"])["board_answers_posted"], 1)
+        self.server.post_answers_to_board(job["job_id"])
+        answers = self.get("/api/board/" + board)[1]["topic"]["messages"]
+        self.assertEqual(sum(row["job_id"] == job["job_id"] for row in answers), 1)
 
     def test_keyed_parallel_retry_creates_one_worker(self) -> None:
         from concurrent.futures import ThreadPoolExecutor
@@ -146,6 +150,11 @@ class ExecQueueApiTests(_ServerCase):
         status, retry = self.post("/exec", {"agent": "codex", "prompt": "retry fixture", "job_id": original})
         self.assertEqual((status, retry["job_id"]), (200, original))
         self.assertEqual(self.get(retry["poll"])[1]["job_id"], original)
+        for patch in ({"agent": "claude"}, {"prompt": "other"}, {"timeout": 55}):
+            status, conflict = self.post("/exec", {**body, **patch})
+            self.assertEqual((status, conflict["error"]), (409, "idempotency_conflict"))
+            self.assertNotIn("answers", conflict)
+        self.assertEqual(self.server.jobs.stats()["total"], 1)
 
     def test_keyed_checkpoint_survives_restart_and_prune(self) -> None:
         folder = self.tmp / "jobs"
@@ -161,6 +170,59 @@ class ExecQueueApiTests(_ServerCase):
             create(restarted, "one", "same")
         self.assertEqual(replay.exception.snapshot["job_id"], first)
         self.assertEqual(restarted.snapshot(first)["status"], "error")
+        with self.assertRaises(pc_office_server.IdempotencyConflict):
+            restarted.create("exec", "changed", ["codex"], 30,
+                             caller={"id": "one"}, request_key="same")
+        self.assertTrue((folder / "keyed" / (first + ".json")).is_file())
+
+    def test_default_disk_limit_archives_key_201(self):
+        folder = self.tmp / "archive"
+        store = pc_office_server.JobStore(directory=folder)
+        def submit(target, i):
+            return target.create("exec", "fixture", ["codex"], 30, request_key=f"key-{i}")
+        ids = []
+        for i in range(201):
+            job = submit(store, i)
+            ids.append(job["job_id"])
+            store.abort_start(job["job_id"], "fixture")
+        self.assertEqual(len(list(folder.glob("job_*.json"))), 200)
+        self.assertEqual([p.stem for p in (folder / "keyed").glob("job_*.json")], ids[:1])
+        restored = pc_office_server.JobStore(directory=folder)
+        with self.assertRaises(pc_office_server.ReplayedJob) as retry:
+            submit(restored, 0)
+        self.assertEqual(retry.exception.snapshot["job_id"], ids[0])
+
+    def test_key_admission_failure_leaves_no_ghost(self):
+        from unittest.mock import patch
+        store = pc_office_server.JobStore(directory=self.tmp / "jobs", max_active=1)
+        kwargs = dict(kind="exec", topic="fixture", agents=["codex"], timeout=30, request_key="fixture")
+        with patch.object(pc_office_server, "write_private_text", side_effect=OSError("fixture")):
+            with self.assertRaises(pc_office_server.OfficeStorageError):
+                store.create(**kwargs)
+        first = store.create(**kwargs)
+        self.assertTrue(first)
+        second = {**kwargs, "request_key": "new"}
+        self.assertIsNone(store.create(**second))
+        store.abort_start(first["job_id"], "fixture")
+        self.assertTrue(store.create(**second))
+
+    def test_overlapping_council_reserves_waiting_members(self):
+        store = pc_office_server.JobStore(max_active=4)
+        def schedule(keys, kind="exec"):
+            return store.create(kind, "fixture", keys, 900, queue_if_busy=True)["job_id"]
+        first = schedule(["codex"])
+        council = schedule(["codex", "claude"], "run")
+        later = schedule(["claude"])
+        free = schedule(["grok"])
+        store.pump()
+        self.assertEqual(store.snapshot(free)["status"], "running")
+        self.assertIsNone(store.snapshot(council)["started_at"])
+        self.assertEqual(store.snapshot(later)["status"], "queued")
+        store.abort_start(first, "fixture")
+        store.pump()
+        self.assertEqual(store.snapshot(council)["status"], "running")
+        self.assertEqual(store.snapshot(later)["status"], "queued")
+        self.assertIsNotNone(store.snapshot(council)["started_at"])
 
     def test_busy_agent_gets_queued_job_id_and_position(self) -> None:
         status, first = self.post("/exec", {"agent": "codex", "prompt": "첫 작업", "timeout": 30})

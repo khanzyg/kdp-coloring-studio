@@ -1009,6 +1009,10 @@ def bridge_feature(name: str) -> bool:
     return os.environ.get("OFFICE_" + name, "on").strip().lower() not in ("0", "off", "false")
 
 
+class IdempotencyConflict(Exception):
+    """A caller reused an existing handle for a different or unverifiable request."""
+
+
 class ReplayedJob(Exception):
     def __init__(self, snapshot: Dict[str, Any]) -> None:
         self.snapshot = snapshot
@@ -1401,7 +1405,8 @@ class JobStore:
                caller: Optional[Dict[str, Any]] = None,
                board_id: str = "", queue_if_busy: bool = False,
                prompts: Optional[Dict[str, str]] = None,
-               loop: Any = None, request_key: str = "") -> Optional[Dict[str, Any]]:
+               loop: Any = None, request_key: str = "",
+               request_input: Optional[dict] = None) -> Optional[Dict[str, Any]]:
         """새 작업을 만든다. 반환 None 은 '자리가 없다'는 뜻이다.
 
         queue_if_busy=True(단건 지시 /exec)면 자리가 없을 때 거절하지 않고 status="queued"
@@ -1412,6 +1417,12 @@ class JobStore:
             if self._closed:
                 return None
             job_id = "job_" + uuid.uuid4().hex[:12]
+            # Hash caller inputs only. Auto-collected context and board messages can
+            # change after completion and must not turn a genuine retry into a conflict.
+            identity = [kind, topic, agents, timeout, project_id, board_id,
+                        request_input if request_input is not None else (prompts or {})]
+            fingerprint = hashlib.sha256(json.dumps(
+                identity, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
             if request_key:
                 owner = office_callers.public_caller(caller)["id"]
                 # A returned job ID is also a valid retry handle for its original caller.
@@ -1421,6 +1432,9 @@ class JobStore:
                     job_id = "job_" + digest[:32]
                     existing = self._lookup_locked(job_id)
                 if existing:
+                    if (office_callers.public_caller(existing.get("caller"))["id"] != owner
+                            or existing.get("request_fingerprint") != fingerprint):
+                        raise IdempotencyConflict
                     raise ReplayedJob(self._snapshot_locked(existing))
             slots_full = self._active >= self._max_active
             agent_busy = bool(set(agents) & self._busy_agents_locked())
@@ -1440,6 +1454,7 @@ class JobStore:
             now = time.time()
             job: Dict[str, Any] = {
                 "job_id": job_id,
+                "request_fingerprint": fingerprint,
                 "accepted_total": self._total + 1,
                 "kind": kind,
                 "status": "queued" if queued else "running",
@@ -1908,6 +1923,14 @@ class JobStore:
                 emit(f"[warn] 손상된 회의 복구 파일 보존 · {path.name}: {exc}")
             self._prune_pending.discard(job_id)
 
+    def record_board_answers(self, job_id: str, count: int) -> None:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job and count:
+                job["board_answers_posted"] = count
+                self._event_locked(job, "board.posted", count=count)
+                self._save_job_locked(job)
+
     def set_minutes(self, job_id: str, status: str, path: str = "", markdown: str = "") -> None:
         with self._lock:
             job = self._jobs.get(job_id)
@@ -1988,12 +2011,14 @@ class JobStore:
             "finished_at": iso_kst(job["finished_at"]),
             "elapsed": round(elapsed, 1),
             "timeout": job["timeout"],
+            "timeout_starts_at": "started_at",
             "project_id": job.get("project_id", ""),
             "project_label": job.get("project_label", ""),
             "context_digest": job.get("context_digest", ""),
             "context_chars": job.get("context_chars", 0),
             "caller": office_callers.public_caller(job.get("caller")),
             "board_id": job.get("board_id", ""),
+            "board_answers_posted": job.get("board_answers_posted", 0),
             **{k: job[k] for k in ("artifacts", "loop_result") if k in job},
             "agents": {k: dict(v) for k, v in job["agents"].items()},
             "answers": dict(job["answers"]),
@@ -2653,12 +2678,13 @@ class OfficeBridgeServer(ThreadingHTTPServer):
     def post_answers_to_board(self, job_id: str) -> None:
         """board_id 가 붙은 회의의 답변을 공유 안건에 4대장 각자 이름으로 올린다."""
         snap = self.jobs.snapshot(job_id) or {}
-        if not snap.get("board_id"):
+        if not snap.get("board_id") or snap.get("board_answers_posted"):
             return
         authors = {key: {"id": key, "name": AGENT_LABELS.get(key, key), "icon": ""}
                    for key in AGENT_ORDER}
         posted = office_board.post_job_answers(self.board, snap, authors)
         if posted:
+            self.jobs.record_board_answers(job_id, posted)
             self.add_timeline("board", f"4대장 답변 {posted}건을 공유 안건에 올림", agent="mungchi")
 
     def timeline_tail(self, limit: int = 40) -> List[Dict[str, Any]]:
@@ -3735,6 +3761,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "cache_seconds": HEALTH_CACHE_SECONDS,
             "agents": AGENT_ORDER,
             "adapter_slots": local_council.reserved_slots(),
+            "idempotency": {"enabled": bridge_feature("IDEMPOTENCY"),
+                            "retention": "checkpoint_and_keyed_archive" if self.server.jobs._directory else "process",
+                            "recent_limit": MAX_JOBS_KEPT, "keyed_auto_expiry": False},
+            "timeout_starts_at": "started_at",
             "council_timeout_default": MAX_TIMEOUT if bridge_feature("COUNCIL_QUEUE") else DEFAULT_TIMEOUT,
             "installed_list": installed,
             "missing_list": [k for k in AGENT_ORDER if k not in installed],
@@ -3949,12 +3979,19 @@ class BridgeHandler(BaseHTTPRequestHandler):
         try:
             job = self.server.jobs.create(
                 kind, topic, agents, timeout, request_key=keys[0] if keys else "",
+                request_input={k: v for k, v in submission.items()
+                               if k not in ("request_key", "idempotency_key", "job_id", "topic",
+                                            "agent", "agents", "timeout", "project_id", "board_id")},
                 project_id=project.get("id", ""), project_label=project.get("label", ""),
                 cwd=project.get("canonical_root", ""),
                 context_digest=context.get("digest", ""), context_chars=context.get("total_chars", 0),
                 caller=caller, board_id=board_id,
                 queue_if_busy=queue_if_busy, prompts=prompts, loop=loop,
             )
+        except IdempotencyConflict:
+            self._send_json(HTTPStatus.CONFLICT, {"ok": False, "error": "idempotency_conflict",
+                            "detail": "같은 키의 기존 요청과 내용이 다르거나 원래 요청을 확인할 수 없습니다."})
+            return
         except ReplayedJob as replay:
             self._send_json(HTTPStatus.OK, {"ok": True, "replayed": True, **replay.snapshot})
             return
@@ -4000,7 +4037,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "created_at": iso_kst(job["created_at"]),
                 "caller": office_callers.public_caller(caller),
                 "board_id": board_id,
-                "detail": "앞 작업이 끝나면 자동으로 시작됩니다(취소: POST /jobs/<id>/cancel).",
+                "timeout_starts_at": "started_at",
+                "detail": "앞 작업이 끝나면 자동으로 시작됩니다. 제한시간은 실행 시작부터 계산합니다(취소: POST /jobs/<id>/cancel).",
             })
             return
         if started_here:
@@ -4224,7 +4262,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             {"ok": False, "error": "loop_runner_missing", "detail": str(loop.runner)})
             return
         self._start_job("loop", loop.topic, loop.participants, timeout, {}, "external",
-                        board_id=loop.board_id, loop=loop, queue_if_busy=bridge_feature("COUNCIL_QUEUE"))
+                        board_id=loop.board_id, loop=loop, queue_if_busy=bridge_feature("COUNCIL_QUEUE"),
+                        submission=data)
 
     def _handle_local_run(self) -> None:
         if not self._is_local_request() and not self._bearer_ok():
@@ -4277,7 +4316,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
         self._start_job("local-run", topic.strip(), agents, timeout,
                         {key: prompt for key in agents}, "local-ui", project, meta,
-                        board_id=board_id, queue_if_busy=bridge_feature("COUNCIL_QUEUE"))
+                        board_id=board_id, queue_if_busy=bridge_feature("COUNCIL_QUEUE"), submission=data)
 
     def _handle_inbox_post(self) -> None:
         local = self._is_local_request()

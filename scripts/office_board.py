@@ -278,6 +278,13 @@ class BoardStore:
             for topic in topics:
                 if topic["id"] != topic_id:
                     continue
+                if kind == "answer" and job_id:
+                    # Check under the same lock as append, even after a lost response.
+                    author_id = _author(caller)["id"]
+                    for item in topic["messages"]:
+                        if (item.get("kind") == kind and item.get("job_id") == job_id
+                                and item.get("author", {}).get("id") == author_id):
+                            return dict(item)
                 if topic["status"] != "open" and kind == "message":
                     raise BoardError("topic_closed", "닫힌 안건입니다. 먼저 다시 열어 주세요.",
                                      HTTPStatus.CONFLICT)
