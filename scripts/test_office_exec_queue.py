@@ -102,6 +102,28 @@ class _ServerCase(unittest.TestCase):
 class ExecQueueApiTests(_ServerCase):
     """/exec 는 busy 로 튕기지 않고 대기열에 접수하고, 순서대로 자동 실행한다."""
 
+    def test_media_delivery_links_board_inbox_and_exec_answer(self):
+        from base64 import b64encode
+        _, topic = self.post("/api/board", {"title": "Fixture"})
+        board = topic["topic"]["id"]
+        media = {"board_id": board, "drive_url": "https://drive.google.com/drive/folders/fixture",
+                 "text": "원본 3장 검토", "images": [{"name": board + "__sample__v01__contact.png",
+                                                "data": b64encode(b"\x89PNG\r\n\x1a\nfixture").decode()}]}
+        for patch in ({"board_id": "missing"}, {"drive_url": "https://example.org/"},
+                      {"images": []}, {"images": media["images"] * 2}):
+            self.assertEqual(self.post("/api/inbox", {**media, **patch})[0], 400)
+        code, accepted = self.post("/api/inbox", media)
+        self.assertEqual(code, 201, accepted)
+        item = self.get("/api/board/" + board)[1]["topic"]["media"][0]
+        self.assertEqual(item["id"], accepted["message"]["id"])
+        self.assertNotIn("path", item["images"][0])
+        self.assertEqual(self.get("/api/inbox")[1]["items"][0]["drive_url"], media["drive_url"])
+        code, job = self.post("/exec", {"agent": "codex", "prompt": "fixture", "board_id": board})
+        self.assertEqual(code, 202)
+        self.assertTrue(self.wait_for(lambda: self.snapshot(job["job_id"])["status"] == "done"))
+        answer = self.get("/api/board/" + board)[1]["topic"]["messages"][-1]
+        self.assertEqual((answer["job_id"], answer["author"]["id"]), (job["job_id"], "codex"))
+
     def test_keyed_parallel_retry_creates_one_worker(self) -> None:
         from concurrent.futures import ThreadPoolExecutor
         body = {"agent": "codex", "prompt": "retry fixture", "request_key": "order-1"}

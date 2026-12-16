@@ -216,7 +216,7 @@ PROXY_HEADERS = ("CF-Connecting-IP", "CF-Ray", "CDN-Loop", "X-Forwarded-For", "X
 #   · ngrok-skip-browser-warning 은 무료 터널의 안내 HTML 을 건너뛰는 헤더다.
 CORS_ALLOW_METHODS = "GET, POST, OPTIONS"
 CORS_ALLOW_HEADERS = ("Authorization, Content-Type, ngrok-skip-browser-warning, "
-                      "X-Office-Client")
+                      "X-Office-Client, Idempotency-Key")
 CORS_MAX_AGE = "86400"
 # 브라우저에서 직접 불러도 되는 출처 목록(와일드카드 금지).
 #   · 로컬 UI(http://127.0.0.1:<포트>·localhost) 는 서버가 포트를 알고 있어 자동 포함한다.
@@ -2701,7 +2701,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         return Path(project["canonical_root"])
 
     # -- 받은편지함 -------------------------------------------------------
-    def add_inbox(self, text: str, images: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    def add_inbox(self, text: str, images: Optional[List[Dict[str, Any]]] = None,
+                  *, board_id: str = "", drive_url: str = "") -> Dict[str, Any]:
         """메모 + 이미지(base64 해석·검증 끝난 것)를 저장한다. 파일은 inbox_dir 에 쓴다."""
         msg_id = "msg_" + uuid.uuid4().hex[:10]
         saved: List[Dict[str, Any]] = []
@@ -2723,6 +2724,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 "clock": clock_kst(),
                 "read_at": None,
                 "images": saved,
+                **({"board_id": board_id, "drive_url": drive_url} if board_id else {}),
             }
             with self._lock:
                 self._commit_messages_locked((self._inbox + [message])[-MAX_INBOX:], self._replies)
@@ -2757,6 +2759,11 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         with self._lock:
             items = [dict(m) for m in self._inbox if not unread_only or not m.get("read_at")]
         return [self.public_message(m, local) for m in items[-limit:]]
+
+    def board_media(self, board_id: str) -> list:
+        with self._lock:
+            return [self.public_message(m, local=False) for m in self._inbox
+                    if m.get("board_id") == board_id and m.get("drive_url")]
 
     def inbox_stats(self) -> Dict[str, int]:
         """받은편지함 집계 — 반드시 lock 안에서(순회 중 다른 스레드가 append 한다)."""
@@ -4175,13 +4182,17 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self._bad_request("bad_project", err)
                 return
         topic = str(data.get("topic") or prompt.strip())[:200]
+        board_id = data.get("board_id", "")
+        if board_id and (not isinstance(board_id, str) or not self.server.board.get_topic(board_id)):
+            self._bad_request("bad_board", "연결할 안건을 찾지 못했습니다.")
+            return
         command = prompt.strip() + EXEC_NOTICE
         if len(command) > MAX_PROMPT_CHARS:
             self._bad_request("prompt_too_long",
                               f"프롬프트는 {MAX_PROMPT_CHARS:,}자 이하여야 합니다.")
             return
         self._start_job("exec", topic, [key], timeout, {key: command}, "external",
-                        project, queue_if_busy=True, submission=data)
+                        project, board_id=board_id, queue_if_busy=True, submission=data)
 
     def _handle_loop(self) -> None:
         data = self._read_json()
@@ -4288,6 +4299,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             if data is None:
                 return
             text = data.get("text") or data.get("message") or ""
+            form = data
             raw_images = data.get("images") or []
             if raw_images and not isinstance(raw_images, list):
                 self._bad_request("bad_images", "'images' 는 배열이어야 합니다.")
@@ -4315,7 +4327,21 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self._bad_request("bad_image", err or "이미지를 읽지 못했습니다.")
                 return
             images.append(decoded)
-        message = self.server.add_inbox(text.strip(), images)
+        board_id, drive_url = form.get("board_id", ""), form.get("drive_url", "")
+        if board_id or drive_url:
+            if not isinstance(board_id, str) or not self.server.board.get_topic(board_id):
+                self._bad_request("bad_board", "미디어를 전달할 안건을 찾지 못했습니다.")
+                return
+            if not isinstance(drive_url, str) or not re.fullmatch(
+                    r"https://drive\.google\.com/[A-Za-z0-9_./?=%&+~-]{1,2000}", drive_url):
+                self._bad_request("bad_drive_url", "원본의 Google Drive HTTPS 링크가 필요합니다.")
+                return
+            if not text.strip() or len(images) != 1 or not re.fullmatch(
+                    re.escape(board_id) + r"__[a-z0-9-]+__v[0-9]{2,}__contact" + re.escape(images[0]["ext"]),
+                    images[0]["name"]):
+                self._bad_request("bad_media", "요약과 안건ID__묶음명__v01__contact 형식의 콘택트시트 한 장이 필요합니다.")
+                return
+        message = self.server.add_inbox(text.strip(), images, board_id=board_id, drive_url=drive_url)
         self._send_json(HTTPStatus.CREATED, {"ok": True, "message": message,
                                              "pending": self.server.inbox_stats()["pending"]})
 

@@ -388,6 +388,7 @@ def handle_board(handler: Any, method: str, path: str, query: Dict[str, List[str
             topic = board.get_topic(parts[0], _int_query(query, "after"))
             if topic is None:
                 raise BoardError("topic_not_found", "그런 안건이 없습니다.", HTTPStatus.NOT_FOUND)
+            topic["media"] = handler.server.board_media(parts[0])
             handler._send_json(HTTPStatus.OK, {"ok": True, "seq": board.seq(), "topic": topic})
         elif method == "POST" and not parts:
             data = handler._read_json()

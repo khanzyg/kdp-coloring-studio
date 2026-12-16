@@ -113,11 +113,11 @@
     const box=$('#chat-log');
     const items=[];
     (d.inbox&&d.inbox.items||[]).forEach(m=>items.push({kind:'memo',at:m.created_at,text:m.text,id:m.id,
-      read:m.read_at,images:m.images||[]}));
+      read:m.read_at,images:m.images||[],drive:m.drive_url,board:m.board_id}));
     (d.replies||[]).forEach(r=>items.push({kind:'reply',at:r.created_at,text:r.text,id:r.id}));
     items.sort((a,b)=>String(a.at).localeCompare(String(b.at)));
     const html = items.map(it=> it.kind==='memo'
-      ? `<div class="msg memo">${escapeHTML(it.text)}${msgImages(it.images)}
+      ? `<div class="msg memo">${escapeHTML(it.text)}${msgImages(it.images)}${it.drive?`<a href="${escapeHTML(it.drive)}" target="_blank" rel="noopener noreferrer">원본 열기</a> · ${escapeHTML(it.board)}`:""}
            <div class="meta"><span>${escapeHTML(String(it.at||'').slice(11,16))}</span>
              <span>${it.read?'✅ 뭉치가 읽어감':'⏳ 대기 중'}</span>
              ${it.text?`<button class="mini" data-copymsg="${escapeHTML(it.text)}">복사</button>`:''}</div></div>`
