@@ -24,6 +24,7 @@
 param(
   [switch]$CheckOnly,
   [switch]$Status,
+  [ValidatePattern('^[0-9a-f]{40}$')][string]$DeployCommit,
   [int]$CooldownSeconds = 90,
   [int]$MaxRestartsPerHour = 3,
   [int]$HealthTimeoutSeconds = 4,
@@ -37,6 +38,12 @@ param(
 $ErrorActionPreference = 'Continue'
 $here    = $MyInvocation.MyCommand.Path
 $repo    = Split-Path -Parent (Split-Path -Parent $here)
+# Deployment can be invoked from a verified release worktree. Operate only on its primary checkout.
+if ($DeployCommit) {
+  $common = git -C $repo rev-parse --path-format=absolute --git-common-dir
+  if ($LASTEXITCODE -ne 0 -or -not $common) { throw 'Cannot resolve primary checkout' }
+  $repo = Split-Path -Parent $common
+}
 $log     = Join-Path $repo '_work\bridge_watchdog.log'
 $lock    = Join-Path $repo '_work\bridge_watchdog.lock'
 $history = Join-Path $repo '_work\bridge_watchdog.history'
@@ -65,15 +72,17 @@ function Start-BridgeHidden {
   #   (창을 숨김 상태로 '생성'하는 게 아니라, 만들어 놓고 숨기는 중간 상태가 노출됨).
   #   wscript.exe 는 콘솔이 없고, WshShell.Run 의 창 스타일 0 은 자식 콘솔을
   #   처음부터 숨김 상태로 만든다. 그래서 run_hidden.vbs 를 한 단계 끼워 띄운다.
-  $vbs = Join-Path $PSScriptRoot 'run_hidden.vbs'
+  $launchArgs = @('--no-open')
+  if ($DeployCommit) { $launchArgs += '--no-update' }
+  $vbs = Join-Path $repo 'scripts\run_hidden.vbs'
   $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
   if ((Test-Path -LiteralPath $vbs) -and (Test-Path -LiteralPath $wscript)) {
-    Start-Process -FilePath $wscript -ArgumentList @('//nologo', ('"' + $vbs + '"'), ('"' + $bat + '"'), '--no-open') `
+    Start-Process -FilePath $wscript -ArgumentList (@('//nologo', ('"' + $vbs + '"'), ('"' + $bat + '"')) + $launchArgs) `
       -WorkingDirectory $repo -WindowStyle Hidden -ErrorAction Stop
     return
   }
   # 폴백: 예전 방식(콘솔이 아주 짧게 보일 수 있음)
-  Start-Process -FilePath $bat -ArgumentList '--no-open' -WorkingDirectory $repo -WindowStyle Hidden -ErrorAction Stop
+  Start-Process -FilePath $bat -ArgumentList $launchArgs -WorkingDirectory $repo -WindowStyle Hidden -ErrorAction Stop
 }
 
 function Get-BridgeProbe {
@@ -405,6 +414,24 @@ try {
       }
     }
   }
+  if ($DeployCommit) {
+    # Refuse a changed candidate or a checkout that cannot fast-forward cleanly.
+    $candidate = git -C $PSScriptRoot rev-parse HEAD
+    $primary = git -C $repo symbolic-ref --short HEAD
+    if ($candidate -cne $DeployCommit -or $primary -cne 'main') { L 'release: checkout changed'; exit 2 }
+    $base = git -C $repo rev-parse HEAD
+    git -C $repo merge-base --is-ancestor $base $DeployCommit
+    if ($LASTEXITCODE -ne 0) { L 'release: history diverged'; exit 2 }
+    $files = @(git -C $repo -c core.quotepath=false diff --name-only $base $DeployCommit)
+    if ($LASTEXITCODE -ne 0) { L 'release: cannot verify candidate paths'; exit 2 }
+    if ($files.Count) {
+      $conflicts = @(git -C $repo status --porcelain --untracked-files=all -- $files)
+      if ($LASTEXITCODE -ne 0 -or $conflicts.Count) { L 'release: overlapping local edits'; exit 2 }
+    }
+    if (-not $listening -or -not $probe.Alive -or -not $haveMutex) { L 'release: bridge unavailable'; exit 2 }
+    $reason = 'approved release ' + $DeployCommit
+    $reopen = $false
+  }
   if ($reason) { $action = 'restart: ' + $reason }
   $decision = $summary + ' action=' + $action + ' probe_strikes=' + $probeCount + ' public_strikes=' + $publicCount
   if ($CheckOnly) { L ('check-only: ' + $decision); $decision; exit 0 }
@@ -455,6 +482,10 @@ try {
 
   $freeAt = $null
   $hadBridge = $before.Owners.Count -gt 0 -or $before.Targets.Count -gt 0
+  if ($DeployCommit -and -not $hadBridge) {
+    L 'release: observed bridge disappeared before idle shutdown approval'
+    exit 2
+  }
   if ($hadBridge) {
     if ($before.Owners.Count -ne 1 -or -not $before.Servers.ContainsKey($before.Owners[0])) {
       L 'defer: bridge job state unknown (no single verified 8765 server)'
@@ -524,6 +555,17 @@ try {
     exit 1
   }
   Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
+  if ($DeployCommit) {
+    # Intake is closed and the old bridge has exited. Git refuses overlapping edits.
+    $releaseFailed = ((git -C $repo rev-parse HEAD) -cne $base -or
+                      (git -C $repo symbolic-ref --short HEAD) -cne 'main')
+    if (-not $releaseFailed) {
+      $mergeOutput = git -C $repo merge --ff-only $DeployCommit 2>&1
+      $releaseFailed = $LASTEXITCODE -ne 0 -or (git -C $repo rev-parse HEAD) -cne $DeployCommit
+    }
+    if ($releaseFailed) { L 'release: fast-forward failed; starting current checkout without update' }
+    else { L ('release: installed ' + $DeployCommit) }
+  }
   Start-BridgeHidden
   Add-RestartStamp
   Set-Strikes 0
@@ -546,7 +588,12 @@ try {
   Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
   L ('8770 after restart pids=' + ((Get-PortOwners 8770) -join ','))
   L ('restart done total={0:F1}s recovered={1}' -f $timer.Elapsed.TotalSeconds, $ok)
-  if (-not $ok) { exit 1 }
+  if ($DeployCommit -and ((git -C $repo rev-parse HEAD) -cne $DeployCommit -or
+                          (git -C $repo symbolic-ref --short HEAD) -cne 'main')) {
+    L 'release: checkout changed during startup'
+    exit 1
+  }
+  if (-not $ok -or ($DeployCommit -and $releaseFailed)) { exit 1 }
   exit 0
 } catch {
   L ('watchdog aborted: ' + $_.Exception.Message)

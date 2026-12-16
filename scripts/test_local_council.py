@@ -1070,6 +1070,20 @@ class TopModelPinTest(FakeCliCase):
         self.assertFalse(any(str(t).startswith("model_reasoning_effort=") for t in stripped))
         self.assertEqual(stripped[-1], "-")
 
+    def test_codex_rejection_does_not_retry_with_a_default_model(self):
+        for execute in (False, True):
+            spec = local_council.CLI_PRESETS["codex"]
+            if execute:
+                spec = local_council.exec_spec("codex", spec)
+            self.assertIn("gpt-6.3-astra", spec["cmd"])
+            self.assertIn('model_reasoning_effort="high"', spec["cmd"])
+            with mock.patch.object(local_council, "run_cli", return_value={
+                    "status": "error", "error": "unknown model", "seconds": 1}) as run:
+                result = local_council.run_one("codex", spec, "fixture", "", 30, model_fallback=True)
+                self.assertTrue(result["model"]["rejected"])
+                self.assertFalse(result["model"]["applied"])
+                run.assert_called_once()
+
     def test_rejected_model_falls_back_once_and_keeps_server_alive(self) -> None:
         self.install("claude", FAKE_MODEL_PICKY)
         res = local_council.run_one("claude", local_council.CLI_PRESETS["claude"],
@@ -1125,6 +1139,10 @@ class OrchestrationHeaderTest(unittest.TestCase):
 
     def test_agents_md_documents_the_rule(self) -> None:
         body = (local_council.REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        decision = (local_council.REPO_ROOT / "docs/04-decisions/2026-12-16-president-bridge-codex-model.md")
+        current = decision.read_text(encoding="utf-8")
+        self.assertIn(local_council.TOP_MODEL_IDS["codex"], current)
+        self.assertIn('model_reasoning_effort="high"', current)
         for needle in ("지휘자", "서브에이전트", "gpt-6.3-astra", "claude-fable-5-2",
                        "gemini-4-neon", "grok-4.7"):
             self.assertIn(needle, body, f"AGENTS.md 에 {needle} 가 필요합니다")

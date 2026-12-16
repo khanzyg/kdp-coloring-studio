@@ -59,3 +59,15 @@
 | 설정 설계·검수 | 코덱스 6.3 아스트라 울트라 | 적용 경로와 권한 경계, 변경분 판정 | 요청 처리 경로·예외·검사 근거 대조 |
 | 통합·인계 | 현재 브릿지 지휘자 | 통합 판정·보고서·지정 보드 답글 | 커밋·운영 상태·보드 수신 대조 |
 | 지정 이미지 API 연결 | 코덱스 6.2 솔 중간 | 이미지 호출 도구·무과금 단위 검사 | 이미 승인된 실제 생성 요청에서 모델 버전과 이미지 응답 확인, 기존 파일 보존 |
+
+## 2026-12-16 브리지 최종 기술 검수
+
+| 업무 | 단독 담당 | 공용 스킬 | 산출물·확인 |
+| --- | --- | --- | --- |
+| 멱등·대기·상태·미디어·모델·배포 보호 수정 및 기술 검수 | 코덱스 지피티 6.3 아스트라 울트라 | astra-playbook/SKILL.md, astra-playbook/references/quality.md, claudex-route/SKILL.md | [기술 검수서](reports/2026-12-16/codex_bridge_final_review.md)와 격리 화면 5장. 운영 반영은 지휘자 담당 |
+
+## 2026-12-16 브리지 브랜치 병합
+
+| 업무 | 단독 담당 | 공용 스킬 | 산출물·확인 |
+| --- | --- | --- | --- |
+| main과 codex/bridge-dec16의 충돌 해결과 격리 시험 | 코덱스 병합 담당 | astra-playbook/SKILL.md, astra-playbook/references/quality.md, claudex-route/SKILL.md | [병합 판정](reports/2026-12-16/merge-decisions.md), 양쪽 기능, 순차 러너의 실제 자식 명령, 과거 멱등 지문 검증 |

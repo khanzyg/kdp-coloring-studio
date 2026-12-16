@@ -29,7 +29,7 @@
       (Date.now() - new Date(job.finished_at).getTime() < state.doneHoldMs);
     AGENT_KEYS.forEach(key=>{
       const info = (d.agents||{})[key] || {};
-      const jinfo = (job && job.agents) ? job.agents[key] : null;
+      const jinfo = (job && job.agents && (!info.job_id || info.job_id===job.job_id)) ? job.agents[key] : null;
       const sinfo = (studio && studio.agents) ? studio.agents[key] : null;
       const el = $('#char-'+key); if(!el) return;
       let st = sinfo ? sinfo.state : (info.state || 'idle');

@@ -98,6 +98,10 @@ html, body {
 }
 .cmd-pin[data-pin="pinned"] { color: var(--amber); border-color: rgba(255, 184, 107, 0.5); background: rgba(255, 184, 107, 0.12); }
 
+.cmd-freshness {
+  flex: 0 0 auto; white-space: pre-line; font: 500 11px/1.35 var(--font-mono); color: var(--ink-dim);
+}
+.cmd-freshness[data-stale="1"] { color: #ffc078; }
 .cmd-clock {
   flex: 0 0 auto; min-width: 72px; text-align: right;
   font: 600 15px/1 var(--font-mono); color: #cfeef1;

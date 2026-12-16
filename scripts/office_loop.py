@@ -14,11 +14,14 @@ from pathlib import Path
 import local_council
 import office_board
 import office_loop_worker
+from office_loop_runner import DEFAULT_RUNNER
 from office_redaction import redact
 
 
 SUCCESS = ("consensus", "handoff", "degraded")
-NAMES = {"codex": "덱스형", "claude": "로두형", "gemini": "나이형", "grok": "그록"}
+# Only adapters explicitly supported by the installed sequential runner opt in.
+NAMES = {key: local_council.CLI_PRESETS[key]["loop_name"] for key in local_council.ORDER
+         if local_council.CLI_PRESETS[key].get("loop_name")}
 TEXT_TURN = re.compile(r"^\[R\d+ \d+/\d+\]\s*(\S+)")
 TOKEN_ENV = "COUNCIL_BOARD_TOKEN"
 
@@ -46,7 +49,7 @@ class Loop:
     def argv(self, job, port):
         command = [sys.executable, "-X", "utf8"]
         if self.use_bridge_policy:
-            command.append(str(Path(office_loop_worker.__file__).resolve()))
+            command.extend(["-B", str(Path(office_loop_worker.__file__).resolve())])
         args = [*command, str(self.runner), "run", "--json",
                 "--stream-events", "--board-final", "always", "--mode", self.mode, "--participants",
                 ",".join(self.participants), "--max-rounds", str(self.rounds), "--turn-timeout",
@@ -88,7 +91,7 @@ def validate(data, max_topic, token):
     if (not isinstance(participants, list) or not 2 <= len(participants) <= 4
             or not all(isinstance(key, str) and key in NAMES for key in participants)
             or len(set(participants)) != len(participants)):
-        raise InputError("bad_participants", "'participants'에는 서로 다른 CLI 이름 2~4개를 넣어 주세요.")
+        raise InputError("bad_participants", f"순차 회의 러너 지원 참가자 중 2~4명을 선택하세요. {', '.join(NAMES)}")
     rounds = integer("max_rounds", "bad_rounds", 5, 1, 12)
     turn_timeout = integer("turn_timeout", "bad_turn_timeout", 300, 60, 600)
     integer("timeout", "bad_timeout", 900, 120, 900)
@@ -103,11 +106,11 @@ def validate(data, max_topic, token):
     title = "" if board_id else topic[:office_board.MAX_TITLE_CHARS]
     if "board_title" in data:
         title = text("board_title", "bad_board_title", office_board.MAX_TITLE_CHARS)
-    default = Path.home() / ".agents/skills/council-loop/scripts/council_runner.py"
     custom_runner = os.environ.get("COUNCIL_LOOP_RUNNER")
-    runner = Path(custom_runner or default).absolute()
+    runner = Path(custom_runner or DEFAULT_RUNNER).absolute()
+    use_bridge_policy = not custom_runner or runner.resolve() == DEFAULT_RUNNER.resolve()
     return Loop(runner, topic, mode, list(participants), rounds, turn_timeout, profile,
-                board_id, title, data.get("start", ""), use_bridge_policy=not custom_runner)
+                board_id, title, data.get("start", ""), use_bridge_policy=use_bridge_policy)
 
 
 def _text(value, token, limit=200):

@@ -48,6 +48,10 @@
     return Number.isFinite(rev);
   }
 
+  function revisionToken(bootId, rev) {
+    return bootId && hasRev(rev) ? bootId + ':' + String(rev) : undefined;
+  }
+
   function computeLiveRev(raw) {
     if (!raw || typeof raw !== 'object') return '0';
     const job = raw.job && typeof raw.job === 'object' ? raw.job
@@ -100,8 +104,9 @@
     const answers = job.answers || {};
     const errors = job.errors || {};
     const finishedAt = toMs(job.finished_at, 0);
-    const startedAt = toMs(job.created_at, Date.now());
-    const elapsed = Number(job.elapsed) || Math.max(0, (Date.now() - startedAt) / 1000);
+    const startedAt = toMs(job.started_at || job.created_at, Date.now());
+    const elapsed = job.status === 'queued' ? 0 : (job.elapsed != null ? Number(job.elapsed)
+      : Math.max(0, (Date.now() - startedAt) / 1000));
     const timeout = Number(job.timeout) || 0;
     const focusedStatuses = Object.values(records)
       .map(record => mapAgentStatus(record && record.status)).filter(status => status !== 'idle');
@@ -112,7 +117,7 @@
       const hasSource = Object.prototype.hasOwnProperty.call(entry, 'job_id');
       const differentSource = hasSource && entry.job_id !== job.job_id;
       const record = (!differentSource && records[id]) || {};
-      const status = mapAgentStatus(record.status || entry.status);
+      const status = mapAgentStatus(entry.display_state || record.display_state || record.status || entry.status);
       const sourceId = hasSource ? entry.job_id : (status === 'idle' ? null : job.job_id);
       const source = rows.get(sourceId);
       const model = record.model && typeof record.model === 'object' ? record.model : {};
@@ -294,6 +299,8 @@
       pinned: null,
       act: null,
       snapshotAt: 0,
+      bootId: '', lastReceived: 0, stateChanged: 0, stamp: '', stampSeen: Date.now(),
+      staleAfter: 10000, serverStale: false, receiveFailed: false,
       pollTimer: 0,
       clockTimer: 0,
       paused: false,
@@ -480,6 +487,17 @@
       }, 3600);
     }
 
+    function showFreshness() {
+      const node = doc.getElementById('cmd-freshness');
+      if (!node) return;
+      const stale = state.serverStale || Date.now() - state.stampSeen >= state.staleAfter;
+      const stamp = t => t ? new Date(t).toLocaleTimeString('ko-KR', {hour12:false}) : '—';
+      node.dataset.stale = stale || state.receiveFailed ? '1' : '0';
+      const label = '변경 ' + stamp(state.stateChanged) + '\n수신 ' + stamp(state.lastReceived)
+        + (stale ? ' · 정체' : state.receiveFailed ? ' · 오류' : '');
+      if (node.textContent !== label) node.textContent = label;
+    }
+
     function liveUrl(rev) {
       const params = [];
       if (state.pinned) params.push(`job_id=${encodeURIComponent(state.pinned)}`);
@@ -489,14 +507,19 @@
 
     async function fetchSnapshot(rev) {
       if (root.officeStage && typeof root.officeStage.snapshot === 'function') {
-        const args = { rev };
+        const args = { rev: revisionToken(state.bootId, rev) };
         if (state.pinned) args.jobId = state.pinned;
         else delete args.jobId;
         return root.officeStage.snapshot(args);
       }
-      const res = await fetch(liveUrl(rev), { headers: { Accept: 'application/json' }, cache: 'no-store' });
-      if (!res.ok) return null;
-      return res.json();
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = controller && setTimeout(() => controller.abort(), 8000);
+      try {
+        const res = await fetch(liveUrl(revisionToken(state.bootId, rev)), {
+          headers: { Accept: 'application/json' }, cache: 'no-store', signal: controller?.signal });
+        if (!res.ok) return null;
+        return await res.json();
+      } finally { if (timer) clearTimeout(timer); }
     }
 
     async function poll() {
@@ -507,15 +530,35 @@
       const pinnedAt = state.pinned;
       let nextDelay = POLL_IDLE_MS;
       try {
-        const data = await fetchSnapshot(state.rev === null ? undefined : state.rev);
+        let data = await fetchSnapshot(state.rev === null ? undefined : state.rev);
         // 핀이 바뀌었거나 더 새 폴링이 시작됐으면 이 응답은 버린다(늦게 온 이전 작업이 화면을 덮지 않게).
         if (seq !== state.pollSeq || pinnedAt !== state.pinned) return;
-        if (data && data.unchanged) {
+        if (!data || data.ok === false) throw new Error('snapshot unavailable');
+        if (data.boot_id && state.bootId !== data.boot_id) {
+          state.rev = null; state.stamp = '';
+          if (data.unchanged) {
+            data = await fetchSnapshot(undefined);
+            if (seq !== state.pollSeq || pinnedAt !== state.pinned) return;
+            if (!data || data.unchanged || data.ok === false) throw new Error('full snapshot required');
+          }
+        }
+        state.bootId = data.boot_id || '';
+        state.lastReceived = Date.now();
+        state.stateChanged = toMs(data.state_changed_at, 0);
+        state.receiveFailed = false;
+        const stamp = data.snapshot_at || data.now;
+        if (!stamp || stamp !== state.stamp) { state.stamp = stamp; state.stampSeen = state.lastReceived; }
+        state.staleAfter = Number(data.stale_after_seconds || 10) * 1000;
+        state.serverStale = Boolean(data.stale);
+        showFreshness();
+        if (data.unchanged) {
           state.rev = hasRev(data.rev) ? data.rev : state.rev;
-          state.snapshotAt = state.snapshotAt || Date.now();
+          // Keep elapsed-time interpolation anchored at the last full snapshot.
           if (data.phase && state.snapshot && data.phase !== state.snapshot.phase) {
             const full = await fetchSnapshot(undefined);
-            if (full) render(full);
+            if (seq !== state.pollSeq || pinnedAt !== state.pinned) return;
+            if (!full || full.unchanged) throw new Error('full snapshot required');
+            render(full);
           } else if (state.snapshot) {
             const act = state.forceAct || deriveAct(state.snapshot, Date.now());
             if (act !== state.act) applyAct(act);
@@ -527,7 +570,11 @@
           render(data);
           if (state.snapshot && state.snapshot.phase === 'running') nextDelay = POLL_ACTIVE_MS;
         }
-      } catch (_) { /* 네트워크 실패는 다음 폴링에서 회복한다 */ }
+      } catch (_) {
+        if (seq !== state.pollSeq || pinnedAt !== state.pinned) return;
+        state.receiveFailed = true;
+        showFreshness();
+      }
       if (!state.paused && seq === state.pollSeq) state.pollTimer = setTimeout(poll, nextDelay);
     }
 
@@ -553,6 +600,7 @@
     });
 
     state.clockTimer = setInterval(() => {
+      showFreshness();
       const clockEl = doc.getElementById('cmd-clock');
       if (clockEl) clockEl.textContent = clockText();
       if (!state.snapshot) return;
@@ -601,7 +649,7 @@
 
   root.MungchiStageDebug = {
     normalizeSnapshot, mapAgentStatus, CueLedger, CAST, deriveAct, actFromSnapshot,
-    computeLiveRev, resolveWorld, MAX_PARTICLES, POLL_ACTIVE_MS, POLL_IDLE_MS
+    computeLiveRev, revisionToken, resolveWorld, MAX_PARTICLES, POLL_ACTIVE_MS, POLL_IDLE_MS
   };
 
   if (root.document) {

@@ -6,15 +6,35 @@ import runpy
 import sys
 
 import office_job_policy
+from office_loop_runner import DEFAULT_RUNNER, load_runner
 
 
 INCOMPATIBLE_RUNNER = 78
 
 
 def main(argv: list[str]) -> int:
-    runner_file = Path(argv[0]).resolve(strict=True)
+    try:
+        runner_file = Path(argv[0]).resolve(strict=True)
+    except (IndexError, OSError, RuntimeError):
+        print("브리지 회의 러너를 찾지 못했습니다.", file=sys.stderr)
+        return INCOMPATIBLE_RUNNER
     sys.path.insert(0, str(runner_file.parent))
-    runner = runpy.run_path(str(runner_file), run_name="_office_council_runner")
+    try:
+        return run_with_policy(runner_file, argv[1:])
+    finally:
+        sys.path.pop(0)
+
+
+def run_with_policy(runner_file: Path, argv: list[str]) -> int:
+    try:
+        if runner_file == DEFAULT_RUNNER.resolve():
+            runner = vars(load_runner())
+        else:
+            runner = runpy.run_path(str(runner_file), run_name="_office_council_runner")
+    except (OSError, ImportError, AttributeError, IndexError, KeyError, RuntimeError,
+            SyntaxError, TypeError, ValueError):
+        print("브리지 정책과 공용 프리셋을 연결할 회의 러너를 읽을 수 없습니다.", file=sys.stderr)
+        return INCOMPATIBLE_RUNNER
     meeting = runner.get("Meeting")
     original_prompt = getattr(meeting, "prompt", None)
     run = runner.get("main")
@@ -28,7 +48,7 @@ def main(argv: list[str]) -> int:
                 + "\n\n" + original_prompt(self, turn, broadcast))
 
     meeting.prompt = prompt
-    return run(argv[1:])
+    return run(argv)
 
 
 if __name__ == "__main__":

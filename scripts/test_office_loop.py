@@ -174,6 +174,73 @@ def main(argv):
             self.assertEqual(custom_argv[3], str(runner))
             self.assertEqual(custom_argv[custom_argv.index("--topic") + 1], "원래 안건")
 
+class RunnerPinTests(unittest.TestCase):
+    @unittest.skipUnless(DEFAULT_RUNNER.is_file(), "설치된 순차 러너 필요")
+    def test_bridge_child_pins_model_and_preserves_runner(self):
+        from office_loop import validate
+        from office_loop_runner import load_runner
+        from hashlib import sha256
+        before = sha256(DEFAULT_RUNNER.read_bytes()).digest()
+        for path in ("", str(DEFAULT_RUNNER)):
+            with self.subTest(explicit=bool(path)), tempfile.TemporaryDirectory() as folder, patch.dict(
+                os.environ, {"COUNCIL_LOOP_RUNNER": path, office_loop.TOKEN_ENV: "fixture-only"}
+            ):
+                loop = validate({"topic": "fixture", "participants": ["codex", "claude"]}, 200, "")
+                argv = loop.argv({"timeout": 900, "artifacts": str(Path(folder) / "dry")}, 0)
+                self.assertIn("-B", argv)
+                self.assertIn(str(Path(office_loop.office_loop_worker.__file__).resolve()), argv)
+                self.assertIn(str(DEFAULT_RUNNER), argv)
+                process = subprocess.run([*argv, "--dry-run"], capture_output=True,
+                                         text=True, encoding="utf-8", timeout=10)
+                self.assertEqual(process.returncode, 0, process.stderr)
+                result = json.loads(process.stdout.splitlines()[-1])
+                self.assertEqual(result["status"], "dry-run")
+                self.assertEqual(result["requested_models"]["codex"], "gpt-6.3-astra")
+                self.assertFalse(result["turns"])
+        runner = load_runner()
+        self.assertEqual(runner._CLI_MODELS["codex"], "gpt-6.3-astra")
+        with tempfile.TemporaryDirectory() as folder:
+            for write in (False, True):
+                cmd = runner._cli_command("codex", write, office.local_council, Path(folder))
+                self.assertEqual(cmd[cmd.index("--model") + 1], "gpt-6.3-astra")
+                self.assertIn('model_reasoning_effort="high"', cmd)
+                if not write:
+                    self.assertEqual(cmd[cmd.index("--sandbox") + 1], "read-only")
+        self.assertEqual(sha256(DEFAULT_RUNNER.read_bytes()).digest(), before)
+
+    @unittest.skipUnless(DEFAULT_RUNNER.is_file(), "설치된 순차 러너 필요")
+    def test_provider_subprocess_inherits_codex_pin(self):
+        from office_loop_runner import load_runner
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            probe = root / "probe.py"
+            probe.write_text(
+                "import json, sys\n"
+                "print(json.dumps({'argv': sys.argv[1:], 'prompt': sys.stdin.read()}))\n",
+                encoding="utf-8",
+            )
+            launcher = str(Path(sys.executable).with_suffix("")) if os.name == "nt" else sys.executable
+            transport = root / "transport.py"
+            transport.write_text(
+                "from local_council import exec_spec as real_exec_spec\n"
+                "def exec_spec(speaker, spec):\n"
+                "    command = real_exec_spec(speaker, spec)['cmd']\n"
+                f"    return {{'cmd': [{launcher!r}, {str(probe)!r}, *command[1:]]}}\n",
+                encoding="utf-8",
+            )
+            runner = load_runner()
+            request = {"speaker": "codex", "write": True, "source": str(transport),
+                       "prompt": "offline prompt", "timeout": 10}
+            stdout, stderr, status = runner._invoke_provider(request, 10)
+            self.assertEqual(status, 0, stderr)
+            row = json.loads(stdout)
+            argv = row["argv"]
+            self.assertEqual(argv[argv.index("--model") + 1], "gpt-6.3-astra")
+            self.assertIn('model_reasoning_effort="high"', argv)
+            self.assertEqual(argv[argv.index("--sandbox") + 1], "danger-full-access")
+            self.assertEqual(row["prompt"], "offline prompt")
+
 
 class LoopTests(unittest.TestCase):
     def setUp(self):
@@ -196,7 +263,7 @@ class LoopTests(unittest.TestCase):
         self.enterContext(patch.object(tempfile, "tempdir", self.tmp))
         self.secret = uuid4().hex
         self.server = self.enterContext(office.OfficeBridgeServer(
-            ("127.0.0.1", 0), office.BridgeHandler, token=self.secret, presets={},
+            ("127.0.0.1", 0), office.BridgeHandler, token=self.secret, presets={key: {"cmd": ["fixture-only"], "label": office.AGENT_LABELS[key]} for key in office.AGENT_ORDER},
             token_file=None, tunnel_file=None, state_file=self.root / "state.json",
             projects=office.ProjectRegistry(None, None), inbox_dir=self.root / "inbox",
             callers_file=self.root / "callers.json", board_file=self.root / "board.json",
@@ -250,7 +317,7 @@ class LoopTests(unittest.TestCase):
     def done(self, jid):
         def terminal():
             job = self.snapshot(jid)
-            return job if job["status"] != "running" else None
+            return job if job["status"] not in ("queued", "running") else None
         return self.wait(terminal)
 
     def test_route_table(self):
@@ -383,6 +450,8 @@ class LoopTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.wait(lambda: not any(process_alive(pid) for pid in pids))
                 self.assertIsNone(other.poll())
+                # Child exit precedes the worker's final checkpoint write.
+                self.wait(lambda: self.server.jobs.stats()["active"] == 0)
             finally:
                 other.kill()
 
@@ -413,11 +482,12 @@ class LoopTests(unittest.TestCase):
             for path in files:
                 self.assertNotIn(secret, path.read_bytes(), path.name)
 
-    def test_four_concurrent_jobs_consume_four_slots(self):
+    def test_meetings_with_shared_agents_queue_in_order(self):
         ids = [self.start("busy") for _ in range(4)]
         self.assertEqual(len(set(ids)), 4)
         status, data = self.submit("busy")
-        self.assertEqual((status, data.get("error")), (429, "busy"))
+        self.assertEqual((status, data["status"]), (202, "queued"))
+        ids.append(data["job_id"])
         (self.root / "release-codex").touch()
         (self.root / "release-gemini").touch()
         for jid in ids:

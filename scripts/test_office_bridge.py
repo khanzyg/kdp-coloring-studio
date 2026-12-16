@@ -644,15 +644,18 @@ class OfficeUiContractTests(unittest.TestCase):
         self.assertNotIn("confirm(", self.html)
 
     def test_four_captain_autonomous_themes(self) -> None:
-        """2026-12-05 — 4대장이 스스로 설계한 테마 4벌 + 6개 테마 드롭다운 + 상단 바 정돈."""
-        # 헤더는 필을 늘어놓지 않고 드롭다운 하나로: 6개 항목.
+        """4대장이 스스로 설계한 테마와 상단 드롭다운 계약."""
         self.assertIn('id="theme-btn"', self.html)
         self.assertIn('id="theme-menu"', self.html)
         for target in ('night-studio', 'org-command', 'codex', 'claude', 'gemini', 'grok'):
             with self.subTest(target=target):
                 self.assertIn(f'data-theme-target="{target}"', self.html)
         # 테마마다 자기 스코프(data-office-theme)와 무대를 갖는다.
-        self.assertIn("const THEME_IDS = ['codex','claude','gemini','grok','nano-studio','abyss-lumen']", self.html)
+        registry = re.search(r"const THEME_IDS = \[([^\]]+)\]", self.html)
+        self.assertIsNotNone(registry)
+        theme_ids = re.findall(r"'([^']+)'", registry[1])
+        for key in ('codex', 'claude', 'gemini', 'grok', 'nano-studio', 'abyss-lumen', 'silk-loom'):
+            self.assertIn(key, theme_ids)
         for key in ('codex', 'claude', 'gemini', 'grok'):
             with self.subTest(key=key):
                 self.assertIn(f'data-theme-stage="{key}"', self.html)
@@ -692,7 +695,8 @@ class OfficeUiContractTests(unittest.TestCase):
         ):
             with self.subTest(token=token):
                 self.assertIn(token, self.html)
-        self.assertIn('THEME <i>8</i>', self.html)
+        menu_items = re.findall(r'role="menuitemradio" data-theme-target="([^"]+)"', self.html)
+        self.assertIn(f'THEME <i>{len(menu_items)}</i>', self.html)
         self.assertNotIn('url(http', self.html)
         self.assertNotIn('@import', self.html)
 
@@ -1389,6 +1393,8 @@ class ExecPermissionBridgeTest(unittest.TestCase):
         self.fail("작업이 시간 안에 끝나지 않았다: %s" % job_id)
 
     def _live(self, query="", headers=None):
+        if "rev=" in query and "boot_id=" not in query:
+            query += "&boot_id=" + self.server.boot_id
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         req_headers = {"Authorization": "Bearer exec-test-token"}
         if headers:
@@ -1417,10 +1423,13 @@ class ExecPermissionBridgeTest(unittest.TestCase):
         self.assertEqual(full["agents"]["claude"]["step"], "")
         self.assertIsNone(full["agents"]["claude"]["bps"])
         self.assertNotIn("claude", full["studio"]["progress"])
-        for query in (f"rev={rev}&job_id={jid}", f"project_id=one&rev={rev}"):
+        for scope in (f"job_id={jid}", "project_id=one"):
+            rev = self._live(scope)["rev"]
+            query = f"{scope}&rev={rev}"
             delta = self._live(query)
             self.assertEqual(set(delta), {"ok", "rev", "phase", "unchanged", "clock", "now",
-                                          "agents_as_of", "jobs_as_of"})
+                                          "agents_as_of", "jobs_as_of", "snapshot_at", "boot_id",
+                                          "stale_after_seconds", "stale", "state_changed_at"})
             self.assertEqual(delta["agents_as_of"], delta["jobs_as_of"])
             self.assertTrue(delta["unchanged"])
             self.assertEqual((delta["rev"], delta["phase"]), (rev, "finished"))
@@ -1646,8 +1655,9 @@ class ExecPermissionBridgeTest(unittest.TestCase):
             self.assertNotIn("task_kind", text_result)
             self.assertEqual(cli.call_args.args[1]["model_id"], "gemini-4-carbon-high")
 
-            status, body = self._post("/exec", {
-                "agent": "gemini", "task_kind": "image", "prompt": "이미지 제작"})
+            image_request = {"agent": "gemini", "task_kind": "image", "prompt": "이미지 제작",
+                             "request_key": "image-fixture"}
+            status, body = self._post("/exec", image_request)
             self.assertEqual(status, 202, body)
             self.assertEqual(body["task_kind"], "image")
             image_result = self._wait_done(body["job_id"])
@@ -1665,6 +1675,13 @@ class ExecPermissionBridgeTest(unittest.TestCase):
                              "gemini-nano-banana-3")
             self.assertFalse(image_result["agents"]["gemini"]["model"]["image_verified"])
             self.assertEqual(preset["model_id"], "gemini-4-carbon-high")
+            status, retry = self._post("/exec", image_request)
+            self.assertEqual((status, retry["job_id"], retry["task_kind"]),
+                             (200, body["job_id"], "image"))
+            self.assertTrue(retry["replayed"])
+            status, conflict = self._post("/exec", {**image_request, "task_kind": ""})
+            self.assertEqual((status, conflict["error"]), (409, "idempotency_conflict"))
+            self.assertEqual(cli.call_count, 2)
 
     def test_gemini_image_result_requires_current_receipt_matching_artifact(self) -> None:
         self.server.presets["gemini"] = local_council.CLI_PRESETS["gemini"]

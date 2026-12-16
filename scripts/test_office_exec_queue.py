@@ -7,7 +7,7 @@
     status="queued" + job_id + queue_position 을 돌려주고, 앞 작업이 끝나면 자동으로 시작한다.
   · 상태 표시 일치: 화면에 고정된 작업(focus)이 끝난 작업이어도, 다른 작업에서 실제로 도는
     에이전트는 /api/live 의 agents·studio·stats 에서 '작업 중'으로 보여야 한다.
-  · 기존 계약 유지: 회의(/run)는 슬롯이 차면 지금처럼 429 busy 로 거절한다.
+  · 기존 계약 유지: 회의(/run)도 같은 대기열에 접수한다.
 
 실행
   python scripts/test_office_exec_queue.py -v
@@ -43,11 +43,13 @@ def _slow_presets() -> dict:
 
 
 class _ServerCase(unittest.TestCase):
+    fixture_presets = staticmethod(_slow_presets)
+
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="mungchi-queue-test-"))
         self.server = pc_office_server.OfficeBridgeServer(
             ("127.0.0.1", 0), pc_office_server.BridgeHandler, token=TOKEN,
-            presets=_slow_presets(),
+            presets=self.fixture_presets(),
             token_file=None, tunnel_file=None, state_file=None,
             save_minutes_enabled=False,
             projects=pc_office_server.ProjectRegistry(None, SCRIPTS_DIR),
@@ -99,8 +101,165 @@ class _ServerCase(unittest.TestCase):
         return self.server.jobs.snapshot(job_id) or {}
 
 
+class AdapterRegistryTests(_ServerCase):
+    @staticmethod
+    def fixture_presets():
+        base = _slow_presets()
+        return {**base, "fixture": {**base["codex"], "label": "임시 CLI"},
+                "off": {**base["codex"], "enabled": False}}
+
+    def test_fifth_preset_runs_cancels_and_stays_out_of_external_loop(self):
+        live = self.get("/api/live")[1]
+        self.assertIn("fixture", live["agents"])
+        self.assertEqual(live["studio"]["total"], 5)
+        health = self.get("/health?lite=1")[1]
+        self.assertIn("fixture", health["agents"])
+        self.assertNotIn("fixture", health["loop_agents"])
+        self.assertNotIn("off", health["agents"])
+        self.assertEqual(self.post("/exec", {"agent": "off", "prompt": "test"})[0], 400)
+        self.assertEqual(self.post("/api/loop", {"participants": ["codex", "fixture"], "topic": "test"})[0], 400)
+        code, job = self.post("/exec", {"agent": "fixture", "prompt": "test"})
+        self.assertEqual(code, 202)
+        self.assertTrue(self.wait_for(lambda: bool(self.server.jobs._procs.get(job["job_id"]))))
+        child = self.server.jobs._procs[job["job_id"]][0]
+        self.assertEqual(self.post(job["poll"] + "/cancel")[0], 200)
+        self.assertTrue(self.wait_for(lambda: child.poll() is not None))
+        status, meeting = self.post("/run", {"agents": ["fixture"], "topic": "test"})
+        self.assertEqual(status, 202)
+        self.assertTrue(self.wait_for(lambda: self.snapshot(meeting["job_id"])["status"] == "done"))
+
+
 class ExecQueueApiTests(_ServerCase):
     """/exec 는 busy 로 튕기지 않고 대기열에 접수하고, 순서대로 자동 실행한다."""
+
+    def test_reserved_slot_is_visible_and_not_runnable(self):
+        health = self.get("/health?lite=1")[1]
+        slot, = health["adapter_slots"]
+        self.assertFalse(slot["runnable"])
+        self.assertNotIn(slot["id"], health["agents"])
+        self.assertEqual(self.get("/api/live")[1]["adapter_slots"], [slot])
+        self.assertEqual(self.post("/exec", {"agent": slot["id"], "prompt": "fixture"})[0], 400)
+        self.assertEqual(self.post("/run", {"agents": [slot["id"]], "topic": "fixture"})[0], 400)
+        self.assertEqual(self.server.jobs.stats()["total"], 0)
+
+    def test_media_delivery_links_board_inbox_and_exec_answer(self):
+        from base64 import b64encode
+        _, topic = self.post("/api/board", {"title": "Fixture"})
+        board = topic["topic"]["id"]
+        media = {"board_id": board, "drive_url": "https://drive.google.com/drive/folders/fixture",
+                 "text": "원본 3장 검토", "images": [{"name": board + "__sample__v01__contact.png",
+                                                "data": b64encode(b"\x89PNG\r\n\x1a\nfixture").decode()}]}
+        for patch in ({"board_id": "missing"}, {"drive_url": "https://example.org/"},
+                      {"images": []}, {"images": media["images"] * 2}):
+            self.assertEqual(self.post("/api/inbox", {**media, **patch})[0], 400)
+        code, accepted = self.post("/api/inbox", media)
+        self.assertEqual(code, 201, accepted)
+        item = self.get("/api/board/" + board)[1]["topic"]["media"][0]
+        self.assertEqual(item["id"], accepted["message"]["id"])
+        self.assertNotIn("path", item["images"][0])
+        self.assertEqual(self.get("/api/inbox")[1]["items"][0]["drive_url"], media["drive_url"])
+        code, job = self.post("/exec", {"agent": "codex", "prompt": "fixture", "board_id": board})
+        self.assertEqual(code, 202)
+        self.assertTrue(self.wait_for(lambda: self.snapshot(job["job_id"])["status"] == "done"))
+        answer = self.get("/api/board/" + board)[1]["topic"]["messages"][-1]
+        self.assertEqual((answer["job_id"], answer["author"]["id"]), (job["job_id"], "codex"))
+        self.assertEqual(self.snapshot(job["job_id"])["board_answers_posted"], 1)
+        self.server.post_answers_to_board(job["job_id"])
+        answers = self.get("/api/board/" + board)[1]["topic"]["messages"]
+        self.assertEqual(sum(row["job_id"] == job["job_id"] for row in answers), 1)
+
+    def test_keyed_parallel_retry_creates_one_worker(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        body = {"agent": "codex", "prompt": "retry fixture", "request_key": "order-1"}
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            replies = list(pool.map(lambda _: self.post("/exec", body), range(6)))
+        self.assertEqual(sorted(status for status, _ in replies), [200] * 5 + [202])
+        ids = {data["job_id"] for _, data in replies}
+        self.assertEqual(len(ids), 1)
+        original = ids.pop()
+        status, retry = self.post("/exec", {"agent": "codex", "prompt": "retry fixture", "job_id": original})
+        self.assertEqual((status, retry["job_id"]), (200, original))
+        self.assertEqual(self.get(retry["poll"])[1]["job_id"], original)
+        for patch in ({"agent": "claude"}, {"prompt": "other"}, {"timeout": 55}):
+            status, conflict = self.post("/exec", {**body, **patch})
+            self.assertEqual((status, conflict["error"]), (409, "idempotency_conflict"))
+            self.assertNotIn("answers", conflict)
+        self.assertEqual(self.server.jobs.stats()["total"], 1)
+
+    def test_keyed_checkpoint_survives_restart_and_prune(self) -> None:
+        import hashlib
+
+        folder = self.tmp / "jobs"
+        store = pc_office_server.JobStore(directory=folder, max_kept=1)
+        def create(store, owner, key):
+            return store.create("exec", "fixture", ["codex"], 30, caller={"id": owner}, request_key=key)
+        first = create(store, "one", "same")["job_id"]
+        store.abort_start(first, "test")
+        checkpoint = json.loads((folder / (first + ".json")).read_text(encoding="utf-8"))
+        legacy_identity = ["exec", "fixture", ["codex"], 30, "", "", {}]
+        legacy_digest = hashlib.sha256(json.dumps(
+            legacy_identity, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
+        self.assertEqual(checkpoint["request_fingerprint"], legacy_digest)
+        second = create(store, "two", "same")["job_id"]
+        self.assertNotEqual(first, second)
+        restarted = pc_office_server.JobStore(directory=folder, max_kept=1)
+        with self.assertRaises(pc_office_server.ReplayedJob) as replay:
+            create(restarted, "one", "same")
+        self.assertEqual(replay.exception.snapshot["job_id"], first)
+        self.assertEqual(restarted.snapshot(first)["status"], "error")
+        with self.assertRaises(pc_office_server.IdempotencyConflict):
+            restarted.create("exec", "changed", ["codex"], 30,
+                             caller={"id": "one"}, request_key="same")
+        self.assertTrue((folder / "keyed" / (first + ".json")).is_file())
+
+    def test_default_disk_limit_archives_key_201(self):
+        folder = self.tmp / "archive"
+        store = pc_office_server.JobStore(directory=folder)
+        def submit(target, i):
+            return target.create("exec", "fixture", ["codex"], 30, request_key=f"key-{i}")
+        ids = []
+        for i in range(201):
+            job = submit(store, i)
+            ids.append(job["job_id"])
+            store.abort_start(job["job_id"], "fixture")
+        self.assertEqual(len(list(folder.glob("job_*.json"))), 200)
+        self.assertEqual([p.stem for p in (folder / "keyed").glob("job_*.json")], ids[:1])
+        restored = pc_office_server.JobStore(directory=folder)
+        with self.assertRaises(pc_office_server.ReplayedJob) as retry:
+            submit(restored, 0)
+        self.assertEqual(retry.exception.snapshot["job_id"], ids[0])
+
+    def test_key_admission_failure_leaves_no_ghost(self):
+        from unittest.mock import patch
+        store = pc_office_server.JobStore(directory=self.tmp / "jobs", max_active=1)
+        kwargs = dict(kind="exec", topic="fixture", agents=["codex"], timeout=30, request_key="fixture")
+        with patch.object(pc_office_server, "write_private_text", side_effect=OSError("fixture")):
+            with self.assertRaises(pc_office_server.OfficeStorageError):
+                store.create(**kwargs)
+        first = store.create(**kwargs)
+        self.assertTrue(first)
+        second = {**kwargs, "request_key": "new"}
+        self.assertIsNone(store.create(**second))
+        store.abort_start(first["job_id"], "fixture")
+        self.assertTrue(store.create(**second))
+
+    def test_overlapping_council_reserves_waiting_members(self):
+        store = pc_office_server.JobStore(max_active=4)
+        def schedule(keys, kind="exec"):
+            return store.create(kind, "fixture", keys, 900, queue_if_busy=True)["job_id"]
+        first = schedule(["codex"])
+        council = schedule(["codex", "claude"], "run")
+        later = schedule(["claude"])
+        free = schedule(["grok"])
+        store.pump()
+        self.assertEqual(store.snapshot(free)["status"], "running")
+        self.assertIsNone(store.snapshot(council)["started_at"])
+        self.assertEqual(store.snapshot(later)["status"], "queued")
+        store.abort_start(first, "fixture")
+        store.pump()
+        self.assertEqual(store.snapshot(council)["status"], "running")
+        self.assertEqual(store.snapshot(later)["status"], "queued")
+        self.assertIsNotNone(store.snapshot(council)["started_at"])
 
     def test_busy_agent_gets_queued_job_id_and_position(self) -> None:
         status, first = self.post("/exec", {"agent": "codex", "prompt": "첫 작업", "timeout": 30})
@@ -194,13 +353,17 @@ class ExecQueueApiTests(_ServerCase):
         self.assertEqual(self.server.jobs.queue_state()["total"], 0)
         self.assertLessEqual(self.server.jobs.stats()["active"], 1)
 
-    def test_conference_run_still_rejects_when_slots_full(self) -> None:
+    def test_conference_run_queues_when_slots_full(self) -> None:
         for agent in pc_office_server.AGENT_ORDER:
             status, body = self.post("/exec", {"agent": agent, "prompt": f"{agent} 작업", "timeout": 30})
             self.assertEqual(status, 202, body)
         status, body = self.post("/run", {"topic": "다섯 번째 회의", "agents": ["codex"]})
-        self.assertEqual(status, 429, body)
-        self.assertEqual(body["error"], "busy")
+        self.assertEqual(status, 202, body)
+        self.assertEqual((body["status"], body["timeout"]), ("queued", 180))
+        self.assertEqual(body["timeout_starts_at"], "started_at")
+        status, body = self.post("/api/local-run", {"topic": "긴 회의", "agents": ["codex"], "timeout": 900})
+        self.assertEqual((status, body["status"], body["timeout"]), (202, "queued", 900))
+        self.assertEqual(self.get("/health?lite=1")[1]["council_timeout_default"], 180)
 
 
 class LaunchOwnershipTests(_ServerCase):

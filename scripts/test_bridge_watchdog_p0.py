@@ -184,7 +184,7 @@ class WatchdogTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             for case in ("header", "interstitial", "interstitial-http", "origin-error", "invalid-json",
                          "false-ok", "busy", "unknown", "legacy", "wrong-pid", "tunnel-busy",
-                         "fallback-busy", "idle-recover", "gone"):
+                         "fallback-busy", "idle-recover", "gone", "deploy", "deploy-lost", "deploy-busy"):
                 self.assertIn("PASS " + case, result.stdout)
 
 
@@ -201,6 +201,10 @@ $global:fixtureServer = [pscustomobject]@{
     CommandLine=('"C:\fake\python.exe" "' + $serverPath + '" --port 8765')
 }
 function Get-NetTCPConnection {
+    if ($global:fixtureScenario -eq 'deploy-lost') {
+        $global:fixtureProbes++
+        if ($global:fixtureProbes -gt 1) { $global:fixtureStopped = $true }
+    }
     if (-not $global:fixtureStopped -and $global:fixtureScenario -notin 'unknown','gone') {
         [pscustomobject]@{LocalPort=8765; OwningProcess=100}
     }
@@ -254,7 +258,7 @@ function Invoke-WebRequest {
         switch ($global:fixtureScenario) {
             'legacy' { throw [FixtureHttpError]::new(404, @{}) }
             'wrong-pid' { return @{StatusCode=202; Content='{"ok":true,"state":"idle_draining","pid":101}'} }
-            'idle-recover' {
+            { $_ -in 'idle-recover','deploy' } {
                 $global:fixtureStopped = $true
                 return @{StatusCode=202; Content='{"ok":true,"state":"idle_draining","pid":100}'}
             }
@@ -266,19 +270,48 @@ function Invoke-WebRequest {
 function Start-Sleep {}
 function Get-Process {}
 function Stop-Process { $global:fixtureStops++; throw 'unexpected process stop' }
-function Start-Process { $global:fixtureStarts++ }
+function Start-Process {
+    param($FilePath, $ArgumentList)
+    $global:fixtureStarts++
+    $global:fixtureLaunchArgs = $ArgumentList
+}
+function git {
+    $global:LASTEXITCODE = 0
+    if ($args -contains '--git-common-dir') { return (Join-Path (Split-Path -Parent $work) '.git') }
+    if ($args -contains 'symbolic-ref') { return 'main' }
+    if ($args -contains 'rev-parse') {
+        if ($args[1] -like '*scripts' -or $global:fixtureMerged) { return 'a'*40 }
+        return 'b'*40
+    }
+    if ($args -contains 'merge') {
+        if (-not $global:fixtureStopped -or $args -notcontains '--ff-only') { throw 'unsafe merge' }
+        $global:fixtureMerged = $true
+    }
+}
 function Require([bool]$condition, [string]$message) {
     if (-not $condition) { throw ($global:fixtureScenario + ': ' + $message) }
 }
-foreach ($case in 'header','interstitial','interstitial-http','origin-error','invalid-json','false-ok','busy','unknown','legacy','wrong-pid','tunnel-busy','fallback-busy','gone','idle-recover') {
+foreach ($case in 'header','interstitial','interstitial-http','origin-error','invalid-json','false-ok','busy','unknown','legacy','wrong-pid','tunnel-busy','fallback-busy','gone','idle-recover','deploy-lost','deploy-busy','deploy') {
     $global:fixtureScenario = $case
     $global:fixtureRequests = @()
+    $global:fixtureProbes = 0
+    $global:fixtureMerged = $false
     $global:fixtureStarts = 0
     $global:fixtureStops = 0
     $global:fixtureStopped = $false
     if (Test-Path $lockPath) { Remove-Item $lockPath }
     Set-Content (Join-Path $work 'bridge_watchdog.strikes') 1
     switch ($case) {
+        { $_ -like 'deploy*' } {
+            & $script -DeployCommit ('a'*40) -GracefulWaitSeconds 0 -StartupWaitSeconds 1 -MaxRestartsPerHour 10
+            if ($case -eq 'deploy') {
+                Require $global:fixtureMerged 'missing fast-forward after verified shutdown'
+                Require ($global:fixtureStarts -eq 1) 'missing launch'
+                Require ($global:fixtureLaunchArgs -contains '--no-update') 'unpinned launcher'
+            } else {
+                Require (-not $global:fixtureMerged -and $global:fixtureStarts -eq 0) 'deployed without approval'
+            }
+        }
         { $_ -in 'header','interstitial','interstitial-http','origin-error','invalid-json','false-ok' } {
             $out = & $script -CheckOnly
             switch ($case) {

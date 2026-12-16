@@ -238,7 +238,7 @@ class ServerSignalTests(unittest.TestCase):
             self.assertEqual(first["bridge"]["state"], "up")
             self.assertIn("tunnel", first)
             self.assertEqual(first["agents_as_of"], first["jobs_as_of"])
-            _status, second = get(server, f"/api/live?rev={first['rev']}")
+            _status, second = get(server, f"/api/live?boot_id={first['boot_id']}&rev={first['rev']}")
             self.assertTrue(second.get("unchanged"))
             self.assertEqual(second["rev"], first["rev"])
 
@@ -248,10 +248,10 @@ class ServerSignalTests(unittest.TestCase):
             server.tunnel_watch._fetch = _fetch_ok
             _status, first = get(server, "/api/live")
             server.tunnel_watch.tick(force_selfcheck=True)
-            _status, second = get(server, f"/api/live?rev={first['rev']}")
+            _status, second = get(server, f"/api/live?boot_id={first['boot_id']}&rev={first['rev']}")
             self.assertFalse(second.get("unchanged", False))
             self.assertEqual(second["tunnel"]["state"], tunnel.STATE_OK)
-            _status, third = get(server, f"/api/live?rev={second['rev']}")
+            _status, third = get(server, f"/api/live?boot_id={second['boot_id']}&rev={second['rev']}")
             self.assertTrue(third.get("unchanged"))
 
     def test_tunnel_restart_is_local_only(self):

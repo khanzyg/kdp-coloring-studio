@@ -29,7 +29,7 @@ def office_fixture(root, **options):
     registered, reason = projects.register(str(project), "Project")
     assert registered, reason
     with office.OfficeBridgeServer(
-        ("127.0.0.1", 0), office.BridgeHandler, presets={}, token="fixture-token",
+        ("127.0.0.1", 0), office.BridgeHandler, presets={key: {"cmd": ["fixture-only"], "label": office.AGENT_LABELS[key]} for key in office.AGENT_ORDER}, token="fixture-token",
         token_file=None, tunnel_file=None, state_file=root/"state.json",
         projects=projects, inbox_dir=root/"attachments", **options
     ) as server:
@@ -200,6 +200,37 @@ class JobsPersistenceTests(unittest.TestCase):
                     self.assertEqual([row["job_id"] for row in listing["jobs"]],
                                      list(reversed(job_ids[-expected_count:])))
 
+    def test_live_revision_and_boot_after_restart(self):
+        with office_fixture(self.root) as (server, _):
+            first = get(server, "/api/live")
+            self.assertFalse(first["stale"])
+            self.assertEqual(first["snapshot_at"], first["jobs_as_of"])
+        with office_fixture(self.root) as (server, _):
+            second = get(server, f"/api/live?boot_id={first['boot_id']}&rev={first['rev']}")
+            self.assertGreater(second["rev"], first["rev"])
+            self.assertNotEqual(second["boot_id"], first["boot_id"])
+            self.assertFalse(second.get("unchanged"))
+
+    def test_boot_mismatch_forces_full_refresh_and_state_change_is_not_heartbeat(self):
+        with office_fixture(self.root) as (server, project_id):
+            job = server.jobs.create("exec", "fixture", ["codex"], 60, project_id=project_id)
+            server.jobs.mark_running(job["job_id"], "codex")
+            first = get(server, "/api/live")
+            self.assertEqual(first["agents"]["codex"]["display_state"], "running")
+            self.assertEqual(first["job"]["agents"]["codex"]["display_state"], "running")
+            self.assertEqual(first["studio"]["agents"]["codex"]["job_id"], job["job_id"])
+            self.assertEqual(first["jobs"][0]["agents"][0]["display_state"], "running")
+            self.assertIsNotNone(first["state_changed_at"])
+            for prefix in ("", "wrong:"):
+                reply = get(server, f"/api/live?rev={prefix}{first['rev']}")
+                self.assertNotIn("unchanged", reply)
+            with patch.object(time, "time", return_value=time.time() + 5):
+                same = get(server, f"/api/live?rev={first['boot_id']}:{first['rev']}")
+            self.assertTrue(same["unchanged"])
+            self.assertEqual(first["state_changed_at"], same["state_changed_at"])
+            self.assertNotEqual(first["snapshot_at"], same["snapshot_at"])
+            server.jobs.abort_start(job["job_id"], "fixture")
+
     def test_live_projects_an_older_running_agent_and_invalidates_its_revision(self):
         with office_fixture(self.root) as (server, project_id):
             jobs = server.jobs
@@ -231,6 +262,7 @@ class JobsPersistenceTests(unittest.TestCase):
                 self.assertEqual([(a["key"], a["status"]) for a in row["agents"]], [(key, status)])
 
             rev = first["rev"]
+            path += "&boot_id=" + first["boot_id"]
             same = get(server, f"{path}&rev={rev}")
             self.assertTrue(same["unchanged"])
             self.assertEqual(same["rev"], rev)
