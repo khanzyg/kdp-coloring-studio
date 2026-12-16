@@ -85,6 +85,20 @@ const stageCtx = loadStage();
 const stage = stageCtx.MungchiStageDebug;
 const { normalizeSnapshot, mapAgentStatus, CueLedger, CAST, deriveAct, computeLiveRev } = stage;
 const roster = loadRoster();
+assert.strictEqual(stage.revisionToken('boot', 0), 'boot:0');
+assert.strictEqual(stage.revisionToken('', 8), undefined);
+assert.strictEqual(stage.revisionToken('boot', undefined), undefined);
+const queuedFixture = normalizeSnapshot({
+  job: {job_id:'fixture', status:'queued', agents:{codex:{status:'pending'}}, elapsed:0,
+        created_at:'2020-01-01T00:00:00Z'},
+  agents: {codex:{job_id:'fixture', display_state:'queued'}}
+});
+assert.strictEqual(queuedFixture.elapsed, 0);
+const expiredFixture = normalizeSnapshot({
+  job: {job_id:'fixture', status:'done', agents:{codex:{status:'ok'}}},
+  agents: {codex:{job_id:'fixture', display_state:'idle'}}
+});
+assert.strictEqual(expiredFixture.agents.find(a=>a.id==='codex').status, 'idle');
 
 function loadConsole(doc, extra = {}) {
   const code = fs.readFileSync(path.join(STAGE_DIR, 'console.js'), 'utf8');

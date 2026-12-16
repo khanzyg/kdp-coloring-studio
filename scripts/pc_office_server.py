@@ -1059,12 +1059,13 @@ class JobStore:
         """
         rev = int(job.get("rev", 1)) + 1
         job["rev"] = rev
+        job["state_changed_at"] = time.time()
         events = job.setdefault("events", [])
         events.append({
             "id": f"{job['job_id']}:{rev}:{len(events)}",
             "type": kind,
             **({} if kind == "agent.progress" else {"rev": rev}),
-            "at": iso_kst(time.time()),
+            "at": iso_kst(job["state_changed_at"]),
             **payload,
         })
         # 진행 이벤트는 최근 20칸에서만 보관한다. 상태 전환 기록이 우선이다.
@@ -1984,7 +1985,8 @@ class JobStore:
 
     def _snapshot_locked(self, job: Dict[str, Any], with_markdown: bool = False,
                          *, now: Optional[float] = None) -> Dict[str, Any]:
-        end = job["finished_at"] or (time.time() if now is None else now)
+        now = time.time() if now is None else now
+        end = job["finished_at"] or now
         # 대기 중이거나 아직 시작하지 않은 잡은 경과 시간 0으로 본다.
         began = job.get("started_at")
         elapsed = 0.0 if (job.get("status") == "queued" or not began) else max(0.0, end - began)
@@ -1997,6 +1999,7 @@ class JobStore:
             "phase": _job_phase(job),
             "outcome": _job_outcome(job),
             "updated_at": iso_kst(end),
+            "state_changed_at": iso_kst(self._last_change(job)),
             "events": [dict(e) for e in (job.get("events") or [])],
             "job_id": job["job_id"],
             "kind": job["kind"],
@@ -2022,7 +2025,8 @@ class JobStore:
             "board_id": job.get("board_id", ""),
             "board_answers_posted": job.get("board_answers_posted", 0),
             **{k: job[k] for k in ("artifacts", "loop_result") if k in job},
-            "agents": {k: dict(v) for k, v in job["agents"].items()},
+            "agents": {k: {**v, "display_state": agent_display_state(v, job, now)}
+                       for k, v in job["agents"].items()},
             "answers": dict(job["answers"]),
             "errors": dict(job["errors"]),
             "minutes": minutes,
@@ -2041,6 +2045,11 @@ class JobStore:
     def _recent_jobs_locked(self, project_id: Optional[str], include_blank: bool) -> List[Dict[str, Any]]:
         return sorted((job for job in self._jobs.values() if self._in_project(job, project_id, include_blank)),
                       key=self._job_sort_key, reverse=True)
+
+    @staticmethod
+    def _last_change(job: dict) -> float:
+        return (job.get("state_changed_at") or job.get("finished_at") or
+                job.get("started_at") or job.get("created_at") or 0.0)
 
     def _recent_row_locked(self, job: Dict[str, Any], now: float) -> Dict[str, Any]:
         end = job["finished_at"] or now
@@ -2140,6 +2149,8 @@ class JobStore:
                             for row in queue["jobs"] if row["job_id"] not in seen_busy)
             return {
                 "now": now,
+                "state_changed_at": iso_kst(max((self._last_change(item) for item in
+                    [*live_jobs, *foreign, *([focus] if focus else [])]), default=0.0)),
                 "job": focus_snapshot,
                 "jobs": [self._recent_row_locked(job, now) for job in live_jobs],
                 "foreign_ids": [job["job_id"] for job in foreign],
@@ -2913,8 +2924,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                   busy_ids: Optional[List[Tuple[str, int, str]]] = None) -> int:
         """화면 작업과 에이전트 원본 작업 rev, 보드 seq, 명부, 작업 목록 변경 때 rev를 올린다.
 
-        화면(프로젝트·고정 작업)마다 마지막 digest와 rev를 기억한다. 처음 보는 화면은 작업 rev에서
-        출발하고(예전 계약과 같은 값), 그 뒤로는 max(직전 rev + 1, 작업 rev)라 뒤로 가지 않는다.
+        각 화면의 digest가 바뀌거나 캐시에서 빠지면 전역 카운터에서 새 번호를 발급한다.
+        영속 모드에서는 번호 구간을 먼저 저장해 재시작 뒤 같은 번호를 재사용하지 않는다.
         """
         job_id = str(job.get("job_id") or "") if job else ""
         job_rev = int(job.get("rev") or 0) if job else 0
@@ -2974,7 +2985,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         return rev
 
     def live_payload(self, project_id: Optional[str] = None,
-                     job_id: Optional[str] = None, rev: Optional[int] = None) -> Dict[str, Any]:
+                     job_id: Optional[str] = None, rev: Optional[int] = None,
+                     boot_id: Optional[str] = None) -> Dict[str, Any]:
         # 소속 없는 작업(/exec 에 project_id 생략)은 기본 프로젝트 화면에 함께 보인다.
         blank_ok = project_id == self.projects.default_id()
         requested_id = job_id.strip() if job_id else None
@@ -3002,10 +3014,11 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         current_rev = self._live_rev((project_id, pinned), job, recent_jobs, board_stats, callers,
                                      view["source_revs"], tunnel_state, view.get("busy_ids"))
         as_of = iso_kst(now)
-        clock = {"snapshot_at": as_of, "boot_id": self.boot_id, "stale_after_seconds": 10,
+        clock = {"snapshot_at": as_of, "state_changed_at": view["state_changed_at"],
+                 "boot_id": self.boot_id, "stale_after_seconds": 10,
                  "stale": time.time() - now >= 10, "rev": current_rev, "phase": phase, "now": as_of, "clock": clock_kst(now),
                  "agents_as_of": as_of, "jobs_as_of": as_of}
-        if rev == current_rev and (not job_id or pinned):
+        if boot_id == self.boot_id and rev == current_rev and (not job_id or pinned):
             return {"ok": True, "unchanged": True, **clock}
         agents: Dict[str, Dict[str, Any]] = {}
         queue = view.get("queue") or {"total": 0, "by_agent": {}, "jobs": []}
@@ -3228,6 +3241,7 @@ def build_studio_merged(entries: Dict[str, Any], *, now_ts: float,
         state = "idle" if display == "queued" else display
         entry = states[key]
         entry["display_state"] = display
+        entry["job_id"] = (job or {}).get("job_id")
         if display == "idle" and job and _live_phase(job, now_ts, done_hold_seconds) == "idle":
             continue
         entry["state"] = state
@@ -3430,11 +3444,17 @@ class BridgeHandler(BaseHTTPRequestHandler):
     def route_live(self, query: Dict[str, List[str]]) -> None:
         pid = (query.get("project_id") or [""])[0] or None
         jid = (query.get("job_id") or [""])[0] or None
+        raw_rev = (query.get("rev") or [""])[0]
+        boot_id = (query.get("boot_id") or [""])[0]
+        # Desktop IPC already forwards a bounded rev string, including a colon.
+        if ":" in raw_rev:
+            packed_boot, raw_rev = raw_rev.split(":", 1)
+            boot_id = packed_boot if not boot_id or packed_boot == boot_id else ""
         try:
-            rev = int((query.get("rev") or [""])[0])
+            rev = int(raw_rev)
         except ValueError:
-            rev = None  # 숫자가 아닌 옛 토큰은 불일치로 보고 전체를 다시 준다
-        self._send_json(HTTPStatus.OK, self.server.live_payload(pid, jid, rev))
+            rev = None
+        self._send_json(HTTPStatus.OK, self.server.live_payload(pid, jid, rev, boot_id))
 
     def route_projects_list(self, query: Dict[str, List[str]]) -> None:
         local = self._is_local_request()

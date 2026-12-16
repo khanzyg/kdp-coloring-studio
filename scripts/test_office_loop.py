@@ -143,7 +143,7 @@ class LoopTests(unittest.TestCase):
         self.enterContext(patch.object(tempfile, "tempdir", self.tmp))
         self.secret = uuid4().hex
         self.server = self.enterContext(office.OfficeBridgeServer(
-            ("127.0.0.1", 0), office.BridgeHandler, token=self.secret, presets={},
+            ("127.0.0.1", 0), office.BridgeHandler, token=self.secret, presets={key: {"cmd": ["fixture-only"], "label": office.AGENT_LABELS[key]} for key in office.AGENT_ORDER},
             token_file=None, tunnel_file=None, state_file=self.root / "state.json",
             projects=office.ProjectRegistry(None, None), inbox_dir=self.root / "inbox",
             callers_file=self.root / "callers.json", board_file=self.root / "board.json",

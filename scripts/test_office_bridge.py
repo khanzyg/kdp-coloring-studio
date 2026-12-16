@@ -1386,6 +1386,8 @@ class ExecPermissionBridgeTest(unittest.TestCase):
         self.fail("작업이 시간 안에 끝나지 않았다: %s" % job_id)
 
     def _live(self, query="", headers=None):
+        if "rev=" in query and "boot_id=" not in query:
+            query += "&boot_id=" + self.server.boot_id
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         req_headers = {"Authorization": "Bearer exec-test-token"}
         if headers:
@@ -1420,7 +1422,7 @@ class ExecPermissionBridgeTest(unittest.TestCase):
             delta = self._live(query)
             self.assertEqual(set(delta), {"ok", "rev", "phase", "unchanged", "clock", "now",
                                           "agents_as_of", "jobs_as_of", "snapshot_at", "boot_id",
-                                          "stale_after_seconds", "stale"})
+                                          "stale_after_seconds", "stale", "state_changed_at"})
             self.assertEqual(delta["agents_as_of"], delta["jobs_as_of"])
             self.assertTrue(delta["unchanged"])
             self.assertEqual((delta["rev"], delta["phase"]), (rev, "finished"))

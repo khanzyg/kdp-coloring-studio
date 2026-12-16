@@ -6914,12 +6914,14 @@
     return '/api/live'+(q.length?'?'+q.join('&'):'');
   }
   let liveRequest=null, contextRequest=null;
-  let snapshotStamp='', stampSeen=0, snapshotLimit=10000, serverStale=false;
+  let snapshotStamp='', stampSeen=performance.now(), snapshotLimit=10000, serverStale=false;
+  let lastReceived=0, stateChanged='', liveBoot='';
+  const stampText=value=>value ? new Date(value).toLocaleTimeString('ko-KR',{hour12:false}) : '—';
   function renderSnapshotStatus(){
     const node=$('#snapshot-status');
-    if(!node || !snapshotStamp) return;
+    if(!node) return;
     const stale=serverStale || performance.now()-stampSeen>=snapshotLimit;
-    const label='기준 '+new Date(snapshotStamp).toLocaleTimeString('ko-KR',{hour12:false})
+    const label='상태 변경 '+stampText(stateChanged)+' · 수신 '+stampText(lastReceived)
       +(stale?' · 정체':state.liveFailures?' · 갱신 오류':'');
     if(node.textContent!==label) node.textContent=label;
   }
@@ -6935,6 +6937,11 @@
       const data=await api(url,{signal:request.controller.signal});
       if(liveRequest!==request || liveUrl()!==url) return;
       state.liveFailures=0;
+      if(data.boot_id && data.boot_id!==liveBoot){
+        liveBoot=data.boot_id; snapshotStamp=''; state.live=null;
+        state.studioJob=null; state.celebrated=null;
+      }
+      lastReceived=Date.now(); stateChanged=data.state_changed_at || '';
       const stamp=data.snapshot_at || data.now;
       if(stamp && snapshotStamp!==stamp){ snapshotStamp=stamp; stampSeen=performance.now(); }
       snapshotLimit=(data.stale_after_seconds || 10)*1000;
@@ -7573,7 +7580,7 @@ function ogxTickTicker(){
       (Date.now() - new Date(job.finished_at).getTime() < state.doneHoldMs);
     AGENT_KEYS.forEach(key=>{
       const info = (d.agents||{})[key] || {};
-      const jinfo = (job && job.agents) ? job.agents[key] : null;
+      const jinfo = (job && job.agents && (!info.job_id || info.job_id===job.job_id)) ? job.agents[key] : null;
       const sinfo = (studio && studio.agents) ? studio.agents[key] : null;
       const el = $('#char-'+key); if(!el) return;
       let st = sinfo ? sinfo.state : (info.state || 'idle');
