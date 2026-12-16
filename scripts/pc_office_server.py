@@ -1592,26 +1592,26 @@ class JobStore:
                     reason: str, transcript: str) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
-            if not job or job["status"] != "running":
-                self._finish_job_locked(job_id)
-                return
-            job["loop_result"] = result
-            job["board_id"] = result.get("board_id") or job["board_id"]
-            for key, agent in job["agents"].items():
-                if key in responses:
-                    agent.update(status="ok", error="")
-                    job["errors"].pop(key, None)
-                    if responses[key]:
-                        job["answers"][key] = responses[key]
-                elif agent["status"] in ("pending", "running"):
-                    agent.update(status="error", error=reason or "확인된 발언 없음")
-                    job["errors"][key] = agent["error"]
-            job["minutes"] = {"status": "saved" if transcript else "failed",
-                              "path": str(Path(job["artifacts"]) / "transcript.md") if transcript else "",
-                              "markdown": transcript}
-            if reason:
-                job["errors"]["loop"] = reason
+            if job and job["status"] == "running":
+                job["loop_result"] = result
+                job["board_id"] = result.get("board_id") or job["board_id"]
+                for key, agent in job["agents"].items():
+                    if key in responses:
+                        agent.update(status="ok", error="")
+                        job["errors"].pop(key, None)
+                        if responses[key]:
+                            job["answers"][key] = responses[key]
+                    elif agent["status"] in ("pending", "running"):
+                        agent.update(status="error", error=reason or "확인된 발언 없음")
+                        job["errors"][key] = agent["error"]
+                job["minutes"] = {"status": "saved" if transcript else "failed",
+                                  "path": str(Path(job["artifacts"]) / "transcript.md") if transcript else "",
+                                  "markdown": transcript}
+                if reason:
+                    job["errors"]["loop"] = reason
             self._finish_job_locked(job_id)
+            started = self._dispatch_locked()
+        self._launch_started(started)
 
     def finish_agent(self, job_id: str, key: str, status: str, output: str,
                      error: str, seconds: float,
@@ -3199,7 +3199,7 @@ def build_studio_merged(entries: Dict[str, Any], *, now_ts: float,
         state = "idle" if display == "queued" else display
         entry = states[key]
         entry["display_state"] = display
-        if display == "idle" and job and job.get("status") != "running":
+        if display == "idle" and job and _live_phase(job, now_ts, done_hold_seconds) == "idle":
             continue
         entry["state"] = state
         entry["state_label"] = STUDIO_STATE_LABELS[state]
