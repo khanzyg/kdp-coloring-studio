@@ -1005,6 +1005,15 @@ def decode_image_payload(item: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]]
 # --------------------------------------------------------------------- 작업 저장소
 
 
+def bridge_feature(name: str) -> bool:
+    return os.environ.get("OFFICE_" + name, "on").strip().lower() not in ("0", "off", "false")
+
+
+class ReplayedJob(Exception):
+    def __init__(self, snapshot: Dict[str, Any]) -> None:
+        self.snapshot = snapshot
+
+
 class JobStore:
     """진행 중·완료된 작업을 메모리에 보관한다(최근 MAX_JOBS_KEPT 개).
 
@@ -1025,6 +1034,7 @@ class JobStore:
         self._total = 0
         self._restored_at: Optional[str] = None
         self._restored_count = 0
+        self._keyed_history: Dict[str, Dict[str, Any]] = {}
         self._prune_pending: set[str] = set()
         self._latest_id: Optional[str] = None
         self._closed = False          # 종료 정리 중 — 새 잡을 받지 않는다
@@ -1389,7 +1399,7 @@ class JobStore:
                caller: Optional[Dict[str, Any]] = None,
                board_id: str = "", queue_if_busy: bool = False,
                prompts: Optional[Dict[str, str]] = None,
-               loop: Any = None) -> Optional[Dict[str, Any]]:
+               loop: Any = None, request_key: str = "") -> Optional[Dict[str, Any]]:
         """새 작업을 만든다. 반환 None 은 '자리가 없다'는 뜻이다.
 
         queue_if_busy=True(단건 지시 /exec)면 자리가 없을 때 거절하지 않고 status="queued"
@@ -1399,6 +1409,17 @@ class JobStore:
         with self._lock:
             if self._closed:
                 return None
+            job_id = "job_" + uuid.uuid4().hex[:12]
+            if request_key:
+                owner = office_callers.public_caller(caller)["id"]
+                # A returned job ID is also a valid retry handle for its original caller.
+                existing = self._lookup_locked(request_key)
+                if not existing or existing["caller"]["id"] != owner:
+                    digest = hashlib.sha256((owner + "\0" + request_key).encode()).hexdigest()
+                    job_id = "job_" + digest[:32]
+                    existing = self._lookup_locked(job_id)
+                if existing:
+                    raise ReplayedJob(self._snapshot_locked(existing))
             slots_full = self._active >= self._max_active
             agent_busy = bool(set(agents) & self._busy_agents_locked())
             # 같은 에이전트의 지시가 이미 기다리고 있으면 새 지시는 뒤로 선다(새치기 금지).
@@ -1414,7 +1435,6 @@ class JobStore:
                 queued = slots_full or agent_busy or waiting
                 if queued and len(self._queue) >= MAX_QUEUED_JOBS:
                     return None      # 대기열 상한 — 유한한 자원임을 숨기지 않는다(호출부 429)
-            job_id = "job_" + uuid.uuid4().hex[:12]
             now = time.time()
             job: Dict[str, Any] = {
                 "job_id": job_id,
@@ -1847,6 +1867,16 @@ class JobStore:
                                            self._recorded_total(job), job["job_id"]))
             for job in done[:overflow]:
                 job_id = job["job_id"]
+                if re.fullmatch(r"job_[0-9a-f]{32}", job_id):
+                    if self._directory:
+                        archive = self._directory / "keyed"
+                        try:
+                            archive.mkdir(exist_ok=True)
+                            (self._directory / (job_id + ".json")).replace(archive / (job_id + ".json"))
+                        except OSError:
+                            continue  # Keep the live record until archiving succeeds.
+                    else:
+                        self._keyed_history[job_id] = job
                 self._jobs.pop(job_id)
                 self._threads.pop(job_id, None)
                 if self._directory is not None:
@@ -1883,9 +1913,23 @@ class JobStore:
                 job["minutes"] = {"status": status, "path": path, "markdown": markdown}
                 self._save_job_locked(job)
 
+    def _lookup_locked(self, job_id: str) -> Optional[Dict[str, Any]]:
+        job = self._jobs.get(job_id) or self._keyed_history.get(job_id)
+        if job or not self._directory or not re.fullmatch(r"job_[0-9a-f]{32}", job_id):
+            return job
+        # Fall back to the active checkpoint if startup skipped an unreadable file.
+        for folder in (self._directory / "keyed", self._directory):
+            try:
+                return self._read_checkpoint(folder / (job_id + ".json"))
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                raise OfficeStorageError("멱등 키의 기존 기록을 확인할 수 없습니다.") from exc
+        return None
+
     def snapshot(self, job_id: str, with_markdown: bool = False) -> Optional[Dict[str, Any]]:
         with self._lock:
-            job = self._jobs.get(job_id)
+            job = self._lookup_locked(job_id)
             if not job:
                 return None
             return self._snapshot_locked(job, with_markdown)
@@ -3912,18 +3956,33 @@ class BridgeHandler(BaseHTTPRequestHandler):
                    prompts: Dict[str, str], via: str, project: Optional[Dict[str, Any]] = None,
                    context: Dict[str, Any] | None = None, board_id: str = "",
                    loop: Optional[office_loop.Loop] = None,
-                   queue_if_busy: bool = False) -> None:
+                   queue_if_busy: bool = False, submission: Optional[dict] = None) -> None:
         project = project or {}
         context = context or {}
         caller = getattr(self, "_caller", None)
-        job = self.server.jobs.create(
-            kind, topic, agents, timeout,
-            project_id=project.get("id", ""), project_label=project.get("label", ""),
-            cwd=project.get("canonical_root", ""),
-            context_digest=context.get("digest", ""), context_chars=context.get("total_chars", 0),
-            caller=caller, board_id=board_id,
-            queue_if_busy=queue_if_busy, prompts=prompts, loop=loop,
-        )
+        submission = submission or {}
+        keys = [submission[name] for name in ("request_key", "idempotency_key", "job_id") if name in submission]
+        if "Idempotency-Key" in self.headers:
+            keys.append(self.headers["Idempotency-Key"])
+        if keys and (any(not isinstance(k, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", k)
+                         for k in keys) or any(k != keys[0] for k in keys)):
+            self._bad_request("bad_request_key", "같은 1~128자 영문·숫자 식별자를 사용하세요.")
+            return
+        if keys and not bridge_feature("IDEMPOTENCY"):
+            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": "idempotency_disabled"})
+            return
+        try:
+            job = self.server.jobs.create(
+                kind, topic, agents, timeout, request_key=keys[0] if keys else "",
+                project_id=project.get("id", ""), project_label=project.get("label", ""),
+                cwd=project.get("canonical_root", ""),
+                context_digest=context.get("digest", ""), context_chars=context.get("total_chars", 0),
+                caller=caller, board_id=board_id,
+                queue_if_busy=queue_if_busy, prompts=prompts, loop=loop,
+            )
+        except ReplayedJob as replay:
+            self._send_json(HTTPStatus.OK, {"ok": True, "replayed": True, **replay.snapshot})
+            return
         if job is None:
             self._busy()
             return
@@ -4119,7 +4178,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
         self._start_job("run", topic.strip(), agents, timeout,
                         {key: prompt for key in agents}, "external", project, meta,
-                        board_id=board_id)
+                        board_id=board_id, submission=data)
 
     def _handle_exec(self) -> None:
         data = self._read_json()
@@ -4157,7 +4216,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                               f"프롬프트는 {MAX_PROMPT_CHARS:,}자 이하여야 합니다.")
             return
         self._start_job("exec", topic, [key], timeout, {key: command}, "external",
-                        project, queue_if_busy=True)
+                        project, queue_if_busy=True, submission=data)
 
     def _handle_loop(self) -> None:
         data = self._read_json()

@@ -102,6 +102,34 @@ class _ServerCase(unittest.TestCase):
 class ExecQueueApiTests(_ServerCase):
     """/exec 는 busy 로 튕기지 않고 대기열에 접수하고, 순서대로 자동 실행한다."""
 
+    def test_keyed_parallel_retry_creates_one_worker(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        body = {"agent": "codex", "prompt": "retry fixture", "request_key": "order-1"}
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            replies = list(pool.map(lambda _: self.post("/exec", body), range(6)))
+        self.assertEqual(sorted(status for status, _ in replies), [200] * 5 + [202])
+        ids = {data["job_id"] for _, data in replies}
+        self.assertEqual(len(ids), 1)
+        original = ids.pop()
+        status, retry = self.post("/exec", {"agent": "codex", "prompt": "retry fixture", "job_id": original})
+        self.assertEqual((status, retry["job_id"]), (200, original))
+        self.assertEqual(self.get(retry["poll"])[1]["job_id"], original)
+
+    def test_keyed_checkpoint_survives_restart_and_prune(self) -> None:
+        folder = self.tmp / "jobs"
+        store = pc_office_server.JobStore(directory=folder, max_kept=1)
+        def create(store, owner, key):
+            return store.create("exec", "fixture", ["codex"], 30, caller={"id": owner}, request_key=key)
+        first = create(store, "one", "same")["job_id"]
+        store.abort_start(first, "test")
+        second = create(store, "two", "same")["job_id"]
+        self.assertNotEqual(first, second)
+        restarted = pc_office_server.JobStore(directory=folder, max_kept=1)
+        with self.assertRaises(pc_office_server.ReplayedJob) as replay:
+            create(restarted, "one", "same")
+        self.assertEqual(replay.exception.snapshot["job_id"], first)
+        self.assertEqual(restarted.snapshot(first)["status"], "error")
+
     def test_busy_agent_gets_queued_job_id_and_position(self) -> None:
         status, first = self.post("/exec", {"agent": "codex", "prompt": "첫 작업", "timeout": 30})
         self.assertEqual(status, 202, first)
