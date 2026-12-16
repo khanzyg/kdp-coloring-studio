@@ -5,8 +5,8 @@
 #   * A listening bridge needs consecutive probe failures before a restart.
 #   * A lost/mismatched tunnel gets a reopen attempt. Off/unknown tunnels use
 #     the public URL and a separate strike counter.
-#   * Drain jobs first. Force remaining bridge processes and descendants
-#     child-first, excluding the 8770 listener and its entire subtree.
+#   * Restart only after the server atomically confirms idle and closes job intake.
+#     Force acknowledged remaining bridge processes child-first, protecting the 8770 tree.
 #
 # Duplicate-run guards:
 #   1) named mutex (best effort - a mutex problem never silences the watchdog)
@@ -149,17 +149,42 @@ function Get-ExpectedUrl {
   return $url
 }
 
-function Test-PublicUrl([string]$url, [string]$mode) {
-  if (-not $url) { return $false }
+function Get-PublicUrlState([string]$url, [string]$mode) {
+  if (-not $url) { return 'failed' }
   $target = $url.Trim().TrimEnd('/')
   if ($target -notmatch '^https?://') { $target = 'https://' + $target }
   $path = if ($mode -eq 'legacy') { '/health' } else { '/ping' }
   $target += $path
   try {
-    $resp = Invoke-WebRequest -Uri $target -TimeoutSec $LiteHealthTimeoutSeconds -UseBasicParsing
-    $body = [string]$resp.Content
-    return ($resp.StatusCode -ge 200 -and $resp.StatusCode -lt 300 -and $body.TrimStart().StartsWith('{'))
-  } catch { return $false }
+    $resp = Invoke-WebRequest -Uri $target -TimeoutSec $LiteHealthTimeoutSeconds -UseBasicParsing `
+                -Headers @{ 'ngrok-skip-browser-warning' = '1' } -MaximumRedirection 0 -ErrorAction Stop
+    if ($resp.Headers -and $resp.Headers['ngrok-error-code'] -ceq 'ERR_NGROK_6024') { return 'warning' }
+    if ($resp.StatusCode -lt 200 -or $resp.StatusCode -ge 300) { return 'failed' }
+    $body = ([string]$resp.Content).TrimStart()
+    if ($body.StartsWith('<') -and $body -cmatch '\bERR_NGROK_6024\b') { return 'warning' }
+    $payload = $body | ConvertFrom-Json -ErrorAction Stop
+    if ($payload.ok -is [bool] -and $payload.ok -and $payload.service -ceq 'mungchi-pc-office-bridge') { return 'ok' }
+  } catch {
+    $errorResponse = $_.Exception.Response
+    if ($errorResponse -and $errorResponse.Headers['ngrok-error-code'] -ceq 'ERR_NGROK_6024') {
+      return 'warning'
+    }
+  }
+  return 'failed'
+}
+
+function Invoke-IdleBridgeAction([string]$action) {
+  try {
+    $headers = @{ Authorization = 'Bearer ' + (Get-Content -LiteralPath $secret -Raw -ErrorAction Stop).Trim() }
+    return Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:8765/api/watchdog/$action" -Method Post `
+             -Headers $headers -TimeoutSec 5 -MaximumRedirection 0 -ErrorAction Stop
+  } catch {
+    # Avoid putting request details in the log. Legacy endpoints are never used as a fallback.
+    $statusCode = [int]$_.Exception.Response.StatusCode
+    if ($statusCode -eq 409) { L ('defer ' + $action + ': bridge jobs active, queued or closing') }
+    else { L ('defer ' + $action + ': idle approval unavailable (HTTP ' + $statusCode + ')') }
+    return $null
+  }
 }
 
 function Get-Strikes([string]$file = $strike) {
@@ -207,12 +232,13 @@ function Get-ProcessTree($rootIds, $children, $byId) {
 
 function Get-CleanupPlan($previous) {
   $listeners = @(Get-Listeners)
-  $owners = @($listeners | Where-Object LocalPort -eq 8765 | ForEach-Object { [int]$_.OwningProcess })
+  $owners = @($listeners | Where-Object LocalPort -eq 8765 | ForEach-Object { [int]$_.OwningProcess } | Select-Object -Unique)
   $protectedIds = @($listeners | Where-Object LocalPort -eq 8770 | ForEach-Object { [int]$_.OwningProcess })
   $byId = @{}
   $children = @{}
   $roots = @{}
   $bridgeServers = @{}
+  $verifiedRoots = @()
   # Match the Python script argument, not a filename embedded in a CLI prompt.
   $scriptsDir = [regex]::Escape((Join-Path $repo 'scripts\'))
   $scriptArg = '^(?:"[^"]+"|\S+)\s+"?' + $scriptsDir + '(?:launch_office|pc_office_server)\.py"?(?:\s|$)'
@@ -237,12 +263,14 @@ function Get-CleanupPlan($previous) {
   }
   # A launcher invoked with a relative path can still be identified by its 8765 server child.
   foreach ($id in $bridgeServers.Keys) {
+    $verifiedRoots += $id
     $child = $byId[$id]
     $parent = $byId[[int]$child.ParentProcessId]
     if ($parent -and $parent.CreationDate -le $child.CreationDate -and
         $parent.Name -match '^(python|pythonw)\.exe$' -and $parent.CommandLine -match $pythonScript -and
         $Matches.script -eq 'launch_office.py') {
       $roots[[int]$parent.ProcessId] = $true
+      $verifiedRoots += [int]$parent.ProcessId
     }
   }
   $seeds = @($roots.Keys)
@@ -255,12 +283,17 @@ function Get-CleanupPlan($previous) {
     $protectedIds += @($previous.Protected.Keys)
   }
   $targets = @(Get-ProcessTree $seeds $children $byId)
+  $verifiedTargets = @{}
+  foreach ($proc in (Get-ProcessTree $verifiedRoots $children $byId)) {
+    $verifiedTargets[[int]$proc.ProcessId] = $true
+  }
   $protected = @{}
   foreach ($id in $protectedIds) { $protected[[int]$id] = $true }
   foreach ($proc in (Get-ProcessTree $protectedIds $children $byId)) {
     $protected[[int]$proc.ProcessId] = $true
   }
-  return @{ Targets = $targets; Roots = $roots; Protected = $protected; Owners = $owners; Servers = $bridgeServers }
+  return @{ Targets = $targets; Roots = $roots; Protected = $protected; Owners = $owners
+            Servers = $bridgeServers; VerifiedTargets = $verifiedTargets }
 }
 
 function Stop-BridgeRemainder($plan) {
@@ -356,13 +389,19 @@ try {
       if (-not $url -and @(Get-NgrokAgents).Count -eq 0) {
         $action = 'nothing (no tunnel expected)'
         $publicCount = 0
-      } elseif (Test-PublicUrl $url $probe.Mode) {
-        $action = 'nothing (public url answers)'
-        $publicCount = 0
       } else {
-        $publicCount++
-        $action = 'wait for next public URL check'
-        if ($publicCount -ge $PublicUrlStrikesToRestart) { $reason = 'public URL repeatedly unavailable' }
+        switch (Get-PublicUrlState $url $probe.Mode) {
+          'ok' {
+            $action = 'nothing (public url answers)'
+            $publicCount = 0
+          }
+          'warning' { $action = 'ignore ngrok browser warning (ERR_NGROK_6024)' }
+          default {
+            $publicCount++
+            $action = 'wait for next public URL check'
+            if ($publicCount -ge $PublicUrlStrikesToRestart) { $reason = 'public URL repeatedly unavailable' }
+          }
+        }
       }
     }
   }
@@ -383,15 +422,9 @@ try {
     Remove-Item -LiteralPath $lock -ErrorAction SilentlyContinue
   }
   if ($reopen) {
-    $headers = @{ 'X-Office-Client' = 'mungchi-office' }
-    if (Test-Path -LiteralPath $secret) {
-      $headers.Authorization = 'Bearer ' + (Get-Content -LiteralPath $secret -Raw).Trim()
-    }
-    try {
-      $r = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/tunnel/restart' -Method Post -Body '{}' `
-             -ContentType 'application/json' -Headers $headers -TimeoutSec 10 -MaximumRedirection 0 -ErrorAction Stop
-      L ('tunnel reopen requested: ' + $r.state)
-    } catch { L ('tunnel reopen failed: ' + $_.Exception.Message) }
+    $reply = Invoke-IdleBridgeAction 'tunnel/restart'
+    if (-not $reply -or $reply.StatusCode -ne 200) { exit 0 }
+    L 'tunnel reopen request evaluated while idle'
     Start-Sleep -Seconds 15
     $retry = Get-BridgeProbe
     if (-not $retry.Health) { L 'tunnel recheck unavailable - retry next run'; exit 0 }
@@ -412,40 +445,46 @@ try {
     exit 2
   }
 
-  Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
   $timer = [Diagnostics.Stopwatch]::StartNew()
   $before = Get-CleanupPlan $null
   $unsafe = @($before.Targets | Where-Object { $before.Protected.ContainsKey([int]$_.ProcessId) })
-  $unknownOwners = @($before.Owners | Where-Object { -not $before.Roots.ContainsKey($_) })
-  $sharedOwners = @($before.Owners | Where-Object { $before.Protected.ContainsKey($_) })
-  if ($sharedOwners.Count -or $unknownOwners.Count) {
-    L ('abort: protected 8770 tree intersects bridge or unknown listener; protected pids=' +
-       ($before.Protected.Keys -join ',') + ' unknown owners=' + ($unknownOwners -join ','))
-    exit 1
+  if ($unsafe.Count -or @($before.Owners | Where-Object { $before.Protected.ContainsKey($_) }).Count) {
+    L 'defer: bridge overlaps protected 8770 process tree'
+    exit 0
   }
-  if ($unsafe.Count) { L 'skip graceful drain: protected 8770 subtree overlaps a cleanup candidate' }
-  $verifiedOwners = @($before.Owners | Where-Object { $before.Servers.ContainsKey($_) })
-  $graceful = -not $unsafe.Count -and $verifiedOwners.Count -gt 0 -and
-      $verifiedOwners.Count -eq $before.Owners.Count -and (Test-Path -LiteralPath $secret)
-  $mode = if ($graceful) { 'on' } else { 'off' }
-  L ('restart start (graceful=' + $mode + ', reason=' + $reason + ')')
-  $ack = $false
+
   $freeAt = $null
-  if ($graceful) {
+  $hadBridge = $before.Owners.Count -gt 0 -or $before.Targets.Count -gt 0
+  if ($hadBridge) {
+    if ($before.Owners.Count -ne 1 -or -not $before.Servers.ContainsKey($before.Owners[0])) {
+      L 'defer: bridge job state unknown (no single verified 8765 server)'
+      exit 0
+    }
+    if (@($before.Targets | Where-Object { -not $before.VerifiedTargets.ContainsKey([int]$_.ProcessId) }).Count) {
+      L 'defer: cleanup also matched a process outside the verified bridge tree'
+      exit 0
+    }
+    $reply = Invoke-IdleBridgeAction 'shutdown'
+    if (-not $reply) { exit 0 }
     try {
-      $headers = @{ Authorization = 'Bearer ' + (Get-Content -LiteralPath $secret -Raw -ErrorAction Stop).Trim() }
-      $requestTimer = [Diagnostics.Stopwatch]::StartNew()
-      $reply = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8765/api/shutdown' -Method Post `
-                 -Headers $headers -TimeoutSec 5 -MaximumRedirection 0 -ErrorAction Stop
-      $ack = $reply.StatusCode -eq 202 -and ($reply.Content | ConvertFrom-Json).state -eq 'draining'
-      L ('shutdown ack in {0:F1}s (status={1} draining={2})' -f $requestTimer.Elapsed.TotalSeconds, $reply.StatusCode, $ack)
-    } catch { L ('shutdown request failed: ' + $_.Exception.Message) }
+      $approval = $reply.Content | ConvertFrom-Json -ErrorAction Stop
+    } catch {
+      L 'defer: invalid idle shutdown response'
+      exit 0
+    }
+    if ($reply.StatusCode -ne 202 -or $approval.ok -isnot [bool] -or -not $approval.ok -or
+        $approval.state -cne 'idle_draining' -or $approval.pid -ne $before.Owners[0]) {
+      L 'defer: no idle shutdown approval from the observed bridge'
+      exit 0
+    }
+    Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
+    L ('restart start (idle shutdown approved, reason=' + $reason + ')')
     $deadline = $timer.Elapsed.TotalSeconds + $GracefulWaitSeconds
     do {
       if (-not (Test-Listen 8765)) {
         if ($null -eq $freeAt) {
           $freeAt = $timer.Elapsed.TotalSeconds
-          if ($ack) { L 'graceful shutdown ok (drained)' }
+          L 'graceful shutdown ok (idle bridge exited)'
         }
         # Give the existing launcher time to finish its own proxy/tunnel cleanup.
         $remaining = @($before.Targets | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
@@ -456,11 +495,14 @@ try {
     } while ($true)
   }
   $after = Get-CleanupPlan $before
-  if (@($after.Owners | Where-Object { $before.Owners -notcontains $_ }).Count) {
-    L 'abort: 8765 acquired a new listener during cleanup; recheck next run'
-    exit 1
+  $known = @{}
+  foreach ($proc in $before.Targets) { $known[[int]$proc.ProcessId] = $proc.CreationDate }
+  if (@($after.Owners | Where-Object { $before.Owners -notcontains $_ }).Count -or
+      @($after.Targets | Where-Object { $known[[int]$_.ProcessId] -ne $_.CreationDate }).Count) {
+    L 'defer: bridge process identity changed during cleanup'
+    exit 0
   }
-  Stop-BridgeRemainder $after
+  if ($hadBridge) { Stop-BridgeRemainder $after }
   $deadline = $timer.Elapsed.TotalSeconds + 40
   while (Test-Listen 8765) {
     $freeAt = $null
@@ -481,6 +523,7 @@ try {
     Remove-Item -LiteralPath $lock -ErrorAction SilentlyContinue
     exit 1
   }
+  Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
   Start-BridgeHidden
   Add-RestartStamp
   Set-Strikes 0

@@ -106,7 +106,7 @@ from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -1723,6 +1723,21 @@ class JobStore:
             return [{"job_id": j["job_id"], "worker": self._threads.get(j["job_id"])}
                     for j in self._jobs.values() if j["status"] == "running"]
 
+    def close_if_idle(self) -> bool:
+        """예약 슬롯과 대기열이 비었을 때에만 새 접수를 원자적으로 닫는다."""
+        with self._lock:
+            if self._closed or self._active or self._queue:
+                return False
+            self._closed = True
+            return True
+
+    def run_if_idle(self, action: Callable[[], Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        """잡 접수/대기열 승격과 터널 실행기 시작을 같은 락으로 직렬화한다."""
+        with self._lock:
+            if self._closed or self._active or self._queue:
+                return None
+            return action()
+
     def cancel_queued(self, reason: Optional[str] = None) -> List[str]:
         """대기열에 남은 지시를 일괄 취소한다(브리지 종료 정리용)."""
         with self._lock:
@@ -3292,6 +3307,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
     # -- 경로표에서 부르는 작은 처리 함수(기존 _dispatch 인라인 코드 그대로) ----
     def _dispatch_extension(self, method: str, path: str, query: Dict[str, List[str]]) -> bool:
         """외부 AI 참여 확장 주소. 처리했으면 True, 모르는 주소면 False(→ 404)."""
+        # 별도 주소를 사용해야 구버전 서버가 조건을 무시하고 수동 종료로 처리하지 않는다.
+        if method == "POST" and path == "/api/watchdog/shutdown":
+            self._handle_shutdown(idle_only=True)
+            return True
+        if method == "POST" and path == "/api/watchdog/tunnel/restart":
+            self._handle_tunnel_restart(idle_only=True)
+            return True
         if path == office_board.BOARD_PREFIX or path.startswith(office_board.BOARD_PREFIX + "/"):
             office_board.handle_board(self, method, path, query, self._caller)
             return True
@@ -4298,7 +4320,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         result = self_update_with_deadline(REPO_ROOT)
         self._send_json(HTTPStatus.OK, result)
 
-    def _handle_shutdown(self) -> None:
+    def _handle_shutdown(self, idle_only: bool = False) -> None:
         if not self._is_local_request():
             self.close_connection = True
             self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "local_only"})
@@ -4321,6 +4343,23 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 server.shutdown()
 
         self.close_connection = True
+        if idle_only:
+            # 잡 확인과 접수 차단을 분리하면 ACK 뒤 강제 정리 직전에 새 잡이 시작될 수 있다.
+            with server._shutdown_lock:
+                accepted = not server._shutdown_requested and server.jobs.close_if_idle()
+                if accepted:
+                    server._shutdown_requested = True
+            if not accepted:
+                self._send_json(HTTPStatus.CONFLICT, {"ok": False, "error": "bridge_busy"})
+                return
+            try:
+                self._send_json(HTTPStatus.ACCEPTED, {"ok": True, "state": "idle_draining",
+                                                      "pid": os.getpid()})
+            finally:
+                # 접수는 이미 닫혔다. ACK 유실 시에도 승인된 정리를 마친다.
+                threading.Thread(target=drain_and_stop, name="office-shutdown", daemon=True).start()
+            return
+
         try:
             self._send_json(HTTPStatus.ACCEPTED, {"ok": True, "state": "draining",
                                                   "detail": "실행 중인 작업을 정리하고 종료합니다."})
@@ -4331,7 +4370,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     threading.Thread(target=drain_and_stop, name="office-shutdown", daemon=True).start()
                     server._shutdown_requested = True
 
-    def _handle_tunnel_restart(self) -> None:
+    def _handle_tunnel_restart(self, idle_only: bool = False) -> None:
         """POST /api/tunnel/restart — 터널만 다시 연다(PC 로컬 전용).
 
         ngrok 에이전트가 살아 있는데 터널이 없거나(lost) 주소가 바뀐(mismatch) 경우에만,
@@ -4344,6 +4383,18 @@ class BridgeHandler(BaseHTTPRequestHandler):
                              "detail": "터널 재개는 PC 화면(127.0.0.1/localhost)에서만 할 수 있습니다."})
             return
         self._discard_body()
+        if idle_only:
+            if (self._bearer_caller() or {}).get("kind") != "legacy":
+                self.close_connection = True
+                self._send_json(HTTPStatus.UNAUTHORIZED, {"ok": False, "error": "unauthorized"})
+                return
+            result = self.server.jobs.run_if_idle(self.server.restart_tunnel)
+            if result is None:
+                self._send_json(HTTPStatus.CONFLICT, {"ok": False, "error": "bridge_busy"})
+                return
+            # 200은 서버가 조건을 확인했다는 신호다. 실제 복구 여부는 기존 검사로 판정한다.
+            self._send_json(HTTPStatus.OK, result)
+            return
         result = self.server.restart_tunnel()
         self._send_json(HTTPStatus.OK if result.get("ok") else HTTPStatus.CONFLICT, result)
 
@@ -4563,8 +4614,7 @@ FALLBACK_UI = """<!doctype html>
 # --------------------------------------------------------------------- main
 
 
-def print_banner(server: OfficeBridgeServer, host: str, port: int,
-                 token: str, token_file: Optional[Path], tunnel_file: Optional[ Path]) -> None:
+def print_banner(server: OfficeBridgeServer, host: str, port: int) -> None:
     clis = server.cli_status()
     line = "=" * 68
     emit()
@@ -4573,9 +4623,6 @@ def print_banner(server: OfficeBridgeServer, host: str, port: int,
     emit(line)
     emit(f"   주소(로컬) : http://127.0.0.1:{port}" if host in ("127.0.0.1", "0.0.0.0")
          else f"   주소       : http://{host}:{port}")
-    emit("   토큰       : " + token)
-    if token_file:
-        emit(f"   토큰 파일  : {token_file}")
     emit("")
     emit("   CLI      상태   버전 / 경로")
     emit("   " + "-" * 60)
@@ -4598,9 +4645,7 @@ def print_banner(server: OfficeBridgeServer, host: str, port: int,
                               if default_project else "(등록 없음)")
            + f" · 등록 {len(server.projects.list_public(local=True))}개")
     emit("")
-    emit("   1) cloudflared 터널을 켜면 https://....trycloudflare.com 주소가 뜹니다.")
-    emit("   2) 그 주소와 위 토큰을 뭉치 채팅창에 한 번만 붙여넣으면 끝.")
-    emit("   3) PC 화면 대시보드: http://localhost:%d" % port)
+    emit("   PC 화면 대시보드: http://localhost:%d" % port)
     emit("   종료: Ctrl+C")
     emit(line)
     emit()
@@ -4735,7 +4780,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             token_file = None
             server.token_file = None
 
-    print_banner(server, args.host, args.port, token, token_file, tunnel_file)
+    print_banner(server, args.host, args.port)
 
     if args.open:
         url = f"http://127.0.0.1:{args.port}/"

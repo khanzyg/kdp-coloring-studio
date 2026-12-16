@@ -884,13 +884,13 @@ def open_dashboard(port: int) -> None:
         pass
 
 
-def print_banner(port: int, token: str, tunnel_url: Optional[str], tunnel_state: str,
+def print_banner(port: int, tunnel_url: Optional[str], tunnel_state: str,
                  tunnel_method: str = "", proxy_state: str = "off") -> None:
     """tunnel_state: ok / failed / off · tunnel_method: ngrok / cloudflared / ssh ·
     proxy_state: on / off / unset"""
     emit()
     emit(LINE)
-    emit("   준비 완료! 뭉치에게 아래 두 줄만 붙여넣으세요")
+    emit("   뭉치 PC 협업 사무실 준비 완료")
     emit(LINE)
     emit()
     if tunnel_url:
@@ -903,7 +903,6 @@ def print_banner(port: int, token: str, tunnel_url: Optional[str], tunnel_state:
         emit(f"          고정 주소를 쓰려면 ngrok 1회 설정: {ngrok_hint()}")
     else:
         emit("   주소 : (터널 끔 - PC 안에서만 사용 가능)")
-    emit(f"   토큰 : {token}")
     if proxy_state == "on":
         emit("   대리 초안 : 켜짐 — 코덱스 read-only · 10초마다 시트 확인 (「뭉치 대리·초안」)")
     elif proxy_state == "off":
@@ -917,7 +916,6 @@ def print_banner(port: int, token: str, tunnel_url: Optional[str], tunnel_state:
     emit("   이 창을 닫거나 Ctrl+C 를 누르면 서버와 터널이 꺼집니다.")
     emit(THIN)
     emit()
-    emit("   [보안] 토큰은 이 PC 안에만 저장됩니다. 화면 공유 시 주의하세요.")
     emit(f"   서버 로그 : {SERVER_LOG}")
     emit(f"   터널 로그 : {TUNNEL_LOG if tunnel_state != 'off' else '(사용 안 함)'}")
     emit(LINE)
@@ -1100,7 +1098,7 @@ def _run_office(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool
             pause()
             return 1
         token = read_token()
-        emit("      서버 OK - 토큰을 받았습니다.")
+        emit("      서버 준비 완료.")
         emit(f"      대시보드: http://localhost:{port}/")
 
         # ---- 대리 초안 워커 (피클 데스크) ----
@@ -1147,7 +1145,7 @@ def _run_office(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool
         else:
             emit("[4/4] 브라우저 자동 열기 끔 (--no-open)")
 
-        print_banner(port, token, tunnel_url, tunnel_state, tunnel_method, proxy_state)
+        print_banner(port, tunnel_url, tunnel_state, tunnel_method, proxy_state)
 
         if smoke_test:
             ok = True
