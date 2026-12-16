@@ -102,6 +102,16 @@ class _ServerCase(unittest.TestCase):
 class ExecQueueApiTests(_ServerCase):
     """/exec 는 busy 로 튕기지 않고 대기열에 접수하고, 순서대로 자동 실행한다."""
 
+    def test_reserved_slot_is_visible_and_not_runnable(self):
+        health = self.get("/health?lite=1")[1]
+        slot, = health["adapter_slots"]
+        self.assertFalse(slot["runnable"])
+        self.assertNotIn(slot["id"], health["agents"])
+        self.assertEqual(self.get("/api/live")[1]["adapter_slots"], [slot])
+        self.assertEqual(self.post("/exec", {"agent": slot["id"], "prompt": "fixture"})[0], 400)
+        self.assertEqual(self.post("/run", {"agents": [slot["id"]], "topic": "fixture"})[0], 400)
+        self.assertEqual(self.server.jobs.stats()["total"], 0)
+
     def test_media_delivery_links_board_inbox_and_exec_answer(self):
         from base64 import b64encode
         _, topic = self.post("/api/board", {"title": "Fixture"})

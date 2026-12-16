@@ -362,7 +362,17 @@ EXEC_PRESETS: dict[str, dict] = {
 # 새 플래그를 뒤에 그냥 붙이면 안 되는 위치인자 — 이 앞에 끼워 넣는다.
 POSITIONAL_TAIL = ("-", "stdio")
 
-ORDER = ["codex", "claude", "gemini", "grok"]
+# Reserved adapters are visible in the office but excluded from all execution paths.
+CLI_PRESETS["reserved"] = {
+    "label": "새 AI 슬롯", "enabled": False, "cmd": [], "prompt_stdin": True,
+    "model_id": "", "model_env": "", "version": [], "timeout": 900,
+}
+ORDER = [key for key, spec in CLI_PRESETS.items() if spec.get("enabled", True) and spec["cmd"]]
+
+
+def reserved_slots() -> list[dict]:
+    return [{"id": key, "label": spec["label"], "status": "unconfigured", "runnable": False}
+            for key, spec in CLI_PRESETS.items() if key not in ORDER]
 
 # ------------------------------------------------------- 제미나이 agy ↔ gemini 선택
 # PC 마다 설치 상태가 달라서 매 실행마다 PATH 를 보고 고른다.
@@ -1561,7 +1571,7 @@ def load_config(args) -> dict[str, dict]:
     fallback(agy→gemini)·stream 형식 설정은 버리고, 옛 프리셋이 쓰던 env(예: 제미나이 신뢰
     폴더)는 같은 설정을 유지하도록 cmd override 에 물려준다.
     """
-    presets = {k: dict(v) for k, v in CLI_PRESETS.items()}
+    presets = {k: dict(CLI_PRESETS[k]) for k in ORDER}
     candidates = []
     if args.config:
         candidates.append(Path(args.config))

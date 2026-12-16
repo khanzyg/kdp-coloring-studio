@@ -291,7 +291,7 @@ def validate_agents(raw: Any) -> Tuple[List[str], str]:
         if not isinstance(item, str):
             return [], "'agents' 안에는 CLI 이름(문자열)만 넣을 수 있습니다."
         key = item.strip().lower()
-        if key not in local_council.CLI_PRESETS:
+        if key not in AGENT_ORDER:
             return [], f"모르는 CLI: {item!r} (가능: {', '.join(AGENT_ORDER)})"
         if key not in picked:
             picked.append(key)
@@ -3068,6 +3068,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             "projects": self.projects.list_public(local=False),
             "default_project_id": self.projects.default_id(),
             "jobs": recent_jobs,
+            "adapter_slots": local_council.reserved_slots(),
             "running_elsewhere": running_elsewhere,
             "done_hold_seconds": int(DONE_HOLD_SECONDS),
             "job": job,
@@ -3733,6 +3734,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "uptime_seconds": round(time.time() - self.server.started_at, 1),
             "cache_seconds": HEALTH_CACHE_SECONDS,
             "agents": AGENT_ORDER,
+            "adapter_slots": local_council.reserved_slots(),
+            "council_timeout_default": MAX_TIMEOUT if bridge_feature("COUNCIL_QUEUE") else DEFAULT_TIMEOUT,
             "installed_list": installed,
             "missing_list": [k for k in AGENT_ORDER if k not in installed],
             "timeout_default": DEFAULT_TIMEOUT,
@@ -4157,7 +4160,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if data is None:
             return
         agent = data.get("agent")
-        if not isinstance(agent, str) or agent.strip().lower() not in local_council.CLI_PRESETS:
+        if not isinstance(agent, str) or agent.strip().lower() not in AGENT_ORDER:
             self._bad_request("bad_agent",
                               f"'agent' 는 {', '.join(AGENT_ORDER)} 중 하나여야 합니다.")
             return

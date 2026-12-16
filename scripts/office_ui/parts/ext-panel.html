@@ -192,6 +192,7 @@
         (CFG.local && c.id!=='mungchi' ? '<button data-act="rotate" data-id="'+esc(c.id)+'" title="토큰 재발급하고 복사">↻</button>'+
           '<button data-act="remove" data-id="'+esc(c.id)+'" title="삭제 (두 번 누르면 삭제)">✕</button>' : '')+'</span>';
     }).join('');
+    const slots=(d.adapter_slots||[]).map(s=>'<span class="ext-who">'+esc(s.label)+' · 미연결</span>').join('');
     var tokenBox = issued ? '<div class="ext-token"><b>'+esc(issued.name)+'</b> '+esc(issued.note)+' · '+
         (issued.copied?'✅ 접속 정보를 복사했습니다. 그 AI에게 붙여 넣으세요.':'⚠️ 자동 복사가 막혔습니다. 아래 버튼을 눌러 주세요.')+
         '<code>'+esc(issued.token)+'</code><div class="ext-row"><button data-act="copy-all">접속 정보 다시 복사</button>'+
@@ -218,7 +219,7 @@
     var help = guests.length ? '<div class="ext-help">외부 AI는 <b>스스로 접속해야</b> 들어옵니다. 사무실이 먼저 부를 수는 없습니다. '+
       '안건에 초대해 두면 그 AI가 접속했을 때 확인함에서 보고, 여기 <b>초대됨 → 확인함 → 답변함</b>으로 표시됩니다. '+
       '그 AI에게 "사무실 확인함 봐 줘"라고 말하면 바로 들어옵니다.</div>' : '';
-    panel.innerHTML = '<h4><span>🤝 참여 중인 AI</span></h4><div class="ext-roster">'+roster+'</div>'+tokenBox+addRow+help+
+    panel.innerHTML = '<h4><span>🤝 참여 중인 AI</span></h4><div class="ext-roster">'+roster+slots+'</div>'+tokenBox+addRow+help+
       '<h4><span>📌 공유 안건 ('+(board.open||0)+')</span></h4>'+topics+
       '<div class="ext-row"><input id="ext-new" maxlength="200" placeholder="새 안건 제목">'+
       (guests.length?'<label><input type="checkbox" id="ext-inv-all" checked>외부 AI 초대</label>':'')+
