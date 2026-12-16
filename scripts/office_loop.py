@@ -13,6 +13,7 @@ from pathlib import Path
 
 import local_council
 import office_board
+import office_loop_worker
 from office_redaction import redact
 
 
@@ -40,9 +41,13 @@ class Loop:
     board_id: str
     board_title: str
     start: str
+    use_bridge_policy: bool = False
 
     def argv(self, job, port):
-        args = [sys.executable, "-X", "utf8", str(self.runner), "run", "--json",
+        command = [sys.executable, "-X", "utf8"]
+        if self.use_bridge_policy:
+            command.append(str(Path(office_loop_worker.__file__).resolve()))
+        args = [*command, str(self.runner), "run", "--json",
                 "--stream-events", "--board-final", "always", "--mode", self.mode, "--participants",
                 ",".join(self.participants), "--max-rounds", str(self.rounds), "--turn-timeout",
                 str(self.turn_timeout), "--meeting-timeout", str(max(120, job["timeout"] - 30)),
@@ -99,9 +104,10 @@ def validate(data, max_topic, token):
     if "board_title" in data:
         title = text("board_title", "bad_board_title", office_board.MAX_TITLE_CHARS)
     default = Path.home() / ".agents/skills/council-loop/scripts/council_runner.py"
-    runner = Path(os.environ.get("COUNCIL_LOOP_RUNNER") or default).absolute()
+    custom_runner = os.environ.get("COUNCIL_LOOP_RUNNER")
+    runner = Path(custom_runner or default).absolute()
     return Loop(runner, topic, mode, list(participants), rounds, turn_timeout, profile,
-                board_id, title, data.get("start", ""))
+                board_id, title, data.get("start", ""), use_bridge_policy=not custom_runner)
 
 
 def _text(value, token, limit=200):
@@ -346,7 +352,10 @@ def run(server, job, loop):
                     server.add_timeline("agent", event["tail"], agent=event["agent"])
         code = proc.wait()
         if not job["cancel_event"].is_set():
-            result, responses, reason, markdown = _result(directory, loop, server.token, code)
+            if loop.use_bridge_policy and code == office_loop_worker.INCOMPATIBLE_RUNNER:
+                reason = "기본 회의 러너가 브리지 정책을 연결할 수 있는 버전이 아닙니다."
+            else:
+                result, responses, reason, markdown = _result(directory, loop, server.token, code)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as exc:
         reason = f"회의 러너 실행 또는 결과 확인 실패 · {type(exc).__name__}"
     finally:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+from dataclasses import replace
 import http.client
 import json
 import os
@@ -17,6 +18,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import office_routes
+import office_loop
 import pc_office_server as office
 
 
@@ -120,6 +122,57 @@ def process_alive(pid):
             return False
         raise RuntimeError(f"Cannot inspect live PID {pid}: ps exited {status.returncode}")
     return not status.stdout.strip().startswith(b"Z")
+
+
+class BridgeLoopPolicyTests(unittest.TestCase):
+    def test_default_adapter_only_changes_model_prompt(self):
+        source = '''\
+import json
+from types import SimpleNamespace
+class Meeting:
+    def prompt(self, turn, broadcast):
+        return self.args.topic
+def main(argv):
+    meeting = Meeting()
+    meeting.args = SimpleNamespace(topic=argv[argv.index('--topic') + 1],
+                                   tools_profile=argv[argv.index('--tools-profile') + 1])
+    print(json.dumps({'topic': meeting.args.topic, 'profile': meeting.args.tools_profile,
+                      'prompt': meeting.prompt(None, None)}))
+    return 0
+'''
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"COUNCIL_LOOP_RUNNER": ""}):
+            runner = Path(tmp) / "fixture.py"
+            runner.write_text(source, encoding="utf-8")
+            for profile in "read", "write":
+                with self.subTest(profile=profile):
+                    loop = office_loop.validate({"topic": "원래 안건", "tools_profile": profile}, 8000, "")
+                    loop = replace(loop, runner=runner)
+                    argv = loop.argv({"timeout": 300, "artifacts": tmp}, 0)
+                    cmd = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=10)
+                    self.assertEqual(cmd.returncode, 0, cmd.stderr)
+                    data = json.loads(cmd.stdout)
+                    self.assertEqual(data["topic"], "원래 안건")
+                    self.assertEqual(data["profile"], profile)
+                    self.assertIn("직원을 자동 배정", data["prompt"])
+                    self.assertEqual("--resolve-tier" in data["prompt"], profile == "write")
+                    self.assertTrue(data["prompt"].endswith(data["topic"]))
+
+    def test_incompatible_default_runner_fails_without_changing_custom_runner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runner = Path(tmp) / "fixture.py"
+            runner.write_text("def main(argv): return 0\n", encoding="utf-8")
+            with patch.dict(os.environ, {"COUNCIL_LOOP_RUNNER": ""}):
+                loop = office_loop.validate({"topic": "원래 안건"}, 8000, "")
+            loop = replace(loop, runner=runner)
+            argv = loop.argv({"timeout": 300, "artifacts": tmp}, 0)
+            cmd = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=10)
+            self.assertEqual(cmd.returncode, 78)
+            self.assertIn("Meeting.prompt", cmd.stderr)
+            with patch.dict(os.environ, {"COUNCIL_LOOP_RUNNER": str(runner)}):
+                custom_loop = office_loop.validate({"topic": "원래 안건"}, 8000, "")
+            custom_argv = custom_loop.argv({"timeout": 300, "artifacts": tmp}, 0)
+            self.assertEqual(custom_argv[3], str(runner))
+            self.assertEqual(custom_argv[custom_argv.index("--topic") + 1], "원래 안건")
 
 
 class LoopTests(unittest.TestCase):

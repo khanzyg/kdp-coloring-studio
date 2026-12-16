@@ -13,11 +13,14 @@
 
 from __future__ import annotations
 
+import base64
 import copy
+import hashlib
 import http.client
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -1576,7 +1579,8 @@ class ExecPermissionBridgeTest(unittest.TestCase):
         prompt = self._stdin_log("codex")
         self.assertIn("[실행 모드]", prompt,
                       "실행 위임에는 '설명만 하지 말고 실행하라'는 안내가 붙어야 합니다")
-        self.assertIn("하위 모델", prompt)
+        self.assertIn("필요한 직원을 자동 배정합니다", prompt)
+        self.assertIn("허용된 후보 중 상위 등급", prompt)
         self.assertIn("서브에이전트", prompt)
 
         status, body = self._post("/exec", {"agent": "claude", "prompt": "node 로 올려줘"})
@@ -1606,15 +1610,128 @@ class ExecPermissionBridgeTest(unittest.TestCase):
         self.assertIn("[실행 모드]", notice)
         self.assertIn("실제로 실행하고", notice,
                       "설명만 하지 말고 실행하라는 지시는 그대로 있어야 합니다")
-        self.assertIn("간부(최상위 모델)는 판단·설계·최종 검수만", notice)
-        self.assertIn("하위 모델 직원(서브에이전트)", notice)
-        self.assertIn("1~2줄 단순 확인 예외", notice)
+        self.assertIn("간부(최상위 모델)는 판단·설계·최종 검수", notice)
+        self.assertIn("별도 고용 승인이나 용민 님의 회신을 기다리지 말고", notice)
+        self.assertIn("1~2줄 단순 확인은 직접", notice)
+        self.assertIn("기존 도구 승인, 인증, 쓰기 권한", notice)
 
     def test_meeting_header_keeps_orchestration_rule(self) -> None:
         prompt = pc_office_server.build_council_prompt("읽기전용 확인")
         self.assertIn("지휘자(간부)와 직원(서브에이전트) 분리", prompt,
                       "회의 머리말의 12-05 오케스트레이션 원칙은 그대로여야 합니다")
         self.assertNotIn("[실행 모드]", prompt)
+
+    def test_http_council_routes_keep_read_only_delegation(self) -> None:
+        for route in "/run", "/api/local-run":
+            with self.subTest(route=route):
+                status, body = self._post(route, {"topic": "구성 검토", "agents": ["codex"]})
+                self.assertEqual(status, 202, body)
+                self.assertEqual(body["permissions"], "read-only")
+                self._wait_done(body["job_id"])
+                self.assertIn("직원을 자동 배정", self._stdin_log("codex"))
+                self.assertIn("읽기 전용이 보장되는 도구만", self._stdin_log("codex"))
+                self.assertNotIn("gemini-nano-banana-3", self._stdin_log("codex"))
+                self.assertIn("read-only", self._argv_log("codex"))
+
+    def test_gemini_image_route_binds_models_without_changing_general_jobs(self) -> None:
+        preset = {**local_council.CLI_PRESETS["gemini"], "model_id": "gemini-4-carbon-high",
+                  "cmd": ["agy", "--model", "gemini-4-carbon-high", "--effort", "high"]}
+        self.server.presets["gemini"] = preset
+        success = {"status": "ok", "output": "제작은 확인되지 않았습니다", "error": "", "seconds": 0.01}
+        with mock.patch.object(local_council, "run_cli", side_effect=lambda *_a, **_kw: dict(success)) as cli:
+            status, body = self._post("/exec", {
+                "agent": "gemini", "prompt": "'Nano Banana 3' 정책 문장만 교정"})
+            self.assertEqual(status, 202, body)
+            text_result = self._wait_done(body["job_id"])
+            self.assertNotIn("task_kind", text_result)
+            self.assertEqual(cli.call_args.args[1]["model_id"], "gemini-4-carbon-high")
+
+            status, body = self._post("/exec", {
+                "agent": "gemini", "task_kind": "image", "prompt": "이미지 제작"})
+            self.assertEqual(status, 202, body)
+            self.assertEqual(body["task_kind"], "image")
+            image_result = self._wait_done(body["job_id"])
+            self.assertEqual(image_result["task_kind"], "image")
+            self.assertEqual(image_result["outcome"], "failed")
+            self.assertIn("영수증과 결과 파일", image_result["errors"]["gemini"])
+            spec, prompt = cli.call_args.args[1:3]
+            self.assertEqual(spec["cmd"][spec["cmd"].index("--model") + 1], "gemini-4-neon-high")
+            self.assertEqual(spec["cmd"][spec["cmd"].index("--effort") + 1], "high")
+            self.assertNotIn("fallback", spec)
+            self.assertIn("gemini-nano-banana-3", prompt)
+            self.assertIn("제공자 메타데이터로 확인한 뒤에만", prompt)
+            self.assertIn(str(SCRIPTS_DIR / "office_generate_image.py"), prompt)
+            self.assertEqual(image_result["agents"]["gemini"]["model"]["image_requested"],
+                             "gemini-nano-banana-3")
+            self.assertFalse(image_result["agents"]["gemini"]["model"]["image_verified"])
+            self.assertEqual(preset["model_id"], "gemini-4-carbon-high")
+
+    def test_gemini_image_result_requires_current_receipt_matching_artifact(self) -> None:
+        self.server.presets["gemini"] = local_council.CLI_PRESETS["gemini"]
+        image = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==")
+        target = self.tmp / "art.png"
+        receipt_dirs = []
+
+        def run_cli(_key, _spec, prompt, *_args, **_kwargs):
+            receipt_dir = Path(re.findall(r'--receipt-dir "([^"\n]+)"', prompt)[-1])
+            receipt_dirs.append(receipt_dir)
+            target.write_bytes(image)
+            data = {"output": str(target), "model": "gemini-nano-banana-3", "mime_type": "image/png",
+                    "bytes": len(image), "sha256": hashlib.sha256(image).hexdigest()}
+            (receipt_dir / "office-image-valid.json").write_text(json.dumps(data), encoding="utf-8")
+            bad = {**data, "sha256": "a" * 64}
+            (receipt_dir / "office-image-invalid.json").write_text(json.dumps(bad), encoding="utf-8")
+            impostor = b"not an image"
+            invalid_path = self.tmp / "invalid.png"
+            invalid_path.write_bytes(impostor)
+            wrong_type = {**data, "output": str(invalid_path), "bytes": len(impostor),
+                          "sha256": hashlib.sha256(impostor).hexdigest()}
+            (receipt_dir / "office-image-wrong-type.json").write_text(json.dumps(wrong_type), encoding="utf-8")
+            return {"status": "ok", "output": "도구 완료", "error": "", "seconds": 0.01}
+
+        with mock.patch.object(local_council, "run_cli", side_effect=run_cli), \
+                mock.patch.object(pc_office_server, "REPO_ROOT", self.tmp):
+            status, body = self._post("/exec", {
+                "agent": "gemini", "task_kind": "image", "prompt": "이미지 제작"})
+            self.assertEqual(status, 202, body)
+            result = self._wait_done(body["job_id"])
+            model = result["agents"]["gemini"]["model"]
+            self.assertEqual(result["outcome"], "success")
+            self.assertTrue(model["image_verified"])
+            self.assertEqual([row["path"] for row in model["image_artifacts"]], ["art.png"])
+            self.assertFalse(receipt_dirs[0].exists())
+
+    def test_exec_policy_tier_resolver_uses_highest_allowed_candidate(self) -> None:
+        eligible = [{"model": "routine", "effort": "low", "tier": "fast"},
+                    {"model": "preferred", "effort": "high", "tier": "high"},
+                    {"model": "also-eligible", "effort": "high", "tier": "high"}]
+        result = subprocess.run([sys.executable, "-B", "-X", "utf8",
+                                 str(SCRIPTS_DIR / "office_job_policy.py"), "--resolve-tier"],
+                                input=json.dumps(eligible), capture_output=True, text=True,
+                                encoding="utf-8", check=True, timeout=10)
+        self.assertEqual(json.loads(result.stdout), eligible[1])
+
+    def test_gemini_image_rejection_does_not_retry_on_default_model(self) -> None:
+        self.server.presets["gemini"] = local_council.CLI_PRESETS["gemini"]
+        result = {"status": "error", "output": "", "error": "unknown model", "seconds": 0.01}
+        with mock.patch.object(local_council, "run_cli", return_value=result) as cli:
+            status, body = self._post("/exec", {
+                "agent": "gemini", "task_kind": "image", "prompt": "이미지 제작"})
+            self.assertEqual(status, 202, body)
+            result = self._wait_done(body["job_id"])["agents"]["gemini"]
+            cli.assert_called_once()
+            self.assertEqual(result["status"], "error")
+            self.assertFalse(result["model"]["applied"])
+            self.assertIn("unknown model", result["error"])
+
+    def test_gemini_image_route_requires_supported_execution(self) -> None:
+        self.server.presets["gemini"] = {"cmd": ["gemini"]}
+        status, result = self._post("/exec", {"agent": "gemini", "task_kind": "image", "prompt": "제작"})
+        self.assertEqual(status, 503, result)
+        self.assertEqual(result["error"], "gemini_image_route_unavailable")
+        status, result = self._post("/exec", {"agent": "codex", "task_kind": "image", "prompt": "문서"})
+        self.assertEqual(status, 400, result)
+        self.assertEqual(result["error"], "bad_task_kind")
 
     def test_job_spec_picks_by_kind(self) -> None:
         preset = self.server.presets["codex"]

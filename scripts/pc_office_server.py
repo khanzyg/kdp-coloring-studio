@@ -11,6 +11,12 @@ PC에 이미 로그인돼 있는 4대장 CLI(코덱스·클로드·제미나이�
 앙증맞은 5인 캐릭터가 뛰어다니며 회의 진행을 실시간으로 보여 주고,
 PC에서 뭉치에게 메모를 남기거나 4대장에게 바로 지시를 내릴 수 있다.
 
+인증된 실행 권한으로 `POST /exec`에 `{"agent":"gemini", "task_kind":"image", "prompt":"..."}`를
+보내면 제미나이 이미지 작업으로 접수한다. API 경로와 비용을 허용하는 기존 승인 범위 내에서
+사용하며, 결과는 `GET /jobs/<job_id>`의 `task_kind`와 제미나이 모델·이미지 증빙 필드에서 확인한다.
+이미지 작업에는 자동 재시도나 기본 모델 폴백이 없으며, 이 옵션은 일반 실행과 읽기 전용 회의에
+적용되지 않는다.
+
 V2 1단계 (2026-12-04)
   · 프로젝트 레지스트리(.office_projects.json) — 회의의 cwd·회의록 저장경로·프롬프트 역할을
     프로젝트 단위로 고른다. 기본은 이 저장소 하나. 등록은 PC 로컬 화면에서만 된다.
@@ -119,6 +125,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 import office_routes  # noqa: E402  (경로표 — if/elif 대신)
 import desk_proxy_worker  # noqa: E402  (피클 데스크 대리 초안 — 릴레이 설정 공용)
 import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
+import office_job_policy  # noqa: E402
 import office_board  # noqa: E402  (공유 안건·메시지 보드)
 import office_loop  # noqa: E402  (순차 회의 러너)
 import office_callers  # noqa: E402  (외부 AI 호출자 명부·권한 등급)
@@ -197,8 +204,8 @@ EXEC_NOTICE = (
     "\n\n[실행 모드] 이 지시는 인증된 실행 위임입니다. 작업 폴더에서 파일 수정과 "
     "셸(node·npx·git 등)·브라우저 실행이 허용되어 있습니다. 어떻게 하면 되는지 설명만 하지 말고 "
     "실제로 실행하고, 실행한 명령과 결과(성공/실패·오류 원문)를 적으세요. "
-    "단, 간부(최상위 모델)는 판단·설계·최종 검수만 맡고, 파일 수정·반복 테스트·단순 실행은 "
-    "가능한 한 하위 모델 직원(서브에이전트)에게 위임해 한도를 아낍니다(1~2줄 단순 확인 예외).")
+    "간부(최상위 모델)는 판단·설계·최종 검수를 맡고 실제 실행은 적합한 직원에게 위임하세요. "
+    "1~2줄 단순 확인은 직접 하세요.\n\n" + office_job_policy.instructions(write=True))
 IMAGE_EXTS = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
               ".webp": "image/webp"}
 
@@ -271,7 +278,8 @@ def same_token(a: str, b: str) -> bool:
 def build_council_prompt(topic: str, context: str = "", role: str = "",
                          project: str = "") -> str:
     """프로젝트 역할·이름을 넣은 범용 머리말로 서버용 프롬프트를 만든다."""
-    chunks = [local_council.build_header(topic, role=role, project=project)]
+    chunks = [office_job_policy.instructions(write=False),
+              local_council.build_header(topic, role=role, project=project, orchestration=False)]
     context = (context or "").strip()
     if context:
         chunks.append("\n[참고 자료]\n" + context)
@@ -1389,7 +1397,7 @@ class JobStore:
                caller: Optional[Dict[str, Any]] = None,
                board_id: str = "", queue_if_busy: bool = False,
                prompts: Optional[Dict[str, str]] = None,
-               loop: Any = None) -> Optional[Dict[str, Any]]:
+               loop: Any = None, task_kind: str = "") -> Optional[Dict[str, Any]]:
         """새 작업을 만든다. 반환 None 은 '자리가 없다'는 뜻이다.
 
         queue_if_busy=True(단건 지시 /exec)면 자리가 없을 때 거절하지 않고 status="queued"
@@ -1463,6 +1471,8 @@ class JobStore:
             # 대기열에서 깨어날 때 프롬프트·루프를 그대로 쓸 수 있게 붙여 둔다(저장 안 함).
             job["_prompts"] = dict(prompts or {})
             job["_loop"] = loop
+            if task_kind:
+                job["task_kind"] = task_kind
             if queued:
                 self._queue.append(job_id)
                 job["queue_position"] = len(self._queue)
@@ -1934,6 +1944,7 @@ class JobStore:
             "canceled_at": iso_kst(job.get("canceled_at")),
             **self._recovery_fields(job),
             "kind_label": KIND_LABELS.get(job["kind"], job["kind"]),
+            **({"task_kind": job["task_kind"]} if job.get("task_kind") else {}),
             "topic": job["topic"],
             "created_at": iso_kst(job["created_at"]),
             "started_at": iso_kst(job.get("started_at")),
@@ -2140,7 +2151,7 @@ def _job_outcome(job: Dict[str, Any]) -> Optional[str]:
 # --------------------------------------------------------------------- 작업 실행
 
 
-def job_spec(server: "OfficeBridgeServer", key: str, kind: str) -> Dict[str, Any]:
+def job_spec(server: "OfficeBridgeServer", key: str, kind: str, task_kind: str = "") -> Dict[str, Any]:
     """작업 종류에 맞는 CLI 사본을 고른다.
 
     `/exec`(인증된 단건 실행 위임)만 실행 플래그를 더한 사본을 쓴다. 회의(`/run`)와
@@ -2148,6 +2159,8 @@ def job_spec(server: "OfficeBridgeServer", key: str, kind: str) -> Dict[str, Any
     """
     spec = server.presets[key]
     if str(kind or "") == "exec":
+        if key == "gemini" and task_kind == office_job_policy.IMAGE_TASK:
+            spec = office_job_policy.gemini_image_spec(spec)
         return local_council.exec_spec(key, spec)
     return spec
 
@@ -2161,16 +2174,24 @@ def run_agent(job_store: JobStore, job_id: str, key: str, spec: Dict[str, Any],
     `spec` 이 `/exec` 용 사본(local_council.exec_spec)이면 파일 쓰기·셸·터미널이 열린 채로 돈다.
     """
     tmp_path = ""
+    receipt_dir = None
     requested_model = str(spec.get("model_id") or "")
+    image_model = spec.get("image_model")
+    image_details = {"image_requested": image_model, "image_verified": False} if image_model else {}
     if requested_model:
         # 실행 전에 요청 모델을 적어 둔다 — 실행 중 인스펙터도 모델을 보여 줄 수 있게.
         job_store.set_agent_model(job_id, key, {"requested": requested_model,
                                                "applied": True, "source": "preset",
-                                               "pending": True})
+                                               "pending": True, **image_details})
     work_dir = Path(cwd) if cwd else REPO_ROOT
     try:
         if not work_dir.is_dir():
             raise FileNotFoundError("등록된 프로젝트 폴더를 찾지 못했습니다.")
+        if image_model:
+            receipt_dir = tempfile.TemporaryDirectory(prefix="office-image-receipts-")
+            prompt += office_job_policy.image_receipt_instruction(Path(receipt_dir.name))
+            if len(prompt) > MAX_PROMPT_CHARS:
+                raise ValueError("이미지 작업 안내를 포함한 실행 프롬프트가 최대 길이를 넘었습니다.")
         with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as fh:
             fh.write(prompt)
             tmp_path = fh.name
@@ -2181,11 +2202,27 @@ def run_agent(job_store: JobStore, job_id: str, key: str, spec: Dict[str, Any],
             on_exit=lambda proc: job_store.unregister_process(job_id, proc),
             on_chunk=lambda chunk, meta: job_store.note_progress(
                 job_id, key, meta["tail"], meta["chars"], meta["step"]),
+            model_fallback=False if spec.get("strict_model") else None,
         )
+        if receipt_dir is not None:
+            artifacts = office_job_policy.verified_image_artifacts(Path(receipt_dir.name), work_dir)
+            result["model"].update(image_details, image_verified=bool(artifacts), image_artifacts=artifacts)
+            if result.get("status") == "ok" and not artifacts:
+                result.update(status="error", error="이번 작업의 이미지 생성 도구 영수증과 결과 파일을 확인할 수 없습니다.")
+        if spec.get("strict_model") and result.get("status") not in ("ok", "canceled"):
+            if result.get("status") == "missing" or local_council.model_rejection(result)[0]:
+                result["model"]["applied"] = False
+            result["error"] = (f"{requested_model} / {image_model} "
+                               f"실행 실패: {result.get('error') or result['status']}")
     except Exception as exc:  # noqa: BLE001 - 어떤 실패든 상태로 남긴다
         job_store.finish_agent(job_id, key, "error", "", f"{type(exc).__name__}: {exc}", 0.0)
         return
     finally:
+        if receipt_dir is not None:
+            try:
+                receipt_dir.cleanup()
+            except OSError:
+                emit(f"[warn] {job_id} 임시 이미지 영수증 폴더 정리 실패")
         if tmp_path:
             try:
                 os.unlink(tmp_path)
@@ -2257,7 +2294,7 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
                 server.jobs.mark_running(job_id, key)
                 futures[key] = pool.submit(
                     run_agent, server.jobs, job_id, key,
-                    job_spec(server, key, str(job.get("kind") or "")),
+                    job_spec(server, key, str(job.get("kind") or ""), job.get("task_kind", "")),
                     prompts[key], job["timeout"], job.get("cwd", ""),
                 )
             for key, future in futures.items():
@@ -2285,7 +2322,7 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
                     server.add_timeline("agent", f"{label} {status} · {agent.get('error', '')[:100]}",
                                         agent=key)
                 model = agent.get("model") if isinstance(agent.get("model"), dict) else {}
-                if model.get("requested") and not model.get("applied"):
+                if model.get("requested") and model.get("fallback") == "cli_default":
                     # 최상위 모델이 이 PC의 CLI 에서 거부되면 숨기지 않고 화면에 남긴다.
                     server.add_timeline(
                         "system",
@@ -3912,7 +3949,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                    prompts: Dict[str, str], via: str, project: Optional[Dict[str, Any]] = None,
                    context: Dict[str, Any] | None = None, board_id: str = "",
                    loop: Optional[office_loop.Loop] = None,
-                   queue_if_busy: bool = False) -> None:
+                   queue_if_busy: bool = False, task_kind: str = "") -> None:
         project = project or {}
         context = context or {}
         caller = getattr(self, "_caller", None)
@@ -3922,7 +3959,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             cwd=project.get("canonical_root", ""),
             context_digest=context.get("digest", ""), context_chars=context.get("total_chars", 0),
             caller=caller, board_id=board_id,
-            queue_if_busy=queue_if_busy, prompts=prompts, loop=loop,
+            queue_if_busy=queue_if_busy, prompts=prompts, loop=loop, task_kind=task_kind,
         )
         if job is None:
             self._busy()
@@ -3952,6 +3989,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "queue_position": position,
                 "queue_total": self.server.jobs.queue_state().get("total", 0),
                 "kind": kind,
+                **({"task_kind": task_kind} if task_kind else {}),
                 "kind_label": KIND_LABELS.get(kind, kind),
                 "agents": agents,
                 "timeout": timeout,
@@ -3995,6 +4033,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "status": status_now,
                 "canceled": status_now == "canceled",
                 "kind": kind,
+                **({"task_kind": task_kind} if task_kind else {}),
                 "kind_label": KIND_LABELS.get(kind, kind),
                 "agents": agents,
                 "timeout": timeout,
@@ -4022,6 +4061,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "job_id": job["job_id"],
             "status": "running",
             "kind": kind,
+            **({"task_kind": task_kind} if task_kind else {}),
             "kind_label": KIND_LABELS.get(kind, kind),
             "agents": agents,
             "timeout": timeout,
@@ -4131,6 +4171,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
                               f"'agent' 는 {', '.join(AGENT_ORDER)} 중 하나여야 합니다.")
             return
         key = agent.strip().lower()
+        task_kind = data.get("task_kind", "")
+        if task_kind != "" and (task_kind != office_job_policy.IMAGE_TASK or key != "gemini"):
+            self._bad_request("bad_task_kind", "'task_kind=image'는 제미나이 실행에서 사용할 수 있습니다.")
+            return
         prompt = data.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             self._bad_request("prompt_required", "'prompt' 에 지시문을 넣어 주세요.")
@@ -4151,13 +4195,21 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self._bad_request("bad_project", err)
                 return
         topic = str(data.get("topic") or prompt.strip())[:200]
+        if task_kind and not office_job_policy.supports_image_route(self.server.presets[key]):
+            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
+                "ok": False, "error": "gemini_image_route_unavailable",
+                "detail": "제미나이 이미지 작업에 필요한 Antigravity 실행 경로가 구성되지 않았습니다.",
+            })
+            return
         command = prompt.strip() + EXEC_NOTICE
+        if task_kind:
+            command += "\n\n이 요청은 이미지 생성·편집 작업으로 접수되었습니다. 위 이미지 모델 정책을 적용하세요."
         if len(command) > MAX_PROMPT_CHARS:
             self._bad_request("prompt_too_long",
                               f"프롬프트는 {MAX_PROMPT_CHARS:,}자 이하여야 합니다.")
             return
         self._start_job("exec", topic, [key], timeout, {key: command}, "external",
-                        project, queue_if_busy=True)
+                        project, queue_if_busy=True, task_kind=task_kind)
 
     def _handle_loop(self) -> None:
         data = self._read_json()
