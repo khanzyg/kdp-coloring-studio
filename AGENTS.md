@@ -159,7 +159,7 @@ python scripts/build_kdp_pdf.py <도안폴더> -o output/<이름>.pdf
 
 | AI | 고정 모델 | CLI 플래그 | 확인 |
 | --- | --- | --- | --- |
-| 코덱스 | `gpt-6.2-astra` | `codex exec --model gpt-6.2-astra -c model_reasoning_effort="high"` | `codex debug models` (0.166.0+) |
+| 코덱스 | `gpt-6.3-astra` | `codex exec --model gpt-6.3-astra -c model_reasoning_effort="high"` | `codex debug models` (0.174.0에서 확인) |
 | 클로드 | `claude-fable-5-2` | `claude -p --model claude-fable-5-2` | Fable 은 v2.1.321+ |
 | 제미나이 | `gemini-4-neon` | `agy --model gemini-4-neon --effort high` | `agy models` |
 | 그록 | `grok-4.7` (high) | `grok agent --model grok-4.7 --reasoning-effort high` | `grok models` |

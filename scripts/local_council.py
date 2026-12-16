@@ -105,7 +105,7 @@ CLI를 비대화형(headless) 모드로 **동시에** 호출하고, 네 답변�
   `--model grok-4.7 --reasoning-effort high` 가 박혀 있고 코덱스·클로드·제미나이는
   CLI 기본값(계정 기본 모델)으로 떨어졌다. 지금은 네 CLI 모두 `--model` 로 못박는다.
 
-      codex  : codex exec --model gpt-6.2-astra -c model_reasoning_effort="high" … -
+      codex  : codex exec --model gpt-6.3-astra -c model_reasoning_effort="high" … -
       claude : claude -p --model claude-fable-5-2 --output-format text
       gemini : agy --model gemini-4-neon --effort high --input-format stream-json …
       grok   : grok --no-auto-update agent --always-approve --model grok-4.7
@@ -201,7 +201,7 @@ GROK_EFFORT = "high"
 # 회의는 각 AI 의 최상위 모델이 지휘자로 참여한다. 네 CLI 모두 `--model` 로 못박고,
 # PC의 CLI 버전이 그 모델·플래그를 모르면 한 번만 기본값으로 물러난다(모듈 설명 참고).
 TOP_MODEL_IDS = {
-    "codex": "gpt-6.2-astra",        # Codex CLI 0.166.0+ · `codex debug models`
+    "codex": "gpt-6.3-astra",        # `codex debug models`
     "claude": "claude-fable-5-2",    # Claude Code 2.1.321+ Fable 5.2 (PC 2.1.332)
     "gemini": "gemini-4-neon",       # `agy models` 의 Neon (+ --effort high)
     "grok": GROK_MODEL,              # Grok 4.7 (high) — PC 실측 그대로
@@ -1898,7 +1898,7 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
     job_id 별 목록에 넣고 빼는 용도다.
 
     결과의 `model` 칸에 실제로 무엇이 붙었는지 남긴다:
-      {"requested": "gpt-6.2-astra", "applied": True, "source": "preset"}
+      {"requested": "gpt-6.3-astra", "applied": True, "source": "preset"}
       {"requested": "claude-fable-5-2", "applied": False, "fallback": "cli_default",
        "reason": "unexpected argument"}
     """

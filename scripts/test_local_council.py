@@ -1008,7 +1008,7 @@ class TopModelPinTest(FakeCliCase):
     """
 
     EXPECTED = {
-        "codex": ("--model", "gpt-6.2-astra"),
+        "codex": ("--model", "gpt-6.3-astra"),
         "claude": ("--model", "claude-fable-5-2"),
         "gemini": ("--model", "gemini-4-neon"),
         "grok": ("--model", "grok-4.7"),
@@ -1039,7 +1039,18 @@ class TopModelPinTest(FakeCliCase):
         self.assertEqual(cmd[cmd.index("--model") + 1], "claude-opus-5-5")
         self.assertEqual(presets["claude"]["model_id"], "claude-opus-5-5")
         # 다른 CLI 는 그대로
-        self.assertEqual(presets["codex"]["model_id"], "gpt-6.2-astra")
+        self.assertEqual(presets["codex"]["model_id"], "gpt-6.3-astra")
+
+    def test_codex_env_override_keeps_reasoning_effort(self) -> None:
+        import argparse
+        with mock.patch.object(local_council, "REPO_ROOT", self.tmp), mock.patch.dict(
+            os.environ, {"COUNCIL_CODEX_MODEL": "gpt-6-sol"}
+        ):
+            spec = local_council.load_config(argparse.Namespace(config=None))["codex"]
+        cmd = spec["cmd"]
+        self.assertEqual(spec["model_id"], "gpt-6-sol")
+        self.assertEqual(cmd[cmd.index("--model") + 1], "gpt-6-sol")
+        self.assertIn('model_reasoning_effort="high"', cmd)
 
     def test_config_file_model_is_kept(self) -> None:
         import argparse, json as _json
@@ -1055,7 +1066,7 @@ class TopModelPinTest(FakeCliCase):
     def test_cmd_without_model_strips_flag_and_effort(self) -> None:
         stripped = local_council.cmd_without_model(local_council.CLI_PRESETS["codex"]["cmd"])
         self.assertNotIn("--model", stripped)
-        self.assertNotIn("gpt-6.2-astra", stripped)
+        self.assertNotIn("gpt-6.3-astra", stripped)
         self.assertFalse(any(str(t).startswith("model_reasoning_effort=") for t in stripped))
         self.assertEqual(stripped[-1], "-")
 
@@ -1114,7 +1125,7 @@ class OrchestrationHeaderTest(unittest.TestCase):
 
     def test_agents_md_documents_the_rule(self) -> None:
         body = (local_council.REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
-        for needle in ("지휘자", "서브에이전트", "gpt-6.2-astra", "claude-fable-5-2",
+        for needle in ("지휘자", "서브에이전트", "gpt-6.3-astra", "claude-fable-5-2",
                        "gemini-4-neon", "grok-4.7"):
             self.assertIn(needle, body, f"AGENTS.md 에 {needle} 가 필요합니다")
 
@@ -1161,7 +1172,8 @@ class ExecPermissionTest(FakeCliCase):
         self.assertEqual(cmd[cmd.index("--sandbox") + 1], "danger-full-access")
         self.assertIn("--skip-git-repo-check", cmd)
         self.assertEqual(cmd[-1], "-", "표준입력 표시 `-` 는 마지막이어야 합니다")
-        self.assertEqual(cmd[cmd.index("--model") + 1], "gpt-6.2-astra")
+        self.assertEqual(cmd[cmd.index("--model") + 1], "gpt-6.3-astra")
+        self.assertIn('model_reasoning_effort="high"', cmd)
         self.assertEqual(preset, before, "실행용 사본이 원본 회의 프리셋을 바꾸면 안 됩니다")
         self.assertTrue(spec["exec_permissions"])
         self.assertIn("--sandbox danger-full-access", spec["exec_flags"])
