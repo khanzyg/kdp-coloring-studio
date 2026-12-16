@@ -7,7 +7,7 @@
     status="queued" + job_id + queue_position 을 돌려주고, 앞 작업이 끝나면 자동으로 시작한다.
   · 상태 표시 일치: 화면에 고정된 작업(focus)이 끝난 작업이어도, 다른 작업에서 실제로 도는
     에이전트는 /api/live 의 agents·studio·stats 에서 '작업 중'으로 보여야 한다.
-  · 기존 계약 유지: 회의(/run)는 슬롯이 차면 지금처럼 429 busy 로 거절한다.
+  · 기존 계약 유지: 회의(/run)도 같은 대기열에 접수한다.
 
 실행
   python scripts/test_office_exec_queue.py -v
@@ -222,13 +222,13 @@ class ExecQueueApiTests(_ServerCase):
         self.assertEqual(self.server.jobs.queue_state()["total"], 0)
         self.assertLessEqual(self.server.jobs.stats()["active"], 1)
 
-    def test_conference_run_still_rejects_when_slots_full(self) -> None:
+    def test_conference_run_queues_when_slots_full(self) -> None:
         for agent in pc_office_server.AGENT_ORDER:
             status, body = self.post("/exec", {"agent": agent, "prompt": f"{agent} 작업", "timeout": 30})
             self.assertEqual(status, 202, body)
         status, body = self.post("/run", {"topic": "다섯 번째 회의", "agents": ["codex"]})
-        self.assertEqual(status, 429, body)
-        self.assertEqual(body["error"], "busy")
+        self.assertEqual(status, 202, body)
+        self.assertEqual((body["status"], body["timeout"]), ("queued", 900))
 
 
 class LaunchOwnershipTests(_ServerCase):

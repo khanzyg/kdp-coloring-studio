@@ -300,12 +300,12 @@ def validate_agents(raw: Any) -> Tuple[List[str], str]:
     return picked, ""
 
 
-def validate_timeout(raw: Any) -> Tuple[int, str]:
+def validate_timeout(raw: Any, default: int = DEFAULT_TIMEOUT) -> Tuple[int, str]:
     if raw is None or raw == "":
-        return DEFAULT_TIMEOUT, ""
+        return default, ""
     try:
         value = int(float(raw))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0, "'timeout' 은 초 단위 숫자여야 합니다."
     if value < MIN_TIMEOUT or value > MAX_TIMEOUT:
         return 0, f"'timeout' 은 {MIN_TIMEOUT}~{MAX_TIMEOUT}초 사이여야 합니다."
@@ -1144,7 +1144,9 @@ class JobStore:
                 if not job or job.get("status") != "queued":
                     self._queue.remove(job_id)
                     continue
-                if set((job.get("agents") or {}).keys()) & busy:
+                required = set(job["agents"])
+                if required & busy:
+                    busy.update(required)  # Preserve FIFO among overlapping councils.
                     continue
                 pick = job
                 break
@@ -4157,7 +4159,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if err:
             self._bad_request("bad_agents", err)
             return
-        timeout, err = validate_timeout(data.get("timeout"))
+        timeout, err = validate_timeout(data.get("timeout"), MAX_TIMEOUT if bridge_feature("COUNCIL_QUEUE") else DEFAULT_TIMEOUT)
         if err:
             self._bad_request("bad_timeout", err)
             return
@@ -4178,7 +4180,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
         self._start_job("run", topic.strip(), agents, timeout,
                         {key: prompt for key in agents}, "external", project, meta,
-                        board_id=board_id, submission=data)
+                        board_id=board_id, queue_if_busy=bridge_feature("COUNCIL_QUEUE"), submission=data)
 
     def _handle_exec(self) -> None:
         data = self._read_json()
@@ -4245,7 +4247,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             {"ok": False, "error": "loop_runner_missing", "detail": str(loop.runner)})
             return
         self._start_job("loop", loop.topic, loop.participants, timeout, {}, "external",
-                        board_id=loop.board_id, loop=loop)
+                        board_id=loop.board_id, loop=loop, queue_if_busy=bridge_feature("COUNCIL_QUEUE"))
 
     def _handle_local_run(self) -> None:
         if not self._is_local_request() and not self._bearer_ok():
@@ -4278,7 +4280,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if err:
             self._bad_request("bad_agents", err)
             return
-        timeout, err = validate_timeout(data.get("timeout"))
+        timeout, err = validate_timeout(data.get("timeout"), MAX_TIMEOUT if bridge_feature("COUNCIL_QUEUE") else DEFAULT_TIMEOUT)
         if err:
             self._bad_request("bad_timeout", err)
             return
@@ -4298,7 +4300,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
         self._start_job("local-run", topic.strip(), agents, timeout,
                         {key: prompt for key in agents}, "local-ui", project, meta,
-                        board_id=board_id)
+                        board_id=board_id, queue_if_busy=bridge_feature("COUNCIL_QUEUE"))
 
     def _handle_inbox_post(self) -> None:
         local = self._is_local_request()

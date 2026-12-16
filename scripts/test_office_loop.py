@@ -360,11 +360,12 @@ class LoopTests(unittest.TestCase):
             for path in files:
                 self.assertNotIn(secret, path.read_bytes(), path.name)
 
-    def test_four_concurrent_jobs_consume_four_slots(self):
+    def test_meetings_with_shared_agents_queue_in_order(self):
         ids = [self.start("busy") for _ in range(4)]
         self.assertEqual(len(set(ids)), 4)
         status, data = self.submit("busy")
-        self.assertEqual((status, data.get("error")), (429, "busy"))
+        self.assertEqual((status, data["status"]), (202, "queued"))
+        ids.append(data["job_id"])
         (self.root / "release-codex").touch()
         (self.root / "release-gemini").touch()
         for jid in ids:

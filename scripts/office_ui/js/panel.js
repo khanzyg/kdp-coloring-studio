@@ -423,9 +423,9 @@
           if(paths.length) topic += '\n\n[첨부 이미지]\n'+paths.map(p=>'- '+p).join('\n');
         }
         const res=await api('/api/local-run',{method:'POST',body:JSON.stringify({
-          topic:topic, agents:agents, project_id:projectId, attach_context:attachContext})});
+          topic:topic, agents:agents, timeout:900, project_id:projectId, attach_context:attachContext})});
         const extra=(res.context_chars?` · 자료 ${fmtChars(res.context_chars)}자`:'')+(images.length?` · 이미지 ${images.length}장`:'');
-        toast(`🚀 ${agents.length}명에게 지시를 보냈습니다${extra}`);
+        toast(res.queued ? `회의 대기 ${res.queue_position}번째` : `${agents.length}명에게 지시를 보냈습니다${extra}`);
         if(state.projectId===projectId) state.viewJobId=null;
         setTimeout(poll,300);
       }else{

@@ -255,7 +255,7 @@
       else if(act==='invite'){ job = call('/api/board/'+encodeURIComponent(openId)+'/invite',{callers:'all'}); }
       else if(act==='ask4'){
         var cur = ((window.__extTopics||{})[openId]) || {};
-        job = call('/api/local-run',{topic:cur.title||'공유 안건 검토', board_id:openId}); }
+        job = call('/api/local-run',{topic:cur.title||'공유 안건 검토', board_id:openId, timeout:900}); }
       else if(act==='close'){ job = call('/api/board/'+encodeURIComponent(openId)+'/status',{status:'closed'}).then(function(){ openId=null; }); }
       if(job){ busy=true; job.catch(fail).then(function(){ busy=false; lastSig=''; }); }
     } else if(topic){ openId = (openId===topic.dataset.topic) ? null : topic.dataset.topic; lastSig=''; }
