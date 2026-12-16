@@ -13,6 +13,7 @@ from pathlib import Path
 
 import local_council
 import office_board
+from office_loop_runner import DEFAULT_RUNNER
 from office_redaction import redact
 
 
@@ -44,7 +45,10 @@ class Loop:
     start: str
 
     def argv(self, job, port):
-        args = [sys.executable, "-X", "utf8", str(self.runner), "run", "--json",
+        entry = self.runner
+        if "codex" in self.participants and entry.resolve() == DEFAULT_RUNNER.resolve():
+            entry = Path(__file__).with_name("office_loop_runner.py")
+        args = [sys.executable, "-B", "-X", "utf8", str(entry), "run", "--json",
                 "--stream-events", "--board-final", "always", "--mode", self.mode, "--participants",
                 ",".join(self.participants), "--max-rounds", str(self.rounds), "--turn-timeout",
                 str(self.turn_timeout), "--meeting-timeout", str(max(120, job["timeout"] - 30)),
@@ -100,8 +104,7 @@ def validate(data, max_topic, token):
     title = "" if board_id else topic[:office_board.MAX_TITLE_CHARS]
     if "board_title" in data:
         title = text("board_title", "bad_board_title", office_board.MAX_TITLE_CHARS)
-    default = Path.home() / ".agents/skills/council-loop/scripts/council_runner.py"
-    runner = Path(os.environ.get("COUNCIL_LOOP_RUNNER") or default).absolute()
+    runner = Path(os.environ.get("COUNCIL_LOOP_RUNNER") or DEFAULT_RUNNER).absolute()
     return Loop(runner, topic, mode, list(participants), rounds, turn_timeout, profile,
                 board_id, title, data.get("start", ""))
 

@@ -122,6 +122,29 @@ def process_alive(pid):
     return not status.stdout.strip().startswith(b"Z")
 
 
+class RunnerPinTests(unittest.TestCase):
+    @unittest.skipUnless(DEFAULT_RUNNER.is_file(), "설치된 순차 러너 필요")
+    def test_bridge_child_pins_model_and_preserves_runner(self):
+        from office_loop import validate
+        from office_loop_runner import load_runner
+        from hashlib import sha256
+        before = sha256(DEFAULT_RUNNER.read_bytes()).digest()
+        with patch.dict(os.environ, {"COUNCIL_LOOP_RUNNER": str(DEFAULT_RUNNER)}):
+            loop = validate({"topic": "fixture", "participants": ["codex", "claude"]}, 200, "")
+            argv = loop.argv({"timeout": 900, "artifacts": "fixture"}, 0)
+            self.assertIn("office_loop_runner.py", Path(argv[4]).name)
+        runner = load_runner()
+        self.assertEqual(runner._CLI_MODELS["codex"], "gpt-6.3-astra")
+        with tempfile.TemporaryDirectory() as folder:
+            for write in (False, True):
+                cmd = runner._cli_command("codex", write, office.local_council, Path(folder))
+                self.assertEqual(cmd[cmd.index("--model") + 1], "gpt-6.3-astra")
+                self.assertIn('model_reasoning_effort="ultra"', cmd)
+                if not write:
+                    self.assertEqual(cmd[cmd.index("--sandbox") + 1], "read-only")
+        self.assertEqual(sha256(DEFAULT_RUNNER.read_bytes()).digest(), before)
+
+
 class LoopTests(unittest.TestCase):
     def setUp(self):
         runner = Path(os.environ.get(TEST_RUNNER_ENV) or DEFAULT_RUNNER).resolve()
