@@ -1,0 +1,191 @@
+"""전략 제안 모듈 quickplan의 요청 구성, 파싱, 오류 처리를 가짜 실행기로 검증한다."""
+
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from chef import ChefError, quickplan
+from chef.config import ChefConfig
+from chef.executor import AttemptRequest, AttemptResult
+
+
+class _StubExecutor:
+    """실제 CLI를 호출하지 않고 요청과 상태 경로를 기록하며 지정 결과를 반환한다."""
+
+    def __init__(self, result: AttemptResult):
+        self.result = result
+        self.state_roots: list[Path] = []
+        self.requests: list[AttemptRequest] = []
+
+    def factory(self, state_root):
+        self.state_roots.append(Path(state_root))
+        return self
+
+    def run(self, request: AttemptRequest, on_activity) -> AttemptResult:
+        self.requests.append(request)
+        on_activity("stdout")
+        return self.result
+
+
+class QuickplanTests(unittest.TestCase):
+    """quickplan.propose의 정상·열화·오류·에이전트 선택 경로를 검증한다."""
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.state = self.root / "state"
+
+    def _cfg(self, *, default_agent_order=None, agents=None):
+        data = {
+            "state_dir": str(self.state),
+            "default_agent_order": (
+                ["codex", "claude", "gemini", "grok"]
+                if default_agent_order is None
+                else default_agent_order
+            ),
+            "agents": {} if agents is None else agents,
+        }
+        return ChefConfig(self.root, data)
+
+    def test_valid_json_coercion_and_request_fields(self):
+        payload = {
+            "method": "단위 테스트 먼저 작성",
+            "reason": "회귀를 빠르게 막는다.",
+            "alternative": None,
+            "risk": ["경로 오타"],
+            "cost": 0,
+            "time": 15,
+            "agent": "claude",
+            "skill": "",
+            "prompt": "quickplan 모듈과 단위 테스트를 작성하라.",
+        }
+        stub = _StubExecutor(AttemptResult("done", output=json.dumps(payload, ensure_ascii=False)))
+        cfg = self._cfg(agents={"codex": {"model": "gpt-6.3-astra"}})
+
+        with patch.object(quickplan, "SubprocessExecutor", side_effect=stub.factory):
+            out = quickplan.propose(cfg, "전략 모듈 만들어줘", agent="codex", timeout_s=42.5)
+
+        self.assertEqual(len(stub.requests), 1)
+        req = stub.requests[0]
+        self.assertEqual(stub.state_roots, [cfg.state_root()])
+        self.assertEqual(req.job_id, "quickplan")
+        self.assertEqual(req.task_id, "proposal")
+        self.assertTrue(req.attempt_id)
+        self.assertEqual(req.agent, "codex")
+        self.assertEqual(req.model, "gpt-6.3-astra")
+        self.assertEqual(req.cwd, cfg.repo_root)
+        self.assertEqual(req.timeout_s, 42.5)
+        self.assertIs(req.write, False)
+        self.assertIn("전략 모듈 만들어줘", req.prompt)
+        self.assertIn("아래 JSON 객체 하나만 출력. 설명·코드펜스 금지.", req.prompt)
+
+        self.assertEqual(out["source"], "agent:codex")
+        self.assertIsInstance(out["elapsed_s"], float)
+        prop = out["proposal"]
+        self.assertIs(prop["degraded"], False)
+        self.assertEqual(prop["method"], "단위 테스트 먼저 작성")
+        self.assertEqual(prop["alternative"], "")
+        self.assertEqual(prop["risk"], "['경로 오타']")
+        self.assertEqual(prop["cost"], "0")
+        self.assertEqual(prop["time"], "15")
+        self.assertEqual(prop["agent"], "claude")
+        self.assertEqual(prop["prompt"], "quickplan 모듈과 단위 테스트를 작성하라.")
+
+    def test_fenced_and_prose_wrapped_json_parses_cleanly(self):
+        raw = (
+            "다음은 제안 결과입니다.\n"
+            "```json\n"
+            '{"method":"단계 분리","reason":"범위 축소","alternative":"일괄 처리",'
+            '"risk":"낮음","cost":"저렴","time":"10분","agent":"gemini",'
+            '"skill":"lean-build","prompt":"변경 범위를 한 파일로 제한하라."}\n'
+            "```\n"
+            "필요하면 수정하세요."
+        )
+        stub = _StubExecutor(AttemptResult("done", output=raw))
+        cfg = self._cfg()
+
+        with patch.object(quickplan, "SubprocessExecutor", side_effect=stub.factory):
+            out = quickplan.propose(cfg, "간단 정리", agent="gemini")
+
+        self.assertIs(out["proposal"]["degraded"], False)
+        self.assertEqual(out["proposal"]["method"], "단계 분리")
+        self.assertEqual(out["proposal"]["agent"], "gemini")
+        self.assertEqual(out["proposal"]["skill"], "lean-build")
+        self.assertEqual(out["source"], "agent:gemini")
+
+    def test_malformed_non_json_and_list_json_degrade_without_raising(self):
+        long_text = "요청본문" * 40  # 160자 (> 120자)
+        cases = [
+            '{"method": "broken"',
+            "그냥 일반 문장으로 답했습니다.",
+            '["a", "b"]',
+            '[{"method": "list-item"}]',
+            "",
+        ]
+        cfg = self._cfg()
+        for raw in cases:
+            with self.subTest(raw=raw):
+                stub = _StubExecutor(AttemptResult("done", output=raw))
+                with patch.object(quickplan, "SubprocessExecutor", side_effect=stub.factory):
+                    out = quickplan.propose(cfg, long_text, agent="grok")
+                prop = out["proposal"]
+                self.assertIs(prop["degraded"], True)
+                self.assertEqual(prop["method"], long_text[:120])
+                self.assertEqual(prop["reason"], "모델 응답을 해석하지 못했습니다.")
+                self.assertEqual(prop["alternative"], "")
+                self.assertEqual(prop["risk"], "")
+                self.assertEqual(prop["cost"], "")
+                self.assertEqual(prop["time"], "")
+                self.assertEqual(prop["agent"], "grok")
+                self.assertEqual(prop["skill"], "")
+                self.assertEqual(prop["prompt"], long_text)
+
+    def test_executor_error_statuses_raise_chef_error(self):
+        cfg = self._cfg()
+        cases = [
+            ("timeout", "timeout"),
+            ("quota", "quota"),
+            ("failed", "agent_failed"),
+            ("canceled", "agent_failed"),
+        ]
+        for status, expected_code in cases:
+            with self.subTest(status=status):
+                stub = _StubExecutor(AttemptResult(status))
+                with patch.object(quickplan, "SubprocessExecutor", side_effect=stub.factory):
+                    with self.assertRaises(ChefError) as ctx:
+                        quickplan.propose(cfg, "작업", agent="codex")
+                self.assertEqual(ctx.exception.code, expected_code)
+
+    def test_agent_validation_default_order_and_response_correction(self):
+        # 1) 응답의 agent가 4대장 밖이면 요청 agent로 보정
+        bad_reply = json.dumps({"method": "실행", "agent": "unknown-ai", "prompt": "바로 실행하라."})
+        stub = _StubExecutor(AttemptResult("done", output=bad_reply))
+        cfg = self._cfg(default_agent_order=["claude", "codex"])
+        with patch.object(quickplan, "SubprocessExecutor", side_effect=stub.factory):
+            out = quickplan.propose(cfg, "작업")
+        self.assertEqual(stub.requests[0].agent, "claude")
+        self.assertEqual(out["source"], "agent:claude")
+        self.assertEqual(out["proposal"]["agent"], "claude")
+        self.assertIs(out["proposal"]["degraded"], False)
+
+        # 2) default_agent_order 비어 있으면 "codex" 사용
+        stub_empty = _StubExecutor(AttemptResult("done", output='{"method":"ok","agent":"grok","prompt":"go"}'))
+        cfg_empty = self._cfg(default_agent_order=[])
+        with patch.object(quickplan, "SubprocessExecutor", side_effect=stub_empty.factory):
+            out_empty = quickplan.propose(cfg_empty, "작업")
+        self.assertEqual(stub_empty.requests[0].agent, "codex")
+        self.assertEqual(out_empty["source"], "agent:codex")
+
+        # 3) 잘못된 요청 agent -> ChefError("bad_agent") (실행기 호출 안 됨)
+        for bad_agent in ("unknown", "", 123, ["codex"]):
+            with self.subTest(bad_agent=bad_agent):
+                with patch.object(quickplan, "SubprocessExecutor") as mocked_exec:
+                    with self.assertRaises(ChefError) as ctx:
+                        quickplan.propose(cfg, "작업", agent=bad_agent)
+                self.assertEqual(ctx.exception.code, "bad_agent")
+                mocked_exec.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

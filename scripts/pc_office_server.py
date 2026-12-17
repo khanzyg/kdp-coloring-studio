@@ -3477,15 +3477,20 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if self.command == "GET" and suffix == "/stream":
             chef_api.serve_stream(api, self, query)
             return
+        if self.command == "GET" and suffix == "/media/file":
+            chef_api.serve_media(api, self, query)
+            return
         body = {}
         if self.command == "POST":
+            limit = 34 * 1024 * 1024 if suffix == "/media/upload" else 64 * 1024
             try:
-                body = self._read_chef_body()
+                body = self._read_chef_body(limit=limit)
             except (ValueError, OSError, RecursionError):
                 self.close_connection = True
+                label = "34 MiB" if limit > 64 * 1024 else "64 KiB"
                 self._send_json(HTTPStatus.BAD_REQUEST, {
                     "ok": False, "code": "bad_request",
-                    "message": "64 KiB 이하의 UTF-8 JSON 객체를 보내 주세요."})
+                    "message": f"{label} 이하의 UTF-8 JSON 객체를 보내 주세요."})
                 return
         kind = self._caller.get("kind")
         self._send_json(*chef_api.dispatch(
@@ -3494,7 +3499,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             caller_kind=kind if kind in ("local", "legacy") else "custom",
             loopback=self._is_local_request() and self._loopback_origin()))
 
-    def _read_chef_body(self) -> Dict[str, Any]:
+    def _read_chef_body(self, limit: int = 64 * 1024) -> Dict[str, Any]:
         # 기존 _read_body는 한도 초과 시 413을 직접 보내므로 셰프의 400 규약과 다르다.
         lengths = self.headers.get_all("Content-Length", [])
         if ("Transfer-Encoding" in self.headers or len(lengths) != 1
@@ -3502,11 +3507,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 or self.headers.get_content_type() != "application/json"):
             raise ValueError
         size = int(lengths[0])
-        if not 0 < size <= 64 * 1024:
+        if not 0 < size <= limit:
             raise ValueError
         timeout = self.connection.gettimeout()
         try:
-            self.connection.settimeout(10)
+            self.connection.settimeout(30 if limit > 64 * 1024 else 10)
             raw = self.rfile.read(size)
         finally:
             self.connection.settimeout(timeout)
