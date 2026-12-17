@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from chef import ChefError, dag
+from chef import ChefError, dag, talkroom
 from chef.approvals import ApprovalGate
 from chef.config import ChefConfig
 from chef.engine import ChefEngine
@@ -39,6 +39,7 @@ class Blocking:
         self.release = threading.Event()
 
     def run(self, request, on_activity):
+        self.activity = on_activity
         self.calls.append(request)
         while not self.release.wait(0.01) and not request.cancel_event.is_set():
             pass
@@ -365,6 +366,105 @@ class EngineTests(unittest.TestCase):
         self.engine.tick()
         self.assertIn("task.progress", self.types(key))
         self.assertNotIn("task.stalled", self.types(key))
+
+    def test_consumed_and_unread_instructions(self):
+        """첫 시도가 이미 시작된 뒤 받은 지시와 다음 과제가 실제로 읽은 지시를 구분한다."""
+        key = self.engine.create_job(dict(goal="수정"))["job_id"]
+        aid = self.engine.attach_plan(key, plan(dependencies=True))["approval_id"]
+        talkroom.submit_message(self.events, key, "@first 제목 수정")
+        self.assertEqual(self.engine.state(key)["pending_instructions"], 1)
+        self.engine.decide_approval(aid, "approve", "user", "pc")
+        self.wait_for(lambda: self.fake.calls)
+        self.assertIn("제목 수정", json.loads(self.fake.calls[0].prompt)["instructions"])
+        self.assertEqual(self.engine.state(key)["pending_instructions"], 0)
+        talkroom.submit_message(self.events, key, "@first 색상 변경")
+        talkroom.submit_message(self.events, key, "@second 문구 수정")
+        state = self.engine.state(key)
+        self.assertEqual(state["pending_instructions"], 2)
+        self.assertEqual([t["pending_instructions"] for t in state["tasks"]], [1, 1])
+        self.fake.release.set()
+        self.wait_for(lambda: "job.done" in self.types(key))
+        self.assertIn("문구 수정", json.loads(self.fake.calls[1].prompt)["instructions"])
+        self.assertNotIn("색상 변경", self.fake.calls[1].prompt)
+        warning, done = self.events.tail(2)
+        self.assertEqual(warning["event_type"], "job.completed_with_unread")
+        self.assertEqual(warning["payload"]["unread_instructions"], 1)
+        self.assertEqual(warning["payload"]["status"], "done")
+        self.assertEqual(done["event_type"], "job.done")
+        self.engine.close()
+        self.boot(self.fake)
+        self.engine.resume_on_boot()
+        state = self.engine.state(key)
+        self.assertEqual(state["job"]["status"], "done")
+        self.assertEqual(state["unread_instructions"], 1)
+        self.assertEqual(state["pending_instructions"], 1)
+        self.assertEqual([t["pending_instructions"] for t in state["tasks"]], [1, 0])
+        self.assertEqual(self.types(key).count("job.completed_with_unread"), 1)
+
+    def test_retry_consumes_late_instructions(self):
+        key = self.submit()
+        self.wait_for(lambda: self.fake.calls)
+        talkroom.submit_message(self.events, key, "@first 문구 수정")
+        for self.now in (180, 225):
+            self.engine.tick()
+        self.wait_for(lambda: len(self.fake.calls) == 2)
+        self.assertIn("문구 수정", json.loads(self.fake.calls[1].prompt)["instructions"])
+        self.assertEqual(self.engine.state(key)["pending_instructions"], 0)
+        self.fake.release.set()
+        self.wait_for(lambda: "job.done" in self.types(key))
+        self.assertNotIn("job.completed_with_unread", self.types(key))
+        self.assertEqual(self.engine.state(key)["unread_instructions"], 0)
+
+    def test_progress_throttle_keeps_watchdog_live(self):
+        """가상 시각 5분 동안 출력과 파일 활동이 섞여도 감시 시각은 마지막 활동을 따른다."""
+        key = self.submit("가" * 160)
+        self.wait_for(lambda: self.fake.calls)
+        self.fake.activity("비공개 출력" * 300)
+        self.fake.activity("stdout")
+        self.fake.activity("file")
+        self.assertEqual(self.types(key).count("task.progress"), 1)
+        self.now = 1
+        self.engine.tick()
+        self.assertEqual(self.events.tail(1)[0]["payload"]["signal"], "file")
+        self.now = 2
+        self.fake.activity("stdout")
+        self.assertEqual(self.types(key).count("task.progress"), 2)
+        self.now = 15
+        self.engine.tick()
+        self.assertEqual(self.events.tail(1)[0]["payload"]["signal"], "stdout")
+        self.now = 30
+        self.fake.activity("stdout")
+        self.assertEqual(self.types(key).count("task.progress"), 3)
+        for i in range(300, 3000):
+            self.now = i / 10
+            self.fake.activity("stdout" if i % 2 else "file")
+        rows = [row for row in self.events.since(job_id=key) if row["event_type"] == "task.progress"]
+        self.assertLessEqual(len(rows), 42)
+        self.assertTrue(all(len(json.dumps(row["payload"], ensure_ascii=False)) <= 200 for row in rows))
+        self.assertNotIn("비공개 출력", self.events.path.read_text(encoding="utf-8"))
+        self.assertEqual(len(talkroom.timeline(self.events, key, status="progress")), 1)
+        self.now = 419
+        self.engine.tick()
+        self.assertNotIn("task.notice", self.types(key))
+        self.now = 420
+        self.engine.tick()
+        self.assertIn("task.notice", self.types(key))
+
+    def test_raw_process_output_stays_in_log(self):
+        source = "import sys; print('private-output'); print('private-stderr', file=sys.stderr); sys.exit(1)"
+        dummy = {"cmd": [sys.executable, "-I", "-c", source], "prompt_stdin": True}
+        self.enterContext(patch.dict("local_council.CLI_PRESETS", {"dummy": dummy}, clear=True))
+        self.enterContext(patch("local_council.cmd_with_model", side_effect=lambda argv, *a: argv))
+        self.engine.executor = SubprocessExecutor(self.cfg.state_root())
+        key = self.submit("dummy")
+        self.wait_for(lambda: "job.failed" in self.types(key))
+        attempt = self.store.latest_attempt(key, "first")
+        self.assertTrue(attempt["has_log"])
+        log = self.store.root / "logs" / key / "first" / (attempt["attempt_id"] + ".log")
+        for value in ("private-output", "private-stderr"):
+            self.assertIn(value, log.read_text(encoding="utf-8"))
+            self.assertNotIn(value, str(attempt))
+            self.assertNotIn(value, self.events.path.read_text(encoding="utf-8"))
 
     def test_acp_cancel_signal(self):
         """외부 서비스를 호출하지 않고 취소 신호가 ACP 실행기에 전달되는지 확인한다."""

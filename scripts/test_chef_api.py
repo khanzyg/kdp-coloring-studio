@@ -308,6 +308,23 @@ class ChefHTTPTests(unittest.TestCase):
         self.assertEqual(self.request(path + "claude&errors=1")["messages"], [])
         self.assertEqual(self.request("/talk/threads?limit=1")["threads"][0]["job_id"], key)
 
+    def test_talk_explicit_intent_and_instruction_length(self):
+        self.start()
+        key = self.create()
+        self.request(f"/jobs/{key}/plan", plan())
+        message = "정지" + "가" * 3998
+        self.request("/talk", dict(job_id=key, text="확인", intent="unknown"),
+                     status=400, code="bad_request")
+        self.request("/talk", dict(job_id=key, text=message + "가", intent="instruct"),
+                     status=400, code="instruction_too_long")
+        sent = self.request("/talk", dict(job_id=key, text=message, intent="instruct"))
+        self.assertEqual(sent["intent"], "instruct")
+        rows = self.request(f"/talk?job_id={key}&kind=user")["messages"]
+        self.assertEqual([row["event_id"] for row in rows], [sent["event_id"]])
+        self.assertTrue(rows[0]["text"].startswith(message[:100]))
+        instruction = self.server.chef.engine.store.jobs / key / "instructions" / "first.md"
+        self.assertEqual(instruction.read_text(encoding="utf-8"), message + "\n")
+
     def test_media_metadata_type_size_and_path_boundary(self):
         self.start()
         key = self.create()

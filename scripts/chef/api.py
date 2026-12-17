@@ -14,12 +14,14 @@ from .engine import ChefEngine
 from .events import EventLog
 from .executor import SubprocessExecutor
 from .instance import acquire_instance
+from .paths import is_within
 from .store import ChefStore
 
 HEARTBEAT_SECONDS = 15
 _PREFIX = "/api/chef/"
 _ERRORS = {
     "bad_request": (400, "요청 내용을 확인하세요."),
+    "instruction_too_long": (400, "지시가 너무 깁니다."),
     "forbidden_role": (403, "실행 권한이 필요합니다."),
     "not_found": (404, "요청한 항목을 찾을 수 없습니다."),
     "already_decided": (409, "이미 처리된 요청입니다."),
@@ -29,7 +31,7 @@ _ERRORS = {
 }
 _INPUT_ERRORS = {
     "bad_approval", "bad_job", "bad_phone_ai", "bad_decision", "bad_state", "bad_version", "bad_task",
-    "bad_path", "invalid_id", "invalid_path", "invalid_event_id", "invalid_message",
+    "bad_path", "invalid_id", "invalid_path", "invalid_event_id", "invalid_message", "invalid_intent",
     "dup_task_id", "self_dependency", "unknown_dependency", "cycle", "dup_output",
     "output_outside_scope", "write_scope_conflict", "plan_required", "approval_required",
     "payload_too_large", "media.too_large", "media.unsupported_type", "idempotency_conflict",
@@ -165,8 +167,6 @@ def _job_id(data):
 
 def _check_path(root, value):
     """기존 사무실 경계 검사를 실제 링크 대상에 적용한다."""
-    from pc_office_server import is_within
-
     path = PureWindowsPath(value)
     _require(not path.drive.startswith("\\") and ".." not in path.parts)
     _require(":" not in value[len(path.drive):] and not path.is_reserved())
@@ -236,9 +236,11 @@ def _post(api, route, body, *, actor, channel):
     if route in ("talk", "media"):
         job_id = _job_id(body)
         if route == "talk":
-            engine.store.load_job(job_id)
-            return talkroom.submit_message(engine.events, job_id, _text(body, "text"),
-                                           body.get("mentions", []), idempotency_key=key, cfg=api.cfg)
+            with engine._lock:
+                engine.store.load_job(job_id)
+                return talkroom.submit_message(engine.events, job_id, _text(body, "text"),
+                                               body.get("mentions", []), idempotency_key=key,
+                                               cfg=api.cfg, intent=body.get("intent"))
         path, kind = _text(body, "path"), _text(body, "kind")
         _require(path and kind)
         return dict(media=engine.register_media(job_id, _check_path(root, path), kind,

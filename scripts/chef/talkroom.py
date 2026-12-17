@@ -4,20 +4,23 @@ import hashlib
 import os
 import re
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import ChefError
-from .approvals import Idempotency
+from .approvals import Idempotency, _LOCK
 from .config import ChefConfig
 from .events import EventLog
 from .redact import mask_payload
-from .store import ChefStore, _check_id
+from .store import ChefStore, _check_id, _json, _read
 
 _LABELS = {
     "job.created": "작업을 만들었습니다.", "job.started": "작업을 시작했습니다.",
     "job.queued": "순서를 기다립니다.", "queue.position": "대기 순서가 바뀌었습니다.",
     "job.assembling": "결과를 합칩니다.", "job.reviewing": "결과를 검토합니다.",
     "job.done": "작업을 마쳤습니다.", "job.stopped": "작업을 중단했습니다.",
+    "job.completed_with_unread": "읽지 않은 지시가 남은 채 작업이 끝났습니다.",
+    "chat.instruction.queued": "다음 실행에 반영할 지시를 저장했습니다.",
     "job.needs_human": "담당자의 확인이 필요합니다.", "job.failed": "작업에 실패했습니다.",
     "task.started": "담당자가 시작했습니다.", "task.done": "담당 업무를 마쳤습니다.",
     "task.progress": "진행 중입니다.", "task.notice": "최근 진행이 없습니다.",
@@ -34,10 +37,15 @@ _JOB_STATES = {
     "job.created": "approval_pending", "job.started": "running",
     "phone_ai.invited": "phone_ai_wait", "phone_ai.joined": "approval_pending",
     "approval.pending": "approval_pending", "approval.granted": "ready",
+    "job.completed_with_unread": "done",
 }
 _ERRORS = {"error", "failed", "stalled", "timeout", "needs_human", "expired"}
 _MENTION = re.compile(r"(?<!\w)@([\w-]+)")
-_INTENTS = (("stop", r"중단|중지|멈춰|정지|\bstop\b"),
+_STOP = r"(?:중단|중지|멈춰|멈추|정지|\bstop\b)"
+_NEGATED_STOP = re.compile(
+    rf"(?<!\w)(?:안|못|절대|금지|do\s+not|don't|never|not|no)\s*{_STOP}"
+    rf"|{_STOP}\s*(?:은|는|을|를)?\s*(?:하?지|하면)?\s*(?:마|말|않|안|금지|아니|아님|없이)", re.I)
+_INTENTS = (("stop", _STOP),
             ("reject", r"거절|반려|거부|승인하지\s*마|\breject\b"),
             ("approve", r"승인|\bapprove\b"), ("edit", r"수정|고쳐|변경|\bedit\b"))
 
@@ -141,13 +149,54 @@ def _instruction_paths(store, job_id, targets):
         _check_id(task_id, r"[\w-]+")
         path = store.jobs / job_id / "instructions" / f"{task_id}.md"
         result[task_id] = store._safe(path)
-    return result
+    return result, bool(job.get("plan"))
 
 
-def submit_message(events, job_id, text, mentions=(), actor="user", idempotency_key=None, *, cfg=None):
+def _instructions(store, path):
+    """지시 본문과 분리해 메시지별 대기·열람 시각만 보관한다."""
+    meta = store._safe(path.with_suffix(".json"))
+    return meta, _read(meta)["instructions"] if meta.exists() else []
+
+
+def instruction_counts(store, job_id):
+    """아직 읽지 않은 지시가 있는 과제별로 건수를 반환한다."""
+    with _LOCK:
+        folder = store._safe(store._dir(job_id) / "instructions")
+        counts = {}
+        for path in folder.glob("*.json"):
+            _, rows = _instructions(store, path)
+            pending = sum(row["consumed_at"] is None for row in rows)
+            if pending:
+                counts[path.stem] = pending
+        return counts
+
+
+def consume_instructions(store, job_id, task_id):
+    """제출과 같은 잠금 안에서 누적 지시를 읽고 이번에 읽은 항목만 표시한다."""
+    with _LOCK:
+        path = store._safe(store._dir(job_id, "instructions", task_id).with_suffix(".md"))
+        if not path.exists():
+            return ""
+        text = path.read_text(encoding="utf-8")
+        meta, rows = _instructions(store, path)
+        pending = [row for row in rows if row["consumed_at"] is None]
+        if pending:
+            now = datetime.now(timezone(timedelta(hours=9))).isoformat()
+            for row in pending:
+                row["consumed_at"] = now
+            store._write(meta, _json({"instructions": rows}))
+        return text
+
+
+def submit_message(events, job_id, text, mentions=(), actor="user", idempotency_key=None, *, cfg=None,
+                   intent=None):
     """멘션과 의도를 추출해 기록하고 수정·지시만 실행기의 파일에 추가한다."""
     if not isinstance(text, str) or not text.strip() or not isinstance(actor, str) or not actor.strip():
         raise ChefError("invalid_message", "작성자와 지시 내용을 확인하세요.")
+    if len(text) > 4000:
+        raise ChefError("instruction_too_long", "지시는 4,000자까지 입력하세요.")
+    if intent is not None and intent not in ("instruct", "edit", "stop", "approve", "reject"):
+        raise ChefError("invalid_intent", "지시 종류를 확인하세요.")
     if isinstance(mentions, str):
         mentions = (mentions,)
     if not isinstance(mentions, (list, tuple)) or not all(isinstance(m, str) for m in mentions):
@@ -158,21 +207,38 @@ def submit_message(events, job_id, text, mentions=(), actor="user", idempotency_
     targets = list(dict.fromkeys([m.lstrip("@") for m in mentions] + _MENTION.findall(text)))
 
     def submit():
-        body = _MENTION.sub("", text)
-        intent = next((name for name, pat in _INTENTS if re.search(pat, body, re.I)), "instruct")
+        body = _NEGATED_STOP.sub("", _MENTION.sub("", text))
+        action = intent or next((name for name, pat in _INTENTS if re.search(pat, body, re.I)), "instruct")
         target = targets[0] if targets else ""
-        paths = _instruction_paths(store, job_id, targets) if intent in ("instruct", "edit") else {}
-        result = dict(intent=intent, target=target)
-        if intent in ("approve", "reject") and (match := re.search(r"\bapr_[0-9a-f]{12}\b", body)):
+        paths, planned = {}, False
+        if action in ("instruct", "edit"):
+            paths, planned = _instruction_paths(store, job_id, targets)
+        result = dict(intent=action, target=target)
+        if action in ("approve", "reject") and (match := re.search(r"\bapr_[0-9a-f]{12}\b", body)):
             result["approval_id"] = match.group()
-        row = events.append("chat.user", job_id=job_id, task_id=next(iter(paths), ""),
-                            actor="user", author=actor, text=text, mentions=targets, **result)
-        for path in paths.values():
+        masked = mask_payload(text)
+        message = dict(job_id=job_id, task_id=next(iter(paths), ""), actor="user", author=actor,
+                       mentions=targets, **result)
+        try:
+            row = events.append("chat.user", text=masked, **message)
+        except ChefError as exc:
+            if exc.code != "payload_too_large":
+                raise
+            # 이벤트는 4KB까지지만 실행기에는 가림 처리한 전체 지시를 전달한다.
+            row = events.append("chat.user", text=masked[:512] + "…", truncated=True, **message)
+        for task_id, path in paths.items():
             previous = path.read_text(encoding="utf-8") if path.exists() else ""
-            store._write(path, previous + row["payload"]["text"] + "\n")
+            store._write(path, previous + masked + "\n")
+            if planned:
+                meta, rows = _instructions(store, path)
+                rows.append(dict(event_id=row["event_id"], queued_at=row["server_time"], consumed_at=None))
+                store._write(meta, _json({"instructions": rows}))
+                events.append("chat.instruction.queued", job_id=job_id, task_id=task_id,
+                              source_event_id=row["event_id"], intent=action, target=target)
         return dict(result, event_id=row["event_id"])
 
-    return keys.run([job_id, actor], idempotency_key, [text, targets], submit)
+    fingerprint = [text, targets] if intent is None else [text, targets, intent]
+    return keys.run([job_id, actor], idempotency_key, fingerprint, submit)
 
 
 def _mime(header):

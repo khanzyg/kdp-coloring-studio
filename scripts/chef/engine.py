@@ -6,12 +6,12 @@ import threading
 import time
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
-from . import ChefError, dag, new_attempt_id, watchdog, worktree
+from . import ChefError, dag, new_attempt_id, talkroom, watchdog, worktree
 from .approvals import Idempotency
 from .executor import AttemptRequest, AttemptResult
 from .redact import mask_payload
-from .talkroom import media_index, register_media
 
 
 @dataclass
@@ -25,6 +25,7 @@ class _Active:
     baseline: dict | None = None
     snapshot_options: dict = field(default_factory=dict)
     reported: list[str] = field(default_factory=list)
+    pending_progress: str = ""
     exited: threading.Event = field(default_factory=threading.Event)
 
 
@@ -120,11 +121,30 @@ class ChefEngine:
             task["last_event"] = name
             fields = dict(task_id=task["task_id"], attempt_id=task["attempt_id"],
                           model=task["model"], agent=task["agent"], actor="worker")
+            if name == "task.progress" and len(json.dumps(fields["agent"])) > 150:
+                fields.pop("agent")  # 비정상적으로 긴 담당자명도 진행 본문 200자를 넘지 않게 한다.
         if name in ("job.created", "plan.received"):
             self._persist(job, self.store.save_job, job)
         else:
             self._save(job)
         self.events.append(name, job_id=job["job_id"], **fields, **mask_payload(payload))
+
+    def _progress(self, job, task, active, now):
+        """감시 신호와 별개로 과제별 최신 활동만 남기고, 같은 종류의 반복은 15초로 묶는다."""
+        signal = active.pending_progress
+        if not signal:
+            return
+        sent = task.setdefault("_progress_at", {})
+        if sent:
+            latest = max(sent, key=sent.get)
+            if latest == signal and task["last_event"] == "task.progress":
+                active.pending_progress = ""
+                return
+            if now - sent[latest] < 1 or (signal in sent and now - sent[signal] < 15):
+                return  # 바뀐 신호는 다음 감시 주기까지 보존한다.
+        active.pending_progress = ""
+        sent[signal] = now
+        self._emit(job, "task.progress", task, signal=signal)
 
     @staticmethod
     def _public(job):
@@ -134,7 +154,7 @@ class ChefEngine:
         done = sum(isinstance(t, dict) and t.get("status") == "done" for t in tasks.values())
         data = {k: job[k] for k in ("job_id", "title", "goal", "created_at", "status",
                                    "approval_id", "queue_position", "reason", "phase",
-                                   "unreviewed", "violations") if k in job}
+                                   "unreviewed", "violations", "unread_instructions") if k in job}
         data.update(progress=100 * done // max(1, len(tasks)), phone_ai=job.get("phone_ai", {}))
         return mask_payload(data)
 
@@ -147,7 +167,7 @@ class ChefEngine:
         """같은 서버의 이벤트 순번을 이어서 미디어를 등록한다."""
         with self._lock:
             self._get(job_id)
-        return register_media(job_id, path, kind, caption, cfg=self.cfg, events=self.events)
+        return talkroom.register_media(job_id, path, kind, caption, cfg=self.cfg, events=self.events)
 
     def state(self, job_id):
         """시도 입력, 비공개 경로, 멱등키를 제외한 화면 상태를 만든다."""
@@ -156,16 +176,20 @@ class ChefEngine:
             approvals = [asdict(a) for a in self.gate.list_for_job(job_id)]
             for row in approvals:
                 row.pop("idempotency_key", None)
-            tasks = [{k: v for k, v in t.items() if k not in ("resume_from", "packet", "backups")}
+            pending = talkroom.instruction_counts(self.store, job_id)
+            tasks = [{k: v for k, v in t.items() if k not in ("resume_from", "packet", "backups", "_progress_at")}
                      for t in job.get("tasks", {}).values()]
             phases = {t["task_id"]: t.get("phase", "work") for t in job.get("plan", {}).get("tasks", [])}
             for task in tasks:
                 task["phase"] = phases.get(task["task_id"], "work")
+                task["pending_instructions"] = pending.get(task["task_id"], 0)
             return mask_payload(dict(job=self._public(job), tasks=tasks, approvals=approvals,
+                                     pending_instructions=sum(pending.values()),
+                                     unread_instructions=job.get("unread_instructions", 0),
                                      unreviewed=job.get("unreviewed", True),
                                      queue=dict(queue_position=job.get("queue_position", 0),
                                                 reason=job.get("reason", ""), length=len(self._queue)),
-                                     phone_ai=job.get("phone_ai", {}), media=media_index(self.events, job_id)))
+                                     phone_ai=job.get("phone_ai", {}), media=talkroom.media_index(self.events, job_id)))
 
     def create_job(self, payload, idempotency_key=None):
         """같은 키의 작업은 재부팅 뒤에도 최초 접수 결과를 돌려준다."""
@@ -343,7 +367,13 @@ class ChefEngine:
         current = phases.index(job["phase"]) if job.get("phase") in phases else -1
         job.update(queue_position=0, reason="")
         for phase in phases[current + 1:phases.index(target) + 1]:
+            if phase == "done":
+                pending = talkroom.instruction_counts(self.store, job["job_id"])
+                job["unread_instructions"] = sum(pending.values())
             job.update(phase=phase, status=_PHASE_STATUS[phase])
+            if phase == "done" and job["unread_instructions"]:
+                self._emit(job, "job.completed_with_unread", status="done",
+                           unread_instructions=job["unread_instructions"])
             event = "job.started" if phase == "work" else "job." + job["status"]
             self._emit(job, event, **({"unreviewed": job["unreviewed"]} if phase == "done" else {}))
         job["status"] = _PHASE_STATUS[target]
@@ -416,10 +446,9 @@ class ChefEngine:
         worker.start()
 
     def _prompt(self, job, task, spec):
-        file = self.store._dir(job["job_id"], "instructions", task["task_id"]).with_suffix(".md")
-        instructions = self.store._safe(file).read_text(encoding="utf-8") if file.exists() else ""
         packet = self.store.load_checkpoint(task["resume_from"]) if task.get("resume_from") else {}
         assigned = dict(spec, assignee=dict(agent=task["agent"], model=task["model"]))
+        instructions = talkroom.consume_instructions(self.store, job["job_id"], task["task_id"])
         return json.dumps(dict(goal=job["plan"]["goal"], task=assigned,
                                forbidden=job["plan"].get("forbidden", []), handoff=packet,
                                instructions=instructions), ensure_ascii=False)
@@ -452,7 +481,8 @@ class ChefEngine:
             try:
                 if aid in self._active:
                     running.signals.last_output_at = self.clock()
-                    self._emit(job, "task.progress", task, signal=_short(signal))
+                    running.pending_progress = "file" if signal == "file" else "stdout"
+                    self._progress(job, task, running, running.signals.last_output_at)
             finally:
                 self._lock.release()
 
@@ -471,8 +501,8 @@ class ChefEngine:
                 job = self._jobs[key]
                 task = job["tasks"][tid]
                 spec = self._plan(job).tasks[tid]
-                req.prompt = self._prompt(job, task, spec)
                 running.snapshot = watchdog.scope_snapshot(req.cwd, spec["write_scope"])
+                req.prompt = self._prompt(job, task, spec)
             if req.cancel_event.is_set():
                 return
             result = self.executor.run(req, activity)
@@ -498,10 +528,18 @@ class ChefEngine:
                        and plan.tasks[tid]["outputs"] and not changes)
             reason = "write_scope_violation" if violations else "outputs_missing" if missing else ""
             self._active.pop(aid)
+            # 실행기의 stdout과 stderr 원문은 시도별 비공개 로그에만 남긴다.
+            error = _short(result.error)
+            try:
+                has_log = bool(result.log_path and Path(result.log_path).stat().st_size)
+            except OSError:
+                has_log = False
+            if error and has_log and result.status in ("failed", "quota"):
+                error = "실행 오류가 발생했습니다. 해당 시도의 로그를 확인하세요."
             # 복구 시 완료된 시도는 건너뛰므로 검증이 끝나기 전에는 done을 기록하지 않는다.
             self._persist(job, self.store.save_attempt, key, tid,
                           dict(attempt_id=aid, status="failed" if reason else result.status,
-                               output=mask_payload(result.output), error=_short(result.error),
+                               has_log=has_log, error=error,
                                changed_files=changes, reason=reason))
             if reason:
                 self._hold(job, task, reason, violations)
@@ -519,7 +557,7 @@ class ChefEngine:
                 self._advance(job, task, running, action, result.status, changes)
             else:
                 task["status"] = "failed"
-                self._emit(job, "task.failed", task, error=_short(result.error))
+                self._emit(job, "task.failed", task, error=error)
                 self._end(job, "failed", result.status)
             self._pump()
 
@@ -653,7 +691,8 @@ class ChefEngine:
                         if files != active.snapshot:
                             active.snapshot = files
                             active.signals.file_activity_at = now
-                            self._emit(job, "task.progress", task, signal="file")
+                            active.pending_progress = "file"
+                    self._progress(job, task, active, now)
                     action = watchdog.tick(active.watch, active.signals, now, self.cfg)
                     if action.kind in ("notice", "stall_warn"):
                         name = "task.notice" if action.kind == "notice" else "task.stalled"

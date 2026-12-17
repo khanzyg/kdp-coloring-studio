@@ -1,8 +1,10 @@
 """톡방 스레드, 멱등 지시, 미디어 등록의 통합 시험."""
 
 import hashlib
+import json
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,7 +12,8 @@ from chef import ChefError
 from chef.config import ChefConfig
 from chef.events import EventLog
 from chef.store import ChefStore
-from chef.talkroom import media_index, register_media, submit_message, threads, timeline
+from chef.talkroom import (consume_instructions, instruction_counts, media_index, register_media,
+                           submit_message, threads, timeline)
 
 
 class TalkroomTests(unittest.TestCase):
@@ -72,11 +75,90 @@ class TalkroomTests(unittest.TestCase):
         with self.assertRaises(ChefError) as caught:
             send("다른 지시")
         self.assertEqual(caught.exception.code, "idempotency_conflict")
-        self.assertEqual(len(self.events.since()), 1)
+        self.assertEqual([r["event_type"] for r in self.events.since()], ["chat.user", "chat.instruction.queued"])
+        self.assertEqual(instruction_counts(self.store, self.job), {"one": 1})
         path = self.store.jobs / self.job / "instructions/one.md"
         self.assertEqual(path.read_text(encoding="utf-8"), "@codex 진행\n")
         self.assertNotEqual(send("수정", actor="other")["event_id"], first["event_id"])
         self.assertNotEqual(send("수정", job_id="other")["event_id"], first["event_id"])
+
+    def test_negation_and_explicit_intent(self):
+        """중단 부정문은 지시로 읽고 명시된 의도를 우선하며 재전송도 구분한다."""
+        for text in ("중단하지 말고 계속", "멈추지 말고", "멈추지마", "중단하지마", "그대로 진행",
+                     "안 멈춰", "안 중단", "중단 없이", "do not stop"):
+            with self.subTest(text=text):
+                result = submit_message(self.events, self.job, text, mentions=["one"])
+                self.assertEqual(result["intent"], "instruct")
+        self.assertEqual(submit_message(self.events, self.job, "중단하지 말고 수정")["intent"], "edit")
+        self.assertEqual(submit_message(self.events, self.job, "수정하지 말고 멈춰")["intent"], "stop")
+        self.assertEqual(submit_message(self.events, self.job, "그대로 진행", intent="stop")["intent"], "stop")
+        options = dict(idempotency_key="same", intent="edit")
+        self.assertEqual(submit_message(self.events, self.job, "중단", **options)["intent"], "edit")
+        self.assertTrue(submit_message(self.events, self.job, "중단", **options)["replayed"])
+        with self.assertRaises(ChefError) as caught:
+            submit_message(self.events, self.job, "중단", idempotency_key="same", intent="stop")
+        self.assertEqual(caught.exception.code, "idempotency_conflict")
+        with self.assertRaises(ChefError) as caught:
+            submit_message(self.events, self.job, "중단", intent="unknown")
+        self.assertEqual(caught.exception.code, "invalid_intent")
+
+    def test_queue_and_consume(self):
+        """실행 중에 누적한 지시를 과제마다 따로 읽고 재시도 때 원문과 최초 읽은 시각을 보존한다."""
+        job = self.store.load_job(self.job)
+        job.update(status="running", tasks={key: dict(status="running") for key in ("one", "two")})
+        self.store.save_job(job)
+        self.assertEqual(consume_instructions(self.store, self.job, "one"), "")
+        first = submit_message(self.events, self.job, "계속")
+        queued = [r for r in self.events.since() if r["event_type"] == "chat.instruction.queued"]
+        self.assertEqual([(r["task_id"], r["payload"]["source_event_id"]) for r in queued],
+                         [(key, first["event_id"]) for key in ("one", "two")])
+        meta = self.store.jobs / self.job / "instructions/one.json"
+        self.assertEqual(instruction_counts(self.store, self.job), {"one": 1, "two": 1})
+        self.assertEqual(consume_instructions(self.store, self.job, "one"), "계속\n")
+        consumed, = json.loads(meta.read_bytes())["instructions"]
+        self.assertTrue(consumed["consumed_at"])
+        self.assertEqual(instruction_counts(self.store, self.job), {"two": 1})
+        job["tasks"]["two"]["status"] = "done"
+        self.store.save_job(job)
+        submit_message(self.events, self.job, "수정 secret=abc")
+        old, new = json.loads(meta.read_bytes())["instructions"]
+        self.assertEqual(old, consumed)
+        self.assertIsNone(new["consumed_at"])
+        for _ in range(2):
+            self.assertEqual(consume_instructions(self.store, self.job, "one"), "계속\n수정 [가림]\n")
+            self.assertEqual(json.loads(meta.read_bytes())["instructions"][0], consumed)
+        self.assertEqual(instruction_counts(ChefStore(self.cfg.state_root()), self.job), {"two": 1})
+        self.events.append("job.completed_with_unread", job_id=self.job)
+        self.assertEqual(threads(self.events)[0]["status"], "done")
+
+    def test_instruction_character_limit(self):
+        """4KB 이벤트의 미리보기 길이와 한글 지시문 4,000자 한도를 구분한다."""
+        text = "가" * 3999 + "끝"
+        submit_message(self.events, self.job, text, mentions=["one"])
+        self.assertTrue(self.events.since()[0]["payload"]["truncated"])
+        with self.assertRaises(ChefError) as caught:
+            submit_message(self.events, self.job, text + "더")
+        self.assertEqual(caught.exception.code, "instruction_too_long")
+        self.assertEqual(instruction_counts(self.store, self.job), {"one": 1})
+        self.assertEqual(consume_instructions(self.store, self.job, "one"), text + "\n")
+        self.assertEqual(instruction_counts(self.store, self.job), {})
+
+    def test_concurrent_consumption(self):
+        """한 번의 동시 열람에서 읽지 못한 나머지만 대기 건수에 포함한다."""
+        def submit(i):
+            return submit_message(self.events, self.job, f"@one 지시 {i}", cfg=self.cfg)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            submissions = [pool.submit(submit, i) for i in range(3)]
+            reading = pool.submit(consume_instructions, self.store, self.job, "one")
+            submissions.extend(pool.submit(submit, i) for i in range(3, 6))
+            for future in submissions:
+                future.result()
+        read = reading.result().splitlines()
+        self.assertEqual(instruction_counts(self.store, self.job).get("one", 0), 6 - len(read))
+        all_lines = consume_instructions(self.store, self.job, "one").splitlines()
+        self.assertCountEqual(all_lines, [f"@one 지시 {i}" for i in range(6)])
+        self.assertEqual(all_lines[:len(read)], read)
 
     def register(self, path):
         """사용 중인 이벤트 인스턴스에 등록한다."""
