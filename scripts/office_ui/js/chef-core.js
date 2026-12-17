@@ -171,6 +171,7 @@
     if(!chefSession) return;
     chef.health=null;
     suspendTalkroom();
+    if(typeof abortChefQuick==='function') abortChefQuick('session');
     closeChefFeed();
     chefSession.ctrl.abort();
     clearInterval(chefSession.clock);

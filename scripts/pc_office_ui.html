@@ -979,6 +979,91 @@
     #tp-thread,.tp-threads{min-height:240px}
     .tp-empty{min-height:72px}
   }
+
+  /* ==== quick strategy ==== */
+  #app #chef-panel .qp-card{
+    background:#ffffff;color:#132629;border:1.5px solid var(--chef-copper);
+    color-scheme:light;border-radius:12px;padding:12px;margin-top:8px;
+    max-height:min(56dvh,520px);overflow-y:auto;overscroll-behavior:contain;
+    opacity:1;transform:translateY(0);
+    transition:transform 180ms cubic-bezier(0.23,1,0.32,1),opacity 180ms cubic-bezier(0.23,1,0.32,1);
+  }
+  @starting-style{
+    #app #chef-panel .qp-card{opacity:0;transform:translateY(12px)}
+  }
+  #app #chef-panel .qp-card[data-qp-open="false"]{opacity:0;transform:translateY(12px)}
+  #app #chef-panel .qp-card :focus-visible{outline:2px solid #a45622;outline-offset:2px}
+  #app #chef-panel .qp-card .qp-head{display:flex;align-items:center;gap:8px}
+  #app #chef-panel .qp-card .qp-head b{font-size:14px;color:#132629}
+  #app #chef-panel .qp-card .qp-head .qp-loading{margin-right:auto;font-size:14px;font-weight:700;color:#132629}
+  #app #chef-panel .qp-card .qp-head .qp-sec{font-variant-numeric:tabular-nums}
+  #app #chef-panel .qp-card .qp-head small{margin-left:auto;color:#4b5d60;font-variant-numeric:tabular-nums}
+  #app #chef-panel .qp-card .qp-head > b + .qp-x{margin-left:auto}
+  #app #chef-panel .qp-card .qp-x{flex-shrink:0;min-width:32px;min-height:32px}
+  #app #chef-panel .qp-card .qp-degraded{
+    background:#fef3c7;border:1px solid #d97706;color:#78350f;
+    border-radius:8px;padding:6px 10px;font-size:12px;font-weight:650;margin:8px 0;
+  }
+  #app #chef-panel .qp-card .qp-method{
+    margin:8px 0;font-size:14px;font-weight:700;color:#132629;overflow-wrap:anywhere;
+  }
+  #app #chef-panel .qp-card .qp-rows{
+    list-style:none;margin:0 0 10px;padding:0;
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;
+  }
+  #app #chef-panel .qp-card .qp-rows li{
+    display:flex;gap:6px;align-items:baseline;min-width:0;
+    padding:5px 8px;border-radius:8px;background:#f8f5ef;
+  }
+  #app #chef-panel .qp-card .qp-rows span{flex:none;color:#4b5d60;font-size:12px}
+  #app #chef-panel .qp-card .qp-rows b{min-width:0;font-weight:600;color:#132629;overflow-wrap:anywhere}
+  #app #chef-panel .qp-card .qp-plabel{
+    display:flex;align-items:baseline;gap:6px;font-size:12px;font-weight:700;color:#132629;margin:0 0 4px;
+  }
+  #app #chef-panel .qp-card .qp-plabel small{font-weight:500;color:#4b5d60}
+  #app #chef-panel .qp-card .qp-prompt{
+    width:100%;box-sizing:border-box;background:#faf8f4;color:#132629;
+    border:1px solid #d5cfc4;border-radius:8px;padding:8px 10px;line-height:1.45;
+    resize:vertical;min-height:112px;margin:0;
+  }
+  #app #chef-panel .qp-card .qp-actions{
+    display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;padding-top:0;justify-content:flex-start;
+  }
+  #app #chef-panel .qp-card .qp-actions button{min-height:40px}
+  #app #chef-panel .qp-card .qp-go{
+    background:#a45622;color:#ffffff;border-color:transparent;
+    min-height:40px;padding:0 14px;font-weight:700;flex:1 1 auto;
+  }
+  #app #chef-panel .qp-card :is(.qp-copy,.qp-cancel,.qp-abort,.qp-x){
+    background:#f5f1ea;color:#132629;border-color:#d5cfc4;font-weight:600;
+  }
+  #app #chef-panel .qp-card .qp-foot{
+    margin-top:6px;font-size:12px;color:#4b5d60;min-height:0;overflow-wrap:anywhere;
+  }
+  #app #chef-panel .qp-card .qp-foot[data-error="true"]{color:#b42318;font-weight:650}
+  @media (hover:hover) and (pointer:fine){
+    #app #chef-panel .qp-card .qp-go:enabled:hover{background:#8e481a;border-color:transparent}
+    #app #chef-panel .qp-card :is(.qp-copy,.qp-cancel,.qp-abort,.qp-x):enabled:hover{
+      background:#ebe4d8;border-color:#a45622;
+    }
+  }
+  @media (prefers-reduced-motion:no-preference){
+    #app[data-motion="full"] #chef-panel .qp-card .qp-go:enabled:active:not(:focus-visible){transform:scale(0.97)}
+  }
+  @media (prefers-reduced-motion:reduce){
+    #app #chef-panel .qp-card,
+    #app #chef-panel .qp-card[data-qp-open="false"]{transition:none;transform:none;opacity:1}
+  }
+  #app[data-motion="off"] #chef-panel .qp-card,
+  #app[data-motion="low"] #chef-panel .qp-card,
+  #app[data-motion="off"] #chef-panel .qp-card[data-qp-open="false"],
+  #app[data-motion="low"] #chef-panel .qp-card[data-qp-open="false"]{transition:none;transform:none;opacity:1}
+  @media (max-width:420px){
+    #app #chef-panel .qp-card .qp-rows{grid-template-columns:minmax(0,1fr)}
+    #app #chef-panel .qp-card .qp-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    #app #chef-panel .qp-card .qp-actions .qp-go,
+    #app #chef-panel .qp-card .qp-actions .qp-abort{grid-column:1 / -1}
+  }
 /* 오픈 키친 무대 — 별도 작업이 채운다. */
   /* ===================================================================
      V2 2단계 · 야간 방송국 (NIGHT STUDIO)
@@ -9187,6 +9272,7 @@ function ogxTickTicker(){
     if(!chefSession) return;
     chef.health=null;
     suspendTalkroom();
+    if(typeof abortChefQuick==='function') abortChefQuick('session');
     closeChefFeed();
     chefSession.ctrl.abort();
     clearInterval(chefSession.clock);
@@ -9972,24 +10058,314 @@ function ogxTickTicker(){
     fileInput.addEventListener('change',()=>{ tpAttach(fileInput.files); fileInput.value=''; });
     wireChefQuick();
   }
-  /* ---------- 빠른 전략 모듈 연결 자리 ---------- */
+  /* ---------- 빠른 전략 모듈 ---------- */
+  const qp={
+    ctrl:null, timer:null, tick:null, reqId:0, abortReason:'',
+    open:false, dispatching:false, proposal:null
+  };
+  let qpLocked=false;
+  const QP_AGENTS={
+    codex:{ name:'덱스', model:'gpt-6.3-astra' },
+    claude:{ name:'로두', model:'claude-fable-5-2' },
+    gemini:{ name:'나이', model:'gemini-4-neon' },
+    grok:{ name:'록', model:'grok-4.7' }
+  };
+
+  function qpVal(v){
+    const s=v==null ? '' : String(v).trim();
+    return s ? esc(s) : '—';
+  }
+  function qpAgentText(agent){
+    const info=QP_AGENTS[agent];
+    return info ? info.name+' · '+info.model : (agent==null ? '' : String(agent).trim());
+  }
+  function openQuickCard(){
+    const box=$('#tp-proposal');
+    if(!box) return null;
+    qp.open=true;
+    const wasHidden=box.hidden;
+    box.hidden=false;
+    if(wasHidden && typeof requestAnimationFrame==='function'){
+      box.dataset.qpOpen='false';
+      requestAnimationFrame(()=>{
+        if(qp.open && !box.hidden) box.dataset.qpOpen='true';
+      });
+    }else{
+      box.dataset.qpOpen='true';
+    }
+    return box;
+  }
+  function closeQuickCard(returnFocus=false){
+    const box=$('#tp-proposal');
+    if(box){
+      box.hidden=true;
+      box.dataset.qpOpen='false';
+      box.replaceChildren();
+    }
+    qp.open=false;
+    qp.proposal=null;
+    qp.dispatching=false;
+    if(returnFocus) $('#tp-input')?.focus();
+  }
+  function abortChefQuick(reason='user'){
+    clearInterval(qp.tick); qp.tick=null;
+    clearTimeout(qp.timer); qp.timer=null;
+    if(qp.ctrl){
+      qp.abortReason=reason;
+      qp.ctrl.abort();
+    }
+    if(reason==='session'){
+      qp.reqId++;
+      qp.ctrl=null;
+      if(qpLocked){
+        qpLocked=false;
+        if(tp.view) tpLock(false);
+      }
+      closeQuickCard(false);
+    }
+  }
+  function renderQuickError(box, code, message){
+    if(!box) return;
+    qp.open=true;
+    qp.proposal=null;
+    qp.dispatching=false;
+    box.hidden=false;
+    box.dataset.qpOpen='true';
+    const text=(code ? esc(code)+' · ' : '')+esc(message);
+    box.innerHTML=
+      '<div class="qp-head"><b>⚡ 전략 제안 오류</b><button class="qp-x" type="button" aria-label="닫기">✕</button></div>'+
+      '<div class="qp-foot" data-error="true" role="alert">'+text+'</div>'+
+      '<div class="qp-actions"><button class="qp-cancel" type="button">닫기</button></div>';
+    const onClose=()=>closeQuickCard(true);
+    $('.qp-x', box)?.addEventListener('click', onClose);
+    $('.qp-cancel', box)?.addEventListener('click', onClose);
+  }
   function wireChefQuick(){
     const tabs=$$('[data-tp-mode]');
+    const box=$('#tp-proposal');
     function switchMode(mode){
       state.chef.tpMode=mode;
       tabs.forEach(tab=>tab.setAttribute('aria-pressed',String(tab.dataset.tpMode===mode)));
-      $('#tp-proposal').hidden=mode!=='quick' || !$('#tp-proposal').hasChildNodes();
+      if(box) box.hidden=mode!=='quick' || !qp.open;
       $('#tp-attach-strip').hidden=mode==='quick';
       if(tp.view){ tpCloseMentions(); tpPreview(); tpLock(tp.busy); }
     }
     tabs.forEach(tab=>tab.addEventListener('click',()=>switchMode(tab.dataset.tpMode)));
+    if(box){
+      box.addEventListener('keydown',e=>{
+        if(e.key!=='Escape' || e.isComposing || e.keyCode===229) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if(qp.ctrl) abortChefQuick('user');
+        else if(qp.open && !qp.dispatching) closeQuickCard(true);
+      });
+    }
     switchMode(state.chef.tpMode || 'chat');
   }
   async function sendChefQuick(prompt){
     if(typeof window.__chefQuick!=='function') return toast('전략 제안 모듈 준비 중');
-    await window.__chefQuick(prompt);
-    $('#tp-proposal').hidden=false;
+    return await window.__chefQuick(prompt);
   }
+  window.__chefQuick=async function(text, opts){
+    const trimmed=String(text ?? '').trim();
+    if(!trimmed){ tpResult('내용을 입력해 주세요.', true); return; }
+    if(Array.from(trimmed).length>4000){ tpResult('전략 요청은 4,000자까지 입력하세요.', true); return; }
+    if(qp.ctrl) abortChefQuick('superseded');
+    const reqId=++qp.reqId;
+    const ctrl=new AbortController();
+    qp.ctrl=ctrl;
+    qp.abortReason='';
+    qp.proposal=null;
+    qp.dispatching=false;
+    const lockedHere=!tp.busy;
+    if(lockedHere){
+      qpLocked=true;
+      if(tp.view) tpLock(true);
+    }
+    const box=openQuickCard();
+    if(box){
+      box.innerHTML=
+        '<div class="qp-head"><span class="qp-loading">전략 분석 중… <b class="qp-sec">0초</b></span>'+
+        '<button class="qp-x" type="button" aria-label="취소">✕</button></div>'+
+        '<div class="qp-actions"><button class="qp-abort" type="button">취소</button></div>';
+      const onAbort=()=>abortChefQuick('user');
+      $('.qp-abort', box)?.addEventListener('click', onAbort);
+      $('.qp-x', box)?.addEventListener('click', onAbort);
+    }
+    const startedAt=Date.now();
+    const tick=setInterval(()=>{
+      if(reqId!==qp.reqId || !box) return;
+      const secEl=$('.qp-sec', box);
+      if(secEl) secEl.textContent=Math.floor((Date.now()-startedAt)/1000)+'초';
+    }, 1000);
+    qp.tick=tick;
+    const timer=setTimeout(()=>{
+      if(qp.ctrl===ctrl){
+        qp.abortReason='timeout';
+        ctrl.abort();
+      }
+    }, 76000);
+    qp.timer=timer;
+    const body={ text: trimmed };
+    const picked=opts?.agent || state.chef.quickAgent;
+    if(AGENT_KEYS.includes(picked)) body.agent=picked;
+    let res=null;
+    try{
+      res=await chefRequest('/api/chef/quick-plan', { method:'POST', body, signal: ctrl.signal });
+    }finally{
+      clearInterval(tick);
+      clearTimeout(timer);
+      if(qp.tick===tick) qp.tick=null;
+      if(qp.timer===timer) qp.timer=null;
+      if(qp.ctrl===ctrl) qp.ctrl=null;
+      if(reqId===qp.reqId && qpLocked){
+        qpLocked=false;
+        if(tp.view) tpLock(false);
+      }
+    }
+    if(reqId!==qp.reqId) return;
+    if(ctrl.signal.aborted){
+      if(qp.abortReason==='timeout'){
+        renderQuickError(box, '', '응답이 없습니다');
+        tpResult('응답이 없습니다', true);
+      }else if(qp.abortReason==='user'){
+        closeQuickCard(true);
+        tpResult('전략 분석을 취소했습니다.');
+      }else{
+        closeQuickCard(false);
+      }
+      return;
+    }
+    if(!res || !res.ok || !res.proposal){
+      const code=res?.code ? String(res.code) : '';
+      const message=res?.message ? String(res.message) : '전략 제안에 실패했습니다.';
+      renderQuickError(box, code, message);
+      tpResult((code ? code+' · ' : '')+message, true);
+      return;
+    }
+    const proposal=res.proposal;
+    qp.proposal=proposal;
+    if(!box) return;
+    box.hidden=false;
+    box.dataset.qpOpen='true';
+    const srcText=res.source!=null && String(res.source).trim()
+      ? String(res.source).trim().replace(/^agent:/, '')
+      : (proposal.agent ? String(proposal.agent).trim() : '');
+    const secText=res.elapsed_s!=null && String(res.elapsed_s).trim()!=='' ? String(res.elapsed_s)+'초' : '';
+    const headMeta=[srcText, secText].filter(Boolean).join(' · ') || '—';
+    const degradedHtml=proposal.degraded===true
+      ? '<div class="qp-degraded" role="status">모델 응답을 해석하지 못해 원문만 정리했습니다</div>'
+      : '';
+    box.innerHTML=
+      '<div class="qp-head"><b>⚡ 전략 제안</b><small>'+esc(headMeta)+'</small>'+
+      '<button class="qp-x" type="button" aria-label="닫기">✕</button></div>'+
+      degradedHtml+
+      '<p class="qp-method">'+qpVal(proposal.method)+'</p>'+
+      '<ul class="qp-rows">'+
+        '<li><span>이유</span><b>'+qpVal(proposal.reason)+'</b></li>'+
+        '<li><span>대안</span><b>'+qpVal(proposal.alternative)+'</b></li>'+
+        '<li><span>리스크</span><b>'+qpVal(proposal.risk)+'</b></li>'+
+        '<li><span>비용</span><b>'+qpVal(proposal.cost)+'</b></li>'+
+        '<li><span>시간</span><b>'+qpVal(proposal.time)+'</b></li>'+
+        '<li><span>추천 AI</span><b>'+qpVal(qpAgentText(proposal.agent))+'</b></li>'+
+        '<li><span>추천 스킬</span><b>'+qpVal(proposal.skill)+'</b></li>'+
+      '</ul>'+
+      '<label class="qp-plabel" for="qp-prompt-input">완성 프롬프트 <small>고쳐서 보낼 수 있어요</small></label>'+
+      '<textarea id="qp-prompt-input" class="qp-prompt" rows="6"></textarea>'+
+      '<div class="qp-actions">'+
+        '<button class="qp-go" type="button">🚀 바로 시키기</button>'+
+        '<button class="qp-copy" type="button">📋 복사</button>'+
+        '<button class="qp-cancel" type="button">닫기</button>'+
+      '</div>'+
+      '<div class="qp-foot" aria-live="polite"></div>';
+    const ta=$('#qp-prompt-input', box);
+    const goBtn=$('.qp-go', box);
+    const copyBtn=$('.qp-copy', box);
+    const cancelBtn=$('.qp-cancel', box);
+    const xBtn=$('.qp-x', box);
+    const foot=$('.qp-foot', box);
+    ta.value=proposal.prompt==null ? '' : String(proposal.prompt);
+    tpResult('빠른 전략 · 제안 도착');
+    const closeIfIdle=()=>{ if(!qp.dispatching) closeQuickCard(true); };
+    xBtn.addEventListener('click', closeIfIdle);
+    cancelBtn.addEventListener('click', closeIfIdle);
+    copyBtn.addEventListener('click', ()=>{
+      copyText(ta.value, '프롬프트 복사');
+      foot.dataset.error='false';
+      foot.textContent='프롬프트를 복사했습니다.';
+    });
+    goBtn.addEventListener('click', async ()=>{
+      if(qp.dispatching) return;
+      const promptVal=ta.value.trim();
+      if(!promptVal){
+        foot.dataset.error='true';
+        foot.textContent='프롬프트를 입력해 주세요.';
+        return;
+      }
+      if(Array.from(promptVal).length>8000){
+        foot.dataset.error='true';
+        foot.textContent='프롬프트는 8,000자까지 입력하세요.';
+        return;
+      }
+      qp.dispatching=true;
+      goBtn.disabled=true;
+      goBtn.textContent='전송 중…';
+      ta.readOnly=true;
+      cancelBtn.disabled=true;
+      xBtn.disabled=true;
+      foot.dataset.error='false';
+      foot.textContent='';
+      const idemKey='prop-'+(typeof crypto!=='undefined' && typeof crypto.randomUUID==='function' ? crypto.randomUUID() : tpUuid());
+      const title=Array.from(tpLine(proposal.method || promptVal)).slice(0, 60).join('');
+      const agent=AGENT_KEYS.includes(proposal.agent) ? proposal.agent : 'codex';
+      const phone_ai=state.chef.phoneAi || 'none';
+      let dRes=null;
+      try{
+        dRes=await chefRequest('/api/chef/dispatch', {
+          method:'POST',
+          body:{ prompt: promptVal, agent, title, phone_ai, idempotency_key: idemKey }
+        });
+      }catch(err){
+        dRes={ ok:false, code:err?.code || 'network_error', message:err?.message || '출동 요청에 실패했습니다.' };
+      }
+      if(reqId!==qp.reqId) return;
+      if(!dRes || !dRes.ok || !dRes.job_id){
+        const dCode=dRes?.code ? String(dRes.code) : '';
+        const dMsg=dRes?.message ? String(dRes.message) : '출동 요청에 실패했습니다.';
+        foot.dataset.error='true';
+        foot.innerHTML=(dCode ? esc(dCode)+' · ' : '')+esc(dMsg);
+        tpResult((dCode ? dCode+' · ' : '')+dMsg, true);
+        qp.dispatching=false;
+        goBtn.disabled=false;
+        goBtn.textContent='🚀 바로 시키기';
+        ta.readOnly=false;
+        cancelBtn.disabled=false;
+        xBtn.disabled=false;
+        return;
+      }
+      closeQuickCard(false);
+      const [jobsRes]=await Promise.all([
+        chefGet('/api/chef/jobs'),
+        chefGet('/api/chef/talk/threads')
+      ]);
+      if(reqId!==qp.reqId) return;
+      if(jobsRes.ok && Array.isArray(jobsRes.jobs)) state.chef.jobs=jobsRes.jobs;
+      if(!tp.view || !tpCurrent(tp.view)) renderTalkroom(state.chef.lastState);
+      await openThread(dRes.job_id);
+      if(reqId!==qp.reqId) return;
+      if(dRes.awaiting_phone){
+        toast('출동 완료 · '+dRes.job_id+' · 폰 AI 투입 대기 — 뭉치/몰캉이가 들어오면 시작합니다');
+        tpResult('폰 AI 투입 대기 — 뭉치/몰캉이가 들어오면 시작합니다');
+      }else if(dRes.queued){
+        const qLabel=dRes.queue_position ? '대기열 '+dRes.queue_position+'번' : '대기열 등록';
+        toast('출동 완료 · '+dRes.job_id+' · '+qLabel);
+        tpResult('출동 완료 · '+dRes.job_id+' · '+qLabel);
+      }else{
+        toast('출동 완료 · '+dRes.job_id);
+        tpResult('출동 완료 · '+dRes.job_id);
+      }
+    });
+  };
   /* ---------- wire ---------- */
   function wire(){
     $('#send').addEventListener('click', send);
