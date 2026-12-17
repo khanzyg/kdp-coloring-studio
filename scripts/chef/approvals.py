@@ -23,7 +23,7 @@ _ACTION_HINTS = tuple((action, re.compile(pattern, re.I)) for action, pattern in
                 r"transfer\s+(?:the\s+)?(?:money|funds)|(?<![a-z])pay(?![a-z])"),
     ("delete", r"삭제|지워|지우|제거|비우|remove|delete|(?<![a-z])rm\s+-|del\s+/[fsq]"),
     ("account_change", r"계정|비밀번호|패스워드|권한|로그인\s*정보|account|password|credential"),
-    ("publish", r"발행|출판|게시|게시물|포스팅|올려|업로드|배포|publish|deploy|release|"
+    ("publish", r"발행|출판|게시|게시물|포스팅|올려|올리기|올릴|올린|업로드|배포|publish|deploy|release|"
                 r"(?<![a-z])post(?![a-z])|(?<![a-z])push(?![a-z])"),
     ("send", r"보내|보낼|전송|메일|이메일|문자|카톡|쪽지|알림톡|(?<![a-z])send|email|e-mail|(?<![a-z])dm(?![a-z])"),
     ("external_share", r"외부\s*공유|공유\s*링크|공개\s*링크|외부에\s*공개|share\s*link"),
@@ -71,8 +71,9 @@ def action_requires_approval(action_type):
 
 # '올려'처럼 발행·조정 두 뜻이 있는 말은 조정 쪽 표현을 먼저 지운다.
 _BENIGN = re.compile(
-    r"(?:해상도|해상|크기|음량|볼륨|폰트|글자|폰트\s*크기|수치|점수|단계|레벨|온도|속도|밝기|명암|"
-    r"우선순위)\s*(?:를|을|가|이|좀|조금|더|많이|약간)?\s*(?:올려|높여|키워)[^\s]*", re.I)
+    r"(?:해상도|해상|화질|크기|음량|볼륨|폰트|폰트\s*크기|수치|점수|단계|레벨|온도|속도|밝기|명암|"
+    r"우선순위)\s*(?:를|을|가|이|좀|조금|더|많이|약간)?\s*(?:올려|높여|키워)"
+    r"(?:\s*(?:줘|줄래|주세요|라|면|고|서|야|어|여|게|기|자))?", re.I)
 
 
 def classify_action(prompt):

@@ -16,11 +16,15 @@ class RedactTests(unittest.TestCase):
                        "token=abc", "secret=abc", 'password="a b"', "eyJabc.def.ghi", "abc4" * 8,
                        "user@example.invalid", "NGROK_AUTHTOKEN=abc123def456",
                        "GITHUB_TOKEN=gho_abcdefghijklmnop", "password: hunter2",
-                       "AIzaSyD-abcdefghijklmnopqrstu", "api_key: 12345"):
+                       "AIzaSyD-abcdefghijklmnopqrstu", "api_key: 12345",
+                       "비밀번호: ab12!", "비밀번호: 가나다1234", "password: abcdefgh"):
             with self.subTest(sample=sample):
                 self.assertNotIn(sample, mask_payload(sample))
                 self.assertIn("[가림]", mask_payload(sample))
         self.assertEqual(mask_payload("task-alpha disk-name"), "task-alpha disk-name")
+        # 지시문은 훼손하지 않는다 — 값이 비밀처럼 생겼을 때만 가린다.
+        for text in ("비밀번호: 8자 이상으로 검증해줘", "비밀번호: 초기화하고 안내문을 써줘", "토큰: 4096"):
+            self.assertEqual(mask_payload(text), text)
 
     def test_relative_path_with_long_hash_is_kept(self):
         """32자 이상 해시가 든 업로드 경로는 가리지 않는다(미디어 404 방지)."""

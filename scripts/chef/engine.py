@@ -1000,6 +1000,12 @@ class ChefEngine:
                 stopped = active.exited.wait(self.cfg.get("executor.stop_timeout_s") + 1)
                 # 프로세스가 끝난 뒤 한 번 더 본다 — 검사와 종료 사이에 생긴 파일까지 잡는다.
                 self._note_violations(active)
+                if not stopped:
+                    # 종료를 확인하지 못했으면 나무 상태를 믿을 수 없다.
+                    job = self._jobs.get(req.job_id)
+                    marker = job.get("stopped_from") if isinstance(job, dict) else None
+                    if isinstance(marker, dict):
+                        marker["violations_unknown"] = True
                 return stopped
         return True
 

@@ -1036,6 +1036,18 @@ class ChefHTTPTests(unittest.TestCase):
         self.assertEqual((conflict["current"]["status"], conflict["current"]["decided_by"],
                           conflict["current"]["channel"]), ("granted", "pc", "pc"))
 
+    def test_dispatch_action_classification_hints(self):
+        """게시·송금 표현은 수동 승인, 화면 조정 표현은 일반 작업으로 갈린다."""
+        for prompt, expected in (("인스타에 사진 올려줘", "publish"), ("쿠팡에 상품 올려줘", "publish"),
+                                 ("transfer the money", "payment"), ("해상도를 올려줘", "local_write"),
+                                 ("글자 크기를 올려줘", "local_write")):
+            with self.subTest(prompt=prompt):
+                self.start(attempts=[dict(status="done")])
+                res = self.request("/dispatch", dict(prompt=prompt, agent="codex",
+                                                     idempotency_key="cls-" + expected + prompt))
+                self.assertEqual(res["action_type"], expected)
+                self.assertEqual(res["needs_action_approval"], expected != "local_write")
+
     def test_ui_token_only_for_loopback_page(self):
         """토큰은 이 PC 에서 연 화면에만 — 허용 출처(원격) 페이지가 루프백 HTML 을 읽어도 없다."""
         self.start()
