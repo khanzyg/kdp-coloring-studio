@@ -1,4 +1,5 @@
   <aside id="panel">
+    <div class="panel-normal">
     <div class="p-head">
       <div class="p-title">뭉치 <span id="panel-title-sub">CONTROL PANEL</span></div>
       <div class="pill" id="status-pill">IDLE</div>
@@ -77,4 +78,58 @@
         <button id="send">보내기</button>
       </div>
     </div>
+    </div>
+
+    <section id="chef-panel" class="chef-panel" hidden aria-label="AI 톡방">
+      <div class="tp-head">
+        <div class="tp-title">🧑‍🍳 AI 톡방 <small id="tp-sub">작업 스레드</small></div>
+        <div class="tp-headacts">
+          <button type="button" id="tp-back" hidden aria-label="스레드 목록으로">← 목록</button>
+          <span class="pill" id="tp-status">대기</span>
+        </div>
+      </div>
+      <div id="tp-threads" class="tp-threads" aria-label="작업 스레드 목록"></div>
+      <div id="tp-thread" hidden>
+        <div class="tp-threadbar">
+          <b id="tp-thread-title">—</b><span class="tp-step" id="tp-thread-step"></span>
+        </div>
+        <div class="tp-filters">
+          <div class="tp-agents" id="tp-agents" role="group" aria-label="에이전트 필터">
+            <button type="button" data-agent="all" aria-pressed="true">전체</button>
+            <button type="button" data-agent="codex" aria-pressed="false">코덱스</button>
+            <button type="button" data-agent="claude" aria-pressed="false">클로드</button>
+            <button type="button" data-agent="gemini" aria-pressed="false">제미나이</button>
+            <button type="button" data-agent="grok" aria-pressed="false">그록</button>
+          </div>
+          <select id="tp-kind" aria-label="종류 필터">
+            <option value="">전체</option><option value="user">지시</option>
+            <option value="agent">에이전트</option><option value="system">시스템</option>
+            <option value="approval">승인</option><option value="media">미디어</option>
+          </select>
+          <button type="button" id="tp-errors" aria-pressed="false" title="오류만 보기">⚠️ 오류만</button>
+        </div>
+        <div class="tp-timeline" id="tp-timeline" aria-live="polite"></div>
+        <div class="tp-more"><button type="button" id="tp-more" hidden>더 보기</button></div>
+      </div>
+      <div id="tp-empty" class="tp-empty">아직 작업이 없습니다. 아래 ⚡ 빠른 전략으로 시작해 보세요.</div>
+      <div id="tp-composer" class="tp-composer">
+        <div class="tp-modes" role="group" aria-label=" 입력 모드">
+          <button type="button" data-tp-mode="chat" aria-pressed="true">💬 지시</button>
+          <button type="button" data-tp-mode="quick" aria-pressed="false">⚡ 빠른 전략</button>
+        </div>
+        <div id="tp-proposal"><div class="qp-card" hidden></div></div>
+        <div class="tp-strip" id="tp-attach-strip"></div>
+        <div class="tp-inputrow">
+          <button type="button" class="icon-btn" id="tp-attach-btn"
+            title="이미지 8MB · 영상 24MB · png/jpg/webp/gif/mp4/webm">📎</button>
+          <input type="file" id="tp-attach-input" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" multiple hidden>
+          <textarea id="tp-input" rows="2" placeholder="@코덱스 처럼 멘션으로 지시 · ⚡ 빠른 전략으로 제안 받기"></textarea>
+          <button type="button" id="tp-send">보내기</button>
+        </div>
+        <div class="tp-foot">
+          <span id="tp-intent" class="tp-intent">지시로 판정될 예정</span>
+          <span id="tp-busy" class="tp-busy" hidden>전송 중…</span>
+        </div>
+      </div>
+    </section>
   </aside>

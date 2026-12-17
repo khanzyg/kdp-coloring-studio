@@ -1,15 +1,21 @@
 """사무실 인증 뒤 호출하는 셰프 JSON API와 재접속 가능한 이벤트 스트림."""
 
+import base64
+import hashlib
 import json
+import os
 import re
 import threading
 import time
 from contextlib import contextmanager
+from copy import deepcopy
 from pathlib import Path, PureWindowsPath
 
+import local_council
 import office_callers
+import office_permissions
 
-from . import ChefError, approvals, dag, projects, talkroom
+from . import ChefError, approvals, dag, projects, quickplan, talkroom
 from .approvals import ApprovalGate
 from .config import ChefConfig
 from .engine import ChefEngine
@@ -23,6 +29,8 @@ HEARTBEAT_SECONDS = 15
 _PREFIX = "/api/chef/"
 _ERRORS = {
     "bad_request": (400, "요청 내용을 확인하세요."),
+    "bad_agent": (400, "지원하지 않는 에이전트입니다."),
+    "bad_media": (400, "지원하지 않거나 크기 제한을 넘은 미디어입니다."),
     "bad_action_type": (400, "과제의 행동 종류를 확인하세요."),
     "bad_auto_approve": (400, "자동 승인 설정과 위임할 단계를 확인하세요."),
     "bad_state": (400, "현재 상태에서는 작업을 재개할 수 없습니다."),
@@ -31,10 +39,23 @@ _ERRORS = {
     "forbidden_role": (403, "실행 권한이 필요합니다."),
     "human_required": (403, "승인·거절과 자동 승인 위임은 PC 사무실이나 뭉치에서만 가능합니다."),
     "not_found": (404, "요청한 항목을 찾을 수 없습니다."),
+    "media_missing": (404, "미디어를 찾지 못했습니다."),
     "already_decided": (409, "이미 처리된 요청입니다."),
     "queue_full": (429, "대기열에 빈 자리가 없습니다."),
+    "busy": (429, "전략 제안 요청이 많습니다. 잠시 후 다시 시도하세요."),
+    "quota": (429, "모델 사용 한도에 도달했습니다."),
+    "agent_failed": (502, "에이전트 실행에 실패했습니다."),
     "chef_disabled": (503, "셰프 기능이 꺼져 있습니다."),
+    "timeout": (504, "전략 제안 시간이 초과되었습니다."),
     "internal_error": (500, "셰프 요청을 처리하지 못했습니다."),
+}
+_UPLOAD_LIMITS = {
+    "image/png": 8 * 1024 * 1024,
+    "image/jpeg": 8 * 1024 * 1024,
+    "image/webp": 8 * 1024 * 1024,
+    "image/gif": 8 * 1024 * 1024,
+    "video/mp4": 24 * 1024 * 1024,
+    "video/webm": 24 * 1024 * 1024,
 }
 _INPUT_ERRORS = {
     "bad_approval", "bad_job", "bad_phone_ai", "bad_decision", "bad_state", "bad_version", "bad_task",
@@ -185,6 +206,63 @@ def _check_path(root, value):
     return resolved
 
 
+def _resolve_media_path(raw_path, roots):
+    """허용된 루트 안에서 미디어 파일 경로를 안전하게 해석한다."""
+    if not isinstance(raw_path, str) or not raw_path.strip() or "\0" in raw_path:
+        return None
+    win = PureWindowsPath(raw_path)
+    if win.drive.startswith("\\") or ".." in win.parts or ":" in raw_path[len(win.drive):] or win.is_reserved():
+        return None
+    candidate = Path(raw_path)
+    for root in roots:
+        base = root.resolve()
+        try:
+            resolved = candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve()
+        except (ValueError, RuntimeError, OSError):
+            continue
+        if is_within(resolved, base) and resolved.is_file():
+            return resolved
+    return None
+
+
+def _safe_upload_name(name, mime):
+    """업로드 원본 파일명에서 경로 이탈과 예약어를 제거한다."""
+    leaf = PureWindowsPath(name).name
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", leaf)
+    while ".." in cleaned:
+        cleaned = cleaned.replace("..", ".")
+    cleaned = cleaned.lstrip("._-").rstrip(". ")
+    if len(cleaned) > 80:
+        stem, dot, ext = cleaned.rpartition(".")
+        if dot and len(ext) <= 10:
+            cleaned = stem[:80 - len(ext) - 1].rstrip(". ") + "." + ext
+        else:
+            cleaned = cleaned[:80].rstrip(". ")
+    if not cleaned or PureWindowsPath(cleaned).is_reserved():
+        ext = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp",
+               "image/gif": "gif", "video/mp4": "mp4", "video/webm": "webm"}.get(mime, "bin")
+        cleaned = f"upload.{ext}"
+    return cleaned
+
+
+def _write_bytes_private_atomic(path, raw):
+    """바이너리 파일을 소유자 권한으로 임시 파일에 기록한 뒤 원자적으로 교체한다."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        with open(tmp, "wb") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            office_permissions.restrict_to_owner(tmp)
+        except Exception:  # noqa: BLE001
+            pass
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def _public_approval(record):
     public = {k: v for k, v in record.items() if k not in ("idempotency_key", "payload")}
     payload = record.get("payload", {})
@@ -239,6 +317,149 @@ def _post(api, route, body, *, actor, channel, human):
     _require(isinstance(body, dict))
     engine, root = api.engine, api.cfg.repo_root
     key = _text(body, "idempotency_key")
+    if route == "quick-plan":
+        _require(human, "human_required")
+        text = _text(body, "text")
+        _require(text is not None and 1 <= len(text) <= 4000)
+        agent = body.get("agent")
+        _require(agent is None or (isinstance(agent, str) and "\0" not in agent))
+        res = quickplan.propose(api.cfg, text, agent=agent)
+        return {k: v for k, v in res.items() if k != "ok"}
+    if route == "dispatch":
+        _require(human, "human_required")
+        prompt = _text(body, "prompt")
+        _require(prompt is not None and 1 <= len(prompt) <= 8000)
+        agent = _text(body, "agent")
+        _require(agent in quickplan.AGENTS, "bad_agent")
+        _require(key is not None)
+        raw_title = body.get("title")
+        if raw_title is None or raw_title == "":
+            title = prompt.strip()[:60]
+        else:
+            _require(isinstance(raw_title, str) and raw_title.strip()
+                     and "\0" not in raw_title and len(raw_title) <= 80)
+            title = raw_title
+        raw_phone_ai = body.get("phone_ai")
+        phone_ai = "none" if raw_phone_ai is None else _text(body, "phone_ai")
+        _require(phone_ai in api.cfg.get("phone_ai.options"))
+        created = engine.create_job(
+            {"title": title, "goal": prompt, "phone_ai": phone_ai, "meta": {"dispatch_agent": agent}},
+            key,
+        )
+        job_id = created["job_id"]
+        replayed = bool(created.get("replayed"))
+        model = (api.cfg.get("agents", {}).get(agent, {}).get("model")
+                 or local_council.TOP_MODEL_IDS.get(agent)
+                 or "default")
+        backups = [a for a in api.cfg.get("default_agent_order", list(quickplan.AGENTS)) if a != agent]
+        plan = {
+            "version": 1,
+            "goal": prompt,
+            "chef": {"primary": agent, "backups": backups},
+            "acceptance": ["요청 결과를 확인한다."],
+            "tasks": [{
+                "task_id": "t1",
+                "title": title,
+                "phase": "work",
+                "action_type": "local_write",
+                "assignee": {"agent": agent, "model": model},
+                "input": {"spec": prompt, "refs": []},
+                "depends_on": [],
+                "write_scope": [f"_work/chef/outbox/{job_id}/"],
+                "outputs": [],
+                "done_criteria": ["요청 결과를 확인한다."],
+                "timeout_s": 900,
+                "max_attempts": 3,
+                "phone_ai": False,
+            }],
+        }
+        with engine._lock:
+            state = engine.state(job_id)
+            if state["job"]["status"] == "phone_ai_wait":
+                pending_path = engine.store._safe(engine.store._dir(job_id) / "pending_plan.json")
+                if not pending_path.is_file():
+                    office_permissions.write_private_atomic(
+                        pending_path, json.dumps(plan, ensure_ascii=False))
+            elif state["job"]["status"] == "approval_pending" and not state["job"].get("approval_id"):
+                engine.attach_plan(job_id, plan)
+                state = engine.state(job_id)
+            if state["job"]["status"] == "approval_pending":
+                approval_id = state["job"].get("approval_id")
+                # 재전송으로 별도 행위 승인이나 다른 명세를 승인하지 않는다.
+                approval = next((a for a in state["approvals"] if a["approval_id"] == approval_id), None)
+                if (approval and approval["kind"] == "step1_spec"
+                        and approval["spec_sha256"] == dag.validate_plan(plan).spec_hash()):
+                    engine.decide_approval(approval_id, "approve", actor, channel, key)
+                    state = engine.state(job_id)
+        return dict(job_id=job_id, approval_id=state["job"].get("approval_id", ""),
+                    status=state["job"]["status"],
+                    awaiting_phone=state["job"]["status"] == "phone_ai_wait",
+                    queued=bool(state["queue"]["queue_position"] > 0),
+                    queue_position=state["queue"]["queue_position"], replayed=replayed)
+    if route == "talk/read":
+        job_id = _job_id(body)
+        engine.store.load_job(job_id)
+        raw_last = body.get("last_event_id")
+        if raw_last is not None:
+            _require(isinstance(raw_last, str))
+            last_event_id = _cursor(raw_last)
+        else:
+            last_event_id = ""
+        engine.events.append("chat.read", job_id=job_id, actor="user", author=actor, last_event_id=last_event_id)
+        return dict(unread=0)
+    if route == "media/upload":
+        job_id = _job_id(body)
+        engine.store.load_job(job_id)
+        name = _text(body, "name")
+        _require(name is not None)
+        mime = body.get("mime")
+        _require(isinstance(mime, str) and mime in _UPLOAD_LIMITS, "bad_media")
+        caption = body.get("caption", "")
+        if caption is None:
+            caption = ""
+        _require(isinstance(caption, str) and "\0" not in caption and len(caption) <= 1000)
+        data_b64 = body.get("data")
+        _require(isinstance(data_b64, str) and bool(data_b64), "bad_media")
+        limit = _UPLOAD_LIMITS[mime]
+        _require(len(data_b64) <= ((limit + 2) // 3) * 4, "bad_media")
+        try:
+            raw = base64.b64decode(data_b64.encode("ascii"), validate=True)
+        except (ValueError, UnicodeEncodeError):
+            raise ChefError("bad_media", _ERRORS["bad_media"][1]) from None
+        _require(0 < len(raw) <= limit, "bad_media")
+        _require(talkroom._mime(raw[:256]) == mime, "bad_media")
+        digest = hashlib.sha256(raw).hexdigest()
+        state_root = api.cfg.state_root()
+        upload_dir = state_root / "media" / "uploads"
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        dest = (upload_dir / f"{digest[:16]}-{_safe_upload_name(name, mime)}").resolve()
+        _require(is_within(dest, state_root))
+        existed = dest.exists()
+        _write_bytes_private_atomic(dest, raw)
+        cfg_data = deepcopy(api.cfg._data)
+        cfg_data["media"]["max_upload_bytes"] = max(_UPLOAD_LIMITS.values())
+        cfg_data["media"]["allowed_mime"] = list(_UPLOAD_LIMITS)
+        if is_within(dest, root):
+            reg_root = root
+        else:
+            reg_root = state_root
+            cfg_data["state_dir"] = "."
+        reg_cfg = ChefConfig(reg_root, cfg_data)
+        kind = "image" if mime.startswith("image/") else "video"
+        try:
+            item = talkroom.register_media(job_id, dest, kind=kind, caption=caption,
+                                           cfg=reg_cfg, events=engine.events)
+        except ChefError as exc:
+            if not existed:
+                dest.unlink(missing_ok=True)
+            if exc.code in ("media.too_large", "media.unsupported_type"):
+                raise ChefError("bad_media", _ERRORS["bad_media"][1]) from None
+            raise
+        except Exception:
+            if not existed:
+                dest.unlink(missing_ok=True)
+            raise
+        return dict(media=item)
     if route == "jobs":
         payload = {k: _text(body, k) for k in ("title", "goal", "phone_ai") if k in body}
         if "project_id" in body:
@@ -280,7 +501,15 @@ def _post(api, route, body, *, actor, channel, human):
         joined = set(body) == {"joined"} and body["joined"] is True
         decision = set(body) == {"decision"} and body["decision"] in ("wait", "start_without")
         _require(joined or decision)
-        return dict(phone_ai=engine.phone_ai_event(job_id, **body)["phone_ai"])
+        with engine._lock:
+            job = engine.phone_ai_event(job_id, **body)
+            if job.get("status") == "approval_pending":
+                pending = engine.store._safe(engine.store._dir(job_id) / "pending_plan.json")
+                if pending.is_file():
+                    plan_data = json.loads(pending.read_text(encoding="utf-8"))
+                    engine.attach_plan(job_id, plan_data)
+                    pending.unlink(missing_ok=True)
+            return dict(phone_ai=job["phone_ai"])
     if action == "resume":
         return dict(job=engine.resume(job_id))
     reason = _text(body, "reason", "")
@@ -406,3 +635,67 @@ def serve_stream(api, handler, query):
         frames.close()
         with api.lock:
             api.subscribers -= 1
+
+
+def serve_media(api, handler, query):
+    """등록된 미디어 원본 또는 미리보기를 안전하게 스트리밍한다."""
+    handler.close_connection = True
+    try:
+        with api.request():
+            params = _query(query)
+            media_id = params.get("id", "")
+            variant = params.get("variant", "view")
+            _require(re.fullmatch(r"[0-9a-f]{64}", media_id))
+            _require(variant in ("thumb", "view"))
+            items = talkroom.media_index(api.engine.events, job_id=None)
+            item = next((row for row in reversed(items) if row.get("sha256") == media_id), None)
+            if item is None:
+                raise ChefError("media_missing", _ERRORS["media_missing"][1])
+            state_root = api.cfg.state_root()
+            repo_root = api.cfg.repo_root
+            if variant == "thumb" and item.get("thumb"):
+                target = _resolve_media_path(item["thumb"], (state_root,))
+                if target is None:
+                    raise ChefError("media_missing", _ERRORS["media_missing"][1])
+                content_type = ("image/jpeg" if target.suffix.lower() in (".jpg", ".jpeg")
+                                else (item.get("mime") or "application/octet-stream"))
+            else:
+                target = _resolve_media_path(item.get("path"), (state_root, repo_root))
+                if target is None:
+                    raise ChefError("media_missing", _ERRORS["media_missing"][1])
+                content_type = item.get("mime") or "application/octet-stream"
+            try:
+                handle = target.open("rb")
+            except FileNotFoundError:
+                raise ChefError("media_missing", _ERRORS["media_missing"][1]) from None
+            with handle:
+                size = os.fstat(handle.fileno()).st_size
+                connection = handler.connection
+                try:
+                    previous_timeout = connection.gettimeout()
+                except (OSError, ValueError):
+                    return
+                try:
+                    connection.settimeout(10)
+                    handler.send_response(200)
+                    handler.send_header("Content-Type", content_type)
+                    handler.send_header("Content-Length", str(size))
+                    handler.send_header("Cache-Control", "private, max-age=300")
+                    handler.send_header("X-Content-Type-Options", "nosniff")
+                    handler.send_header("Connection", "close")
+                    handler._send_cors_headers()
+                    handler.end_headers()
+                    while chunk := handle.read(65536):
+                        handler.wfile.write(chunk)
+                    handler.wfile.flush()
+                except (OSError, ValueError):
+                    return
+                finally:
+                    try:
+                        connection.settimeout(previous_timeout)
+                    except (OSError, ValueError):
+                        pass
+    except ChefError as exc:
+        handler._send_json(*_error(exc.code))
+    except Exception:
+        handler._send_json(*_error("internal_error"))

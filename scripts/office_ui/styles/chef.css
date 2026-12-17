@@ -1,0 +1,317 @@
+  :root{
+    --chef-ink:#0b1f22; --chef-deep:#0f2b30; --chef-copper:#c9743a;
+    --chef-steel:#8fa3a6; --chef-paper:#f4efe6; --chef-ok:#3fae7a;
+    --chef-warn:#e0a13a; --chef-bad:#d0533f; --chef-line:rgba(244,239,230,.14);
+  }
+
+  /* 일반 화면은 원래의 1440 × 900 배율과 패널 자식의 flex 배치를 유지한다. */
+  .panel-normal{display:contents}
+  #app[data-chef="on"] .panel-normal,
+  #app[data-chef="on"] .theme-stage,
+  #app[data-chef="on"] #stage > :not([data-chef-stage]),
+  #app[data-chef="off"] #pitwall,
+  #pitwall[hidden],#chef-panel[hidden],#pitwall [hidden],#chef-panel [hidden]{display:none!important}
+  #app[data-chef="on"] #topbar #snapshot-status{min-width:0;font-size:12px;line-height:1.4;font-variant-numeric:tabular-nums}
+  #app[data-chef="on"] .brand{min-width:210px}
+  #app[data-chef="on"] #topbar #proj-name{max-width:145px}
+  #chef-mode-btn{display:flex;align-items:center;gap:6px;flex:none;padding:7px 12px;white-space:nowrap;
+    font:inherit;font-weight:700;font-size:13px;border-radius:99px;cursor:pointer;
+    background:var(--chef-deep);color:var(--chef-paper);border:1px solid var(--chef-copper)}
+
+  /* 셰프 화면에서는 fit()의 축소를 해제해 관제바와 톡방에 실제 화면 너비를 쓴다. */
+  #app[data-chef="on"]{--pw-height:48px;--chef-top:calc(52px + var(--pw-height));
+    transform:none!important;width:100%;height:100%;height:100dvh;background:var(--chef-ink)}
+  #app[data-chef="on"] #topbar{width:100%;gap:12px}
+  #app[data-chef="on"] #stage{inset:var(--chef-top) 0 0;width:auto;height:auto;background:var(--chef-ink)!important}
+  #app[data-chef="on"] #stage::after{content:none}
+  /* 오뜨 직조소 테마가 자기 무대 외의 모든 형제를 숨긴다. */
+  #app[data-chef="on"] #stage > [data-chef-stage]:not([hidden]){display:block}
+  #app[data-chef="on"] #panel:has(#chef-panel){
+    top:calc(var(--chef-top) + 12px);bottom:12px;right:12px;padding:0;
+    border:1px solid var(--chef-line);border-radius:16px;background:var(--chef-deep);
+    color:var(--chef-paper);box-shadow:0 8px 28px #0002;backdrop-filter:none}
+
+  #app :is(#pitwall,#chef-panel){color:var(--chef-paper);font-size:13px;line-height:1.45;
+    font-variant-numeric:tabular-nums;color-scheme:dark}
+  #app :is(#pitwall,#chef-panel) :is(button,select,textarea){
+    background:var(--chef-ink);color:inherit;font:inherit;border:1px solid var(--chef-line);
+    border-radius:8px;min-height:32px;padding:4px 8px}
+  #app :is(#pitwall,#chef-panel) :is(button,select){cursor:pointer;white-space:nowrap;touch-action:manipulation}
+  #app :is(#pitwall,#chef-panel) :disabled{opacity:.58;cursor:default}
+  #app :is(#pitwall,#chef-panel) button[aria-pressed=true],#app #chef-mode-btn[aria-pressed=true],
+  #app #chef-panel #tp-send,#app #tp-mentions button[aria-selected=true]{
+    background:var(--chef-copper);border-color:transparent;color:var(--chef-ink);font-weight:750}
+  #app :is(#pitwall,#chef-panel) :focus-visible,#app #chef-mode-btn:focus-visible{
+    outline:2px solid var(--chef-paper);outline-offset:1px}
+  #app :is(#pitwall,#chef-panel) button,#app #chef-mode-btn{transition:none;transform:none}
+  @media (hover:hover) and (pointer:fine){
+    #app :is(#pitwall,#chef-panel) button:enabled:hover,#app #chef-mode-btn:hover{
+      border-color:var(--chef-paper);transform:none}
+  }
+  @media (prefers-reduced-motion:no-preference){
+    #app[data-motion=full] :is(#pitwall,#chef-panel) button,
+    #app[data-motion=full] #chef-mode-btn{transition:transform 150ms cubic-bezier(.23,1,.32,1)}
+    #app[data-motion=full] :is(#pitwall,#chef-panel) button:enabled:active:not(:focus-visible),
+    #app[data-motion=full] #chef-mode-btn:active:not(:focus-visible){transform:scale(.98)}
+  }
+
+  /* 관제바는 위쪽 메뉴보다 아래, 패널보다 위에 둔다. */
+  #pitwall{position:absolute;z-index:75;inset:52px 0 auto;height:var(--pw-height);
+    display:flex;align-items:center;gap:12px;padding:0 12px;white-space:nowrap;overflow-x:auto;scrollbar-width:thin;
+    background:var(--chef-deep);border-bottom:1px solid var(--chef-copper)}
+  #pitwall > div,.pw-life,.pw-conn,.pw-track{display:flex;align-items:center;gap:5px;flex:none}
+  #app #pitwall button{padding:4px 6px;font-weight:650}
+  #pitwall .pw-chef{gap:8px}
+  .pw-badge{font-size:20px}
+  .pw-id{display:grid;line-height:1.25}
+  .pw-id > *{max-width:130px;overflow:hidden;text-overflow:ellipsis}
+  .pw-lb,.pw-reserve,.pw-id small,.pw-empty,.pw-pop small{color:var(--chef-steel)}
+  #pitwall .dot{width:7px;height:7px;background:var(--chef-steel);border-radius:50%}
+  #pitwall [data-status=on] .dot{background:var(--chef-ok)}
+  #pitwall [data-status=poll] .dot{background:var(--chef-warn)}
+  #pitwall :is([data-status=off],[data-status=disabled]) .dot{background:var(--chef-bad)}
+  #pw-sse[data-status=disabled]{border:1px solid var(--chef-warn);padding:4px 8px;border-radius:7px;color:var(--chef-warn)}
+  .pw-live .pw-chip{padding:4px 7px;border-radius:8px;border:1px solid var(--chef-line)}
+  #pitwall .pw-ticker{flex:1 1 auto;min-width:216px}
+  .pw-track{flex:1;min-width:0;overflow-x:auto;scroll-snap-type:x proximity;padding:3px;scrollbar-width:none}
+  .pw-item{scroll-snap-align:start;scroll-margin:3px}
+  .pw-ticker:has(.pw-empty) .pw-nav{display:none}
+  .pw-ticker:has(.pw-empty) .pw-track{padding-block:1px}
+  .pw-empty{min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;
+    font-size:12px;line-height:1.15}
+  #app #pitwall .pw-proj-chip{max-width:180px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;
+    border-radius:16px;padding-inline:10px}
+  .pw-dirty{float:right;margin-left:6px;color:var(--chef-warn)}
+  #app #pitwall :is(.pw-nav,.pw-refresh){font-size:18px;line-height:1;min-width:30px}
+  .pw-pop{position:fixed;z-index:1;width:min(320px,calc(100vw - 16px));padding:12px 14px;
+    border-radius:12px;border:1px solid var(--chef-copper);background:var(--chef-ink);
+    white-space:normal;overflow-wrap:anywhere;box-shadow:0 6px 18px #0004}
+  .pw-pop p{margin:6px 0;max-height:24dvh;overflow:auto}
+
+  /* 목록과 대화만 스크롤하고 입력부는 두 화면에서 공유한다. */
+  #chef-panel,#tp-thread{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow-wrap:anywhere}
+  .tp-head,.tp-headacts,.tp-meta,.tp-threadbar,.tp-foot,.tp-modes,.tp-inputrow,.tp-filters,.tp-agents{
+    display:flex;align-items:center;gap:6px}
+  .tp-head,.tp-composer{flex:none;padding:12px;background:var(--chef-ink)}
+  .tp-head{justify-content:space-between;border-bottom:1px solid var(--chef-line)}
+  .tp-title{font-size:16px;font-weight:750}
+  #tp-sub{font-weight:500}
+  #tp-status,.tp-chip,.tp-unread{
+    flex:none;font-size:12px;padding:3px 8px;border-radius:99px;border:1px solid var(--chef-line);
+    color:var(--chef-paper);background:var(--chef-deep);letter-spacing:normal}
+  .tp-unread{background:var(--chef-warn);color:var(--chef-ink);font-weight:750}
+  .tp-threads,.tp-timeline,.tp-empty{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+    flex:1;min-height:0;padding:10px}
+  .tp-threads:empty,.tp-more:has([hidden]),.tp-strip:empty{display:none}
+  .tp-empty,.tp-notice,.tp-read{text-align:center;color:var(--chef-paper);padding:18px 14px;word-break:keep-all}
+  .tp-empty{align-content:center}
+  .tp-meta strong,.tp-threadbar b{min-width:0;flex:1;white-space:normal;overflow-wrap:anywhere}
+  #tp-sub,.tp-meta time,.tp-step,.tp-foot,.tp-read,.tp-raw summary,.tp-attachment span{color:var(--chef-steel)}
+  .tp-meta time,.tp-step,.tp-chip{white-space:nowrap}
+  .tp-meta,.tp-threadbar{flex-wrap:wrap}
+  #app #chef-panel .tp-card{
+    width:100%;margin-bottom:8px;padding:12px;text-align:left;display:grid;align-items:center;
+    grid-template-columns:minmax(0,1fr) auto;gap:6px;background:var(--chef-ink);border-radius:12px}
+  .tp-card .tp-meta{grid-column:1/-1}
+  .tp-preview,.tp-summary{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tp-preview{color:var(--chef-steel)}
+  .tp-threadbar{padding:10px 12px 0;max-height:15%;overflow:auto}
+  .tp-threadbar b{font-size:14px}
+  .tp-filters{flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--chef-line)}
+  .tp-agents{width:100%;gap:4px}
+  #app #chef-panel .tp-agents button{flex:1;padding-inline:3px}
+  #tp-kind,.tp-modes button{flex:1}
+  #app #chef-panel #tp-kind{background:var(--chef-ink);color:var(--chef-paper);
+    border-color:var(--chef-steel);color-scheme:dark}
+  .tp-msg{border:1px solid var(--chef-line);border-radius:12px;margin-bottom:8px;
+    background:var(--chef-ink);padding:10px 12px}
+  .tp-msg[data-kind=user]{border-left:3px solid var(--chef-copper)}
+  .tp-msg[data-kind=approval]{border-left:3px solid var(--chef-warn)}
+  .tp-msg .tp-summary{margin:6px 0;font-size:14px}
+  .tp-raw summary{cursor:pointer;min-height:26px;align-content:center;width:fit-content}
+  .tp-raw pre{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+  .tp-media :is(img,video){display:block;max-width:100%;max-height:260px;border-radius:8px;margin-block:8px}
+  .tp-media-missing,#tp-intent[data-error=true],.tp-busy{color:var(--chef-warn)}
+  .tp-more{text-align:center;padding-bottom:8px}
+  .tp-composer{border-top:1px solid var(--chef-line);margin-top:auto}
+  .tp-inputrow{position:relative;margin-block:8px}
+  #app #chef-panel #tp-input{flex:1;min-width:0;resize:none;background:var(--chef-deep);color:var(--chef-paper);
+    border-color:var(--chef-steel);padding:8px;line-height:1.4}
+  #tp-input::placeholder{color:var(--chef-steel)}
+  #app #chef-panel #tp-attach-btn{width:40px;height:40px;font-size:17px;padding:0}
+  #app #chef-panel #tp-send{min-height:40px}
+  .tp-foot{justify-content:space-between}
+  #tp-intent{max-height:4.5em;overflow:auto}
+  .tp-busy{flex:none}
+  .tp-mentions{position:absolute;bottom:calc(100% + 4px);left:0;right:0;display:flex;gap:4px;flex-wrap:wrap;
+    border:1px solid var(--chef-line);border-radius:10px;padding:6px;background:var(--chef-deep);box-shadow:0 4px 16px #0004}
+  .tp-mentions:empty{display:none}
+  .tp-strip{display:flex;gap:8px;margin-top:8px}
+  .tp-attachment{position:relative;min-width:0;flex:1;max-width:82px}
+  .tp-attachment :is(img,video){display:block;width:100%;height:54px;object-fit:cover;border-radius:8px}
+  .tp-attachment button{position:absolute;top:0;right:0;min-width:32px}
+  .tp-attachment span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  @media(max-width:1360px){
+    #app[data-chef="on"] #brand-sub,#app[data-chef="on"] #snapshot-status{display:none}
+    #app[data-chef="on"] .brand{min-width:0}
+    #app[data-chef="on"] #brand-title{max-width:140px}
+  }
+  @media(max-width:1100px){
+    #app[data-chef="on"] :is(.brand,#proj-meta,#health){display:none}
+  }
+  @media(max-width:900px){
+    #app[data-chef="on"]{--pw-height:98px}
+    #pitwall{display:grid;grid-template-rows:1fr 1fr;grid-template-columns:max-content max-content minmax(228px,1fr);
+      grid-template-areas:"mode chef phone" "motion live ticker";gap:0 10px;padding-inline:8px}
+    #pw-mode{grid-area:mode}
+    #pw-motion{grid-area:motion}
+    #pw-chef{grid-area:chef}
+    #pw-phone{grid-area:phone}
+    #pw-ticker{grid-area:ticker}
+    #pw-live{grid-area:live}
+    #app[data-chef="on"] #topbar{padding-inline:8px;gap:6px}
+    #app[data-chef="on"] #theme-btn .t-lb{display:none}
+    #app[data-chef="on"] #theme-menu{position:fixed;left:8px;top:48px;max-height:80dvh;overflow:auto}
+    #app[data-chef="on"] #topbar{backdrop-filter:none}
+    #app[data-chef="on"] #panel:has(#chef-panel){right:8px}
+  }
+  @media(max-width:640px){
+    /* 상단 모드 버튼과 무대의 예비 목록은 한 번만 보여 준다. 프로젝트 목록만 가로로 넘긴다. */
+    #app[data-chef="on"]{--pw-height:134px}
+    #pitwall{grid-template-columns:minmax(0,46%) minmax(0,1fr);grid-template-rows:48px 37px 48px;
+      grid-template-areas:"chef motion" "live live" "phone ticker";column-gap:6px}
+    #pitwall #pw-mode,#pw-reserve{display:none}
+    #pitwall .pw-chef{gap:6px;min-width:0}
+    .pw-id{min-width:0}
+    #pw-motion{justify-self:end}
+    #pw-live{justify-content:space-between;gap:4px}
+    .pw-live .pw-chip{padding-inline:5px}
+    #pitwall .pw-ticker{min-width:0}
+    #app #pitwall :is(.pw-nav,.pw-refresh){min-width:40px}
+    #app[data-chef="on"] #panel:has(#chef-panel){
+      inset:var(--chef-top) 0 0;width:100%;border:0;border-radius:0;
+      padding-bottom:env(safe-area-inset-bottom)}
+    #app[data-chef="on"] :is(#pitwall,#chef-panel,#topbar) :is(button,select,summary){
+      min-width:40px;min-height:40px;font-size:13px}
+    #app[data-chef="on"] :is(#pitwall,#chef-panel) :is(small,.pill,.tp-chip,.tp-unread){font-size:13px}
+    #app[data-chef="on"] #chef-panel :is(#tp-input,#tp-kind){font-size:16px}
+    #app[data-chef="on"] :is(#theme-switch,#self-update,.pj-meta){display:none}
+    #app[data-chef="on"] #proj-btn{max-width:calc(100vw - 215px)}
+    #app[data-chef="on"] :is(#conn-pop,#proj-menu){max-width:calc(100vw - 16px);max-height:80dvh;overflow:auto}
+    .tp-head,.tp-composer,.tp-filters{padding:8px}
+    .tp-agents{gap:2px}
+    #app #chef-panel .tp-agents button{padding-inline:1px}
+    #tp-status{padding-inline:5px}
+  }
+  @media(max-width:520px){
+    #app[data-chef="on"]{--pw-height:178px}
+    #pitwall{grid-template-columns:minmax(0,1fr) max-content;grid-template-rows:48px 37px 44px 48px;
+      grid-template-areas:"chef motion" "live live" "phone phone" "ticker ticker"}
+    #pw-phone button{flex:1}
+  }
+  @media(max-width:359px){
+    #pitwall .pw-badge{display:none}
+    #pw-live .pw-chip{padding-inline:2px}
+  }
+  /* 세로 폰에서는 축소된 일반 무대 위의 여백에 모드 진입 버튼을 둔다. */
+  @media(max-width:640px) and (max-aspect-ratio:1/1){
+    #app[data-chef="off"]{overflow:visible}
+    #app[data-chef="off"] #chef-mode-btn{position:absolute;right:24px;bottom:calc(100% + 24px);
+      transform-origin:bottom right;scale:4.5;min-height:40px}
+  }
+  @media(max-height:640px){
+    #chef-panel{overflow-y:auto}
+    .tp-composer{position:sticky;bottom:0}
+    #tp-thread,.tp-threads{min-height:240px}
+    .tp-empty{min-height:72px}
+  }
+
+  /* ==== quick strategy ==== */
+  #tp-proposal{position:relative;height:1px}
+  #app #chef-panel .qp-card{
+    position:absolute;left:0;right:0;bottom:0;z-index:20;display:flex;flex-direction:column;
+    box-sizing:border-box;max-height:min(72vh,560px);
+    max-height:min(72vh,560px,calc(100dvh - var(--chef-top) - 120px));
+    background:#fff;color:#132629;border:1.5px solid var(--chef-copper);
+    color-scheme:light;border-radius:12px;box-shadow:0 12px 32px #0005;
+  }
+  #app #chef-panel .qp-scroll{
+    min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 12px 10px;
+  }
+  @media (prefers-reduced-motion:no-preference){
+    #app[data-motion="full"] #chef-panel .qp-card{
+      transition:transform 180ms cubic-bezier(.23,1,.32,1),opacity 180ms cubic-bezier(.23,1,.32,1)
+    }
+    @starting-style{
+      #app[data-motion="full"] #chef-panel .qp-card{opacity:0;transform:translateY(8px)}
+    }
+  }
+  #app #chef-panel .qp-card :focus-visible{outline:2px solid #a45622;outline-offset:2px}
+  #app #chef-panel .qp-card .qp-head,.qp-card .qp-actions{
+    position:sticky;flex:none;background:#fff
+  }
+  #app #chef-panel .qp-card .qp-head{
+    display:flex;align-items:center;gap:8px;top:0;padding:10px 12px 8px;border-radius:12px 12px 0 0
+  }
+  #app #chef-panel .qp-card .qp-head b{font-size:14px;color:#132629}
+  #app #chef-panel .qp-card .qp-head .qp-loading{margin-right:auto;font-size:14px;font-weight:700;color:#132629}
+  #app #chef-panel .qp-card .qp-head .qp-sec{font-variant-numeric:tabular-nums}
+  #app #chef-panel .qp-card .qp-head small{margin-left:auto;color:#4b5d60;font-variant-numeric:tabular-nums}
+  #app #chef-panel .qp-card .qp-head > b + .qp-x{margin-left:auto}
+  #app #chef-panel .qp-card .qp-x{flex-shrink:0;min-width:32px;min-height:32px}
+  #app #chef-panel .qp-card .qp-degraded{
+    background:#fef3c7;border:1px solid #d97706;color:#78350f;
+    border-radius:8px;padding:6px 10px;font-size:12px;font-weight:650;margin:8px 0;
+  }
+  #app #chef-panel .qp-card .qp-method{
+    margin:8px 0;font-size:14px;font-weight:700;color:#132629;overflow-wrap:anywhere;
+  }
+  #app #chef-panel .qp-card .qp-rows{
+    list-style:none;margin:0 0 10px;padding:0;
+    display:grid;grid-template-columns:minmax(0,1fr);gap:6px;
+  }
+  #app #chef-panel .qp-card .qp-rows li{
+    display:flex;gap:6px;align-items:baseline;min-width:0;
+    padding:5px 8px;border-radius:8px;background:#f8f5ef;
+  }
+  #app #chef-panel .qp-card .qp-rows span{flex:0 0 64px;color:#4b5d60;font-size:12px}
+  #app #chef-panel .qp-card .qp-rows b{min-width:0;font-weight:600;color:#132629;overflow-wrap:anywhere}
+  #app #chef-panel .qp-card .qp-plabel{
+    display:flex;align-items:baseline;gap:6px;font-size:12px;font-weight:700;color:#132629;margin:0 0 4px;
+  }
+  #app #chef-panel .qp-card .qp-plabel small{font-weight:500;color:#4b5d60}
+  #app #chef-panel .qp-card .qp-prompt{
+    width:100%;box-sizing:border-box;background:#faf8f4;color:#132629;
+    border:1px solid #d5cfc4;border-radius:8px;padding:8px 10px;line-height:1.45;
+    resize:vertical;max-height:30vh;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;
+  }
+  #app #chef-panel .qp-card .qp-actions{
+    display:flex;flex-wrap:wrap;gap:8px;bottom:0;padding:10px 12px;
+    border-top:1px solid #d5cfc4;border-radius:0 0 12px 12px;justify-content:flex-start;
+  }
+  #app #chef-panel .qp-card .qp-actions button{min-height:40px}
+  #app #chef-panel .qp-card .qp-go{
+    background:#a45622;color:#ffffff;border-color:transparent;
+    min-height:40px;padding:0 14px;font-weight:700;flex:1 1 auto;
+  }
+  #app #chef-panel .qp-card :is(.qp-copy,.qp-cancel,.qp-abort,.qp-x){
+    background:#f5f1ea;color:#132629;border-color:#d5cfc4;font-weight:600;
+  }
+  #app #chef-panel .qp-card .qp-foot{
+    flex-basis:100%;grid-column:1 / -1;font-size:12px;color:#4b5d60;overflow-wrap:anywhere;
+  }
+  #app #chef-panel .qp-card .qp-foot[data-error="true"]{color:#b42318;font-weight:650}
+  @media (hover:hover) and (pointer:fine){
+    #app #chef-panel .qp-card .qp-go:enabled:hover{background:#8e481a;border-color:transparent}
+    #app #chef-panel .qp-card :is(.qp-copy,.qp-cancel,.qp-abort,.qp-x):enabled:hover{
+      background:#ebe4d8;border-color:#a45622;
+    }
+  }
+  @media (prefers-reduced-motion:no-preference){
+    #app[data-motion="full"] #chef-panel .qp-card .qp-go:enabled:active:not(:focus-visible){transform:scale(0.97)}
+  }
+  #app #chef-panel .qp-card .qp-foot:empty{display:none}
+  @media (max-width:640px){
+    #app #chef-panel .qp-card .qp-prompt{font-size:16px}
+  }

@@ -1,0 +1,35 @@
+  <div id="pitwall" hidden aria-label="총괄셰프 관제바">
+    <div class="pw-seg" id="pw-mode" role="group" aria-label="모드">
+      <button type="button" data-mode="normal" aria-pressed="false">일반</button>
+      <button type="button" data-mode="chef" aria-pressed="true">총괄셰프</button>
+    </div>
+    <div class="pw-chef" id="pw-chef">
+      <span class="pw-badge" aria-hidden="true">👨‍🍳</span>
+      <span class="pw-id"><b id="pw-chef-name">덱스</b><small id="pw-chef-model">gpt-6.3-astra</small></span>
+      <span class="pw-reserve" id="pw-reserve" title="예비 순번">예비 —</span>
+      <span class="pw-life" id="pw-life" title="생존 신호"><i class="dot"></i><span id="pw-life-text">대기</span></span>
+    </div>
+    <div class="pw-phone" id="pw-phone" role="group" aria-label="폰 AI 투입">
+      <span class="pw-lb">폰 AI</span>
+      <button type="button" data-phone="none" aria-pressed="true">없음</button>
+      <button type="button" data-phone="mungchi" aria-pressed="false">뭉치</button>
+      <button type="button" data-phone="molkang" aria-pressed="false">몰캉이</button>
+    </div>
+    <div class="pw-ticker" id="pw-ticker">
+      <button type="button" class="pw-nav" id="pw-proj-prev" aria-label="이전 프로젝트">‹</button>
+      <div class="pw-track" id="pw-ticker-track" role="list" tabindex="0" aria-label="Git 프로젝트 전광판"></div>
+      <button type="button" class="pw-nav" id="pw-proj-next" aria-label="다음 프로젝트">›</button>
+      <button type="button" class="pw-refresh" id="pw-proj-refresh" aria-label="프로젝트 새로고침">↻</button>
+      <div class="pw-pop" id="pw-proj-pop" role="tooltip" hidden></div>
+    </div>
+    <div class="pw-live" id="pw-live">
+      <span class="pw-conn" id="pw-sse"><i class="dot"></i><span id="pw-sse-text">SSE 대기</span></span>
+      <span class="pw-chip" id="pw-queue">대기열 0</span>
+      <span class="pw-chip" id="pw-approvals">승인 0</span>
+    </div>
+    <div class="pw-motion" id="pw-motion" role="group" aria-label="모션 강도">
+      <button type="button" data-motion="full" aria-pressed="true">Full</button>
+      <button type="button" data-motion="low" aria-pressed="false">Low</button>
+      <button type="button" data-motion="off" aria-pressed="false">Off</button>
+    </div>
+  </div>

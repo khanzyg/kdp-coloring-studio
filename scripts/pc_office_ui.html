@@ -771,6 +771,671 @@
     100%{opacity:0;transform:translate(var(--sx,0px),var(--sy,-70px)) scale(1.15) rotate(140deg)}}
   @keyframes progSweep{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
   @keyframes confettiTwinkle{0%,100%{opacity:1}50%{opacity:.45}}
+  :root{
+    --chef-ink:#0b1f22; --chef-deep:#0f2b30; --chef-copper:#c9743a;
+    --chef-steel:#8fa3a6; --chef-paper:#f4efe6; --chef-ok:#3fae7a;
+    --chef-warn:#e0a13a; --chef-bad:#d0533f; --chef-line:rgba(244,239,230,.14);
+  }
+
+  /* 일반 화면은 원래의 1440 × 900 배율과 패널 자식의 flex 배치를 유지한다. */
+  .panel-normal{display:contents}
+  #app[data-chef="on"] .panel-normal,
+  #app[data-chef="on"] .theme-stage,
+  #app[data-chef="on"] #stage > :not([data-chef-stage]),
+  #app[data-chef="off"] #pitwall,
+  #pitwall[hidden],#chef-panel[hidden],#pitwall [hidden],#chef-panel [hidden]{display:none!important}
+  #app[data-chef="on"] #topbar #snapshot-status{min-width:0;font-size:12px;line-height:1.4;font-variant-numeric:tabular-nums}
+  #app[data-chef="on"] .brand{min-width:210px}
+  #app[data-chef="on"] #topbar #proj-name{max-width:145px}
+  #chef-mode-btn{display:flex;align-items:center;gap:6px;flex:none;padding:7px 12px;white-space:nowrap;
+    font:inherit;font-weight:700;font-size:13px;border-radius:99px;cursor:pointer;
+    background:var(--chef-deep);color:var(--chef-paper);border:1px solid var(--chef-copper)}
+
+  /* 셰프 화면에서는 fit()의 축소를 해제해 관제바와 톡방에 실제 화면 너비를 쓴다. */
+  #app[data-chef="on"]{--pw-height:48px;--chef-top:calc(52px + var(--pw-height));
+    transform:none!important;width:100%;height:100%;height:100dvh;background:var(--chef-ink)}
+  #app[data-chef="on"] #topbar{width:100%;gap:12px}
+  #app[data-chef="on"] #stage{inset:var(--chef-top) 0 0;width:auto;height:auto;background:var(--chef-ink)!important}
+  #app[data-chef="on"] #stage::after{content:none}
+  /* 오뜨 직조소 테마가 자기 무대 외의 모든 형제를 숨긴다. */
+  #app[data-chef="on"] #stage > [data-chef-stage]:not([hidden]){display:block}
+  #app[data-chef="on"] #panel:has(#chef-panel){
+    top:calc(var(--chef-top) + 12px);bottom:12px;right:12px;padding:0;
+    border:1px solid var(--chef-line);border-radius:16px;background:var(--chef-deep);
+    color:var(--chef-paper);box-shadow:0 8px 28px #0002;backdrop-filter:none}
+
+  #app :is(#pitwall,#chef-panel){color:var(--chef-paper);font-size:13px;line-height:1.45;
+    font-variant-numeric:tabular-nums;color-scheme:dark}
+  #app :is(#pitwall,#chef-panel) :is(button,select,textarea){
+    background:var(--chef-ink);color:inherit;font:inherit;border:1px solid var(--chef-line);
+    border-radius:8px;min-height:32px;padding:4px 8px}
+  #app :is(#pitwall,#chef-panel) :is(button,select){cursor:pointer;white-space:nowrap;touch-action:manipulation}
+  #app :is(#pitwall,#chef-panel) :disabled{opacity:.58;cursor:default}
+  #app :is(#pitwall,#chef-panel) button[aria-pressed=true],#app #chef-mode-btn[aria-pressed=true],
+  #app #chef-panel #tp-send,#app #tp-mentions button[aria-selected=true]{
+    background:var(--chef-copper);border-color:transparent;color:var(--chef-ink);font-weight:750}
+  #app :is(#pitwall,#chef-panel) :focus-visible,#app #chef-mode-btn:focus-visible{
+    outline:2px solid var(--chef-paper);outline-offset:1px}
+  #app :is(#pitwall,#chef-panel) button,#app #chef-mode-btn{transition:none;transform:none}
+  @media (hover:hover) and (pointer:fine){
+    #app :is(#pitwall,#chef-panel) button:enabled:hover,#app #chef-mode-btn:hover{
+      border-color:var(--chef-paper);transform:none}
+  }
+  @media (prefers-reduced-motion:no-preference){
+    #app[data-motion=full] :is(#pitwall,#chef-panel) button,
+    #app[data-motion=full] #chef-mode-btn{transition:transform 150ms cubic-bezier(.23,1,.32,1)}
+    #app[data-motion=full] :is(#pitwall,#chef-panel) button:enabled:active:not(:focus-visible),
+    #app[data-motion=full] #chef-mode-btn:active:not(:focus-visible){transform:scale(.98)}
+  }
+
+  /* 관제바는 위쪽 메뉴보다 아래, 패널보다 위에 둔다. */
+  #pitwall{position:absolute;z-index:75;inset:52px 0 auto;height:var(--pw-height);
+    display:flex;align-items:center;gap:12px;padding:0 12px;white-space:nowrap;overflow-x:auto;scrollbar-width:thin;
+    background:var(--chef-deep);border-bottom:1px solid var(--chef-copper)}
+  #pitwall > div,.pw-life,.pw-conn,.pw-track{display:flex;align-items:center;gap:5px;flex:none}
+  #app #pitwall button{padding:4px 6px;font-weight:650}
+  #pitwall .pw-chef{gap:8px}
+  .pw-badge{font-size:20px}
+  .pw-id{display:grid;line-height:1.25}
+  .pw-id > *{max-width:130px;overflow:hidden;text-overflow:ellipsis}
+  .pw-lb,.pw-reserve,.pw-id small,.pw-empty,.pw-pop small{color:var(--chef-steel)}
+  #pitwall .dot{width:7px;height:7px;background:var(--chef-steel);border-radius:50%}
+  #pitwall [data-status=on] .dot{background:var(--chef-ok)}
+  #pitwall [data-status=poll] .dot{background:var(--chef-warn)}
+  #pitwall :is([data-status=off],[data-status=disabled]) .dot{background:var(--chef-bad)}
+  #pw-sse[data-status=disabled]{border:1px solid var(--chef-warn);padding:4px 8px;border-radius:7px;color:var(--chef-warn)}
+  .pw-live .pw-chip{padding:4px 7px;border-radius:8px;border:1px solid var(--chef-line)}
+  #pitwall .pw-ticker{flex:1 1 auto;min-width:216px}
+  .pw-track{flex:1;min-width:0;overflow-x:auto;scroll-snap-type:x proximity;padding:3px;scrollbar-width:none}
+  .pw-item{scroll-snap-align:start;scroll-margin:3px}
+  .pw-ticker:has(.pw-empty) .pw-nav{display:none}
+  .pw-ticker:has(.pw-empty) .pw-track{padding-block:1px}
+  .pw-empty{min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;
+    font-size:12px;line-height:1.15}
+  #app #pitwall .pw-proj-chip{max-width:180px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;
+    border-radius:16px;padding-inline:10px}
+  .pw-dirty{float:right;margin-left:6px;color:var(--chef-warn)}
+  #app #pitwall :is(.pw-nav,.pw-refresh){font-size:18px;line-height:1;min-width:30px}
+  .pw-pop{position:fixed;z-index:1;width:min(320px,calc(100vw - 16px));padding:12px 14px;
+    border-radius:12px;border:1px solid var(--chef-copper);background:var(--chef-ink);
+    white-space:normal;overflow-wrap:anywhere;box-shadow:0 6px 18px #0004}
+  .pw-pop p{margin:6px 0;max-height:24dvh;overflow:auto}
+
+  /* 목록과 대화만 스크롤하고 입력부는 두 화면에서 공유한다. */
+  #chef-panel,#tp-thread{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow-wrap:anywhere}
+  .tp-head,.tp-headacts,.tp-meta,.tp-threadbar,.tp-foot,.tp-modes,.tp-inputrow,.tp-filters,.tp-agents{
+    display:flex;align-items:center;gap:6px}
+  .tp-head,.tp-composer{flex:none;padding:12px;background:var(--chef-ink)}
+  .tp-head{justify-content:space-between;border-bottom:1px solid var(--chef-line)}
+  .tp-title{font-size:16px;font-weight:750}
+  #tp-sub{font-weight:500}
+  #tp-status,.tp-chip,.tp-unread{
+    flex:none;font-size:12px;padding:3px 8px;border-radius:99px;border:1px solid var(--chef-line);
+    color:var(--chef-paper);background:var(--chef-deep);letter-spacing:normal}
+  .tp-unread{background:var(--chef-warn);color:var(--chef-ink);font-weight:750}
+  .tp-threads,.tp-timeline,.tp-empty{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+    flex:1;min-height:0;padding:10px}
+  .tp-threads:empty,.tp-more:has([hidden]),.tp-strip:empty{display:none}
+  .tp-empty,.tp-notice,.tp-read{text-align:center;color:var(--chef-paper);padding:18px 14px;word-break:keep-all}
+  .tp-empty{align-content:center}
+  .tp-meta strong,.tp-threadbar b{min-width:0;flex:1;white-space:normal;overflow-wrap:anywhere}
+  #tp-sub,.tp-meta time,.tp-step,.tp-foot,.tp-read,.tp-raw summary,.tp-attachment span{color:var(--chef-steel)}
+  .tp-meta time,.tp-step,.tp-chip{white-space:nowrap}
+  .tp-meta,.tp-threadbar{flex-wrap:wrap}
+  #app #chef-panel .tp-card{
+    width:100%;margin-bottom:8px;padding:12px;text-align:left;display:grid;align-items:center;
+    grid-template-columns:minmax(0,1fr) auto;gap:6px;background:var(--chef-ink);border-radius:12px}
+  .tp-card .tp-meta{grid-column:1/-1}
+  .tp-preview,.tp-summary{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tp-preview{color:var(--chef-steel)}
+  .tp-threadbar{padding:10px 12px 0;max-height:15%;overflow:auto}
+  .tp-threadbar b{font-size:14px}
+  .tp-filters{flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--chef-line)}
+  .tp-agents{width:100%;gap:4px}
+  #app #chef-panel .tp-agents button{flex:1;padding-inline:3px}
+  #tp-kind,.tp-modes button{flex:1}
+  #app #chef-panel #tp-kind{background:var(--chef-ink);color:var(--chef-paper);
+    border-color:var(--chef-steel);color-scheme:dark}
+  .tp-msg{border:1px solid var(--chef-line);border-radius:12px;margin-bottom:8px;
+    background:var(--chef-ink);padding:10px 12px}
+  .tp-msg[data-kind=user]{border-left:3px solid var(--chef-copper)}
+  .tp-msg[data-kind=approval]{border-left:3px solid var(--chef-warn)}
+  .tp-msg .tp-summary{margin:6px 0;font-size:14px}
+  .tp-raw summary{cursor:pointer;min-height:26px;align-content:center;width:fit-content}
+  .tp-raw pre{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+  .tp-media :is(img,video){display:block;max-width:100%;max-height:260px;border-radius:8px;margin-block:8px}
+  .tp-media-missing,#tp-intent[data-error=true],.tp-busy{color:var(--chef-warn)}
+  .tp-more{text-align:center;padding-bottom:8px}
+  .tp-composer{border-top:1px solid var(--chef-line);margin-top:auto}
+  .tp-inputrow{position:relative;margin-block:8px}
+  #app #chef-panel #tp-input{flex:1;min-width:0;resize:none;background:var(--chef-deep);color:var(--chef-paper);
+    border-color:var(--chef-steel);padding:8px;line-height:1.4}
+  #tp-input::placeholder{color:var(--chef-steel)}
+  #app #chef-panel #tp-attach-btn{width:40px;height:40px;font-size:17px;padding:0}
+  #app #chef-panel #tp-send{min-height:40px}
+  .tp-foot{justify-content:space-between}
+  #tp-intent{max-height:4.5em;overflow:auto}
+  .tp-busy{flex:none}
+  .tp-mentions{position:absolute;bottom:calc(100% + 4px);left:0;right:0;display:flex;gap:4px;flex-wrap:wrap;
+    border:1px solid var(--chef-line);border-radius:10px;padding:6px;background:var(--chef-deep);box-shadow:0 4px 16px #0004}
+  .tp-mentions:empty{display:none}
+  .tp-strip{display:flex;gap:8px;margin-top:8px}
+  .tp-attachment{position:relative;min-width:0;flex:1;max-width:82px}
+  .tp-attachment :is(img,video){display:block;width:100%;height:54px;object-fit:cover;border-radius:8px}
+  .tp-attachment button{position:absolute;top:0;right:0;min-width:32px}
+  .tp-attachment span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  @media(max-width:1360px){
+    #app[data-chef="on"] #brand-sub,#app[data-chef="on"] #snapshot-status{display:none}
+    #app[data-chef="on"] .brand{min-width:0}
+    #app[data-chef="on"] #brand-title{max-width:140px}
+  }
+  @media(max-width:1100px){
+    #app[data-chef="on"] :is(.brand,#proj-meta,#health){display:none}
+  }
+  @media(max-width:900px){
+    #app[data-chef="on"]{--pw-height:98px}
+    #pitwall{display:grid;grid-template-rows:1fr 1fr;grid-template-columns:max-content max-content minmax(228px,1fr);
+      grid-template-areas:"mode chef phone" "motion live ticker";gap:0 10px;padding-inline:8px}
+    #pw-mode{grid-area:mode}
+    #pw-motion{grid-area:motion}
+    #pw-chef{grid-area:chef}
+    #pw-phone{grid-area:phone}
+    #pw-ticker{grid-area:ticker}
+    #pw-live{grid-area:live}
+    #app[data-chef="on"] #topbar{padding-inline:8px;gap:6px}
+    #app[data-chef="on"] #theme-btn .t-lb{display:none}
+    #app[data-chef="on"] #theme-menu{position:fixed;left:8px;top:48px;max-height:80dvh;overflow:auto}
+    #app[data-chef="on"] #topbar{backdrop-filter:none}
+    #app[data-chef="on"] #panel:has(#chef-panel){right:8px}
+  }
+  @media(max-width:640px){
+    /* 상단 모드 버튼과 무대의 예비 목록은 한 번만 보여 준다. 프로젝트 목록만 가로로 넘긴다. */
+    #app[data-chef="on"]{--pw-height:134px}
+    #pitwall{grid-template-columns:minmax(0,46%) minmax(0,1fr);grid-template-rows:48px 37px 48px;
+      grid-template-areas:"chef motion" "live live" "phone ticker";column-gap:6px}
+    #pitwall #pw-mode,#pw-reserve{display:none}
+    #pitwall .pw-chef{gap:6px;min-width:0}
+    .pw-id{min-width:0}
+    #pw-motion{justify-self:end}
+    #pw-live{justify-content:space-between;gap:4px}
+    .pw-live .pw-chip{padding-inline:5px}
+    #pitwall .pw-ticker{min-width:0}
+    #app #pitwall :is(.pw-nav,.pw-refresh){min-width:40px}
+    #app[data-chef="on"] #panel:has(#chef-panel){
+      inset:var(--chef-top) 0 0;width:100%;border:0;border-radius:0;
+      padding-bottom:env(safe-area-inset-bottom)}
+    #app[data-chef="on"] :is(#pitwall,#chef-panel,#topbar) :is(button,select,summary){
+      min-width:40px;min-height:40px;font-size:13px}
+    #app[data-chef="on"] :is(#pitwall,#chef-panel) :is(small,.pill,.tp-chip,.tp-unread){font-size:13px}
+    #app[data-chef="on"] #chef-panel :is(#tp-input,#tp-kind){font-size:16px}
+    #app[data-chef="on"] :is(#theme-switch,#self-update,.pj-meta){display:none}
+    #app[data-chef="on"] #proj-btn{max-width:calc(100vw - 215px)}
+    #app[data-chef="on"] :is(#conn-pop,#proj-menu){max-width:calc(100vw - 16px);max-height:80dvh;overflow:auto}
+    .tp-head,.tp-composer,.tp-filters{padding:8px}
+    .tp-agents{gap:2px}
+    #app #chef-panel .tp-agents button{padding-inline:1px}
+    #tp-status{padding-inline:5px}
+  }
+  @media(max-width:520px){
+    #app[data-chef="on"]{--pw-height:178px}
+    #pitwall{grid-template-columns:minmax(0,1fr) max-content;grid-template-rows:48px 37px 44px 48px;
+      grid-template-areas:"chef motion" "live live" "phone phone" "ticker ticker"}
+    #pw-phone button{flex:1}
+  }
+  @media(max-width:359px){
+    #pitwall .pw-badge{display:none}
+    #pw-live .pw-chip{padding-inline:2px}
+  }
+  /* 세로 폰에서는 축소된 일반 무대 위의 여백에 모드 진입 버튼을 둔다. */
+  @media(max-width:640px) and (max-aspect-ratio:1/1){
+    #app[data-chef="off"]{overflow:visible}
+    #app[data-chef="off"] #chef-mode-btn{position:absolute;right:24px;bottom:calc(100% + 24px);
+      transform-origin:bottom right;scale:4.5;min-height:40px}
+  }
+  @media(max-height:640px){
+    #chef-panel{overflow-y:auto}
+    .tp-composer{position:sticky;bottom:0}
+    #tp-thread,.tp-threads{min-height:240px}
+    .tp-empty{min-height:72px}
+  }
+
+  /* ==== quick strategy ==== */
+  #tp-proposal{position:relative;height:1px}
+  #app #chef-panel .qp-card{
+    position:absolute;left:0;right:0;bottom:0;z-index:20;display:flex;flex-direction:column;
+    box-sizing:border-box;max-height:min(72vh,560px);
+    max-height:min(72vh,560px,calc(100dvh - var(--chef-top) - 120px));
+    background:#fff;color:#132629;border:1.5px solid var(--chef-copper);
+    color-scheme:light;border-radius:12px;box-shadow:0 12px 32px #0005;
+  }
+  #app #chef-panel .qp-scroll{
+    min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 12px 10px;
+  }
+  @media (prefers-reduced-motion:no-preference){
+    #app[data-motion="full"] #chef-panel .qp-card{
+      transition:transform 180ms cubic-bezier(.23,1,.32,1),opacity 180ms cubic-bezier(.23,1,.32,1)
+    }
+    @starting-style{
+      #app[data-motion="full"] #chef-panel .qp-card{opacity:0;transform:translateY(8px)}
+    }
+  }
+  #app #chef-panel .qp-card :focus-visible{outline:2px solid #a45622;outline-offset:2px}
+  #app #chef-panel .qp-card .qp-head,.qp-card .qp-actions{
+    position:sticky;flex:none;background:#fff
+  }
+  #app #chef-panel .qp-card .qp-head{
+    display:flex;align-items:center;gap:8px;top:0;padding:10px 12px 8px;border-radius:12px 12px 0 0
+  }
+  #app #chef-panel .qp-card .qp-head b{font-size:14px;color:#132629}
+  #app #chef-panel .qp-card .qp-head .qp-loading{margin-right:auto;font-size:14px;font-weight:700;color:#132629}
+  #app #chef-panel .qp-card .qp-head .qp-sec{font-variant-numeric:tabular-nums}
+  #app #chef-panel .qp-card .qp-head small{margin-left:auto;color:#4b5d60;font-variant-numeric:tabular-nums}
+  #app #chef-panel .qp-card .qp-head > b + .qp-x{margin-left:auto}
+  #app #chef-panel .qp-card .qp-x{flex-shrink:0;min-width:32px;min-height:32px}
+  #app #chef-panel .qp-card .qp-degraded{
+    background:#fef3c7;border:1px solid #d97706;color:#78350f;
+    border-radius:8px;padding:6px 10px;font-size:12px;font-weight:650;margin:8px 0;
+  }
+  #app #chef-panel .qp-card .qp-method{
+    margin:8px 0;font-size:14px;font-weight:700;color:#132629;overflow-wrap:anywhere;
+  }
+  #app #chef-panel .qp-card .qp-rows{
+    list-style:none;margin:0 0 10px;padding:0;
+    display:grid;grid-template-columns:minmax(0,1fr);gap:6px;
+  }
+  #app #chef-panel .qp-card .qp-rows li{
+    display:flex;gap:6px;align-items:baseline;min-width:0;
+    padding:5px 8px;border-radius:8px;background:#f8f5ef;
+  }
+  #app #chef-panel .qp-card .qp-rows span{flex:0 0 64px;color:#4b5d60;font-size:12px}
+  #app #chef-panel .qp-card .qp-rows b{min-width:0;font-weight:600;color:#132629;overflow-wrap:anywhere}
+  #app #chef-panel .qp-card .qp-plabel{
+    display:flex;align-items:baseline;gap:6px;font-size:12px;font-weight:700;color:#132629;margin:0 0 4px;
+  }
+  #app #chef-panel .qp-card .qp-plabel small{font-weight:500;color:#4b5d60}
+  #app #chef-panel .qp-card .qp-prompt{
+    width:100%;box-sizing:border-box;background:#faf8f4;color:#132629;
+    border:1px solid #d5cfc4;border-radius:8px;padding:8px 10px;line-height:1.45;
+    resize:vertical;max-height:30vh;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;
+  }
+  #app #chef-panel .qp-card .qp-actions{
+    display:flex;flex-wrap:wrap;gap:8px;bottom:0;padding:10px 12px;
+    border-top:1px solid #d5cfc4;border-radius:0 0 12px 12px;justify-content:flex-start;
+  }
+  #app #chef-panel .qp-card .qp-actions button{min-height:40px}
+  #app #chef-panel .qp-card .qp-go{
+    background:#a45622;color:#ffffff;border-color:transparent;
+    min-height:40px;padding:0 14px;font-weight:700;flex:1 1 auto;
+  }
+  #app #chef-panel .qp-card :is(.qp-copy,.qp-cancel,.qp-abort,.qp-x){
+    background:#f5f1ea;color:#132629;border-color:#d5cfc4;font-weight:600;
+  }
+  #app #chef-panel .qp-card .qp-foot{
+    flex-basis:100%;grid-column:1 / -1;font-size:12px;color:#4b5d60;overflow-wrap:anywhere;
+  }
+  #app #chef-panel .qp-card .qp-foot[data-error="true"]{color:#b42318;font-weight:650}
+  @media (hover:hover) and (pointer:fine){
+    #app #chef-panel .qp-card .qp-go:enabled:hover{background:#8e481a;border-color:transparent}
+    #app #chef-panel .qp-card :is(.qp-copy,.qp-cancel,.qp-abort,.qp-x):enabled:hover{
+      background:#ebe4d8;border-color:#a45622;
+    }
+  }
+  @media (prefers-reduced-motion:no-preference){
+    #app[data-motion="full"] #chef-panel .qp-card .qp-go:enabled:active:not(:focus-visible){transform:scale(0.97)}
+  }
+  #app #chef-panel .qp-card .qp-foot:empty{display:none}
+  @media (max-width:640px){
+    #app #chef-panel .qp-card .qp-prompt{font-size:16px}
+  }
+  /* 오픈키친. 기존 사무실 테마와 관제바의 색상 토큰은 유지한다.
+     톡방 너비를 먼저 빼고, 실제 무대에 남은 폭을 기준으로 열을 늘린다. */
+  #app[data-chef="on"]{--ck-talk-width:clamp(320px,25vw,388px)}
+  #app[data-chef="on"] #panel:has(#chef-panel){width:var(--ck-talk-width)}
+  #app[data-chef="on"] #stage{right:calc(var(--ck-talk-width) + 12px)}
+  #app[data-chef="on"] #stage > .chef-stage[data-chef-stage]:not([hidden]){
+    display:flex;flex-direction:column}
+  #app .chef-stage[hidden],#app .chef-stage [hidden]{display:none!important}
+  .chef-stage{
+    --ck-gap:12px;--ck-muted:#b9cccd;--ck-light:#ffc18b;--ck-good:#82e8bf;--ck-danger:#ffad98;
+    --ck-slate:#41585b;--ck-surface:#123238;--ck-rule:1px solid var(--chef-line);
+    --ck-trim:linear-gradient(90deg,#8b4827,var(--chef-copper) 15%,#ffdda8 46%,#cd7a41 76%,#8b4827);
+    --ck-steel:linear-gradient(107deg,#5d767a,var(--chef-steel) 17%,#d0dbda 39%,#81989d 67%,#b1bebf 92%,#6f8386);
+    position:relative;isolation:isolate;container:kitchen / inline-size;
+    width:100%;height:100%;min-width:0;min-height:0;overflow:auto;gap:var(--ck-gap);padding:var(--ck-gap);
+    background:radial-gradient(ellipse at 50% 0%,#173c40,transparent 70%),var(--chef-ink);
+    color-scheme:dark;color:var(--chef-paper);font-size:14px;line-height:1.5;
+    font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere;letter-spacing:normal;
+    scrollbar-color:var(--chef-steel) var(--chef-ink)}
+  .chef-stage *{min-width:0;scrollbar-width:thin}
+  .chef-stage :is(h3,p,ol,ul,pre){margin:0;padding:0;list-style:none}
+  .chef-stage small{font-size:13px;font-weight:500;color:var(--ck-muted)}
+  .chef-stage :is(button,summary){
+    cursor:pointer;touch-action:manipulation;user-select:none;min-height:36px;
+    align-content:center;scroll-margin:6px;-webkit-tap-highlight-color:transparent}
+  #app[data-chef="on"] .chef-stage button{
+    font:inherit;overflow-wrap:anywhere;white-space:normal;transform:none;transition:none}
+  .chef-stage :disabled{cursor:default}
+  .chef-stage :focus-visible{outline:2px solid var(--ck-light);outline-offset:-2px}
+  .chef-stage :is(.ck-order,.ap-main) :focus-visible{outline-color:#884411}
+  .chef-stage :is(button:enabled,summary):active{box-shadow:inset 0 0 0 2px currentColor}
+  @media (hover:hover) and (pointer:fine){
+    .chef-stage :is(button:enabled,summary):hover{text-decoration:underline;text-underline-offset:3px}
+  }
+  @media (pointer:coarse){
+    .chef-stage :is(button,summary){min-height:44px}
+  }
+
+  /* 단계 번호와 작업 상태는 한 줄에, 긴 제목은 잘라내지 않고 별도 행으로. */
+  .ck-topbar,.ck-bottom,.ck-dag,.ck-feed,.ck-kitchen{
+    border:var(--ck-rule);border-radius:12px;background:var(--chef-deep);
+    box-shadow:inset 0 1px 0 #ffffff0b,inset 0 -2px 0 #0002}
+  .ck-topbar,.ck-bottom{flex:none}
+  .ck-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px}
+  .ck-steps li,.ck-job,.ck-bottom,.ck-reserve,.ck-station header,.ck-crew,.ap-acts{
+    display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+  .ck-steps li{position:relative;justify-content:center;padding:10px 6px;color:var(--ck-muted)}
+  .ck-steps li + li{border-inline-start:var(--ck-rule)}
+  .ck-steps i,.ck-badge,.ck-plate{
+    display:grid;place-items:center;border-radius:50%;flex:none;line-height:1;font-style:normal}
+  .ck-steps i{width:25px;height:25px;font-size:13px;border:1px solid var(--chef-steel)}
+  .ck-steps [data-state=active]{background:linear-gradient(transparent,#c9743a20);
+    color:var(--ck-light);box-shadow:inset 0 -2px var(--chef-copper)}
+  .ck-steps [data-state=active] i{background:var(--ck-light);border-color:transparent;color:var(--chef-ink)}
+  .ck-steps [data-state=done],.ck-steps [data-state=done] small{color:var(--ck-good)}
+  .ck-steps [data-state=stopped],.ck-steps [data-state=stopped] small{color:var(--ck-danger)}
+  .ck-job{padding:9px 14px;border-top:var(--ck-rule);background:#0002;border-radius:0 0 12px 12px}
+  #ck-job-title{font-size:16px;flex:1 1 200px}
+  .ck-live,.ck-life,.ck-chip,.ck-emp,.ck-model,.ck-meta,.ck-scope,.ck-reserve,.ck-handoffs,
+  .ck-empty,.ck-bottom,.ck-flight,.ck-task-id,.ck-feed-list time{font-size:13px}
+  .ck-live,.ck-reserve,.ck-handoffs,.ck-empty,.ck-bottom,.ck-feed-list time{color:var(--ck-muted)}
+  .ck-chip,.ck-life,.ck-emp,.ck-reserve span{
+    display:inline-flex;align-items:center;justify-content:center;gap:5px;max-width:100%;font-weight:650;
+    padding:3px 9px;border:var(--ck-rule);border-radius:7px;background:var(--chef-ink);color:var(--chef-paper)}
+  .ck-life::before,.ck-station .ck-chip::before,.ck-order .ck-chip::before,
+  #ck-job-status::before,.ck-emp::before,#ap-risk::before{content:var(--ck-symbol,"○") / "";flex:none}
+  .chef-stage :is([data-state=active],[data-state=running],[data-status=running],
+    [data-status=assembling],[data-status=reviewing]){
+    --ck-symbol:"▶";--ck-tag:var(--ck-light);--ck-edge:var(--chef-copper)}
+  .chef-stage :is([data-state=done],[data-status=done],[data-risk=low]){
+    --ck-symbol:"✓";--ck-tag:var(--ck-good);--ck-edge:var(--chef-ok)}
+  .chef-stage :is([data-state=failed],[data-state=stopped],[data-status=failed],[data-status=stopped],
+    [data-status=needs_human],[data-risk=high],[data-risk=critical],[data-status=rejected],[data-state=rejected],[data-stale=true]){
+    --ck-symbol:"!";--ck-tag:var(--ck-danger);--ck-edge:var(--chef-bad)}
+  .chef-stage :is([data-state=pending],[data-status=pending],[data-status=approval_pending],[data-risk=normal]){
+    --ck-symbol:"◇";--ck-tag:#ffd88c;--ck-edge:var(--chef-warn)}
+  .chef-stage :is(.ck-chip,.ck-life,.ck-emp,.ck-reserve span){color:var(--ck-tag,var(--chef-paper))}
+  .chef-stage #ck-warn,.chef-stage .ck-life[data-stale=true]{color:var(--ck-danger)}
+  .ck-chef[data-stale=true] .ck-podium{box-shadow:inset 0 0 0 2px var(--chef-bad)}
+  .ck-live::before{content:"○ " / ""}
+  .ck-live[data-state=on]{color:var(--ck-good)}
+  .ck-live[data-state=on]::before{content:"● " / ""}
+  .ck-live[data-state=poll]{color:var(--ck-light)}
+  .ck-live[data-state=poll]::before{content:"↻ " / ""}
+
+  /* 좁은 무대에서 주문서는 가로로 넘긴다. 시각 순서와 탭 순서를 일치시킨다. */
+  .ck-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--ck-gap);flex:none}
+  .ck-grid > section{min-height:0}
+  .chef-stage h3{display:flex;align-items:center;gap:10px;font-size:16px;line-height:1.4}
+  .ck-dag h3,.ck-feed summary{padding:11px 14px;min-height:48px;border-bottom:var(--ck-rule)}
+  .ck-feed summary{display:flex;align-items:center;justify-content:space-between}
+  .ck-feed summary::-webkit-details-marker{display:none}
+  .ck-feed summary::after{content:"＋" / "";color:var(--ck-light);font-size:16px}
+  .ck-feed [open] summary::after{content:"−" / ""}
+  .ck-feed details:not([open]) summary{border-bottom:0}
+  .ck-dag{display:flex;flex-direction:column}
+  .ck-dag h3{flex:none}
+  #ck-dag-count{margin-inline-start:auto;font-weight:700;color:var(--ck-light)}
+  .ck-dag::before{content:"";order:0;height:4px;margin:0 12px;background:var(--ck-trim);flex:none}
+  .ck-dag h3{order:-1}
+  .ck-dag .ck-dag-list{display:grid;grid-auto-flow:column;grid-auto-columns:min(86%,300px);
+    gap:10px;padding:10px;align-items:start;min-height:0;overflow:auto;
+    scroll-snap-type:x proximity;scroll-padding:10px}
+  .ck-dag-list:has(> .ck-empty:only-child){grid-auto-columns:100%;align-items:center;flex:1}
+  .ck-dag .ck-empty,.ck-feed-list .ck-empty{text-align:center;padding:22px 12px}
+  .ck-order{
+    scroll-snap-align:start;border-radius:4px;padding:10px 12px;overflow-wrap:anywhere;
+    color:var(--chef-ink);background:linear-gradient(160deg,#fffbf2,var(--chef-paper));
+    box-shadow:inset 3px 0 var(--ck-edge,var(--chef-steel));color-scheme:light}
+  .ck-order-open{
+    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;align-items:center;text-align:left;
+    width:100%;border:0;background:transparent;color:inherit;padding:3px 0}
+  .ck-title{grid-column:1/-1;grid-row:2;font-size:15px}
+  .ck-task-id,.ck-meta,.ck-scope,.ck-model{color:var(--ck-slate)}
+  .ck-order :is(.ck-meta,.ck-scope){margin-top:4px}
+  .ck-order details{margin-top:7px;border-top:1px dashed #799092;font-size:13px}
+  .ck-order summary,.ap-main summary{font-weight:650}
+  .ck-order details p{padding-bottom:6px;white-space:pre-wrap}
+  .ck-order :is(.ck-meta,.ck-scope){cursor:pointer}
+  .ck-order:focus-within,.ck-order:has([aria-pressed=true]){outline:2px solid var(--ck-light);outline-offset:2px}
+
+  /* 타일 벽과 두 개의 구리 펜던트. 대기 중에는 고정된 환경광만 보인다. */
+  .ck-kitchen{display:flex;flex-direction:column;overflow:auto;background:
+    radial-gradient(ellipse at 50% 0%,#254548,transparent 72%),
+    linear-gradient(90deg,#03171b55,transparent 25% 75%,#03171b55),var(--chef-deep)}
+  .ck-chef{
+    position:relative;display:grid;justify-items:center;align-content:center;flex:1 0 auto;
+    gap:10px;min-height:144px;padding:22px 12px 14px;text-align:center;
+    background:
+      linear-gradient(#c5906a,#c5906a) 12% top / 1px 18px no-repeat,
+      linear-gradient(#c5906a,#c5906a) 88% top / 1px 18px no-repeat,
+      radial-gradient(ellipse 15% 95px at 12% 36px,#ffc78036,transparent),
+      radial-gradient(ellipse 15% 95px at 88% 36px,#ffc78036,transparent),
+      linear-gradient(90deg,#bdd4d30b 1px,transparent 1px) center top / 48px 24px,
+      linear-gradient(#bdd4d30b 1px,transparent 1px) center top / 48px 24px;
+    box-shadow:inset 0 12px 16px -11px #05191c}
+  .ck-chef::before,.ck-chef::after{
+    content:"";position:absolute;top:16px;width:10%;height:18px;border-radius:50% 50% 2px 2px;
+    background:var(--ck-trim);box-shadow:inset 0 -2px #ffe5be,inset 0 -4px #72371b;pointer-events:none}
+  .ck-chef::before{left:7%}
+  .ck-chef::after{right:7%}
+  .ck-podium{
+    display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:2px 12px;text-align:left;
+    max-width:72%;padding:10px 20px 13px;
+    background:var(--ck-trim) center bottom / 100% 4px no-repeat,linear-gradient(160deg,#17363a,var(--chef-ink));
+    border-radius:10px 10px 4px 4px;box-shadow:inset 0 0 0 1px #f4efe629}
+  .ck-badge{
+    width:52px;height:52px;grid-row:1/4;font-size:27px;
+    background:radial-gradient(circle,#fdf7e9 59%,#8a4825 61%,transparent 64%),var(--ck-trim)}
+  #ck-chef-name{font-size:19px;line-height:1.25}
+  .ck-life{padding:0;justify-self:start;background:none;border:0;font-weight:500}
+  .ck-reserve{justify-content:center;gap:6px}
+  .ck-reserve::before{content:"예비";margin-right:3px}
+  .ck-reserve span{padding:2px 10px;background:#0a2227b8}
+  .ck-reserve [data-state=active]{border-color:var(--ck-edge)}
+  .ck-reserve [data-state=active]::before{content:"★" / ""}
+  .ck-handoffs:empty,.ck-crew:empty,#ck-warn:empty{display:none}
+  .ck-handoffs{max-height:3em;overflow:auto}
+  .ck-chef:has(.ck-handoffs:not(:empty)){padding-block:13px 10px;gap:7px}
+  .ck-chef:has(.ck-handoffs:not(:empty)) .ck-podium{
+    grid-template-columns:auto minmax(0,1fr) minmax(0,auto);padding:8px 12px 10px;gap:2px 9px}
+  .ck-chef:has(.ck-handoffs:not(:empty)) .ck-badge{width:42px;height:42px;grid-row:1/3}
+  .ck-chef:has(.ck-handoffs:not(:empty)) #ck-chef-model{grid-column:2/4;grid-row:2}
+  .ck-chef:has(.ck-handoffs:not(:empty)) .ck-life{grid-row:1;grid-column:3}
+  .ck-handoffs time,.ck-textfeed time{margin-inline-end:8px;color:var(--ck-light)}
+
+  /* 두 줄의 작업대는 브러시드 스틸 레일과 흰 상판으로 구분한다. */
+  .ck-stations{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;flex:3 0 auto;
+    padding:14px 9px 10px;background:
+      linear-gradient(#223c4180,#f4efe688 3px,#112c32a1 6px,transparent 7px),
+      repeating-linear-gradient(#f4efe610 0 1px,transparent 1px 3px),var(--ck-steel);
+    box-shadow:inset 0 -4px 5px #09262999,inset 0 0 0 1px #e9f1ed33}
+  .ck-station{
+    position:relative;isolation:isolate;padding:10px;border:1px solid #486162;border-radius:9px;
+    color:var(--chef-ink);background:linear-gradient(135deg,#fffcf5 0%,var(--chef-paper) 58%,#e9e4dc);
+    box-shadow:inset 0 1px #fff,inset 0 -3px #09303720,inset 0 4px var(--ck-edge,transparent)}
+  .ck-station header{justify-content:space-between;gap:5px}
+  .ck-name{font-size:17px;line-height:1.3}
+  .ck-model{padding-block:3px}
+  .ck-current{display:block;padding-block:5px 4px;border-top:1px solid #102e322b;margin-top:3px}
+  .ck-station[data-state=idle]{min-height:134px}
+  .ck-station[data-state=idle] .ck-current{font-weight:500;color:var(--ck-slate)}
+  .ck-station[data-state=idle]::after{
+    content:"";position:absolute;z-index:-1;right:12px;bottom:12px;width:12px;aspect-ratio:1;
+    border-radius:50%;pointer-events:none;background:#ffe0a8;box-shadow:0 0 10px #cb873a85}
+  .chef-stage .ck-meta[data-stale=true]{color:#922e1c;font-weight:700}
+  .ck-meta[data-stale=true]::before{content:"⚠ " / ""}
+  .ck-station .ck-crew{margin-top:6px;gap:5px}
+  .ck-emp{justify-content:flex-start;text-align:left;font-weight:500;padding:5px 8px}
+  .ck-plate{
+    margin:8px 0 0 auto;width:34px;height:34px;font-size:19px;font-weight:800;color:#186345;
+    border:1px solid #9daead;background:radial-gradient(circle,#fff 46%,#c4cec9 49%,#fff 56%,#f9f7f3)}
+  .ck-flight{
+    position:absolute;pointer-events:none;z-index:3;max-width:140px;overflow:hidden;text-overflow:ellipsis;
+    white-space:nowrap;padding:6px 10px;background:var(--ck-light);border:1px solid #6c3e20;
+    color:var(--chef-ink);border-radius:5px;font-weight:700}
+
+  /* 실제 조리 중인 작업대만 강조한다. 위치 이동은 JS가 일회성 이벤트마다 처리한다. */
+  #app:is([data-motion=low],[data-motion=full]) .ck-station[data-state=running]::before{
+    content:"";position:absolute;z-index:-1;pointer-events:none;inset:0;border-radius:inherit;
+    background:radial-gradient(ellipse at top,#ffc97342,transparent 55%);
+    box-shadow:inset 0 0 14px #c9743a8a,inset 0 0 0 2px var(--chef-copper);opacity:.78}
+  @keyframes ck-cook{0%,100%{opacity:.42}50%{opacity:1}}
+  @media (prefers-reduced-motion:no-preference){
+    #app[data-chef="on"][data-motion=full] .ck-station[data-state=running]::before{
+      animation:ck-cook 2.4s ease-in-out infinite}
+  }
+  @media (prefers-reduced-motion:reduce){
+    #app .chef-stage .ck-station::before{animation:none}
+  }
+
+  /* 이력은 시각과 메시지를 분리해 여러 줄의 긴 파일명도 모두 읽을 수 있게 한다. */
+  .ck-feed{overflow:hidden}
+  .ck-feed .ck-feed-list{overflow:auto;max-height:36dvh;padding:0 13px;scroll-padding-block:8px}
+  .ck-feed-list li[data-type]{
+    display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:12px 0}
+  .ck-feed-list li + li{border-top:var(--ck-rule)}
+  .ck-feed-list time{padding-top:1px;white-space:nowrap}
+  .ck-feed-list li:is([data-type$=".failed"],[data-type$=".rejected"],
+    [data-type="task.stalled"],[data-type="job.needs_human"]) span{color:var(--ck-danger)}
+  .ck-feed-list li:is([data-type="approval.pending"],[data-type="task.handed_off"]) span{color:var(--ck-light)}
+  .ck-feed-list li[data-type$=".done"] span{color:var(--ck-good)}
+  .ck-bottom{padding:9px 14px}
+  #ck-queue{color:var(--chef-paper);font-weight:650}
+  #ck-tick{margin-inline-start:auto}
+  .ck-bottom .ck-textfeed{flex:1 0 100%;padding-top:7px;border-top:var(--ck-rule);
+    max-height:6em;overflow:auto;line-height:1.6}
+
+  /* 승인은 긴 목록보다 먼저 발견되도록 좁은 무대에서 단계표 바로 아래 둔다. */
+  .ck-topbar{order:-2}
+  .ck-approve{
+    order:-1;display:flex;align-items:center;flex-wrap:wrap;flex:none;gap:8px 14px;
+    border:1px solid var(--chef-copper);border-radius:10px;padding:12px 14px;
+    color:var(--chef-ink);background:var(--chef-paper);box-shadow:inset 4px 0 var(--chef-copper)}
+  .ap-main{flex:1 1 250px}
+  #ap-title{font-size:16px;margin-right:6px}
+  #ap-summary{margin-top:4px;max-height:6em;overflow:auto}
+  #ap-detail{font:inherit;white-space:pre-wrap;max-height:24dvh;overflow:auto}
+  .ap-acts{flex:0 1 220px}
+  .ap-acts button{min-height:44px;flex:1 0 auto;border-radius:7px;padding:8px 14px;border:1px solid currentColor}
+  .ap-acts .ok{color:#fff;background:#16553f}
+  .ap-acts .bad{background:#fff8f5;color:#8d2f1c}
+  .ap-acts button:disabled{color:#445b5f;background:#e2e4e0}
+  .ap-acts button:focus-visible{outline-offset:2px;outline-color:var(--chef-ink)}
+  .ap-state{flex-basis:100%;font-size:13px;text-align:center}
+
+  /* 1280px 이하에서는 피드를 아래로 내리고, 남은 폭이 좁으면 한 열로 접는다. */
+  @media (min-width:901px){
+    @container kitchen (min-width:620px){
+      .ck-grid{grid-template-columns:clamp(260px,30%,300px) minmax(0,1fr);flex:1 0 auto}
+      .ck-dag .ck-dag-list{grid-auto-flow:row;grid-auto-columns:100%;align-content:start;
+        max-height:max(416px,58dvh);scroll-snap-type:none}
+      .ck-dag .ck-dag-list:has(> .ck-empty:only-child){align-content:center}
+      .ck-feed{grid-column:1/-1}
+    }
+  }
+  @media (min-width:1281px){
+    /* 열 간격을 뺀 무대 폭에서 주방 55%를 확보한다. */
+    @container kitchen (min-width:900px){
+      .ck-grid{grid-template-columns:minmax(0,22fr) minmax(0,55fr) minmax(0,23fr);
+        flex:1 0 330px;min-height:0;grid-template-rows:minmax(0,1fr)}
+      .ck-dag .ck-dag-list{max-height:none}
+      .ck-feed{grid-column:auto}
+      .ck-feed details[open]{display:flex;flex-direction:column;height:100%}
+      .ck-feed details[open]::details-content{display:contents}
+      .ck-feed summary{flex:none}
+      .ck-feed .ck-feed-list{max-height:none;min-height:0;flex:1}
+      .ck-feed-list:has(> .ck-empty:only-child){align-content:center}
+      .ck-approve{order:0}
+      .ck-textfeed:not(:has(.ck-empty)){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+      .ck-textfeed li + li{border-inline-start:var(--ck-rule);padding-inline-start:10px}
+    }
+    @container kitchen (min-width:900px) and (max-width:1150px){
+      .ck-dag .ck-dag-list{padding:8px}
+      .ck-order{padding-inline:9px}
+      .ck-order-open{white-space:normal;overflow-wrap:anywhere}
+      .ck-order .ck-chip{padding-inline:5px}
+      .ck-feed-list li[data-type]{grid-template-columns:minmax(0,1fr);gap:3px;padding-block:9px}
+    }
+  }
+  @container kitchen (max-width:810px){
+    .ck-steps li{padding:8px 4px;gap:3px 6px}
+    .ck-steps small{flex-basis:100%;text-align:center}
+  }
+  @container kitchen (max-width:560px){
+    .ck-job{padding:9px 10px;gap:6px}
+    #ck-job-title{flex-basis:100%;font-size:15px}
+    .ck-live{margin-inline-start:auto}
+    .ck-podium{padding:8px 12px 12px;gap:3px 9px}
+    .ck-station{padding:10px}
+    .ck-station .ck-chip{padding:3px 6px}
+    .ck-name{font-size:15px}
+    .ap-acts{flex:1 1 100%}
+    .ck-stations{padding:12px 6px 7px;gap:6px}
+    .ck-bottom{padding:9px 10px}
+  }
+  @media (max-width:900px){
+    /* 무대와 톡방을 한 스크롤 안에 쌓아, 너비 640px 이하의 전체 화면 톡방과 겹치지 않게 한다. */
+    #app[data-chef="on"]{overflow-y:auto;overscroll-behavior:contain;padding-top:var(--chef-top);
+      scroll-padding-top:var(--chef-top);scrollbar-width:thin}
+    #app[data-chef="on"] :is(#topbar,#pitwall){position:fixed}
+    #app[data-chef="on"] #topbar:has(#chef-mode-btn){background:var(--chef-ink);backdrop-filter:none}
+    #app[data-chef="on"] #stage{position:relative;inset:auto;overflow:visible}
+    #app[data-chef="on"] #panel:has(#chef-panel){
+      position:relative;inset:auto;margin:0 8px calc(8px + env(safe-area-inset-bottom,0px));
+      width:calc(100% - 16px);height:max(440px,calc(100dvh - var(--chef-top) - 16px));
+      border:1px solid var(--chef-line);border-radius:12px;padding:0}
+    #app[data-chef="on"] :is(.tp-threads,.tp-timeline,.tp-empty){overscroll-behavior-y:auto}
+    .chef-stage{--ck-gap:8px;padding-inline:max(8px,env(safe-area-inset-left,0px)) max(8px,env(safe-area-inset-right,0px))}
+    .ck-dag .ck-dag-list{max-height:max(180px,34dvh)}
+    .ck-dag .ck-empty,.ck-feed-list .ck-empty{padding:10px}
+    .ck-steps:not(:has(li:not([data-state=idle]))) small{flex-basis:auto}
+    .ck-approve{padding:10px}
+  }
+  @media (max-width:390px){
+    .ck-dag .ck-dag-list{grid-auto-columns:88%;gap:8px;padding:8px}
+    .ck-dag .ck-dag-list:has(> .ck-empty:only-child){grid-auto-columns:100%}
+    .ck-steps li{font-size:13px}
+    .ck-steps i{width:22px;height:22px}
+    .ck-station{font-size:13px;padding:9px 7px}
+    .ck-station .ck-chip{padding:2px 5px}
+    .ck-badge{width:42px;height:42px;font-size:23px}
+    .ck-feed summary{min-height:44px}
+  }
+
+  @media (max-width:560px){
+    #app[data-chef="on"] .chef-stage{overflow:visible}
+    #app[data-chef="on"] .ck-topbar{display:contents}
+    #app[data-chef="on"] .ck-kitchen{scroll-margin-block-start:76px}
+    #app .ck-job{flex:none;background:var(--chef-deep);border:var(--ck-rule);border-radius:12px}
+    #app .ck-steps{
+      position:sticky;top:0;z-index:4;flex:none;display:grid;
+      grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(82px,1fr);
+      gap:4px;padding:4px;background:var(--chef-deep);border:var(--ck-rule);border-radius:12px;
+      overflow-x:auto;scroll-snap-type:x proximity;scroll-padding-inline:4px
+    }
+    #app .ck-steps li{
+      display:grid;grid-template-columns:18px max-content;justify-content:center;align-items:center;
+      gap:2px 4px;padding:5px 3px;border:var(--ck-rule);border-radius:8px;
+      scroll-snap-align:start;font-size:12px
+    }
+    #app .ck-steps li i{width:18px;height:18px;font-size:11px}
+    #app .ck-steps li b{white-space:nowrap;font-size:12px}
+    #app .ck-steps li small{
+      grid-column:1 / -1;min-width:0;contain:inline-size;text-align:center;font-size:11px;line-height:1.3
+    }
+  }
   /* ===================================================================
      V2 2단계 · 야간 방송국 (NIGHT STUDIO)
      저채도·저대비 정적 배경 / 공용 ON AIR 램프 / 역할별 실루엣 / 상태 콘솔
@@ -5203,6 +5868,9 @@ body:has(#app[data-office-theme="silk-loom"]) #guest-dock {
     </div>
     <div class="health" id="health"><span class="dot"></span><span id="health-text">연결 중…</span></div>
     <span id="snapshot-status" aria-live="polite">화면 기준시각 대기</span>
+    <button type="button" id="chef-mode-btn" aria-pressed="false" title="총괄셰프 모드 — 작업 분배·티키타카 관제">
+      <span class="cm-ic">🍳</span><span class="cm-lb">총괄셰프</span>
+    </button>
     <div id="theme-switch" role="group" aria-label="화면 테마 전환">
       <button type="button" id="theme-btn" aria-haspopup="menu" aria-expanded="false"
         title="화면 테마 고르기 — 9가지 테마">
@@ -5265,6 +5933,41 @@ body:has(#app[data-office-theme="silk-loom"]) #guest-dock {
     </div>
   </div>
 
+  <div id="pitwall" hidden aria-label="총괄셰프 관제바">
+    <div class="pw-seg" id="pw-mode" role="group" aria-label="모드">
+      <button type="button" data-mode="normal" aria-pressed="false">일반</button>
+      <button type="button" data-mode="chef" aria-pressed="true">총괄셰프</button>
+    </div>
+    <div class="pw-chef" id="pw-chef">
+      <span class="pw-badge" aria-hidden="true">👨‍🍳</span>
+      <span class="pw-id"><b id="pw-chef-name">덱스</b><small id="pw-chef-model">gpt-6.3-astra</small></span>
+      <span class="pw-reserve" id="pw-reserve" title="예비 순번">예비 —</span>
+      <span class="pw-life" id="pw-life" title="생존 신호"><i class="dot"></i><span id="pw-life-text">대기</span></span>
+    </div>
+    <div class="pw-phone" id="pw-phone" role="group" aria-label="폰 AI 투입">
+      <span class="pw-lb">폰 AI</span>
+      <button type="button" data-phone="none" aria-pressed="true">없음</button>
+      <button type="button" data-phone="mungchi" aria-pressed="false">뭉치</button>
+      <button type="button" data-phone="molkang" aria-pressed="false">몰캉이</button>
+    </div>
+    <div class="pw-ticker" id="pw-ticker">
+      <button type="button" class="pw-nav" id="pw-proj-prev" aria-label="이전 프로젝트">‹</button>
+      <div class="pw-track" id="pw-ticker-track" role="list" tabindex="0" aria-label="Git 프로젝트 전광판"></div>
+      <button type="button" class="pw-nav" id="pw-proj-next" aria-label="다음 프로젝트">›</button>
+      <button type="button" class="pw-refresh" id="pw-proj-refresh" aria-label="프로젝트 새로고침">↻</button>
+      <div class="pw-pop" id="pw-proj-pop" role="tooltip" hidden></div>
+    </div>
+    <div class="pw-live" id="pw-live">
+      <span class="pw-conn" id="pw-sse"><i class="dot"></i><span id="pw-sse-text">SSE 대기</span></span>
+      <span class="pw-chip" id="pw-queue">대기열 0</span>
+      <span class="pw-chip" id="pw-approvals">승인 0</span>
+    </div>
+    <div class="pw-motion" id="pw-motion" role="group" aria-label="모션 강도">
+      <button type="button" data-motion="full" aria-pressed="true">Full</button>
+      <button type="button" data-motion="low" aria-pressed="false">Low</button>
+      <button type="button" data-motion="off" aria-pressed="false">Off</button>
+    </div>
+  </div>
   <div id="stage">
     <div class="wall"><div class="wall-lines"></div></div>
     <div class="floor"></div>
@@ -6808,9 +7511,59 @@ body:has(#app[data-office-theme="silk-loom"]) #guest-dock {
     </section>
   </div>
 </div></div>
+<div class="chef-stage" data-chef-stage hidden>
+  <div class="ck-topbar">
+    <ol class="ck-steps" id="ck-steps" aria-label="4단계 진행">
+      <li data-step="1"><i>1</i><b>명세</b><small>—</small></li>
+      <li data-step="2"><i>2</i><b>분배</b><small>—</small></li>
+      <li data-step="3"><i>3</i><b>병렬 조리</b><small>—</small></li>
+      <li data-step="4"><i>4</i><b>조립·검수</b><small>—</small></li>
+    </ol>
+    <div class="ck-job"><b id="ck-job-title">진행 중인 작업이 없습니다</b>
+      <span class="ck-chip" id="ck-job-status">대기</span>
+      <span class="ck-chip" id="ck-job-elapsed">00:00</span>
+      <span class="ck-live" id="ck-live">이벤트 대기</span></div>
+  </div>
+  <div class="ck-grid">
+    <section class="ck-dag" aria-label="파트 분배표">
+      <h3>파트 분배표 <small id="ck-dag-count">0</small></h3>
+      <div id="ck-dag-list" class="ck-dag-list"></div>
+    </section>
+    <section class="ck-kitchen" aria-label="총괄셰프 무대">
+      <div class="ck-chef" id="ck-chef">
+        <div class="ck-podium"><span class="ck-badge" aria-hidden="true">👨‍🍳</span>
+          <b id="ck-chef-name">덱스</b><small id="ck-chef-model">gpt-6.3-astra</small>
+          <span class="ck-life" id="ck-chef-life">대기</span></div>
+        <div class="ck-reserve" id="ck-reserve"></div>
+        <ol class="ck-handoffs" id="ck-handoffs" aria-label="승계 이력"></ol>
+      </div>
+      <div class="ck-stations" id="ck-stations"></div>
+    </section>
+    <section class="ck-feed" aria-label="티키타카">
+      <details open>
+        <summary><h3>티키타카 <small>실제 이벤트만</small></h3></summary>
+        <ol id="ck-feed-list" class="ck-feed-list" tabindex="0" aria-label="티키타카 이벤트"></ol>
+      </details>
+    </section>
+  </div>
+  <div class="ck-approve" id="ck-approve" role="region" aria-labelledby="ap-title" hidden>
+    <div class="ap-main"><b id="ap-title">승인 요청</b>
+      <span class="ck-chip" id="ap-risk">보통</span><p id="ap-summary"></p>
+      <details><summary>상세</summary><pre id="ap-detail"></pre></details></div>
+    <div class="ap-acts">
+      <button type="button" id="ap-grant" class="ok">✅ 승인</button>
+      <button type="button" id="ap-reject" class="bad">⛔ 거절</button>
+      <span class="ap-state" id="ap-state" role="status"></span></div>
+  </div>
+  <div class="ck-bottom">
+    <span id="ck-queue">대기열 없음</span><span id="ck-warn" role="status"></span><span id="ck-tick"></span>
+    <ol id="ck-textfeed" class="ck-textfeed" aria-label="텍스트 피드"></ol>
+  </div>
+</div>
   </div>
 
   <aside id="panel">
+    <div class="panel-normal">
     <div class="p-head">
       <div class="p-title">뭉치 <span id="panel-title-sub">CONTROL PANEL</span></div>
       <div class="pill" id="status-pill">IDLE</div>
@@ -6889,6 +7642,60 @@ body:has(#app[data-office-theme="silk-loom"]) #guest-dock {
         <button id="send">보내기</button>
       </div>
     </div>
+    </div>
+
+    <section id="chef-panel" class="chef-panel" hidden aria-label="AI 톡방">
+      <div class="tp-head">
+        <div class="tp-title">🧑‍🍳 AI 톡방 <small id="tp-sub">작업 스레드</small></div>
+        <div class="tp-headacts">
+          <button type="button" id="tp-back" hidden aria-label="스레드 목록으로">← 목록</button>
+          <span class="pill" id="tp-status">대기</span>
+        </div>
+      </div>
+      <div id="tp-threads" class="tp-threads" aria-label="작업 스레드 목록"></div>
+      <div id="tp-thread" hidden>
+        <div class="tp-threadbar">
+          <b id="tp-thread-title">—</b><span class="tp-step" id="tp-thread-step"></span>
+        </div>
+        <div class="tp-filters">
+          <div class="tp-agents" id="tp-agents" role="group" aria-label="에이전트 필터">
+            <button type="button" data-agent="all" aria-pressed="true">전체</button>
+            <button type="button" data-agent="codex" aria-pressed="false">코덱스</button>
+            <button type="button" data-agent="claude" aria-pressed="false">클로드</button>
+            <button type="button" data-agent="gemini" aria-pressed="false">제미나이</button>
+            <button type="button" data-agent="grok" aria-pressed="false">그록</button>
+          </div>
+          <select id="tp-kind" aria-label="종류 필터">
+            <option value="">전체</option><option value="user">지시</option>
+            <option value="agent">에이전트</option><option value="system">시스템</option>
+            <option value="approval">승인</option><option value="media">미디어</option>
+          </select>
+          <button type="button" id="tp-errors" aria-pressed="false" title="오류만 보기">⚠️ 오류만</button>
+        </div>
+        <div class="tp-timeline" id="tp-timeline" aria-live="polite"></div>
+        <div class="tp-more"><button type="button" id="tp-more" hidden>더 보기</button></div>
+      </div>
+      <div id="tp-empty" class="tp-empty">아직 작업이 없습니다. 아래 ⚡ 빠른 전략으로 시작해 보세요.</div>
+      <div id="tp-composer" class="tp-composer">
+        <div class="tp-modes" role="group" aria-label=" 입력 모드">
+          <button type="button" data-tp-mode="chat" aria-pressed="true">💬 지시</button>
+          <button type="button" data-tp-mode="quick" aria-pressed="false">⚡ 빠른 전략</button>
+        </div>
+        <div id="tp-proposal"><div class="qp-card" hidden></div></div>
+        <div class="tp-strip" id="tp-attach-strip"></div>
+        <div class="tp-inputrow">
+          <button type="button" class="icon-btn" id="tp-attach-btn"
+            title="이미지 8MB · 영상 24MB · png/jpg/webp/gif/mp4/webm">📎</button>
+          <input type="file" id="tp-attach-input" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" multiple hidden>
+          <textarea id="tp-input" rows="2" placeholder="@코덱스 처럼 멘션으로 지시 · ⚡ 빠른 전략으로 제안 받기"></textarea>
+          <button type="button" id="tp-send">보내기</button>
+        </div>
+        <div class="tp-foot">
+          <span id="tp-intent" class="tp-intent">지시로 판정될 예정</span>
+          <span id="tp-busy" class="tp-busy" hidden>전송 중…</span>
+        </div>
+      </div>
+    </section>
   </aside>
 </div>
 <div class="modal" id="proj-modal" hidden>
@@ -7301,7 +8108,15 @@ body:has(#app[data-office-theme="silk-loom"]) #guest-dock {
     o.headers = Object.assign({'Content-Type':'application/json'}, authHeaders(), (opts&&opts.headers)||{});
     const r = await fetch(path,o);
     let data=null; try{ data=await r.json(); }catch(e){}
-    if(!r.ok) throw new Error((data&&(data.detail||data.error))||('HTTP '+r.status));
+    if(!r.ok){
+      const fallback=(data&&(data.detail||data.error))||('HTTP '+r.status);
+      if(typeof path==='string' && path.startsWith('/api/chef/')){
+        const error=new Error(data?.message || fallback);
+        error.code=data?.code || 'http_'+r.status;
+        throw error;
+      }
+      throw new Error(fallback);
+    }
     return data;
   }
 
@@ -8703,6 +9518,1923 @@ function ogxTickTicker(){
     return lines.join('\n');
   }
 
+  /* ---------- 총괄셰프 · 기존 사무실과 분리한 선택·구독 상태 ---------- */
+  state.chef={
+    mode:'normal', motion:'full', jobId:null, threadId:null, project:null, projects:[],
+    jobs:[], health:null, sse:{ok:false,lastEventId:'',boot:''}, phoneAi:'none', lastState:null
+  };
+  const chef=state.chef;
+  let chefSession=null, chefFeed=null;
+
+  function chefApi(path,opts){ return api(path,opts); }
+  async function chefRequest(path,opts){
+    try{
+      if(opts.method==='POST') opts.body=JSON.stringify(opts.body);
+      return await chefApi(path,opts) || {ok:false,code:'invalid_response',message:'셰프 응답을 읽지 못했습니다.'};
+    }catch(e){
+      return {ok:false,code:e.code || 'network_error',message:e.message || '셰프에 연결하지 못했습니다.'};
+    }
+  }
+  function chefGet(path,signal){
+    if(AbortSignal.timeout && AbortSignal.any){
+      const timeout=AbortSignal.timeout(path.startsWith('/api/chef/projects')?60000:15000);
+      signal=signal?AbortSignal.any([signal,timeout]):timeout;
+    }
+    return chefRequest(path,{signal,cache:'no-store'});
+  }
+  function chefPost(path,body){ return chefRequest(path,{method:'POST',body:body || {}}); }
+
+  function readChefOption(key,values,fallback){
+    try{
+      const value=localStorage.getItem(key);
+      if(values.includes(value)) return value;
+    }catch(e){}
+    return fallback;
+  }
+  function saveChefOption(key,value){
+    try{ localStorage.setItem(key,value); }catch(e){}
+  }
+  function markChefOption(field,value){
+    $$('#pw-'+field+' [data-'+field+']').forEach(b=>{
+      const selected=b.dataset[field]===value;
+      b.setAttribute('aria-pressed',String(selected));
+      b.classList.toggle('active',selected);
+    });
+  }
+  function setMotion(value,save=true){
+    if(!['full','low','off'].includes(value)) return;
+    chef.motion=value;
+    $('#app').dataset.motion=value;
+    markChefOption('motion',value);
+    if(save) saveChefOption('mungchi.chefMotion',value);
+  }
+  function setChefMode(mode,save=true){
+    const on=mode==='chef';
+    chef.mode=on?'chef':'normal';
+    $('#app').dataset.chef=on?'on':'off';
+    $$('#pitwall, #chef-panel, [data-chef-stage]').forEach(el=>{ el.hidden=!on; });
+    const btn=$('#chef-mode-btn');
+    btn.setAttribute('aria-pressed',String(on));
+    btn.title=on?'일반 사무실로 돌아가기':'총괄셰프 모드 — 작업 분배·티키타카 관제';
+    setText('#chef-mode-btn .cm-ic',on?'↩':'🍳');
+    setText('#chef-mode-btn .cm-lb',on?'일반':'총괄셰프');
+    markChefOption('mode',chef.mode);
+    if(save) saveChefOption('mungchi.chefMode',chef.mode);
+    if(on && !chefSession) chefBoot();
+    if(!on) closeChefSession();
+  }
+
+  function renderKitchen(snapshot){
+    if(typeof window.__chefKitchenRender==='function') window.__chefKitchenRender(snapshot);
+  }
+  function applyChefState(snapshot){
+    if(chef.mode!=='chef') return;
+    const job=snapshot?.job;
+    if(job && job.job_id!==chef.jobId) return;
+    if(job && chefFeed) snapshot={...snapshot,events:chefFeed.events.slice()};
+    chef.lastState=snapshot;
+    if(job){
+      const idx=chef.jobs.findIndex(item=>item.job_id===job.job_id);
+      if(idx<0) chef.jobs.unshift(job);
+      else chef.jobs[idx]=job;
+    }
+    renderPitwall();
+    renderTalkroom(snapshot);
+    renderKitchen(snapshot);
+  }
+  function renderChefSignal(){
+    const s=chef.sse;
+    const disabled=chef.health && !chef.health.enabled;
+    const status=disabled?'disabled':s.ok?'on':s.poll?'poll':'off';
+    $('#pw-sse').dataset.status=status;
+    $('#pw-life').dataset.status=status;
+    const time=s.received ? new Date(s.received).toTimeString().slice(0,8) : '—';
+    let label=s.ok?'SSE 연결 · '+time:'SSE 끊김 · 마지막 '+time;
+    if(!s.received && !s.failed) label='SSE 연결 대기';
+    if(s.poll) label+=' · 5초 폴링';
+    if(disabled) label='총괄셰프 엔진 꺼짐';
+    setText('#pw-sse-text',label);
+    const age=s.received ? Math.max(0,Math.floor((Date.now()-s.received)/1000)) : null;
+    setText('#pw-life-text',age==null?'대기':age+'초 전');
+  }
+  function renderChefQueue(queue){
+    setText('#pw-queue',queue==null?'대기열 —':'대기열 '+queue+'건');
+  }
+  function renderPitwall(){
+    const snap=chef.lastState, job=snap?.job;
+    const names={codex:'덱스',claude:'로두',gemini:'나이',grok:'록'};
+    const primary=job?.chef?.primary || job?.chef_name || (typeof job?.chef==='string' && job.chef);
+    setText('#pw-chef-name',names[primary] || primary || '덱스');
+    setText('#pw-chef-model',job?.chef?.model || job?.chef_model || 'gpt-6.3-astra');
+    $('#pw-chef').title=primary?'작업 총괄셰프':'총괄셰프 기본 설정';
+    setText('#pw-reserve','예비 로두 → 나이 → 록');
+    const pending=snap?.approvals?.filter(a=>a.status==='pending').length;
+    renderChefQueue(snap?.queue?.length ?? chef.health?.queue);
+    setText('#pw-approvals',pending==null?'승인 —':'승인 대기 '+pending+'건');
+    renderChefSignal();
+  }
+
+  /* 프로젝트 칩은 정보 조회만 한다. 일반 사무실의 프로젝트 선택은 그대로 둔다. */
+  function hideChefProject(){
+    $('#pw-proj-pop').hidden=true;
+    $('#pw-ticker-track [aria-describedby]')?.removeAttribute('aria-describedby');
+    chef.project=null;
+  }
+  function showChefProject(chip){
+    const project=chef.projects[Number(chip.dataset.index)];
+    if(!project) return;
+    hideChefProject();
+    chef.project=project;
+    const pop=$('#pw-proj-pop');
+    const minutes=Math.floor((Date.now()-Date.parse(project.last_commit_at))/60000);
+    const ago=Number.isFinite(minutes)?' · '+Math.max(0,minutes)+'분 전':'';
+    const descr=project.description_source==='commit'?'README 설명 없음':project.description;
+    pop.innerHTML='<strong>'+esc(project.name)+'</strong><p>'+esc(descr || '설명 없음')+
+      '</p><small>최근 커밋: '+esc(project.commit_subject || '—')+ago+'</small>';
+    pop.hidden=false;
+    chip.setAttribute('aria-describedby',pop.id);
+    const rect=chip.getBoundingClientRect();
+    pop.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-pop.offsetWidth-8))+'px';
+    pop.style.top=Math.max(8,Math.min(rect.bottom+6,window.innerHeight-pop.offsetHeight-8))+'px';
+  }
+  async function loadChefProjects(refresh=false){
+    const session=chefSession;
+    if(!session || !chef.health?.enabled) return;
+    const request=++session.projects;
+    const track=$('#pw-ticker-track');
+    track.setAttribute('aria-busy','true');
+    const result=await chefGet('/api/chef/projects'+(refresh?'?refresh=1':''),session.ctrl.signal);
+    if(session!==chefSession || request!==session.projects) return;
+    track.removeAttribute('aria-busy');
+    hideChefProject();
+    const ok=result.ok && Array.isArray(result.projects);
+    chef.projects=ok?result.projects:[];
+    track.innerHTML=chef.projects.map((p,i)=>
+      '<div class="pw-item" role="listitem"><button type="button" class="pw-chip pw-proj-chip" data-index="'+i+
+      '" aria-label="'+esc(p.name)+(p.dirty?', 변경 있음':'')+'">'+esc(p.name)+
+      (p.dirty?'<span class="pw-dirty" aria-hidden="true">●</span>':'')+'</button></div>'
+    ).join('') || '<div class="pw-empty" role="listitem">'+(ok?
+      '이 PC에서 Git 프로젝트를 찾지 못했습니다 · chef.config.json 의 projects_roots 확인':'프로젝트 조회 실패')+'</div>';
+    if(!ok) toast(result.message || '프로젝트 목록을 읽지 못했습니다.');
+  }
+
+  /* 모드 수명과 작업별 구독 수명을 따로 둔다. 늦게 끝난 이전 요청은 적용하지 않는다. */
+  function closeChefFeed(){
+    if(!chefFeed) return;
+    const feed=chefFeed;
+    chefFeed=null;
+    feed.ctrl.abort();
+    feed.stream?.abort();
+    clearTimeout(feed.retry);
+    clearInterval(feed.pollTimer);
+    clearTimeout(feed.refresh);
+    chef.sse.ok=false;
+    chef.sse.poll=false;
+  }
+  function closeChefSession(){
+    if(!chefSession) return;
+    chef.health=null;
+    suspendTalkroom();
+    if(typeof abortChefQuick==='function') abortChefQuick('session');
+    closeChefFeed();
+    chefSession.ctrl.abort();
+    clearInterval(chefSession.clock);
+    clearInterval(chefSession.list);
+    chefSession=null;
+    hideChefProject();
+  }
+  async function chefBoot(){
+    const session=chefSession={ctrl:new AbortController(),projects:0};
+    $('#tp-send').disabled=true;
+    setText('#tp-status','조회 중');
+    chef.health=null;
+    chef.jobs=[];
+    chef.projects=[];
+    chef.lastState=null;
+    chef.sse={ok:false,lastEventId:'',boot:''};
+    const track=$('#pw-ticker-track');
+    track.removeAttribute('aria-busy');
+    track.textContent='프로젝트 조회 중…';
+    renderPitwall();
+    const health=await chefGet('/api/chef/health',session.ctrl.signal);
+    if(session!==chefSession) return;
+    if(!health.ok || !health.enabled){
+      chef.health={...health,enabled:false};
+      track.textContent='프로젝트 조회 불가';
+      applyChefState(null);
+      return;
+    }
+    const result=await chefGet('/api/chef/jobs',session.ctrl.signal);
+    if(session!==chefSession) return;
+    chef.health=health;
+    chef.sse.boot=health.boot_id;
+    session.clock=setInterval(renderChefSignal,1000);
+    loadChefProjects();
+    if(result.ok) chef.jobs=result.jobs;
+    else toast(result.message);
+    if(!chefFeed){
+      const previous=chef.jobs.find(job=>job.job_id===chef.jobId);
+      selectChefJob(previous?.job_id || chef.jobs[0]?.job_id || null);
+    }
+    // 개별 작업 구독에는 다른 작업의 생성·상태 변경이 오지 않는다.
+    session.list=setInterval(async()=>{
+      if(session.listBusy || !chefFeed || !(chef.sse.ok || chef.sse.poll)) return;
+      session.listBusy=true;
+      const [list,current]=await Promise.all([
+        chefGet('/api/chef/jobs',session.ctrl.signal),
+        chef.sse.poll || checkChefBoot(chefFeed)
+      ]);
+      session.listBusy=false;
+      if(session!==chefSession || !current || !list.ok) return;
+      chef.jobs=list.jobs;
+      if(!chef.jobId && chef.jobs.length) selectChefJob(chef.jobs[0].job_id);
+      // 대화만 오면 jobs는 같아도 목록의 미리보기와 안 읽은 수가 달라진다.
+      else if(!chef.threadId) renderTalkroom(chef.lastState);
+    },15000);
+  }
+  function restartChef(){
+    closeChefSession();
+    if(chef.mode==='chef') chefBoot();
+  }
+  async function selectChefJob(jobId){
+    if(!chefSession || !chef.health?.enabled) return;
+    if(chefFeed && chef.jobId===jobId) return refreshChefState();
+    closeChefFeed();
+    chef.jobId=jobId;
+    chef.sse={ok:false,lastEventId:'',boot:chef.health.boot_id};
+    const feed=chefFeed={ctrl:new AbortController(),failures:0,version:0,jobId,events:[]};
+    // 첫 조회와 구독 사이에 생긴 이벤트는 같은 커서부터 SSE가 이어 받는다.
+    if(jobId) feed.history=loadChefEvents(feed);
+    applyChefState(null);
+    if(jobId) await refreshChefState();
+    if(chefFeed===feed) connectChefStream(feed);
+  }
+  async function refreshChefState(){
+    const feed=chefFeed;
+    if(!feed) return;
+    const version=++feed.version;
+    const path=chef.jobId?'/api/chef/state?job_id='+encodeURIComponent(chef.jobId):'/api/chef/jobs';
+    const [snapshot]=await Promise.all([chefGet(path,feed.ctrl.signal),feed.history]);
+    if(feed!==chefFeed || version!==feed.version) return;
+    if(!snapshot.ok){
+      if(snapshot.code==='chef_disabled') restartChef();
+      else toast(snapshot.message);
+      return;
+    }
+    if(snapshot.jobs){
+      chef.jobs=snapshot.jobs;
+      if(chef.jobs.length) return selectChefJob(chef.jobs[0].job_id);
+    }
+    applyChefState(snapshot.job?snapshot:null);
+    return snapshot;
+  }
+
+  /* 스냅샷에는 boot_id가 없다. 재접속과 폴링 전에 현재 서버를 확인한다. */
+  async function checkChefBoot(feed){
+    const before=chef.lastState;
+    const health=await chefGet('/api/chef/health',feed.ctrl.signal);
+    if(feed!==chefFeed) return false;
+    if(health.code==='chef_disabled' || (health.ok && (!health.enabled || health.boot_id!==chef.sse.boot))){
+      restartChef();
+      return false;
+    }
+    if(!health.ok) return false;
+    chef.health=health;
+    // 조회 도중 더 새 스냅샷이 들어오지 않았을 때만 전체 대기 수를 갱신한다.
+    if(before===chef.lastState) renderChefQueue(health.queue);
+    return true;
+  }
+  function acceptChefEvent(id){
+    const last=chef.sse.lastEventId;
+    if(!id || (last && (id.length<last.length || (id.length===last.length && id<=last)))) return false;
+    chef.sse.lastEventId=id;
+    return true;
+  }
+  function appendChefEvent(feed,row,id=row?.event_id){
+    if(!row || (feed.jobId && row.job_id!==feed.jobId) || !acceptChefEvent(id)) return false;
+    if(feed.jobId){
+      feed.events.push(row);
+      if(feed.events.length>300) feed.events.shift();
+    }
+    return true;
+  }
+  async function loadChefEvents(feed,pollTimer){
+    // /events와 SSE는 모두 event_id 오름차순이다. 같은 커서로 중복을 제거한다.
+    const limit=1000;
+    while(feed===chefFeed){
+      const after=chef.sse.lastEventId || 'evt-0000000000';
+      const path='/api/chef/events?'+(feed.jobId?'job_id='+encodeURIComponent(feed.jobId)+'&':'')+
+        'after='+encodeURIComponent(after)+'&limit='+limit;
+      const result=await chefGet(path,feed.ctrl.signal);
+      if(feed!==chefFeed || !result.ok || !Array.isArray(result.events)) return false;
+      if(pollTimer!=null && feed.pollTimer!==pollTimer) return false;
+      for(const row of result.events) appendChefEvent(feed,row);
+      if(result.events.length<limit || chef.sse.lastEventId===after) return true;
+    }
+    return false;
+  }
+  function readChefFrame(feed,raw){
+    let id='',event='message';
+    const data=[];
+    for(const line of raw.split(/\r?\n/)){
+      const value=line.slice(line.indexOf(':')+1).replace(/^ /,'');
+      if(line.startsWith('id:')) id=value;
+      if(line.startsWith('event:')) event=value;
+      if(line.startsWith('data:')) data.push(value);
+    }
+    const row=data.length?JSON.parse(data.join('\n')):null;
+    if(!row && !raw.startsWith(':')) return;
+    const s=chef.sse;
+    if(row?.boot_id && row.boot_id!==s.boot){ restartChef(); return; }
+    // HTTP 응답만으로는 복구로 판단하지 않는다. 첫 정상 프레임에서 폴링을 끝낸다.
+    clearInterval(feed.pollTimer);
+    feed.pollTimer=null;
+    feed.failures=0;
+    s.ok=true;
+    s.failed=false;
+    s.received=Date.now();
+    s.poll=false;
+    renderChefSignal();
+    if(event==='snapshot'){
+      ++feed.version;
+      acceptChefEvent(id);
+      if(row.jobs){
+        chef.jobs=row.jobs;
+        if(row.jobs.length) selectChefJob(row.jobs[0].job_id);
+        else applyChefState(null);
+      }else applyChefState(row);
+      return;
+    }
+    if(!row || !appendChefEvent(feed,row,id || row.event_id)) return;
+    if(feed.refresh) return;
+    feed.refresh=setTimeout(()=>{
+      feed.refresh=null;
+      if(feed===chefFeed) refreshChefState();
+    },80);
+  }
+  async function connectChefStream(feed){
+    if(feed!==chefFeed) return;
+    if(feed.failures && !await checkChefBoot(feed)) return retryChefStream(feed);
+    const stream=feed.stream=new AbortController();
+    const headers=authHeaders();
+    if(feed.jobId || chef.sse.lastEventId) headers['Last-Event-ID']=chef.sse.lastEventId || 'evt-0000000000';
+    const url='/api/chef/stream'+(chef.jobId?'?job_id='+encodeURIComponent(chef.jobId):'');
+    // 15초 생존 신호가 두 번 이상 없으면 버퍼링되거나 멎은 연결을 끊는다.
+    let deadline;
+    function arm(){
+      clearTimeout(deadline);
+      deadline=setTimeout(()=>stream.abort(),35000);
+    }
+    arm();
+    try{
+      const response=await fetch(url,{headers,signal:stream.signal});
+      if(!response.ok || !response.body) throw new Error('SSE HTTP '+response.status);
+      const reader=response.body.getReader(), decoder=new TextDecoder();
+      let buffer='';
+      while(feed===chefFeed){
+        const chunk=await reader.read();
+        if(feed!==chefFeed || chunk.done) break;
+        buffer+=decoder.decode(chunk.value,{stream:true});
+        let end;
+        while(feed===chefFeed && (end=/\r?\n\r?\n/.exec(buffer))){
+          arm();
+          readChefFrame(feed,buffer.slice(0,end.index));
+          buffer=buffer.slice(end.index+end[0].length);
+        }
+      }
+    }catch(e){
+      // HTTP 오류, 중간 단절, 잘못된 프레임은 모두 마지막 정상 커서부터 다시 받는다.
+    }finally{
+      clearTimeout(deadline);
+      stream.abort();
+    }
+    retryChefStream(feed);
+  }
+  function retryChefStream(feed){
+    if(feed!==chefFeed) return;
+    const fallback=++feed.failures>=3;
+    Object.assign(chef.sse,{ok:false,failed:true,poll:fallback});
+    renderChefSignal();
+    // 재연결이 오래 걸려도 폴링은 독립적으로 계속한다.
+    if(fallback && feed.pollTimer==null){
+      feed.pollTimer=setInterval(()=>pollChefEvents(feed),5000);
+    }
+    const delay=Math.min(30000,5000*2**(feed.failures-1));
+    feed.retry=setTimeout(()=>connectChefStream(feed),delay);
+  }
+  async function pollChefEvents(feed){
+    const timer=feed.pollTimer;
+    if(feed!==chefFeed || timer==null || feed.pollBusy) return;
+    feed.pollBusy=true;
+    try{
+      if(!await checkChefBoot(feed) || feed.pollTimer!==timer) return;
+      if(await loadChefEvents(feed,timer) && feed===chefFeed && feed.pollTimer===timer){
+        await refreshChefState();
+      }
+    }finally{
+      feed.pollBusy=false;
+    }
+  }
+
+  function wireChef(){
+    $('#chef-mode-btn').addEventListener('click',()=>setChefMode(chef.mode==='chef'?'normal':'chef'));
+    $$('#pw-mode [data-mode]').forEach(b=>b.addEventListener('click',()=>setChefMode(b.dataset.mode)));
+    $$('#pw-motion [data-motion]').forEach(b=>b.addEventListener('click',()=>setMotion(b.dataset.motion)));
+    $$('#pw-phone [data-phone]').forEach(b=>b.addEventListener('click',()=>{
+      chef.phoneAi=b.dataset.phone;
+      markChefOption('phone',chef.phoneAi);
+      saveChefOption('mungchi.chefPhone',chef.phoneAi);
+    }));
+    const track=$('#pw-ticker-track');
+    for(const event of ['mouseover','focusin','click']){
+      track.addEventListener(event,e=>{
+        const chip=e.target.closest('.pw-proj-chip');
+        if(chip) showChefProject(chip);
+      });
+    }
+    track.addEventListener('mouseleave',()=>{ if(!track.contains(document.activeElement)) hideChefProject(); });
+    track.addEventListener('focusout',hideChefProject);
+    document.addEventListener('click',e=>{
+      if(chef.project && !e.target.closest('.pw-proj-chip, #pw-proj-pop')) hideChefProject();
+    });
+    document.addEventListener('keydown',e=>{ if(chef.project && e.key==='Escape') hideChefProject(); });
+    window.addEventListener('resize',()=>{ if(chef.project) hideChefProject(); });
+    for(const [key,dir] of [['prev',-1],['next',1]]){
+      $('#pw-proj-'+key).addEventListener('click',()=>{
+        hideChefProject();
+        track.scrollBy({left:dir*Math.max(120,track.clientWidth*0.8),behavior:chef.motion==='full'?'smooth':'instant'});
+      });
+    }
+    $('#pw-proj-refresh').addEventListener('click',()=>loadChefProjects(true));
+    const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    setMotion(readChefOption('mungchi.chefMotion',['full','low','off'],reduced?'low':'full'),false);
+    chef.phoneAi=readChefOption('mungchi.chefPhone',['none','mungchi','molkang'],'none');
+    markChefOption('phone',chef.phoneAi);
+    setChefMode(readChefOption('mungchi.chefMode',['normal','chef'],'normal'),false);
+  }
+  // 스크립트 조각과 일반 사무실 초기화가 모두 끝난 뒤 저장된 모드를 복원한다.
+  queueMicrotask(wireChef);
+  /* 오픈 키친 · 코어의 스냅샷만 읽는다. 활동 시간과 연결 생존 신호는 구별한다. */
+  ;(()=>{
+    const byId=id=>document.getElementById(id);
+    const app=byId('app'), stage=document.querySelector('[data-chef-stage]');
+    const teams={codex:'코덱스',claude:'클로드',gemini:'제미나이',grok:'그록'};
+    const names={codex:'덱스',claude:'로두',gemini:'나이',grok:'록'};
+    const agents=Object.keys(teams);
+    const states={
+      idle:'대기',draft:'명세 작성',approval_pending:'승인 대기',phone_ai_wait:'폰 AI 대기',
+      ready:'배정 준비',queued:'순서 대기',pending:'대기',assigned:'배정',running:'조리 중',
+      assembling:'조립 중',reviewing:'검수 중',done:'완료',stopped:'중단',failed:'실패',
+      needs_human:'사람 확인 필요',stalled:'정체',rejected:'거절됨',expired:'만료',
+      granted:'승인됨',approved:'승인됨',paused:'일시 정지',resuming:'재개 중',handed_off:'승계'
+    };
+    const reasons={
+      slots_full:'실행 자리 부족',agent_busy:'담당자 작업 중',quota:'사용 한도 도달',
+      timeout:'시간 초과',stall:'정체',stalled:'정체',task_action:'행위 승인 대기',
+      review_rejected:'검수 반려',assembly_missing:'조립 결과 누락',outputs_missing:'산출물 누락',
+      queue_full:'대기열 가득 참',rejected:'승인 거절',expired:'승인 만료',commit_failed:'커밋 실패'
+    };
+    const stopped=['failed','stopped','needs_human','stalled','paused','rejected'];
+    const lookup=(table,key,fallback='—')=>Object.hasOwn(table,key)?table[key]:key || fallback;
+    const status=key=>lookup(states,key);
+    const taskStatus=key=>key==='rejected'?'반려':status(key);
+    const team=key=>lookup(teams,key,'담당 미정');
+    const array=value=>Array.isArray(value)?value:[];
+    const join=(...parts)=>parts.filter(Boolean).join(' · ');
+    const node=(tag,cls,text)=>{
+      const el=document.createElement(tag);
+      if(cls) el.className=cls;
+      if(text!=null) el.textContent=text;
+      return el;
+    };
+    function put(el,value){
+      const str=String(value ?? '—');
+      if(el.textContent!==str) el.textContent=str;
+    }
+    const set=(id,value)=>put(byId(id),value);
+    const clock=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hourCycle:'h23',
+      hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    function stamp(value){
+      if(!value) return null;
+      const n=Number(value);
+      const date=Number.isFinite(n)?new Date(n<1e11?n*1000:n):new Date(value);
+      return Number.isFinite(+date)?+date:null;
+    }
+    function age(at){ return at?Math.max(0,Math.floor((Date.now()-at)/1000)):null; }
+    function ago(sec){
+      return sec<60?sec+'초':sec<3600?Math.floor(sec/60)+'분':Math.floor(sec/3600)+'시간';
+    }
+    function duration(record,start,end,ticking){
+      const value=record?.elapsed ?? record?.elapsed_s;
+      if(typeof value==='string' && value.includes(':')) return value;
+      const seconds=value ?? (start && end?(end-start)/1000:ticking?age(start):null);
+      if(seconds==null || !Number.isFinite(+seconds)) return '—';
+      const n=Math.max(0,Math.floor(seconds)), pad=x=>String(x).padStart(2,'0');
+      return (n>=3600?pad(Math.floor(n/3600))+':':'')+pad(Math.floor(n/60)%60)+':'+pad(n%60);
+    }
+
+    let view, decision, timer;
+    const stations=new Map(), orders=new Map(), motions=new Set();
+    const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    function motionMode(){
+      if(app.dataset.motion==='off') return 'off';
+      if(reduced?.matches || app.dataset.motion==='low') return 'low';
+      return app.dataset.motion==='full'?'full':'off';
+    }
+    const full=()=>motionMode()==='full' && !document.hidden && !stage.hidden;
+    // 일회성 배정·승계 이동 220ms, 고용 8px·완료 페이드 180ms, 반려 ±3도.
+    // 조리 중 빛은 CSS가 맡고 저감·꺼짐에서는 이동하지 않는다.
+    function animate(el,frames,ms=180,cleanup){
+      if(!full() || !el?.animate){ cleanup?.(); return; }
+      const motion=el.animate(frames,{duration:ms,easing:'cubic-bezier(0.23,1,0.32,1)'});
+      motions.add(motion);
+      motion.onfinish=motion.oncancel=()=>{ motions.delete(motion); cleanup?.(); };
+    }
+    function cancelMotion(){ for(const motion of motions) motion.cancel(); }
+    function fly(from,to,label){
+      if(full() && from && to) view.flights.push({from,to,label});
+    }
+    function flushLayout(){
+      // 좌표와 스크롤 높이를 모두 읽은 뒤 쓰기 시작한다.
+      const scroll=view.scroll.map(el=>[el,el.scrollHeight]);
+      const flights=view.flights.map(({from,to,label})=>({
+        a:from.getBoundingClientRect(),b:to.getBoundingClientRect(),label
+      }));
+      const s=flights.length?stage.getBoundingClientRect():null;
+      const x=s && stage.offsetWidth/s.width, y=s && stage.offsetHeight/s.height;
+      const left=s && stage.scrollLeft, top=s && stage.scrollTop;
+      for(const [el,height] of scroll) el.scrollTop=height;
+      if(!s?.width || !s.height) return;
+      for(const {a,b,label} of flights){
+        if(!a.width || !b.width) continue;
+        const chip=node('span','ck-flight',label);
+        chip.setAttribute('aria-hidden','true');
+        chip.style.left=((a.left-s.left)*x+left)+'px';
+        chip.style.top=((a.top-s.top)*y+top)+'px';
+        stage.append(chip);
+        animate(chip,[{transform:'translate(0,0)',opacity:1},
+          {transform:'translate('+((b.left-a.left)*x)+'px,'+((b.top-a.top)*y)+'px)',opacity:0}],220,()=>chip.remove());
+      }
+    }
+
+    function renderSteps(job,tasks,spec){
+      const phase=job?.phase, state=job?.status, count=tasks.length;
+      const complete=tasks.filter(t=>t.status==='done').length;
+      const last=['assemble','review','done'].includes(phase) || ['assembling','reviewing','done'].includes(state)
+        || tasks.some(t=>['assemble','review'].includes(t.phase) && t.status==='running');
+      const cooking=phase==='work' || state==='running' || tasks.some(t=>t.attempt_no || t.status==='running');
+      const step=!job?0:last?4:cooking?3:count && !['draft','phone_ai_wait','approval_pending'].includes(state)?2:1;
+      const phaseState=key=>{
+        if(key==='review' && (job?.unreviewed || view.snapshot?.unreviewed)) return '미실시';
+        const rows=tasks.filter(t=>t.phase===key);
+        if(!rows.length) return '없음';
+        if(rows.every(t=>t.status==='done')) return '완료';
+        if(rows.some(t=>t.status==='failed')) return '실패';
+        if(rows.some(t=>t.status==='running')) return '진행';
+        if(rows.some(t=>t.status==='stopped')) return '중단';
+        return '대기';
+      };
+      const labels=[
+        spec?status(spec.status):step===1?status(state):'—',
+        '계획 '+count+'건','완료 '+complete+' / 전체 '+count,
+        '조립 '+phaseState('assemble')+' · 검수 '+phaseState('review')
+      ];
+      for(const el of byId('ck-steps').children){
+        const i=Number(el.dataset.step);
+        const selected=i===step && state!=='done';
+        el.dataset.state=i<step || state==='done'?'done':selected?stopped.includes(state)?'stopped':'active':'idle';
+        if(selected) el.setAttribute('aria-current','step');
+        else el.removeAttribute('aria-current');
+        put(el.querySelector('small'),job?labels[i-1]:'—');
+      }
+      set('ck-job-title',job?.title || job?.job_id || '작업을 기다리는 중');
+      set('ck-job-status',state==='done' && (job.unreviewed || view.snapshot.unreviewed)?'완료 · 미검수':status(state || 'idle'));
+      byId('ck-job-status').dataset.status=state || 'idle';
+      set('ck-dag-count',count);
+    }
+
+    function createOrder(taskId){
+      const item=node('article','ck-order'), button=node('button','ck-order-open');
+      item.dataset.taskId=taskId;
+      button.type='button';
+      const title=node('strong','ck-title'), chip=node('span','ck-chip');
+      button.append(node('span','ck-task-id','#'+taskId),title,chip);
+      const meta=node('p','ck-meta'), scope=node('p','ck-scope'), details=node('details'), criteria=node('p');
+      details.append(node('summary','','완료 기준'),criteria);
+      item.append(button,meta,scope,details);
+      item.addEventListener('click',e=>{
+        if(!e.target.closest('details')) window.dispatchEvent(new CustomEvent('chef:filter',{detail:{taskId}}));
+      });
+      return {item,button,title,chip,meta,scope,criteria};
+    }
+    function renderOrders(tasks){
+      const list=byId('ck-dag-list');
+      for(const [id,row] of orders){
+        if(!view.tasks.has(id)){ row.item.remove(); orders.delete(id); }
+      }
+      if(!tasks.length){
+        if(!list.childElementCount) list.append(node('p','ck-empty',view.id?'아직 분배된 파트가 없습니다':'배정된 파트 없음'));
+        return;
+      }
+      list.querySelector('.ck-empty')?.remove();
+      tasks.forEach((task,i)=>{
+        const id=task.task_id, row=orders.get(id) || createOrder(id);
+        orders.set(id,row);
+        if(list.children[i]!==row.item) list.insertBefore(row.item,list.children[i] || null);
+        row.item.dataset.status=task.status;
+        row.button.setAttribute('aria-label','#'+id+' '+task.title+' · 톡방에서 보기');
+        put(row.title,task.title);
+        put(row.chip,taskStatus(task.status));
+        const previous=view.previous?.get(id);
+        const rejected=(task.status==='rejected' && previous?.status!=='rejected') ||
+          (task.status==='failed' && task.reason==='review_rejected' &&
+            (previous?.status!=='failed' || previous.reason!==task.reason));
+        if(view.previous && (rejected || view.rejected.has(id))) shake(row.item);
+        put(row.meta,join('담당 '+team(task.agent),task.model || '모델 미제공'));
+        const deps=task.depends_on, paths=task.write_scope;
+        put(row.scope,join(Array.isArray(deps)?deps.length?'← '+deps.join(', '):'의존 없음':'의존 미제공',
+          Array.isArray(paths)?'쓰기 '+paths.length+'곳':'쓰기 범위 미제공'));
+        const criteria=task.done_criteria;
+        const rule=(Array.isArray(criteria)?criteria.join(' · '):criteria) ||
+          (criteria==null?'완료 기준 미제공':'지정된 기준 없음');
+        const seconds=task.timeout_s;
+        const limits=join(seconds>0 && '제한 시간 '+(seconds%60?seconds+'초':seconds/60+'분'),
+          task.max_attempts>0 && '최대 '+task.max_attempts+'회 시도');
+        put(row.criteria,limits?rule+'\n'+limits:rule);
+      });
+    }
+
+    const captions={
+      'job.created':'작업 접수','job.delegation':'승인 위임','plan.received':'명세 접수',
+      'job.started':'조리 시작','job.queued':'대기열 등록','queue.position':'대기 순서 변경',
+      'job.assembling':'플레이팅 · 조립 시작','job.reviewing':'검수 시작','job.done':'작업 완료',
+      'job.resumed':'작업 재개','job.stopped':'작업 중단','job.failed':'작업 실패',
+      'job.needs_human':'사람 확인 필요','job.unverified':'검증 보류',
+      'job.completed_with_unread':'읽지 않은 지시가 남은 채 완료',
+      'task.assigned':'배정','task.hired':'고용','worker.hired':'고용','task.started':'조리 시작',
+      'task.progress':'진행','task.notice':'진척 확인 필요','task.stalled':'정체 감지',
+      'task.checkpoint':'이어갈 위치 저장','task.retry':'다시 시도','task.failed':'조리 실패',
+      'task.done':'완료 · 결과 전달','task.delivered':'결과 전달','task.rejected':'반려',
+      'task.handed_off':'승계','review.rejected':'검수 반려','review.passed':'검수 통과',
+      'attempt.stale':'이전 시도 응답 제외','approval.pending':'승인 요청','approval.granted':'승인됨',
+      'approval.auto_granted':'자동 승인됨','approval.rejected':'거절됨','approval.expired':'승인 만료',
+      'phone_ai.invited':'폰 AI 초대','phone_ai.joined':'폰 AI 입장','phone_ai.timeout':'폰 AI 대기 만료',
+      'chat.user':'사용자 지시','chat.agent':'담당자 답변',
+      'chat.instruction.queued':'다음 시도에 전달할 지시 접수','media.registered':'미디어 등록'
+    };
+    function eventRow(raw){
+      const p=raw.payload || {}, type=raw.event_type || raw.type;
+      const id=raw.task_id || p.task_id, task=view.tasks.get(id);
+      const agent=p.agent || raw.agent || p.to_agent || task?.agent;
+      const previous=p.previous_agent || raw.previous_agent;
+      const at=stamp(raw.server_time ?? raw.ts ?? raw.created_at ?? raw.timestamp);
+      const key=String(raw.event_id ?? raw.sequence ?? JSON.stringify([at,type,id,raw.attempt_id,p.signal || raw.signal]));
+      const reason=lookup(reasons,p.reason || raw.reason,'');
+      const who=type==='task.handed_off' && previous?team(previous)+' → '+team(agent):agent?team(agent):'';
+      const signal=lookup({file:'파일 변경',stdout:'출력 수신'},p.signal || raw.signal,'');
+      const detail=type==='task.progress'?p.message || p.text || signal:p.summary || p.message;
+      const caption=lookup(captions,type,'');
+      const label=join(who,id?'#'+id+' '+(task?.title || ''):'',caption,detail,reason);
+      return {key,type,id,agent,at,label,attempt:raw.attempt_id,reason:p.reason || raw.reason};
+    }
+    function syncList(list,rows,empty){
+      const before=new Map([...list.children].map(li=>[li.dataset.key,li]));
+      const bottom=view.bottom.has(list);
+      const fresh=new Set(rows.map(row=>row.key));
+      for(const [key,li] of before) if(!fresh.has(key) && (key || rows.length || !empty)) li.remove();
+      let added=false;
+      for(const row of rows){
+        let li=before.get(row.key);
+        if(!li){
+          li=node('li');
+          li.dataset.key=row.key;
+          li.dataset.type=row.type;
+          li.append(node('time'),node('span'));
+          list.append(li);
+          added=true;
+        }
+        put(li.firstChild,row.summary?'최근 상태':row.at?clock.format(row.at):'—');
+        put(li.lastChild,row.count>1?row.label+' ×'+row.count:row.label);
+      }
+      if(!rows.length && empty){
+        if(!list.firstChild) list.append(node('li','ck-empty',empty));
+        else put(list.firstChild,empty);
+      }
+      if(added && bottom) view.scroll.push(list);
+    }
+    function renderEvents(snapshot,tasks){
+      const rows=array(snapshot?.events).slice(-300)
+        .filter(e=>e && view.id && (!e.job_id || e.job_id===view.id) && (e.event_type || e.type)!=='chat.read').map(eventRow);
+      const unique=new Map(), handoffs=[];
+      view.lastByTask=new Map();
+      view.latest=rows.at(-1);
+      view.start=new Map();
+      for(const row of rows){
+        if(unique.has(row.key)) continue;
+        if(row.type==='task.handed_off') handoffs.push(row);
+        if(row.type==='task.started') view.start.set(row.id,row);
+        if(row.id) view.lastByTask.set(row.id,row);
+        unique.set(row.key,row);
+      }
+      const events=[...unique.values()];
+      const recent=events.slice(-40);
+      view.newEvents=new Set(recent.filter(e=>view.eventKeys && !view.eventKeys.has(e.key)).map(e=>e.key));
+      view.rejected=new Set(recent.filter(e=>view.newEvents.has(e.key) && (e.type==='task.rejected' ||
+        (e.type==='task.failed' && e.reason==='review_rejected'))).map(e=>e.id));
+      view.eventKeys=new Set(unique.keys());
+      const grouped=[];
+      for(const row of events){
+        const previous=grouped.at(-1);
+        if(previous?.label===row.label && previous.at!=null && row.at!=null &&
+           row.at>=previous.at && row.at-previous.at<=3000){
+          previous.count++;
+          previous.at=row.at;
+        }else{
+          grouped.push({...row,count:1});
+        }
+      }
+      let feed=grouped.slice(-40);
+      // STEP 1 /state에는 이벤트 배열이 없다. 과제별 상태는 시각 없는 요약으로만 표시한다.
+      if(!rows.length){
+        feed=tasks.filter(t=>typeof t.last_event==='string' && t.last_event).slice(-40).map(t=>{
+          const row=eventRow({task_id:t.task_id,event_type:t.last_event});
+          return {...row,key:'summary-'+t.task_id,summary:true};
+        });
+      }
+      syncList(byId('ck-feed-list'),feed,view.id?'수신한 이벤트 없음':'이벤트 대기');
+      syncList(byId('ck-textfeed'),feed.slice(-3),view.id?'수신한 이벤트 없음':'아직 기록이 없습니다');
+      syncList(byId('ck-handoffs'),handoffs.slice(-3));
+      view.handoff=handoffs.at(-1);
+      set('ck-tick',view.latest?.at?'마지막 이벤트 '+clock.format(view.latest.at):view.id?'이벤트 시각 미수신':'—');
+      const note=stage.querySelector('.ck-feed summary small');
+      if(note) put(note,!rows.length && view.id?'이벤트 미수신':'실제 이벤트만');
+    }
+
+    function createStation(agent){
+      const item=node('article','ck-station'), header=node('header'), chip=node('span','ck-chip');
+      const model=node('p','ck-model'), current=node('strong','ck-current'), meta=node('p','ck-meta');
+      const crew=node('ul','ck-crew'), plate=node('span','ck-plate','✓');
+      item.dataset.agent=agent;
+      header.append(node('strong','ck-name',team(agent)),chip);
+      plate.setAttribute('aria-label','완료');
+      item.append(header,model,current,meta,crew,plate);
+      byId('ck-stations').append(item);
+      return {item,chip,model,current,meta,crew,plate};
+    }
+    function renderCrew(station,tasks){
+      const target=station.crew;
+      const live=new Set();
+      for(const task of tasks){
+        const id=task.task_id, key=JSON.stringify([id,task.agent,task.attempt_id || task.attempt_no]);
+        const finished=['done','failed'].includes(task.status);
+        if(!finished && task.status!=='running') continue;
+        let li=view.employees.get(key);
+        // 최초 화면의 과거 완료 내역을 재고용하지 않는다.
+        if(finished && !li) continue;
+        live.add(key);
+        if(!li){
+          li=node('li','ck-emp');
+          li.dataset.taskId=id;
+          view.employees.set(key,li);
+          target.append(li);
+          if(!finished) animate(li,[{transform:'translateY(8px)',opacity:0},{transform:'translateY(0)',opacity:1}]);
+        }
+        const prev=li.dataset.state;
+        li.dataset.state=task.status;
+        put(li,join(task.model || '모델 미제공',task.title,taskStatus(task.status)));
+        if(finished && prev!==task.status){
+          const owner=view;
+          clearTimeout(li.retireTimer);
+          li.retireTimer=setTimeout(()=>{
+            if(owner!==view || view.employees.get(key)!==li || li.dataset.state!==task.status) return;
+            li.remove();
+            view.employees.delete(key);
+          },6000);
+        }
+      }
+      for(const [key,li] of view.employees){
+        if(li.parentNode===target && !live.has(key)){
+          clearTimeout(li.retireTimer);
+          li.remove();
+          view.employees.delete(key);
+        }
+      }
+    }
+    function renderStations(tasks,prev){
+      for(const agent of agents){
+        const station=stations.get(agent) || createStation(agent);
+        stations.set(agent,station);
+        const rows=tasks.filter(t=>t.agent===agent);
+        const current=rows.find(t=>t.status==='running') || rows.find(t=>t.status==='failed') ||
+          rows.find(t=>t.status==='pending') || rows.at(-1);
+        const state=current?.status || 'idle';
+        station.task=current;
+        station.item.dataset.state=state;
+        put(station.chip,taskStatus(state));
+        station.model.hidden=station.current.hidden=station.meta.hidden=!current;
+        put(station.model,current?.model || (current?'모델 미제공':''));
+        put(station.current,current?.title || '');
+        renderCrew(station,rows);
+        const event=view.lastByTask.get(current?.task_id);
+        const started=view.start.get(current?.task_id);
+        const sameAttempt=row=>row && (!row.attempt || !current?.attempt_id || row.attempt===current.attempt_id);
+        station.start=stamp(current?.started_at) || (sameAttempt(started)?started.at:null);
+        station.activity=stamp(current?.last_activity_at) || (sameAttempt(event)?event.at:null);
+        station.plate.hidden=state!=='done';
+        if(!prev || !current) continue;
+        const was=prev.get(current.task_id);
+        if(((state==='running' || state==='assigned') && (was?.status!==state || was?.agent!==agent)) ||
+           (event?.type==='task.assigned' && view.newEvents.has(event.key))){
+          fly(orders.get(current.task_id)?.item,station.item,'#'+current.task_id+' '+current.title);
+        }
+        if(state==='done' && was?.status!==state) animate(station.plate,[{opacity:0},{opacity:1}]);
+        if(state==='failed' && was?.status!==state) shake(station.item);
+      }
+    }
+    function shake(item){
+      animate(item,[0,-3,3,-3,0].map(deg=>({transform:'rotate('+deg+'deg)'})),220);
+    }
+    function renderChef(job,prevHandoff){
+      const lead=job?.chef, primary=lead?.primary || job?.chef_name || (typeof lead==='string' && lead) || 'codex';
+      const current=lead?.current || lead?.agent || primary;
+      set('ck-chef-name',lookup(names,current));
+      set('ck-chef-model',lead?.model || job?.chef_model || (current==='codex'?'gpt-6.3-astra':'모델 미제공'));
+      byId('ck-chef').title=lead || job?.chef_name?'작업 총괄셰프':'총괄셰프 기본 설정';
+      const list=byId('ck-reserve'), handoff=view.handoff;
+      const backups=[...new Set([...array(lead?.backups),...agents])].filter(a=>a!==primary).slice(0,3);
+      const active=handoff?.agent || current;
+      for(const [i,agent] of backups.entries()){
+        const badge=list.children[i] || node('span');
+        badge.dataset.agent=agent;
+        badge.dataset.state=active===agent?'active':'idle';
+        put(badge,lookup(names,agent));
+        if(!badge.parentNode) list.append(badge);
+        if(agent===handoff?.agent && prevHandoff!==undefined && prevHandoff!==handoff.key)
+          fly(stage.querySelector('.ck-badge'),badge,'승계 · '+lookup(names,agent));
+      }
+    }
+
+    function tick(){
+      const {job,latest}=view;
+      const sse=view.snapshot?.sse || (typeof chef!=='undefined' && chef.sse);
+      const seconds=age(latest?.at);
+      const ended=job && (job.status==='done' || stopped.includes(job.status));
+      const stale=['running','assembling','reviewing'].includes(job?.status) && seconds>=120;
+      const life=byId('ck-chef-life');
+      life.dataset.stale=String(stale);
+      byId('ck-chef').dataset.stale=String(stale);
+      put(life,seconds==null?job?'활동 시각 미수신':'대기':ago(seconds)+(stale?' 무응답':' 전 활동'));
+      const end=stamp(job?.ended_at || job?.finished_at) || (ended?latest?.at:null);
+      set('ck-job-elapsed',duration(job,stamp(job?.started_at || job?.created_at),end,!ended));
+      const live=byId('ck-live');
+      live.dataset.state=sse?.ok?'on':sse?.poll?'poll':'off';
+      put(live,sse?.ok?'실시간 연결':sse?.poll?'주기 조회':sse?.failed?'연결 끊김':job?'이벤트 대기':'작업 대기');
+      for(const station of stations.values()){
+        const task=station.task;
+        if(!task){ put(station.meta,''); continue; }
+        const running=task.status==='running', last=age(station.activity);
+        const elapsed=duration(task,station.start,stamp(task.finished_at) || (!running?station.activity:null),running);
+        const waiting=!task.attempt_no && !station.start && last==null && task.status==='pending';
+        put(station.meta,waiting?'시작 전':join('시도 '+(task.attempt_no ?? '—')+'회','경과 '+elapsed,
+          last==null?'활동 시각 미수신':ago(last)+' 전 활동'));
+        station.meta.dataset.stale=String(running && last>=120);
+      }
+    }
+    function renderBottom(snapshot,job,tasks){
+      const queue=snapshot?.queue, position=queue?.queue_position ?? job?.queue_position;
+      const count=queue?.length ?? snapshot?.health?.queue ?? (typeof chef!=='undefined'?chef.health?.queue:null);
+      const reason=lookup(reasons,queue?.reason || job?.reason,'');
+      set('ck-queue',join(position>0?'대기열 '+position+'번째'+(count!=null?' / '+count+'건':''):
+        count==null?'대기열 —':count?'대기열 '+count+'건':'대기열 없음',reason));
+      const warnings=[];
+      if(job?.status==='needs_human' || view.latest?.type==='job.needs_human') warnings.push('사람 확인 필요');
+      if(job?.status==='stalled' || view.latest?.type==='task.stalled' || tasks.some(t=>{
+        const type=view.lastByTask.get(t.task_id)?.type || t.last_event;
+        return t.status==='stalled' || t.status==='running' && ['task.notice','task.stalled'].includes(type);
+      })) warnings.push('정체 확인');
+      if(view.handoff) warnings.push('승계 · '+team(view.handoff.agent));
+      else if(tasks.some(t=>t.last_event==='task.handed_off')) warnings.push('담당 승계');
+      if(job?.status==='failed') warnings.push('작업 실패');
+      set('ck-warn',warnings.join(' · '));
+    }
+
+    const panel=byId('ck-approve'), grant=byId('ap-grant'), reject=byId('ap-reject');
+    function showDecision(){
+      const d=decision;
+      panel.hidden=!d;
+      grant.disabled=reject.disabled=!d || d.busy || d.closed;
+      if(!d){ set('ap-state',''); return; }
+      const a=d.request;
+      const kind=lookup({step1_spec:'작업 명세',task_action:'과제 행위'},a.kind,'작업');
+      const action=a.payload?.action_type;
+      set('ap-title',join(kind+' 승인 요청',action));
+      byId('ap-risk').dataset.risk=a.risk || '';
+      set('ap-risk','위험도 '+lookup({normal:'보통',high:'높음',low:'낮음',critical:'매우 높음'},a.risk,'미제공'));
+      set('ap-summary',a.summary || '요약 미제공');
+      const detail=typeof a.detail==='object'?JSON.stringify(a.detail,null,2):a.detail;
+      const scope=array(a.payload?.write_scope);
+      set('ap-detail',[detail,scope.length?'쓰기 범위\n'+scope.join('\n'):'',
+        ...array(a.tasks).map(t=>join('#'+t.task_id,t.title,team(t.assignee?.agent),t.assignee?.model,
+          array(t.write_scope).join(', ')))].filter(Boolean).join('\n') || '상세 미제공');
+      set('ap-state',d.busy?'처리 중…':d.message || '결정 대기');
+    }
+    function outcome(a,conflict){
+      const channel=lookup({pc:'PC',phone:'폰',auto:'자동'},a?.channel,'');
+      const value=a?.status && a.status!=='pending'?status(a.status):'현재 상태 확인 중';
+      if(a?.status==='expired') return '승인 기한 만료';
+      return conflict?join(channel==='PC'?'PC에서 이미 결정됨':'폰에서 이미 결정됨',value):join(value,channel);
+    }
+    function renderApproval(job,approvals){
+      const selected=job?.approval_id;
+      const request=approvals.find(a=>a.status==='pending' && a.approval_id && (!selected || a.approval_id===selected));
+      if(request && request.approval_id!==decision?.id){
+        panel.querySelector('details').open=false;
+        decision={id:request.approval_id,request,busy:false,closed:false,keys:{}};
+      }
+      if(decision){
+        const current=approvals.find(a=>a.approval_id===decision.id);
+        if(current && current.status!=='pending'){
+          decision.closed=true;
+          decision.message=outcome(current,decision.conflict || current.channel==='phone');
+          decision.result=current;
+        }else if(request){
+          decision.request=request;
+        }else{
+          decision=null;
+        }
+      }
+      showDecision();
+    }
+    async function decide(action){
+      const d=decision, owner=view;
+      if(!owner.id || !d || d.busy || d.closed || stage.hidden) return;
+      d.busy=true;
+      showDecision();
+      try{
+        // 재시도는 같은 승인·같은 결정의 키를 재사용한다. 전환된 작업에 결과를 쓰지 않는다.
+        d.keys[action] ??= crypto.randomUUID?.() || crypto.getRandomValues(new Uint32Array(4)).join('-');
+        const result=await chefApi('/api/chef/jobs/'+encodeURIComponent(owner.id)+'/'+action,{
+          method:'POST',body:JSON.stringify({approval_id:d.id,idempotency_key:d.keys[action]}),
+          signal:AbortSignal.timeout?.(15000)
+        });
+        if(view!==owner || decision!==d) return;
+        if(!result?.ok) throw result || new Error('승인 응답을 확인하지 못했습니다.');
+        const record=result.approval || result;
+        d.closed=true;
+        d.message=outcome({status:record.status || (action==='approve'?'granted':'rejected'),channel:record.channel || 'pc'});
+        if(action==='reject') shake(panel);
+      }catch(error){
+        if(view!==owner || decision!==d) return;
+        if(error.code==='already_decided'){
+          d.closed=d.conflict=true;
+          d.message=outcome(error.current || error.approval || d.result,true);
+        }else if(!d.closed) d.message=error.message || '전송 실패 · 다시 시도하세요';
+      }finally{
+        if(view===owner && decision===d){ d.busy=false; showDecision(); }
+      }
+    }
+    grant.addEventListener('click',()=>decide('approve'));
+    reject.addEventListener('click',()=>decide('reject'));
+
+    function reset(id){
+      clearInterval(timer);
+      cancelMotion();
+      if(view) for(const li of view.employees.values()) clearTimeout(li.retireTimer);
+      for(const station of stations.values()) station.crew.replaceChildren();
+      orders.clear();
+      for(const key of ['ck-dag-list','ck-feed-list','ck-textfeed','ck-handoffs']) byId(key).replaceChildren();
+      view={id,employees:new Map()};
+      decision=null;
+      if(id) timer=setInterval(tick,1000);
+    }
+    function render(snapshot){
+      const job=snapshot?.job, id=job?.job_id || null;
+      if(!view || id!==view.id) reset(id);
+      const prev=view.tasks, prevHandoff=prev?view.handoff?.key || null:undefined;
+      view.previous=prev;
+      view.flights=[];
+      view.scroll=[];
+      view.bottom=new Set(['ck-feed-list','ck-textfeed','ck-handoffs'].map(byId)
+        .filter(el=>el.scrollHeight-el.scrollTop-el.clientHeight<=4));
+      view.job=job;
+      view.snapshot=snapshot;
+      const approvals=id?array(snapshot.approvals).filter(a=>a && (!a.job_id || a.job_id===id)):[];
+      const spec=approvals.find(a=>a.kind==='step1_spec');
+      const metadata=new Map(array(spec?.tasks).map(t=>[t.task_id,t]));
+      const raw=id?snapshot.tasks:null;
+      const records=raw?Object.values(raw):array(spec?.tasks);
+      const tasks=records.filter(t=>t?.task_id).map(t=>{
+        const merged={...metadata.get(t.task_id),...t};
+        return {...merged,agent:merged.agent || merged.assignee?.agent,
+          model:merged.model ?? merged.assignee?.model,title:merged.title || merged.task_id,status:t.status || 'pending'};
+      });
+      view.tasks=new Map(tasks.map(t=>[t.task_id,t]));
+      renderSteps(job,tasks,spec);
+      renderEvents(snapshot,tasks);
+      renderOrders(tasks);
+      renderChef(job,prevHandoff);
+      renderStations(tasks,prev);
+      renderBottom(snapshot,job,tasks);
+      renderApproval(job,approvals);
+      tick();
+      flushLayout();
+    }
+    new MutationObserver(()=>{
+      if(!full()) cancelMotion();
+      if(app.dataset.chef==='off' && view?.id) render(null);
+    }).observe(app,{attributes:true,attributeFilter:['data-motion','data-chef']});
+    reduced?.addEventListener?.('change',cancelMotion);
+    window.__chefKitchenRender=render;
+    render(null);
+  })();
+  /* ---------- 작업별 톡방 ---------- */
+  const tp = {
+    view:null, drafts:new Map(), busy:false, wired:false, agent:'all',
+    clock:new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',
+      hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+  };
+  const tpLabels = {
+    draft:'초안', approval_pending:'승인 대기', phone_ai_wait:'폰 AI 대기', queued:'대기 중',
+    ready:'준비', running:'진행 중', assembling:'합치는 중', reviewing:'검토 중', done:'완료',
+    stopped:'중단', failed:'실패', needs_human:'확인 필요', resuming:'재개 중',
+    pending:'대기', granted:'승인', rejected:'거절', expired:'만료', timeout:'시간 초과',
+    created:'생성', started:'시작', progress:'진행', registered:'등록', user:'사용자',
+    system:'시스템', chef:'총괄셰프', worker:'담당자', agent:'담당자', 'phone-ai':'폰 AI',
+    pc:'PC', phone:'휴대폰', read:'읽음', received:'명세 접수', assigned:'배정', work:'실행',
+    assembly:'조립', review:'검수', notice:'알림', stalled:'정체', retry:'재시도', position:'대기 순서',
+    checkpoint:'중간 저장', stale:'이전 응답', handed_off:'승계', invited:'초대', joined:'입장',
+    delegation:'승인 위임', auto_granted:'자동 승인', unverified:'검증 보류', resumed:'재개',
+    completed_with_unread:'미확인 지시 있음', decision:'결정', error:'오류',
+    instruct:'지시', edit:'수정', approve:'승인', stop:'중단', reject:'거절'
+  };
+  function tpLabel(key){
+    return Object.hasOwn(tpLabels,key) ? tpLabels[key] : META[key]?.label || key || '대기';
+  }
+  function tpNode(tag, cls, text){
+    const el=document.createElement(tag);
+    if(cls) el.className=cls;
+    if(text!=null) el.textContent=text;
+    return el;
+  }
+  function tpTime(at){
+    const date=new Date(at), time=tpNode('time', '', '—');
+    if(at && Number.isFinite(date.getTime())){
+      time.textContent=tp.clock.format(date);
+      time.dateTime=date.toISOString(); time.title=at;
+    }
+    return time;
+  }
+  function tpChip(status){
+    const chip=tpNode('span','tp-chip',tpLabel(status));
+    chip.dataset.status=status || '';
+    return chip;
+  }
+  function tpError(error){
+    return error?.message || error?.code || '요청을 처리하지 못했습니다.';
+  }
+  function tpLine(text){
+    return String(text || '').replace(/\s+/g,' ').trim();
+  }
+  function tpReadKey(id){ return 'mungchi.chefRead:'+id; }
+  function tpLastRead(id){
+    try{ return localStorage.getItem(tpReadKey(id)); }catch{ return null; }
+  }
+  function tpNewer(id, prev){
+    return !prev || id.localeCompare(prev,'en',{numeric:true})>0;
+  }
+  function tpJob(id){
+    return state.chef.jobs?.find(job=>job.job_id===id);
+  }
+
+  function tpCard(thread){
+    const id=thread.job_id, job=tpJob(id);
+    const card=tpNode('button','tp-card'), head=tpNode('span','tp-meta');
+    const title=tpLine(thread.title || job?.title) || id;
+    card.type='button'; card.dataset.jobId=id; card.title=title;
+    head.append(tpNode('strong','',title),tpChip(job?.status || thread.status),tpTime(thread.last_activity_at));
+    card.append(head,tpNode('span','tp-preview',tpLine(thread.text) || '첫 대화를 기다립니다.'));
+    const unread=Number(thread.unread);
+    if(unread>0 && (!thread.last_event_id || tpNewer(thread.last_event_id,tpLastRead(id)))){
+      const badge=tpNode('span','tp-unread',unread.toLocaleString('ko-KR'));
+      badge.setAttribute('aria-label','안 읽은 메시지 '+badge.textContent+'개');
+      card.append(badge);
+    }
+    card.addEventListener('click',()=>openThread(id));
+    return card;
+  }
+  // 셰프 미디어는 로컬에서도 Bearer 전용이다. 원본 경로에 토큰을 붙이지 않는다.
+  function tpReleaseMedia(view){
+    if(!view?.media) return;
+    const {observer,ctrl,urls}=view.media;
+    observer?.disconnect();
+    ctrl.abort();
+    urls.forEach(url=>URL.revokeObjectURL(url));
+    view.media=null;
+  }
+  async function tpLoadMedia(view,player){
+    const {ctrl,urls}=view.media;
+    async function load(url){
+      const response=await fetch(url,{headers:authHeaders(),signal:ctrl.signal,redirect:'error'});
+      if(!response.ok) throw new Error('media_missing');
+      return response.blob();
+    }
+    function useBlob(blob){
+      const url=URL.createObjectURL(blob);
+      urls.add(url);
+      return url;
+    }
+    try{
+      if(player.dataset.poster && player.dataset.hasThumb!=='false'){
+        // 썸네일이 없는 서버는 thumb에도 영상 원본을 반환할 수 있다.
+        const poster=await load(player.dataset.poster).catch(()=>null);
+        if(!tpCurrent(view)) return;
+        if(poster?.type.startsWith('image/')) player.poster=useBlob(poster);
+        else if(poster?.type.startsWith('video/')){ player.src=useBlob(poster); return; }
+      }
+      const blob=await load(player.dataset.src);
+      if(tpCurrent(view)) player.src=useBlob(blob);
+    }catch{
+      if(tpCurrent(view)) player.onerror();
+    }
+  }
+  function tpObserveMedia(view,player){
+    if(!view.media){
+      const observer=typeof IntersectionObserver==='function' ? new IntersectionObserver(entries=>{
+        for(const entry of entries){
+          if(!entry.isIntersecting || !tpCurrent(view)) continue;
+          observer.unobserve(entry.target);
+          tpLoadMedia(view,entry.target);
+        }
+      },{root:$('#tp-timeline'),rootMargin:'120px'}) : null;
+      view.media={observer,ctrl:new AbortController(),urls:new Set()};
+    }
+    if(view.media.observer) view.media.observer.observe(player);
+    else tpLoadMedia(view,player);
+  }
+  function tpMedia(media){
+    const name=media.name || media.path?.split(/[\\/]/).pop()?.replace(/^[0-9a-f]{16}-/,'') || '첨부 파일';
+    const sha=media.sha256 || media.sha || media.id;
+    const box=tpNode('div','tp-media');
+    const missing=()=>box.replaceChildren(tpNode('span','tp-media-missing',
+      'PC가 꺼져 있거나 링크가 만료됐습니다 · '+name));
+    if(!sha){ missing(); return box; }
+    const video=media.mime?.startsWith('video/') || media.kind==='video';
+    const player=tpNode(video?'video':'img');
+    const url='/api/chef/media/file?id='+encodeURIComponent(sha)+'&variant=';
+    player.onerror=missing;
+    if(video){
+      player.controls=true; player.preload='metadata'; player.dataset.poster=url+'thumb';
+      if(media.thumb==='') player.dataset.hasThumb='false';
+      player.setAttribute('aria-label',name);
+    }else{ player.alt=name; player.loading='lazy'; }
+    player.dataset.src=url+'view';
+    box.append(player);
+    tpObserveMedia(tp.view,player);
+    return box;
+  }
+  function tpMessage(msg){
+    const row=tpNode('div','tp-msg'), head=tpNode('div','tp-meta');
+    const author=msg.author || msg.agent || msg.actor || 'system';
+    row.dataset.kind=msg.kind || 'system'; row.dataset.agent=msg.agent || author;
+    row.dataset.eventId=msg.event_id;
+    head.append(tpNode('strong','',tpLabel(author)),tpTime(msg.at),tpChip(msg.status));
+    row.append(head,tpNode('p','tp-summary',tpLine(msg.text) || '—'));
+    if(msg.media) row.append(tpMedia(msg.media));
+    const raw=tpNode('details','tp-raw');
+    raw.append(tpNode('summary','','원문'),tpNode('pre','',clip(JSON.stringify(msg,null,2),2000)));
+    row.append(raw);
+    return row;
+  }
+
+  // 목록·스레드·필터를 바꿀 때마다 새 보기로 교체해 늦게 온 응답을 버린다.
+  function tpResetView(id, boundary=tpLastRead(id), markRead=false){
+    tpReleaseMedia(tp.view);
+    state.chef.threadId=id;
+    tp.view={id,boundary,markRead,seen:new Set(),after:'',divider:false,boot:state.chef.health?.boot_id};
+    $('#tp-back').hidden=$('#tp-thread').hidden=!id;
+    $('#tp-threads').hidden=!!id;
+    $('#tp-empty').hidden=$('#tp-more').hidden=true;
+    $('#tp-task-filter').hidden=true;
+    $('#tp-timeline').replaceChildren();
+    $('#tp-threads').replaceChildren();
+    $('#tp-sub').textContent=id?'작업 대화':'작업 스레드';
+    $('#tp-status').textContent='조회 중';
+  }
+  function tpChangeThread(id){
+    if(tp.view){
+      const draft=tp.view.draft;
+      draft.text=$('#tp-input').value;
+      if(draft.text || draft.files.length) tp.drafts.set(tp.view.id,draft);
+      else tp.drafts.delete(tp.view.id);
+    }
+    tpResetView(id,id?tpLastRead(id):null,!!id);
+    tp.view.draft=tp.drafts.get(id) || {text:'',files:[]};
+    $('#tp-input').value=tp.view.draft.text;
+    $('#tp-kind').value=''; $('#tp-errors').setAttribute('aria-pressed','false');
+    tpSelectAgent('all'); tpCloseMentions(); tpPreview(); tpRenderFiles();
+  }
+  async function openThread(jobId){
+    if(tp.busy || !tpCurrent(tp.view)) return;
+    tpChangeThread(jobId);
+    const view=tp.view;
+    await selectChefJob(jobId);
+    if(tpCurrent(view) && !view.queried) renderTalkroom(state.chef.lastState);
+  }
+  function tpFilter(){
+    const prev=tp.view;
+    tpResetView(prev.id,prev.boundary,prev.markRead);
+    tp.view.draft=prev.draft;
+    tp.view.taskId=prev.taskId;
+    renderTalkroom(state.chef.lastState);
+  }
+  function tpSelectAgent(agent){
+    tp.agent=agent;
+    $$('#tp-agents [data-agent]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.agent===agent)));
+  }
+  function tpEmpty(message){
+    $('#tp-empty').textContent=message;
+    $('#tp-empty').hidden=false; $('#tp-threads').hidden=true;
+  }
+  function tpThreadHeader(view, snapshot){
+    const job=snapshot?.job?.job_id===view.id ? snapshot.job : tpJob(view.id);
+    const title=$('#tp-thread-title');
+    title.textContent=title.title=tpLine(job?.title || view.title) || view.id;
+    $('#tp-thread-step').textContent=job?.phase?tpLabel(job.phase):'';
+    const filter=$('#tp-task-filter');
+    filter.hidden=!view.taskId;
+    if(view.taskId) filter.textContent='#'+view.taskId+' · 필터 해제';
+    $('#tp-status').textContent=tpLabel(job?.status);
+  }
+  function tpTimelineUrl(view){
+    const params=new URLSearchParams({job_id:view.id,limit:'200'});
+    if(view.after) params.set('after',view.after);
+    if(tp.agent!=='all') params.set('agent',tp.agent);
+    if($('#tp-kind').value) params.set('kind',$('#tp-kind').value);
+    if($('#tp-errors').getAttribute('aria-pressed')==='true'){
+      params.set('errors_only','1');
+      params.set('errors','1'); // 1단계 서버의 필드명
+    }
+    view.filtered=!!view.taskId || params.has('agent') || params.has('kind') || params.has('errors');
+    return '/api/chef/talk?'+params;
+  }
+  function tpCurrent(view){
+    return tp.view===view && !view.suspended && state.chef.mode==='chef' &&
+      state.chef.health?.enabled && view.boot===state.chef.health.boot_id;
+  }
+  function tpAtEnd(box){
+    return box.scrollHeight-box.clientHeight-box.scrollTop<2;
+  }
+  function tpMarkRead(){
+    const view=tp.view;
+    if(!view?.id || !tpCurrent(view) || !view.after || view.filtered || document.hidden ||
+       $('#chef-panel').hidden || $('#tp-thread').hidden || !tpAtEnd($('#tp-timeline'))) return;
+    if(tpNewer(view.after,tpLastRead(view.id))){
+      try{ localStorage.setItem(tpReadKey(view.id),view.after); }catch{ /* 이 기기의 저장소가 차단됨 */ }
+    }
+    if(view.markRead){
+      view.markRead=false;
+      chefPost('/api/chef/talk/read',{job_id:view.id,last_event_id:view.after}).then(result=>{
+        if(!result.ok && tpCurrent(view)) toast('읽음 동기화 실패 · '+tpError(result));
+      });
+    }
+  }
+  function tpAppend(view,messages){
+    const box=$('#tp-timeline');
+    const follow=tpAtEnd(box);
+    $('.tp-notice',box)?.remove();
+    const fragment=document.createDocumentFragment();
+    for(const msg of messages){
+      const id=msg.event_id;
+      if(!id || view.seen.has(id) || (msg.job_id && msg.job_id!==view.id)) continue;
+      // 서버가 과제 필터를 지원하지 않으므로 숨긴 메시지도 다음 조회 커서에 반영한다.
+      view.after=id;
+      if(msg.status==='read' || (view.taskId && msg.task_id!==view.taskId)) continue;
+      if(view.boundary && !view.divider && tpNewer(id,view.boundary)){
+        fragment.append(tpNode('div','tp-read','— 여기까지 읽음 —'));
+        view.divider=true;
+      }
+      fragment.append(tpMessage(msg));
+      view.seen.add(id);
+    }
+    if(!view.seen.size) fragment.append(tpNode('p','tp-notice',view.taskId?'해당 과제의 기록이 없습니다.':
+      view.filtered?'조건에 맞는 메시지가 없습니다.':'첫 대화를 기다립니다.'));
+    box.append(fragment);
+    if(follow) box.scrollTop=box.scrollHeight;
+    $('#tp-more').hidden=messages.length<200;
+    tpMarkRead();
+  }
+  async function tpLoad(view){
+    if(!tpCurrent(view)) return;
+    if(view.loading){ view.again=true; return; }
+    view.queried=view.loading=true;
+    try{
+      const data=await chefGet(view.id?tpTimelineUrl(view):'/api/chef/talk/threads');
+      if(!tpCurrent(view)) return;
+      if(!data.ok){
+        $('#tp-status').textContent='조회 실패';
+        if(!view.id) tpEmpty(tpError(data));
+        else{
+          const box=$('#tp-timeline');
+          $('.tp-notice',box)?.remove();
+          box.append(tpNode('p','tp-notice',tpError(data)));
+        }
+        return;
+      }
+      if(view.id){
+        const before=view.after;
+        tpAppend(view,data.messages || []);
+        if(view.taskId && data.messages?.length===200 && view.after!==before) view.again=true;
+      }
+      else{
+        const threads=data.threads || [];
+        $('#tp-status').textContent=threads.length+'개';
+        if(!threads.length) tpEmpty('아직 작업이 없습니다. 아래에 첫 지시를 입력해 주세요.');
+        else{
+          $('#tp-empty').hidden=true; $('#tp-threads').hidden=false;
+          const signature=JSON.stringify(threads.map(t=>[t,tpJob(t.job_id)?.title,tpJob(t.job_id)?.status]));
+          if(signature!==view.signature){
+            $('#tp-threads').replaceChildren(...threads.map(tpCard));
+            view.signature=signature;
+          }
+        }
+      }
+    }finally{
+      view.loading=false;
+      if(view.again && tpCurrent(view)){ view.again=false; tpLoad(view); }
+    }
+  }
+  function suspendTalkroom(){
+    if(!tp.view) return;
+    tp.view.suspended=true;
+    tpReleaseMedia(tp.view);
+    tpCloseMentions();
+    $('#tp-thread').hidden=$('#tp-back').hidden=true;
+    $('#tp-task-filter').hidden=true;
+    $('#tp-timeline').replaceChildren();
+    $('#tp-status').textContent='대기';
+    tpEmpty('총괄셰프 연결을 확인하고 있습니다.');
+    tpLock(tp.busy);
+  }
+  function renderTalkroom(snapshot){
+    if(state.chef.mode!=='chef') return;
+    if(!tp.wired){ tpWire(); tpChangeThread(null); }
+    const chef=state.chef;
+    if(!chef.health?.enabled){
+      if(tp.view.id || !tp.view.offline) tpChangeThread(null);
+      tp.view.offline=true;
+      tpLock(tp.busy);
+      $('#tp-status').textContent='꺼짐';
+      tpEmpty(chef.health?.message || '총괄셰프가 꺼져 있습니다. PC에서 엔진을 켜 주세요.');
+      return;
+    }
+    if(!tpCurrent(tp.view) || tp.view.offline) tpChangeThread(tp.view.id && chef.jobId || null);
+    tpLock(tp.busy);
+    if(tp.view.id && chef.jobId && chef.jobId!==tp.view.id && !tp.busy) tpChangeThread(chef.jobId);
+    if(tp.view.id) tpThreadHeader(tp.view,snapshot);
+    return tpLoad(tp.view);
+  }
+
+  /* ---------- 입력·멘션·첨부 ---------- */
+  function tpResult(text,error=false){
+    const line=$('#tp-intent');
+    line.textContent=text; line.dataset.error=String(error);
+  }
+  function tpPreview(){
+    if(state.chef.tpMode==='quick') return tpResult('빠른 전략 · 제안 요청');
+    const text=$('#tp-input').value.replace(/@[\w가-힣-]+/g,'')
+      .replace(/(?:안|못|절대|금지|do\s+not|don't|never|not|no)\s*(?:중단|중지|멈춰|멈추|정지|stop)|(?:중단|중지|멈춰|멈추|정지|stop)\s*(?:은|는|을|를)?\s*(?:하?지|하면)?\s*(?:마|말|않|안|금지|아니|아님|없이)/gi,'');
+    const intent=/중단|중지|멈춰|멈추|정지|\bstop\b/i.test(text) ? '중단' :
+      /거절|반려|거부|승인하지\s*마|\breject\b/i.test(text) ? '거절' :
+      /승인|\bapprove\b/i.test(text) ? '승인' : '지시';
+    tpResult('로컬 추정 · '+intent+(tp.view.id?'':' · 새 작업'));
+  }
+  function tpCloseMentions(){
+    tp.choices=[];
+    $('#tp-mentions').replaceChildren();
+    $('#tp-input').removeAttribute('aria-activedescendant');
+  }
+  function tpHighlight(index){
+    tp.choice=(index+tp.choices.length)%tp.choices.length;
+    $$('#tp-mentions button').forEach((btn,i)=>btn.setAttribute('aria-selected',String(tp.choice===i)));
+    $('#tp-input').setAttribute('aria-activedescendant','tp-option-'+tp.choice);
+  }
+  function tpPick(index){
+    const input=$('#tp-input');
+    input.setRangeText('@'+tp.choices[index]+' ',tp.start,input.selectionStart,'end');
+    tpCloseMentions(); tpPreview(); input.focus();
+  }
+  function tpSuggest(){
+    tpCloseMentions();
+    const input=$('#tp-input');
+    const match=input.value.slice(0,input.selectionStart).match(/(?:^|[^\p{L}\p{N}_])@([\w가-힣]*)$/u);
+    if(!match || input.selectionStart!==input.selectionEnd || state.chef.tpMode==='quick') return;
+    const query=match[1].toLowerCase();
+    tp.start=input.selectionStart-query.length-1;
+    tp.choices=AGENT_KEYS.filter(key=>key.startsWith(query) || META[key].label.startsWith(query));
+    tp.choices.forEach((key,i)=>{
+      const btn=tpNode('button','','@'+META[key].label);
+      btn.type='button'; btn.id='tp-option-'+i; btn.tabIndex=-1;
+      btn.setAttribute('role','option'); btn.dataset.agent=key;
+      btn.addEventListener('pointerdown',event=>event.preventDefault());
+      btn.addEventListener('click',()=>tpPick(i));
+      $('#tp-mentions').append(btn);
+    });
+    if(tp.choices.length) tpHighlight(0);
+  }
+  function tpKey(event){
+    if(event.isComposing || event.keyCode===229) return;
+    if(tp.choices.length && ['ArrowDown','ArrowUp','Enter','Escape'].includes(event.key)){
+      event.preventDefault(); event.stopPropagation();
+      if(event.key==='Escape') tpCloseMentions();
+      else if(event.key==='Enter') tpPick(tp.choice);
+      else tpHighlight(tp.choice+(event.key==='ArrowDown'?1:-1));
+    }else if(event.key==='Enter' && (event.ctrlKey || event.metaKey)){
+      event.preventDefault(); tpSend();
+    }else if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) tpCloseMentions();
+  }
+  function tpRenderFiles(){
+    const strip=$('#tp-attach-strip'), files=tp.view.draft.files;
+    strip.replaceChildren();
+    for(const item of files){
+      const slot=tpNode('div','tp-attachment'), name=item.file.name;
+      slot.title=name;
+      if(item.url){
+        const preview=tpNode(item.file.type.startsWith('video/')?'video':'img');
+        preview.src=item.url; preview.setAttribute('aria-label',name);
+        slot.append(preview);
+      }
+      const remove=tpNode('button','','×');
+      remove.type='button'; remove.disabled=tp.busy;
+      remove.setAttribute('aria-label',name+' 삭제');
+      remove.addEventListener('click',()=>{
+        files.splice(files.indexOf(item),1); tpRenderFiles(); tpPreview();
+      });
+      slot.append(tpNode('span','',name),remove);
+      strip.append(slot);
+    }
+  }
+  function tpAttach(files){
+    if(tp.busy || state.chef.tpMode==='quick') return;
+    const items=tp.view.draft.files;
+    const errors=[];
+    for(const file of files){
+      const video=file.type.startsWith('video/'), limit=video?24:8;
+      if(items.length>=4){ errors.push('첨부는 최대 4개입니다.'); break; }
+      if(!/^(image\/(png|jpeg|webp|gif)|video\/(mp4|webm))$/.test(file.type)){
+        errors.push(file.name+' · PNG, JPG, WebP, GIF, MP4, WebM만 가능합니다.'); continue;
+      }
+      if(!file.size || file.size>limit*1024*1024){
+        errors.push(file.name+(file.size?' · '+limit+'MB를 초과했습니다.':' · 빈 파일입니다.')); continue;
+      }
+      const item={file}, reader=new FileReader();
+      items.push(item);
+      reader.onload=()=>{
+        item.url=reader.result;
+        if(tp.view.draft.files===items && items.includes(item)) tpRenderFiles();
+      };
+      reader.onerror=reader.onabort=()=>{
+        if(!items.includes(item)) return;
+        items.splice(items.indexOf(item),1);
+        if(tp.view.draft.files===items){ tpRenderFiles(); tpResult(file.name+' · 파일을 읽을 수 없습니다.',true); }
+      };
+      reader.readAsDataURL(file);
+    }
+    tpRenderFiles();
+    if(errors.length) tpResult(errors.join(' '),true);
+    else tpPreview();
+  }
+  function tpLock(busy){
+    tp.busy=busy;
+    const disabled=busy || !tpCurrent(tp.view);
+    $('#tp-busy').hidden=!busy;
+    $('#tp-send').disabled=disabled;
+    $('#tp-back').disabled=$('#tp-input').readOnly=busy;
+    $('#tp-attach-btn').disabled=disabled || state.chef.tpMode==='quick';
+    $$('#tp-attach-strip button,[data-tp-mode]').forEach(btn=>btn.disabled=busy);
+  }
+  function tpUuid(){
+    if(crypto.randomUUID) return crypto.randomUUID();
+    const bytes=crypto.getRandomValues(new Uint8Array(16));
+    bytes[6]=(bytes[6]&15)|64; bytes[8]=(bytes[8]&63)|128;
+    return Array.from(bytes,(b,i)=>([4,6,8,10].includes(i)?'-':'')+b.toString(16).padStart(2,'0')).join('');
+  }
+  async function tpSubmit(path,body){
+    const data=await chefPost('/api/chef/'+path,body);
+    if(!data.ok) throw new Error(tpError(data));
+    return data;
+  }
+  async function tpSend(){
+    if(tp.busy || !tpCurrent(tp.view)) return;
+    const input=$('#tp-input'), draft=tp.view.draft, files=draft.files;
+    const prompt=input.value.trim();
+    const quick=state.chef.tpMode==='quick';
+    let id=tp.view.id;
+    if(!prompt && (quick || !id || !files.length)) return tpResult('내용을 입력해 주세요.',true);
+    if(!quick && files.some(item=>!item.url)) return tpResult('첨부 파일을 읽고 있습니다. 잠시 후 보내 주세요.',true);
+    tpCloseMentions(); tpLock(true);
+    let result='';
+    try{
+      if(quick) return await sendChefQuick(prompt);
+      const mentions=[];
+      const text=prompt.replace(/(^|[^\p{L}\p{N}_])@([\p{L}\p{N}_-]+)/gu,(whole,prefix,name)=>{
+        const key=AGENT_KEYS.find(k=>k===name.toLowerCase() || META[k].label===name) || name;
+        if(!mentions.includes(key)) mentions.push(key);
+        return prefix+'@'+key;
+      });
+      if(Array.from(text).length>4000) return tpResult('지시는 4,000자까지 입력하세요.',true);
+      // 응답 유실 뒤 같은 입력으로 재시도하면 이전 키를 사용한다.
+      if(!id){
+        const phone=state.chef.phoneAi || 'none';
+        if(draft.job?.goal!==text || draft.job.phone_ai!==phone){
+          draft.job={title:clip(tpLine(text),80),goal:text,phone_ai:phone,idempotency_key:tpUuid()};
+        }
+        const created=await tpSubmit('jobs',draft.job);
+        id=created.job?.job_id;
+        if(!id) throw new Error('생성한 작업의 번호를 확인할 수 없습니다.');
+        tp.drafts.delete(null);
+        tpResetView(id,null,true); tp.view.draft=draft; tp.view.title=created.job.title;
+        await selectChefJob(id);
+      }
+      if(text){
+        if(draft.talk?.text!==text) draft.talk={job_id:id,text,mentions,idempotency_key:tpUuid()};
+        const sent=await tpSubmit('talk',draft.talk);
+        result='전송 · '+tpLabel(sent.intent)+' · '+(sent.target?'@'+sent.target:'전체');
+        draft.talk=null; draft.text='';
+        if(tp.view.draft===draft) input.value='';
+        tpResult(result);
+      }
+      let count=0;
+      while(files.length){
+        const {file,url}=files[0];
+        files[0].caption ??= Array.from(text).slice(0,1000).join('');
+        await tpSubmit('media/upload',{job_id:id,name:file.name,mime:file.type,
+          data:url.slice(url.indexOf(',')+1),caption:files[0].caption});
+        files.shift(); count++; tpRenderFiles();
+      }
+      if(count) tpResult((result?result+' · ':'')+'첨부 '+count+'개 전송');
+    }catch(error){
+      tpResult((result?result+' · 첨부 실패 · ':'')+tpError(error),true);
+    }finally{
+      tpLock(false);
+      if(!quick) renderTalkroom(state.chef.lastState);
+    }
+  }
+  function tpWire(){
+    tp.wired=true;
+    const input=$('#tp-input'), menu=tpNode('div','tp-mentions');
+    menu.id='tp-mentions'; menu.setAttribute('role','listbox'); menu.setAttribute('aria-label','멘션할 담당자');
+    input.parentElement.append(menu);
+    input.setAttribute('aria-autocomplete','list'); input.setAttribute('aria-controls',menu.id);
+    $('#tp-intent').setAttribute('role','status');
+    const taskFilter=tpNode('button');
+    taskFilter.type='button'; taskFilter.id='tp-task-filter'; taskFilter.hidden=true;
+    $('#tp-thread .tp-threadbar').append(taskFilter);
+    taskFilter.addEventListener('click',()=>{ tp.view.taskId=null; tpFilter(); });
+    window.addEventListener('chef:filter',({detail})=>{
+      const taskId=detail?.taskId, jobId=state.chef.jobId;
+      if(!jobId || !taskId || tp.busy || !tpCurrent(tp.view)) return;
+      tpChangeThread(jobId);
+      tp.view.taskId=taskId;
+      renderTalkroom(state.chef.lastState);
+      taskFilter.focus({preventScroll:true});
+      taskFilter.scrollIntoView({block:'nearest'});
+    });
+    $('#tp-back').addEventListener('click',()=>{ tpChangeThread(null); renderTalkroom(null); });
+    $$('#tp-agents [data-agent]').forEach(btn=>btn.addEventListener('click',()=>{
+      tpSelectAgent(btn.dataset.agent); tpFilter();
+    }));
+    $('#tp-errors').addEventListener('click',({currentTarget:btn})=>{
+      btn.setAttribute('aria-pressed',String(btn.getAttribute('aria-pressed')!=='true')); tpFilter();
+    });
+    $('#tp-kind').addEventListener('change',tpFilter);
+    $('#tp-more').addEventListener('click',()=>tpLoad(tp.view));
+    $('#tp-timeline').addEventListener('scroll',tpMarkRead);
+    document.addEventListener('visibilitychange',tpMarkRead);
+    input.addEventListener('input',()=>{ tpSuggest(); tpPreview(); });
+    input.addEventListener('click',tpSuggest);
+    input.addEventListener('keydown',tpKey);
+    input.addEventListener('blur',tpCloseMentions);
+    $('#tp-send').addEventListener('click',tpSend);
+    const fileInput=$('#tp-attach-input');
+    $('#tp-attach-btn').addEventListener('click',()=>fileInput.click());
+    fileInput.addEventListener('change',()=>{ tpAttach(fileInput.files); fileInput.value=''; });
+    wireChefQuick();
+  }
+  /* ---------- 빠른 전략 모듈 ---------- */
+  const qp={
+    ctrl:null, timer:null, tick:null, reqId:0, abortReason:'',
+    open:false, dispatching:false, proposal:null, idemKey:null
+  };
+  let qpLocked=false;
+  const QP_AGENTS={
+    codex:{ name:'덱스', model:'gpt-6.3-astra' },
+    claude:{ name:'로두', model:'claude-fable-5-2' },
+    gemini:{ name:'나이', model:'gemini-4-neon' },
+    grok:{ name:'록', model:'grok-4.7' }
+  };
+
+  function qpVal(v){
+    const s=v==null ? '' : String(v).trim();
+    return s ? esc(s) : '—';
+  }
+  function qpAgentText(agent){
+    const info=QP_AGENTS[agent];
+    return info ? info.name+' · '+info.model : (agent==null ? '' : String(agent).trim());
+  }
+  function openQuickCard(){
+    const box=$('#tp-proposal .qp-card');
+    if(!box) return null;
+    qp.open=true;
+    box.hidden=false;
+    return box;
+  }
+  function closeQuickCard(returnFocus=false){
+    const box=$('#tp-proposal .qp-card');
+    if(box){
+      box.hidden=true;
+      box.replaceChildren();
+    }
+    qp.open=false;
+    qp.proposal=null;
+    qp.idemKey=null;
+    qp.dispatching=false;
+    if(returnFocus) $('#tp-input')?.focus({preventScroll:true});
+  }
+  function abortChefQuick(reason='user'){
+    clearInterval(qp.tick); qp.tick=null;
+    clearTimeout(qp.timer); qp.timer=null;
+    if(qp.ctrl){
+      qp.abortReason=reason;
+      qp.ctrl.abort();
+    }
+    if(reason==='user') closeQuickCard();
+    if(reason==='session'){
+      qp.reqId++;
+      qp.ctrl=null;
+      if(qpLocked){
+        qpLocked=false;
+        if(tp.view) tpLock(false);
+      }
+      closeQuickCard(false);
+    }
+  }
+  function renderQuickError(box, code, message){
+    if(!box) return;
+    qp.open=true;
+    qp.proposal=null;
+    qp.idemKey=null;
+    qp.dispatching=false;
+    box.hidden=false;
+    const text=(code ? esc(code)+' · ' : '')+esc(message);
+    box.innerHTML=
+      '<div class="qp-head"><b>⚡ 전략 제안 오류</b><button class="qp-x" type="button" aria-label="닫기">✕</button></div>'+
+      '<div class="qp-scroll"><div class="qp-foot" data-error="true" role="alert">'+text+'</div></div>'+
+      '<div class="qp-actions"><button class="qp-cancel" type="button">닫기</button></div>';
+    const onClose=()=>closeQuickCard(true);
+    $('.qp-x', box)?.addEventListener('click', onClose);
+    $('.qp-cancel', box)?.addEventListener('click', onClose);
+  }
+  function wireChefQuick(){
+    const tabs=$$('[data-tp-mode]');
+    const box=$('#tp-proposal .qp-card');
+    function switchMode(mode){
+      state.chef.tpMode=mode;
+      tabs.forEach(tab=>tab.setAttribute('aria-pressed',String(tab.dataset.tpMode===mode)));
+      if(box) box.hidden=mode!=='quick' || !qp.open;
+      $('#tp-attach-strip').hidden=mode==='quick';
+      if(tp.view){ tpCloseMentions(); tpPreview(); tpLock(tp.busy); }
+    }
+    tabs.forEach(tab=>tab.addEventListener('click',()=>switchMode(tab.dataset.tpMode)));
+    if(box){
+      box.addEventListener('keydown',e=>{
+        if(e.key!=='Escape' || e.isComposing || e.keyCode===229) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if(qp.ctrl) abortChefQuick('user');
+        else if(qp.open && !qp.dispatching) closeQuickCard(true);
+      });
+    }
+    switchMode(state.chef.tpMode || 'chat');
+  }
+  async function sendChefQuick(prompt){
+    if(typeof window.__chefQuick!=='function') return toast('전략 제안 모듈 준비 중');
+    return await window.__chefQuick(prompt);
+  }
+  window.__chefQuick=async function(text, opts){
+    const trimmed=String(text ?? '').trim();
+    if(!trimmed){ tpResult('내용을 입력해 주세요.', true); return; }
+    if(Array.from(trimmed).length>4000){ tpResult('전략 요청은 4,000자까지 입력하세요.', true); return; }
+    if(qp.dispatching) return;
+    if(qp.ctrl) abortChefQuick('superseded');
+    const reqId=++qp.reqId;
+    const ctrl=new AbortController();
+    qp.ctrl=ctrl;
+    qp.abortReason='';
+    qp.proposal=null;
+    qp.idemKey=null;
+    qp.dispatching=false;
+    const lockedHere=!tp.busy;
+    if(lockedHere){
+      qpLocked=true;
+      if(tp.view) tpLock(true);
+    }
+    const box=openQuickCard();
+    if(box){
+      box.innerHTML=
+        '<div class="qp-head"><span class="qp-loading">전략 분석 중… <b class="qp-sec">0초</b></span>'+
+        '<button class="qp-x" type="button" aria-label="취소">✕</button></div>'+
+        '<div class="qp-actions"><button class="qp-abort" type="button">취소</button></div>';
+      const onAbort=()=>abortChefQuick('user');
+      $('.qp-abort', box)?.addEventListener('click', onAbort);
+      $('.qp-x', box)?.addEventListener('click', onAbort);
+    }
+    const startedAt=Date.now();
+    const tick=setInterval(()=>{
+      if(reqId!==qp.reqId || !box) return;
+      const secEl=$('.qp-sec', box);
+      if(secEl) secEl.textContent=Math.floor((Date.now()-startedAt)/1000)+'초';
+    }, 1000);
+    qp.tick=tick;
+    const timer=setTimeout(()=>{
+      if(qp.ctrl===ctrl){
+        qp.abortReason='timeout';
+        ctrl.abort();
+      }
+    }, 76000);
+    qp.timer=timer;
+    const body={ text: trimmed };
+    const picked=opts?.agent || state.chef.quickAgent;
+    if(AGENT_KEYS.includes(picked)) body.agent=picked;
+    let res=null;
+    try{
+      res=await chefRequest('/api/chef/quick-plan', { method:'POST', body, signal: ctrl.signal });
+    }finally{
+      clearInterval(tick);
+      clearTimeout(timer);
+      if(qp.tick===tick) qp.tick=null;
+      if(qp.timer===timer) qp.timer=null;
+      if(qp.ctrl===ctrl) qp.ctrl=null;
+      if(reqId===qp.reqId && qpLocked){
+        qpLocked=false;
+        if(tp.view) tpLock(false);
+      }
+    }
+    if(reqId!==qp.reqId) return;
+    if(ctrl.signal.aborted){
+      if(qp.abortReason==='timeout'){
+        renderQuickError(box, '', '응답이 없습니다');
+        tpResult('응답이 없습니다', true);
+      }else if(qp.abortReason==='user'){
+        closeQuickCard(true);
+        tpResult('전략 분석을 취소했습니다.');
+      }else{
+        closeQuickCard(false);
+      }
+      return;
+    }
+    if(!res || !res.ok || !res.proposal){
+      const code=res?.code ? String(res.code) : '';
+      const message=res?.message ? String(res.message) : '전략 제안에 실패했습니다.';
+      renderQuickError(box, code, message);
+      tpResult((code ? code+' · ' : '')+message, true);
+      return;
+    }
+    const proposal=res.proposal;
+    qp.proposal=proposal;
+    if(!box) return;
+    box.hidden=false;
+    const srcText=res.source!=null && String(res.source).trim()
+      ? String(res.source).trim().replace(/^agent:/, '')
+      : (proposal.agent ? String(proposal.agent).trim() : '');
+    const secText=res.elapsed_s!=null && String(res.elapsed_s).trim()!=='' ? String(res.elapsed_s)+'초' : '';
+    const headMeta=[srcText, secText].filter(Boolean).join(' · ') || '—';
+    const degradedHtml=proposal.degraded===true
+      ? '<div class="qp-degraded" role="status">모델 응답을 해석하지 못해 원문만 정리했습니다</div>'
+      : '';
+    box.innerHTML=
+      '<div class="qp-head"><b>⚡ 전략 제안</b><small>'+esc(headMeta)+'</small>'+
+      '<button class="qp-x" type="button" aria-label="닫기">✕</button></div>'+
+      '<div class="qp-scroll">'+degradedHtml+
+      '<p class="qp-method">'+qpVal(proposal.method)+'</p>'+
+      '<ul class="qp-rows">'+
+        '<li><span>이유</span><b>'+qpVal(proposal.reason)+'</b></li>'+
+        '<li><span>대안</span><b>'+qpVal(proposal.alternative)+'</b></li>'+
+        '<li><span>리스크</span><b>'+qpVal(proposal.risk)+'</b></li>'+
+        '<li><span>비용</span><b>'+qpVal(proposal.cost)+'</b></li>'+
+        '<li><span>시간</span><b>'+qpVal(proposal.time)+'</b></li>'+
+        '<li><span>추천 AI</span><b>'+qpVal(qpAgentText(proposal.agent))+'</b></li>'+
+        '<li><span>추천 스킬</span><b>'+qpVal(proposal.skill)+'</b></li>'+
+      '</ul>'+
+      '<label class="qp-plabel" for="qp-prompt-input">완성 프롬프트 <small>고쳐서 보낼 수 있어요</small></label>'+
+      '<textarea id="qp-prompt-input" class="qp-prompt" rows="4"></textarea></div>'+
+      '<div class="qp-actions">'+
+        '<button class="qp-go" type="button">🚀 바로 시키기</button>'+
+        '<button class="qp-copy" type="button">📋 복사</button>'+
+        '<button class="qp-cancel" type="button">닫기</button>'+
+        '<div class="qp-foot" aria-live="polite"></div>'+
+      '</div>';
+    const ta=$('#qp-prompt-input', box);
+    const goBtn=$('.qp-go', box);
+    const copyBtn=$('.qp-copy', box);
+    const cancelBtn=$('.qp-cancel', box);
+    const xBtn=$('.qp-x', box);
+    const foot=$('.qp-foot', box);
+    ta.value=proposal.prompt==null ? '' : String(proposal.prompt);
+    // 실제로 전송할 값이 같으면 응답 유실 뒤에도 같은 요청을 재시도한다.
+    let previousPayload;
+    function dispatchPayload(){
+      const prompt=ta.value.trim();
+      const agent=AGENT_KEYS.includes(proposal.agent) ? proposal.agent : 'codex';
+      const phone_ai=state.chef.phoneAi || 'none';
+      const signature=JSON.stringify([prompt,agent,phone_ai]);
+      if(signature!==previousPayload){
+        qp.idemKey='prop-'+tpUuid();
+        previousPayload=signature;
+      }
+      return {prompt,agent,phone_ai,idempotency_key:qp.idemKey};
+    }
+    dispatchPayload();
+    tpResult('빠른 전략 · 제안 도착');
+    const closeIfIdle=()=>{ if(!qp.dispatching) closeQuickCard(true); };
+    xBtn.addEventListener('click', closeIfIdle);
+    cancelBtn.addEventListener('click', closeIfIdle);
+    copyBtn.addEventListener('click', ()=>{
+      copyText(ta.value, '프롬프트 복사');
+      foot.dataset.error='false';
+      foot.textContent='프롬프트를 복사했습니다.';
+    });
+    goBtn.addEventListener('click', async ()=>{
+      if(qp.dispatching || reqId!==qp.reqId || qp.proposal!==proposal) return;
+      const promptVal=ta.value.trim();
+      if(!promptVal){
+        foot.dataset.error='true';
+        foot.textContent='프롬프트를 입력해 주세요.';
+        return;
+      }
+      if(Array.from(promptVal).length>8000){
+        foot.dataset.error='true';
+        foot.textContent='프롬프트는 8,000자까지 입력하세요.';
+        return;
+      }
+      qp.dispatching=true;
+      goBtn.disabled=true;
+      goBtn.textContent='전송 중…';
+      ta.readOnly=true;
+      cancelBtn.disabled=true;
+      xBtn.disabled=true;
+      foot.dataset.error='false';
+      foot.textContent='';
+      const payload=dispatchPayload();
+      const title=Array.from(tpLine(proposal.method || promptVal)).slice(0, 60).join('');
+      let dRes=null;
+      try{
+        dRes=await chefRequest('/api/chef/dispatch', {
+          method:'POST',
+          body:{...payload,title}
+        });
+      }catch(err){
+        dRes={ ok:false, code:err?.code || 'network_error', message:err?.message || '출동 요청에 실패했습니다.' };
+      }finally{
+        if(reqId===qp.reqId) qp.dispatching=false;
+        goBtn.disabled=false;
+        goBtn.textContent='🚀 바로 시키기';
+        ta.readOnly=false;
+        cancelBtn.disabled=false;
+        xBtn.disabled=false;
+      }
+      if(reqId!==qp.reqId) return;
+      if(!dRes || !dRes.ok || !dRes.job_id){
+        const dCode=dRes?.code ? String(dRes.code) : '';
+        const dMsg=dRes?.message ? String(dRes.message) : '출동 요청에 실패했습니다.';
+        foot.dataset.error='true';
+        foot.innerHTML=(dCode ? esc(dCode)+' · ' : '')+esc(dMsg);
+        tpResult((dCode ? dCode+' · ' : '')+dMsg, true);
+        return;
+      }
+      closeQuickCard(false);
+      const [jobsRes]=await Promise.all([
+        chefGet('/api/chef/jobs'),
+        chefGet('/api/chef/talk/threads')
+      ]);
+      if(reqId!==qp.reqId) return;
+      if(jobsRes.ok && Array.isArray(jobsRes.jobs)) state.chef.jobs=jobsRes.jobs;
+      if(!tp.view || !tpCurrent(tp.view)) renderTalkroom(state.chef.lastState);
+      await openThread(dRes.job_id);
+      if(reqId!==qp.reqId) return;
+      const receipt=dRes.replayed ? '이미 접수된 작업' : '작업 접수 완료';
+      let detail='';
+      if(dRes.awaiting_phone || dRes.status==='phone_ai_wait'){
+        detail='폰 AI 입장 후 승인하면 시작합니다';
+      }else if(dRes.status==='approval_pending' || dRes.approval_pending){
+        detail='승인 대기 중 — 승인하면 시작합니다';
+      }else if(dRes.queued){
+        detail=dRes.queue_position ? '대기열 '+dRes.queue_position+'번' : '대기열 등록';
+      }
+      const message=[receipt,dRes.job_id,detail].filter(Boolean).join(' · ');
+      toast(message);
+      tpResult(message);
+    });
+  };
   /* ---------- wire ---------- */
   function wire(){
     $('#send').addEventListener('click', send);

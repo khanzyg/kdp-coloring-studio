@@ -1,0 +1,49 @@
+<div class="chef-stage" data-chef-stage hidden>
+  <div class="ck-topbar">
+    <ol class="ck-steps" id="ck-steps" aria-label="4단계 진행">
+      <li data-step="1"><i>1</i><b>명세</b><small>—</small></li>
+      <li data-step="2"><i>2</i><b>분배</b><small>—</small></li>
+      <li data-step="3"><i>3</i><b>병렬 조리</b><small>—</small></li>
+      <li data-step="4"><i>4</i><b>조립·검수</b><small>—</small></li>
+    </ol>
+    <div class="ck-job"><b id="ck-job-title">진행 중인 작업이 없습니다</b>
+      <span class="ck-chip" id="ck-job-status">대기</span>
+      <span class="ck-chip" id="ck-job-elapsed">00:00</span>
+      <span class="ck-live" id="ck-live">이벤트 대기</span></div>
+  </div>
+  <div class="ck-grid">
+    <section class="ck-dag" aria-label="파트 분배표">
+      <h3>파트 분배표 <small id="ck-dag-count">0</small></h3>
+      <div id="ck-dag-list" class="ck-dag-list"></div>
+    </section>
+    <section class="ck-kitchen" aria-label="총괄셰프 무대">
+      <div class="ck-chef" id="ck-chef">
+        <div class="ck-podium"><span class="ck-badge" aria-hidden="true">👨‍🍳</span>
+          <b id="ck-chef-name">덱스</b><small id="ck-chef-model">gpt-6.3-astra</small>
+          <span class="ck-life" id="ck-chef-life">대기</span></div>
+        <div class="ck-reserve" id="ck-reserve"></div>
+        <ol class="ck-handoffs" id="ck-handoffs" aria-label="승계 이력"></ol>
+      </div>
+      <div class="ck-stations" id="ck-stations"></div>
+    </section>
+    <section class="ck-feed" aria-label="티키타카">
+      <details open>
+        <summary><h3>티키타카 <small>실제 이벤트만</small></h3></summary>
+        <ol id="ck-feed-list" class="ck-feed-list" tabindex="0" aria-label="티키타카 이벤트"></ol>
+      </details>
+    </section>
+  </div>
+  <div class="ck-approve" id="ck-approve" role="region" aria-labelledby="ap-title" hidden>
+    <div class="ap-main"><b id="ap-title">승인 요청</b>
+      <span class="ck-chip" id="ap-risk">보통</span><p id="ap-summary"></p>
+      <details><summary>상세</summary><pre id="ap-detail"></pre></details></div>
+    <div class="ap-acts">
+      <button type="button" id="ap-grant" class="ok">✅ 승인</button>
+      <button type="button" id="ap-reject" class="bad">⛔ 거절</button>
+      <span class="ap-state" id="ap-state" role="status"></span></div>
+  </div>
+  <div class="ck-bottom">
+    <span id="ck-queue">대기열 없음</span><span id="ck-warn" role="status"></span><span id="ck-tick"></span>
+    <ol id="ck-textfeed" class="ck-textfeed" aria-label="텍스트 피드"></ol>
+  </div>
+</div>
