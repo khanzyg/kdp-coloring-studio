@@ -50,15 +50,16 @@ GET에는 본문을 보내지 않는다. POST는 `Content-Type: application/json
 | GET | `/projects` | `refresh?` | `projects` 최근 커밋순 |
 | POST | `/jobs` | `title, goal, phone_ai, project_id?, idempotency_key?` | `job` |
 | POST | `/jobs/{id}/plan` | 버전 1 명세 객체 | `plan.{tasks,order}, approval` |
-| POST | `/jobs/{id}/approve` | `approval_id?, idempotency_key?` | `approval_id, status, replayed` 등 |
+| POST | `/jobs/{id}/approve` | `approval_id?, idempotency_key?` (과제 행동 승인은 `approval_id` 필수) | `approval_id, status, replayed` 등 |
 | POST | `/jobs/{id}/reject` | 승인과 같은 필드 및 `reason?` | `approval_id, status, replayed` 등 |
 | POST | `/jobs/{id}/stop` | `reason?` | `job` |
+| POST | `/jobs/{id}/resume` | 빈 객체 | `job`, 재개할 수 없는 상태는 HTTP 400 `bad_state` |
 | POST | `/jobs/{id}/phone-ai` | `{"joined":true}` 또는 `decision`에 `wait`나 `start_without` | `phone_ai` |
 | POST | `/talk` | `job_id, text, mentions?, idempotency_key?` | `intent, target, event_id` 등 |
 | POST | `/media` | `job_id, path, kind, caption?` | `media` |
 
-- `title`과 `goal` 중 하나를 생략하면 다른 값을 쓴다. `phone_ai` 기본값은 `none`이다. `project_id`는 메타데이터로 보관하며 실행 저장소를 전환하지 않는다.
-- 명세에 `version=1, goal, chef.{primary,backups}, acceptance, tasks`를 담는다. 과제별로 `task_id, title, assignee.{agent,model}, input.{spec,refs}, depends_on, write_scope, outputs, done_criteria, timeout_s, max_attempts, phone_ai`가 필요하다. 선택 항목 `phase`는 `work`가 기본이며 `assemble`, `review`도 허용한다.
+- `title`과 `goal` 중 하나를 생략하면 다른 값을 쓴다. `phone_ai` 기본값은 `none`이다. `project_id`를 생략하면 현재 실행 저장소를 쓴다. 명시하는 경우 현재 저장소 폴더 이름만 허용하며 다른 값에는 HTTP 400 `unsupported_project`를 반환한다.
+- 명세에 `version=1, goal, chef.{primary,backups}, acceptance, tasks`를 담는다. 과제별로 `task_id, title, assignee.{agent,model}, input.{spec,refs}, depends_on, write_scope, outputs, done_criteria, timeout_s, max_attempts, phone_ai`가 필요하다. 선택 항목 `phase`는 `work`가 기본이며 `assemble`, `review`도 허용한다. 선택 항목 `action_type`은 `local_write`가 기본이며 `read`, `draft`, `publish`, `send`, `payment`, `delete`, `account_change`, `external_share`, `paid_ai`도 허용한다. 미지원 값에는 HTTP 400 `bad_action_type`을 반환한다.
 - 서버가 로컬 연결은 `pc`, 나머지는 `phone`으로 분류한다. 결정자는 인증된 호출자 ID 또는 `local-pc`다. 본문에 보낸 `channel`과 `actor`는 무시한다. 최초 결정이 유효하며 같은 결정과 같은 키를 재전송하면 `replayed=true`다. 거절의 `reason`은 승인 기록에 저장하지 않는다.
 - 오류 형식은 `{"ok":false,"code":"bad_request","message":"…"}`다. 입력 400, 인증 401, 권한 403, 대상 없음 404, 결정 충돌·만료 409, 대기열 포화 429, 내부 오류 500, 비활성·초기화 실패 503(`chef_disabled`)을 구분한다.
 

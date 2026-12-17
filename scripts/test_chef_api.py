@@ -174,6 +174,97 @@ class ChefHTTPTests(unittest.TestCase):
     def create(self, phone_ai="none"):
         return self.request("/jobs", dict(title="통합 검사", goal="시험", phone_ai=phone_ai))["job"]["job_id"]
 
+    def test_job_project_must_be_the_current_repository(self):
+        self.start()
+        self.request("/jobs", dict(goal="다른 저장소", project_id="other"),
+                     status=400, code="unsupported_project")
+        self.assertEqual(self.request("/jobs")["jobs"], [])
+        self.request("/jobs", dict(goal="현재 저장소", project_id=self.root.name))
+        self.create()
+        self.assertEqual(len(self.request("/jobs")["jobs"]), 2)
+
+    def held_job(self):
+        """완료한 첫 과제와 산출물 누락으로 보류된 두 번째 과제를 만든다."""
+        key = self.create()
+        spec = plan(dependencies=True)
+        spec["tasks"][1].update(write_scope=["out"], outputs=["out/result"])
+        self.request(f"/jobs/{key}/plan", spec)
+        self.request(f"/jobs/{key}/approve", {})
+        state = self.wait_for(f"/state?job_id={key}", lambda s: s["job"]["status"] == "needs_human")
+        self.assertEqual(state["job"]["reason"], "outputs_missing")
+        return key
+
+    def test_resume_only_incomplete_tasks(self):
+        self.start(attempts=[dict(status="done"), dict(status="done"),
+                             dict(status="done", changed_files=["out/result"])] * 2)
+        for status in ("needs_human", "stopped"):
+            with self.subTest(status=status):
+                key = self.held_job()
+                if status == "stopped":
+                    # 승인 후 사용자의 중단 요청 없이 멈춘 저장 상태를 재현한다.
+                    engine = self.server.chef.engine
+                    job = engine.store.load_job(key)
+                    job.update(status="stopped", reason="interrupted")
+                    engine.store.save_job(job)
+                    engine.resume_on_boot()
+                path = f"/jobs/{key}/resume"
+                self.assertEqual(self.request(path, {})["job"]["job_id"], key)
+                self.wait_for(f"/state?job_id={key}", lambda s: s["job"]["status"] == "done")
+                events = self.request(f"/events?job_id={key}")["events"]
+                self.assertEqual([e["task_id"] for e in events if e["event_type"] == "task.started"],
+                                 ["first", "second", "second"])
+                self.request(path, {}, status=400, code="bad_state")
+
+    def test_resume_refuses_user_stop_unapproved_or_changed_plan(self):
+        self.start(attempts=[dict(status="done")] * 4)
+        key = self.create()
+        self.request(f"/jobs/{key}/plan", plan())
+        self.request(f"/jobs/{key}/resume", {}, status=400, code="bad_state")
+        self.request(f"/jobs/{key}/reject", {})
+        self.request(f"/jobs/{key}/resume", {}, status=400)
+        stopped, changed = self.held_job(), self.held_job()
+        self.request(f"/jobs/{stopped}/stop", dict(reason="사용자가 중단함"))
+        engine = self.server.chef.engine
+        job = engine.store.load_job(changed)
+        job["plan"]["tasks"][1]["action_type"] = "publish"
+        engine.store.save_job(job)
+        engine.resume_on_boot()
+        self.request(f"/jobs/{stopped}/resume", {}, status=400, code="bad_state")
+        self.request(f"/jobs/{changed}/resume", {}, status=400)
+        for job_id, status in ((stopped, "stopped"), (changed, "needs_human")):
+            self.assertEqual(self.request(f"/state?job_id={job_id}")["job"]["status"], status)
+
+    def test_publish_requires_its_own_approval_after_local_write(self):
+        self.start(attempts=[dict(status="done")] * 3)
+        for decision, expected in (("approve", "done"), ("reject", "needs_human")):
+            with self.subTest(decision=decision):
+                key = self.create()
+                path = f"/jobs/{key}"
+                spec = plan(dependencies=True)
+                spec["tasks"][0].update(action_type="local_write", write_scope=["draft"])
+                spec["tasks"][1].update(action_type="publish", write_scope=["public"])
+                approval = self.request(path + "/plan", spec)["approval"]
+                grant = dict(approval_id=approval["approval_id"], idempotency_key="plan-" + key)
+                self.request(path + "/approve", grant)
+                state = self.wait_for(f"/state?job_id={key}", lambda s: len(s["approvals"]) == 2)
+                self.assertEqual(state["job"]["status"], "approval_pending")
+                self.assertEqual([t["status"] for t in state["tasks"]], ["done", "pending"])
+                action, = [a for a in state["approvals"] if a["kind"] == "task_action"]
+                self.assertEqual(action["status"], "pending")
+                self.assertEqual(action["approval_id"], state["job"]["approval_id"])
+                payload = dict(task_id="second", action_type="publish", write_scope=["public"])
+                self.assertEqual(action["payload"], payload)
+                self.request(path + "/approve", grant, status=404, code="not_found")
+                self.request(path + "/approve", {}, status=400, code="bad_request")
+                self.assertIsNone(self.server.chef.engine.store.latest_attempt(key, "second"))
+                result = self.request(path + "/" + decision, dict(approval_id=action["approval_id"],
+                                                                   idempotency_key="action-" + key))
+                self.assertEqual(result["payload"], payload)
+                self.wait_for(f"/state?job_id={key}", lambda s: s["job"]["status"] == expected)
+                events = self.request(f"/events?job_id={key}")["events"]
+                started = [e["task_id"] for e in events if e["event_type"] == "task.started"]
+                self.assertEqual(started, ["first", "second"] if decision == "approve" else ["first"])
+
     def test_phone_approval_dispatch_replay_and_event_cursor(self):
         self.start(attempts=[dict(status="done"), dict(status="done")])
         key = self.create()

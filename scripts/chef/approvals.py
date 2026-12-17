@@ -133,7 +133,7 @@ class ApprovalGate:
                            channel=record.channel, decided_by=record.decided_by)
 
     def request(self, job_id, kind, summary, detail="", risk="normal", idempotency_key=None,
-                ttl_s=None, *, tasks=None):
+                ttl_s=None, *, tasks=None, payload=None):
         """승인 요청을 등록하고 재전송 때도 같은 승인 번호의 최신 상태를 반환한다."""
         ttl = self.cfg.get("approval.ttl_s") if ttl_s is None else ttl_s
         if not all(isinstance(v, str) and v.strip() for v in (job_id, kind, summary, risk)) or not isinstance(detail, str):
@@ -141,6 +141,8 @@ class ApprovalGate:
         if type(ttl) not in (int, float) or not math.isfinite(ttl) or ttl < 0:
             raise ChefError("bad_approval", "승인 유효 시간을 확인하세요.")
 
+        if payload is not None and (not isinstance(payload, dict) or "decision_key" in payload):
+            raise ChefError("bad_approval", "승인 요청의 상세 내용을 확인하세요.")
         shown = _task_summary(tasks) if tasks is not None else []
         digest = detail if kind == "step1_spec" and re.fullmatch("[0-9a-f]{64}", detail) else ""
 
@@ -148,6 +150,7 @@ class ApprovalGate:
             now = self.clock()
             record = Approval("apr_" + secrets.token_hex(6), job_id, kind, mask_payload(summary),
                               detail, mask_payload(risk), now, now + ttl, idempotency_key,
+                              payload=mask_payload(payload) if payload is not None else {},
                               tasks=shown, spec_sha256=digest)
             self._save(record)
             return {"approval_id": record.approval_id}
@@ -155,6 +158,8 @@ class ApprovalGate:
         inputs = [kind, summary, detail, risk, ttl_s]
         if tasks is not None:
             inputs.append(shown)
+        if payload is not None:
+            inputs.append({"payload": payload})
         result = self.keys.run(job_id, idempotency_key, inputs, create)
         record = self.get(result["approval_id"])
         record.replayed = result.get("replayed", False)

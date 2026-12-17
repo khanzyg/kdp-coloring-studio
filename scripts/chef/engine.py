@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from . import ChefError, dag, new_attempt_id, talkroom, watchdog, worktree
-from .approvals import Idempotency
+from .approvals import Idempotency, action_requires_approval
 from .executor import AttemptRequest, AttemptResult
 from .redact import mask_payload
 
@@ -155,6 +155,8 @@ class ChefEngine:
         data = {k: job[k] for k in ("job_id", "title", "goal", "created_at", "status",
                                    "approval_id", "queue_position", "reason", "phase",
                                    "unreviewed", "violations", "unread_instructions") if k in job}
+        if job["status"] == "approval_pending" and job.get("action_approval"):
+            data["approval_id"] = job["action_approval"]["approval_id"]
         data.update(progress=100 * done // max(1, len(tasks)), phone_ai=job.get("phone_ai", {}))
         return mask_payload(data)
 
@@ -177,7 +179,8 @@ class ChefEngine:
             for row in approvals:
                 row.pop("idempotency_key", None)
             pending = talkroom.instruction_counts(self.store, job_id)
-            tasks = [{k: v for k, v in t.items() if k not in ("resume_from", "packet", "backups", "_progress_at")}
+            private = {"resume_from", "packet", "backups", "_progress_at", "_resuming"}
+            tasks = [{k: v for k, v in t.items() if k not in private}
                      for t in job.get("tasks", {}).values()]
             phases = {t["task_id"]: t.get("phase", "work") for t in job.get("plan", {}).get("tasks", [])}
             for task in tasks:
@@ -312,14 +315,74 @@ class ChefEngine:
             raise ChefError("approval_required", "현재 명세와 일치하는 승인이 필요합니다.")
         return plan
 
+    @staticmethod
+    def _action_payload(plan, tid):
+        return dict(task_id=tid, action_type=plan.action_type_of(tid), write_scope=plan.tasks[tid]["write_scope"])
+
+    def _check_action(self, job, plan, approval):
+        """명세 승인과 별개로 이번 과제에 한정된 행위 승인인지 확인한다."""
+        target = job["action_approval"]
+        tid = target["task_id"]
+        if (approval.approval_id != target["approval_id"] or approval.job_id != job["job_id"]
+                or approval.kind != "task_action" or approval.detail != plan.spec_hash()
+                or tid not in plan.tasks or not action_requires_approval(plan.action_type_of(tid))
+                or any(approval.payload.get(k) != v for k, v in mask_payload(self._action_payload(plan, tid)).items())):
+            raise ChefError("approval_required", "현재 과제와 일치하는 행위 승인이 필요합니다.")
+
+    def _apply_decision(self, job, status):
+        if status == "granted":
+            job["status"] = "ready"
+            self._save(job)
+        elif status in ("rejected", "expired"):
+            self._end(job, "needs_human" if job.get("action_approval") else "stopped", status)
+
+    def _pending_approval(self, job):
+        target = job.get("action_approval")
+        approval = self.gate.get(target["approval_id"] if target else job["approval_id"])
+        if target:
+            self._check_action(job, self._plan(job), approval)
+        return approval
+
+    def _allow_action(self, job, plan, tid):
+        """승인 대기 중인 과제는 실행 슬롯이나 대기열을 점유하지 않는다."""
+        target = job.get("action_approval")
+        if target:
+            approval = self.gate.get(target["approval_id"])
+            self._check_action(job, plan, approval)
+            if tid != target["task_id"]:
+                raise ChefError("approval_required", "승인 대상 과제가 다릅니다.")
+        elif action_requires_approval(plan.action_type_of(tid)):
+            spec = plan.tasks[tid]
+            approval = self.gate.request(job["job_id"], "task_action",
+                                         f'{plan.action_type_of(tid)} · {spec["title"]}',
+                                         detail=plan.spec_hash(), risk=job["plan"].get("risk", "normal"),
+                                         payload=self._action_payload(plan, tid))
+            job["action_approval"] = dict(task_id=tid, approval_id=approval.approval_id)
+        else:
+            return True
+        if approval.status == "granted":
+            return True
+        if approval.status == "pending":
+            job.update(status="approval_pending", queue_position=0, reason="task_action")
+            self._save(job)
+        else:
+            self._apply_decision(job, approval.status)
+        return False
+
     def decide_approval(self, approval_id, decision, actor, channel, idempotency_key=None):
         """승인 범위와 현재 명세가 일치할 때만 대기열에 배정한다."""
         with self._lock:
             approval = self.gate.get(approval_id)
             job = self._get(approval.job_id)
-            if approval_id != job.get("approval_id"):
-                raise ChefError("approval_required", "이 작업의 명세 승인이 아닙니다.")
-            plan = self._plan(job, granted=False)
+            target = job.get("action_approval")
+            if approval_id != (target["approval_id"] if target else job.get("approval_id")):
+                # 이전 요청의 멱등 응답으로 새 행위 승인을 통과시키지 않는다.
+                if approval.status != "pending" and idempotency_key is not None:
+                    return self.gate.decide(approval_id, decision, actor, channel, idempotency_key)
+                raise ChefError("approval_required", "현재 작업의 승인 요청이 아닙니다.")
+            plan = self._plan(job, granted=bool(target))
+            if target:
+                self._check_action(job, plan, approval)
             if approval.status == "pending":
                 if job["status"] != "approval_pending":
                     raise ChefError("bad_state", "승인 대기 상태가 아닙니다.")
@@ -327,19 +390,20 @@ class ChefEngine:
                         and len(self._queue) >= self.cfg.get("queue_max")
                         and not self._available(job, plan)):
                     raise ChefError("queue_full", "대기열에 빈 자리가 없습니다.")
+            if approval.status == "expired" and job["status"] == "approval_pending":
+                self._apply_decision(job, "expired")
             result = self.gate.decide(approval_id, decision, actor, channel, idempotency_key)
             if job["status"] == "approval_pending":
+                self._apply_decision(job, result["status"])
                 if result["status"] == "granted":
-                    job["status"] = "ready"
-                    self._save(job)
                     self.dispatch(job["job_id"])
-                elif result["status"] in ("rejected", "expired"):
-                    self._end(job, "stopped", result["status"])
             return result
 
     def _available(self, job, plan):
         tasks = job["tasks"]
         ready = plan.ready_tasks(key for key, t in tasks.items() if t["status"] == "done")
+        if target := job.get("action_approval"):
+            ready = [key for key in ready if key == target["task_id"]]
         busy = {a.request.agent for a in self._active.values()}
         # 같은 트리의 변경을 한 시도에만 귀속한다. 격리한 다른 작업은 병렬 실행한다.
         active = [a.request for a in self._active.values()]
@@ -401,13 +465,22 @@ class ChefEngine:
                 if key in self._queue:
                     self._queue.remove(key)
                 task_id = available[0]
-                self._enter_phase(job, plan.phase_of(task_id))
-                if tasks[task_id]["attempt_no"] >= min(plan.tasks[task_id]["max_attempts"],
-                                                       self.cfg.get("watchdog.max_attempts_per_task")):
+                task, spec = tasks[task_id], plan.tasks[task_id]
+                limit = min(spec["max_attempts"], self.cfg.get("watchdog.max_attempts_per_task"))
+                if task["attempt_no"] >= limit and not task.get("_resuming"):
                     self._end(job, "needs_human", "attempts_exhausted")
                     break
-                self._launch(job, tasks[task_id], plan.tasks[task_id])
-            if job["status"] == "needs_human":
+                try:
+                    if not self._allow_action(job, plan, task_id):
+                        break
+                except _SaveFailed:
+                    raise
+                except (ChefError, OSError) as exc:
+                    self._end(job, "needs_human", getattr(exc, "code", "approval_unavailable"))
+                    break
+                self._enter_phase(job, plan.phase_of(task_id))
+                self._launch(job, task, spec)
+            if job["status"] in ("needs_human", "approval_pending"):
                 continue
             if not any(t["status"] == "running" for t in tasks.values()) and key not in self._queue:
                 if len(self._queue) >= self.cfg.get("queue_max"):
@@ -428,9 +501,16 @@ class ChefEngine:
 
     def _launch(self, job, task, spec):
         key, tid = job["job_id"], task["task_id"]
-        n = task["attempt_no"] + 1
+        # 파일 순번은 재개 때도 증가시켜 latest_attempt가 새 기록을 고르게 한다.
+        previous = self.store.latest_attempt(key, tid)
+        seq = int(previous["attempt_id"].rsplit("_", 2)[1]) + 1 if previous else 1
+        resumed = bool(task.pop("_resuming", False))
+        n = task["attempt_no"] if resumed else task["attempt_no"] + 1
+        action = job.pop("action_approval", None)
         record = self._persist(job, self.store.save_attempt, key, tid,
-                               dict(status="running", attempt_id=new_attempt_id(tid, n), attempt_no=n, agent=task["agent"],
+                               dict(status="running", attempt_id=new_attempt_id(tid, seq), attempt_no=n,
+                                    resumed=resumed, agent=task["agent"],
+                                    **({"action_approval_id": action["approval_id"]} if action else {}),
                                     model=task["model"], resume_from=task.get("resume_from")))
         aid = record["attempt_id"]
         task.update(status="running", attempt_no=n, attempt_id=aid)
@@ -440,7 +520,7 @@ class ChefEngine:
         running = _Active(req, watchdog.Signals(started_at=self.clock(), attempt_no=n),
                           watchdog.WatchState(backups_exhausted=not task["backups"]))
         self._active[aid] = running
-        self._emit(job, "task.started", task, attempt_no=n)
+        self._emit(job, "task.started", task, attempt_no=n, resumed=resumed)
         worker = threading.Thread(target=self._run_attempt, args=(running, n), daemon=True)
         self._workers = [w for w in self._workers if w.is_alive()] + [worker]
         worker.start()
@@ -648,9 +728,37 @@ class ChefEngine:
         with self._lock:
             job = self._get(job_id)
             if job["status"] not in ("done", "failed", "stopped"):
+                job["user_stopped"] = True
                 self._end(job, "stopped", reason)
                 self._pump()
             return self._public(job)
+
+    def resume(self, job_id):
+        """사용자가 중단하지 않은 작업의 미완료 과제만 명세 승인 확인 후 다시 배정한다."""
+        with self._lock:
+            job = self._get(job_id)
+            # 구버전의 사용자 중단은 별도 표식 없이 사유만 저장했다.
+            legacy_stop = job["status"] == "stopped" and str(job.get("reason", "")).strip().lower() in (
+                "", "user", "user_stop", "user_stopped", "stopped_by_user", "사용자 중단")
+            if (self._closed.is_set() or job["status"] not in ("needs_human", "stopped")
+                    or job.get("user_stopped") or legacy_stop):
+                raise ChefError("bad_state", "재개할 수 없는 작업입니다.")
+            plan = self._plan(job)
+            candidate = deepcopy(job)
+            candidate.pop("action_approval", None)
+            for task in candidate["tasks"].values():
+                if task["status"] != "done":
+                    if task["attempt_no"] and (task["status"] != "pending" or job.get("reason") == "attempts_exhausted"):
+                        task["_resuming"] = True
+                    task["status"] = "pending"
+                    task.pop("reason", None)
+            if len(self._queue) >= self.cfg.get("queue_max") and not self._available(candidate, plan):
+                raise ChefError("queue_full", "대기열에 빈 자리가 없습니다.")
+            candidate.update(status="ready", queue_position=0, reason="")
+            self._jobs[job_id] = candidate
+            self._emit(candidate, "job.resumed")
+            self._pump()
+            return self._public(candidate)
 
     def tick(self):
         """개별 주기 오류는 기록하고 다음 주기에서 감시를 계속한다."""
@@ -671,8 +779,7 @@ class ChefEngine:
                     self._timeout(job)
                 if job["status"] == "approval_pending" and job.get("approval_id"):
                     try:
-                        if self.gate.get(job["approval_id"]).status == "expired":
-                            self._end(job, "stopped", "expired")
+                        self._apply_decision(job, self._pending_approval(job).status)
                     except _SaveFailed:
                         continue
                     except (ChefError, OSError) as exc:
@@ -719,21 +826,19 @@ class ChefEngine:
             queued = []
             for key, job in self._jobs.items():
                 try:
-                    if self.events.save_failed(key) and job["status"] not in ("needs_human", "stopped"):
+                    if self.events.save_failed(key) and job["status"] not in ("needs_human", "stopped", "done", "failed"):
                         self._end(job, "needs_human", "save_failed")
                         continue
                     if job["status"] == "approval_pending" and job.get("approval_id"):
-                        status = self.gate.get(job["approval_id"]).status
-                        if status == "granted":
-                            job["status"] = "ready"
-                        elif status in ("expired", "rejected"):
-                            self._end(job, "stopped", status)
+                        self._apply_decision(job, self._pending_approval(job).status)
                     if job["status"] in ("running", "assembling", "reviewing", "resuming"):
                         if key not in resuming:
                             raise ChefError("state_corrupt", "저장된 시도를 복구할 수 없습니다.")
                         self._plan(job)
                         job["status"] = "ready"
                         for tid, task in job["tasks"].items():
+                            if tid in job["resume_tasks"] and task["status"] == "running" and task["attempt_no"]:
+                                task["_resuming"] = True
                             task["status"] = "pending" if tid in job["resume_tasks"] else "done"
                             if tid in job["resume_from"]:
                                 task["resume_from"] = job["resume_from"][tid]

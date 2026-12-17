@@ -8,8 +8,11 @@ from graphlib import CycleError, TopologicalSorter
 from pathlib import PureWindowsPath
 
 from . import ChefError
+from .approvals import APPROVE_ACTIONS, AUTO_ACTIONS
 
 PHASES = ("work", "assemble", "review")
+DEFAULT_ACTION_TYPE = "local_write"
+_ACTION_TYPES = AUTO_ACTIONS | APPROVE_ACTIONS
 
 
 def _text(value):
@@ -97,6 +100,10 @@ class Plan:
         """명세 원문과 해시를 바꾸지 않고 생략한 단계를 적용한다."""
         return self.tasks[key].get("phase", "work")
 
+    def action_type_of(self, key):
+        """명세 원문과 해시를 바꾸지 않고 생략한 행동 종류를 적용한다."""
+        return self.tasks[key].get("action_type", DEFAULT_ACTION_TYPE)
+
     def ready_tasks(self, done_ids) -> list[str]:
         """앞 단계 전체와 같은 단계의 선행 과제를 마친 과제만 반환한다."""
         done = set(done_ids)
@@ -145,6 +152,9 @@ def validate_plan(data) -> Plan:
     seen = set()
     for task in data["tasks"]:
         key = _task_id(task)
+        action_type = task.get("action_type", DEFAULT_ACTION_TYPE)
+        if not isinstance(action_type, str) or action_type not in _ACTION_TYPES:
+            raise ChefError("bad_action_type", "과제의 행동 종류를 확인하세요.")
         if key.casefold() in seen:
             raise ChefError("dup_task_id", f"작업 ID가 중복됩니다 ({key})")
         seen.add(key.casefold())

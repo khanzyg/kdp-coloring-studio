@@ -21,6 +21,9 @@ HEARTBEAT_SECONDS = 15
 _PREFIX = "/api/chef/"
 _ERRORS = {
     "bad_request": (400, "요청 내용을 확인하세요."),
+    "bad_action_type": (400, "과제의 행동 종류를 확인하세요."),
+    "bad_state": (400, "현재 상태에서는 작업을 재개할 수 없습니다."),
+    "unsupported_project": (400, "현재 셰프 실행 저장소를 선택하세요."),
     "instruction_too_long": (400, "지시가 너무 깁니다."),
     "forbidden_role": (403, "실행 권한이 필요합니다."),
     "not_found": (404, "요청한 항목을 찾을 수 없습니다."),
@@ -38,9 +41,9 @@ _INPUT_ERRORS = {
 }
 
 
-def _error(code):
+def _error(code, *, resume=False):
     """저장 경로와 내부 예외 내용은 HTTP 응답에 노출하지 않는다."""
-    if code in _INPUT_ERRORS:
+    if code in _INPUT_ERRORS and not (resume and code == "bad_state"):
         code = "bad_request"
     elif code in ("job_not_found", "approval_not_found"):
         code = "not_found"
@@ -179,7 +182,12 @@ def _check_path(root, value):
 
 
 def _public_approval(record):
-    return {k: v for k, v in record.items() if k not in ("idempotency_key", "payload")}
+    public = {k: v for k, v in record.items() if k not in ("idempotency_key", "payload")}
+    if record["kind"] == "task_action":
+        payload = record.get("payload", {})
+        public["payload"] = {key: payload[key] for key in ("task_id", "action_type", "write_scope")
+                             if key in payload}
+    return public
 
 
 def _state(engine, job_id):
@@ -228,10 +236,8 @@ def _post(api, route, body, *, actor, channel):
     if route == "jobs":
         payload = {k: _text(body, k) for k in ("title", "goal", "phone_ai") if k in body}
         if "project_id" in body:
-            project = _text(body, "project_id")
-            _require(PureWindowsPath(project).name == project and project != ".."
-                     and not any(c in project for c in ':*?"<>|'))
-            payload["meta"] = dict(project_id=project)
+            _require(body["project_id"] == root.name, "unsupported_project")
+            payload["meta"] = dict(project_id=root.name)
         return dict(job=engine.create_job(payload, key))
     if route in ("talk", "media"):
         job_id = _job_id(body)
@@ -246,7 +252,7 @@ def _post(api, route, body, *, actor, channel):
         return dict(media=engine.register_media(job_id, _check_path(root, path), kind,
                                                 _text(body, "caption", "")))
 
-    match = re.fullmatch(r"jobs/([^/]+)/(plan|approve|reject|stop|phone-ai)", route)
+    match = re.fullmatch(r"jobs/([^/]+)/(plan|approve|reject|stop|resume|phone-ai)", route)
     _require(match, "not_found")
     job_id = _job_id({"job_id": match[1]})
     action = match[2]
@@ -264,11 +270,17 @@ def _post(api, route, body, *, actor, channel):
         decision = set(body) == {"decision"} and body["decision"] in ("wait", "start_without")
         _require(joined or decision)
         return dict(phone_ai=engine.phone_ai_event(job_id, **body)["phone_ai"])
+    if action == "resume":
+        return dict(job=engine.resume(job_id))
     reason = _text(body, "reason", "")
     if action == "stop":
         return dict(job=engine.stop(job_id, reason))
-    approval_id = engine.state(job_id)["job"].get("approval_id")
+    state = engine.state(job_id)
+    approval_id = state["job"].get("approval_id")
     _require(approval_id)
+    approval = next((row for row in state["approvals"] if row["approval_id"] == approval_id), None)
+    if approval and approval["kind"] == "task_action":
+        _require("approval_id" in body)
     _require(_text(body, "approval_id", approval_id) == approval_id, "not_found")
     result = engine.decide_approval(approval_id, action, actor, channel, key)
     return _public_approval(result)
@@ -290,7 +302,8 @@ def dispatch(api, method, path, query, body, *, caller_id=None, caller_role=None
                 return _error("not_found")
             return 200, dict(ok=True, **result)
     except ChefError as exc:
-        return _error(exc.code)
+        resume = method == "POST" and re.fullmatch(r"/api/chef/jobs/[^/]+/resume", path) is not None
+        return _error(exc.code, resume=resume)
     except FileNotFoundError:
         return _error("not_found")
     except Exception:

@@ -287,20 +287,28 @@ class EngineTests(unittest.TestCase):
     def test_restart(self):
         a, b, c = self.submit(), self.submit(), self.submit()
         self.wait_for(lambda: self.fake.calls)
-        original = self.fake.calls[0].attempt_id
+        seen = {self.fake.calls[0].attempt_id}
         self.now = 840
         self.engine.tick()
         checkpoint = self.store.latest_attempt(a, "first")["resume_from"]
-        self.engine.close()
-        new = Blocking()
-        self.boot(new)
-        self.engine.resume_on_boot()
-        self.wait_for(lambda: new.calls)
-        self.assertEqual(new.calls[0].job_id, a)
-        self.assertNotEqual(new.calls[0].attempt_id, original)
-        self.assertEqual(self.store.latest_attempt(a, "first")["resume_from"], checkpoint)
-        self.assertIn("spec_sha256", new.calls[0].prompt)
-        self.assertEqual([self.engine.state(j)["queue"]["queue_position"] for j in (b, c)], [1, 2])
+        for _ in range(3):
+            self.engine.close()
+            new = Blocking()
+            self.boot(new)
+            self.engine.resume_on_boot()
+            self.wait_for(lambda: new.calls)
+            call, = new.calls
+            self.assertEqual(call.job_id, a)
+            self.assertNotIn(call.attempt_id, seen)
+            seen.add(call.attempt_id)
+            latest = self.store.latest_attempt(a, "first")
+            self.assertEqual(latest["attempt_id"], call.attempt_id)
+            self.assertIs(latest["resumed"], True)
+            self.assertEqual(latest["attempt_no"], 1)
+            self.assertEqual(self.engine.state(a)["tasks"][0]["attempt_no"], 1)
+            self.assertEqual(latest["resume_from"], checkpoint)
+            self.assertIn("spec_sha256", call.prompt)
+            self.assertEqual([self.engine.state(j)["queue"]["queue_position"] for j in (b, c)], [1, 2])
         new.release.set()
         self.wait_for(lambda: "job.done" in self.types(c))
         self.assertEqual([r.job_id for r in new.calls], [a, b, c])

@@ -62,6 +62,19 @@ class DagTests(unittest.TestCase):
         self.check_error(spec(task("a") | {"phase": "other"}), "bad_task")
         self.check_error(spec(task("a")) | {"risk": ""}, "bad_task")
 
+    def test_action_types(self):
+        data = spec(task("a"))
+        self.assertEqual(validate_plan(data).action_type_of("a"), "local_write")
+        self.assertNotIn("action_type", data["tasks"][0])
+        for action in ("read", "draft", "local_write", "publish", "send", "payment", "delete",
+                       "account_change", "external_share", "paid_ai"):
+            with self.subTest(action=action):
+                plan = validate_plan(spec(task("a") | {"action_type": action}))
+                self.assertEqual(plan.action_type_of("a"), action)
+        for invalid in ("unknown", "PUBLISH", "", None, []):
+            with self.subTest(invalid=invalid):
+                self.check_error(spec(task("a") | {"action_type": invalid}), "bad_action_type")
+
     def test_scope_violations(self):
         plan = validate_plan(spec(task("a"), task("b")))
         unsafe = ["docs/b/out", "../docs/a", "docs/away", "/docs/a", "other"]
