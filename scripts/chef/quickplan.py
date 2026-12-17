@@ -85,9 +85,14 @@ def _parse_proposal(raw: str, text: str, agent: str) -> dict:
 
 
 def _read_only_capable(agent) -> bool:
-    """읽기 전용이 보장되는 실행기인지 — ACP 전용 대장은 파일 쓰기를 스스로 승인한다."""
+    """읽기 전용이 보장되는 실행기인지 — ACP 전용이면 전용 읽기전용 실행이 있어야 한다."""
     base = local_council.CLI_PRESETS.get(agent) or {}
-    return bool(base) and base.get("protocol") != local_council.ACP_STDIO
+    if not base:
+        return False
+    if base.get("protocol") != local_council.ACP_STDIO:
+        return True
+    read_only = base.get("read_only")
+    return isinstance(read_only, dict) and bool(read_only.get("cmd"))
 
 
 def _resolve_agent(cfg, agent):
@@ -182,6 +187,10 @@ def cancel(ticket) -> dict:
 
 def _propose(cfg, text, agent, timeout_s, cancel_event=None) -> dict:
     agent, note = _resolve_agent(cfg, agent)
+    base = local_council.CLI_PRESETS.get(agent) or {}
+    if base.get("protocol") == local_council.ACP_STDIO and _read_only_capable(agent):
+        # ACP 대장의 읽기 전용 실행은 첫 호출에서 훅·스킬 스캔으로 느리다(PC 실측 56초).
+        timeout_s = max(float(timeout_s), 150.0)
     model = ((cfg.get("agents") or {}).get(agent) or {}).get("model") or ""
     if not model:
         model = str(local_council.TOP_MODEL_IDS.get(agent) or "")

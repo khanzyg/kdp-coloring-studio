@@ -75,9 +75,17 @@ def _spec(request: AttemptRequest, config=None) -> dict:
     spec = council.exec_spec(agent, base) if request.write else dict(base)
     spec, _ = council.effective_spec(spec)
     spec.pop("fallback", None)  # 입력 형식과 선택한 모델이 명령 구성 중 바뀌지 않게 고정한다.
-    # 기존 ACP 클라이언트는 터미널을 막아도 파일 쓰기 요청을 승인한다.
+    # ACP 클라이언트는 터미널을 막아도 파일 쓰기 요청을 승인한다. 읽기 전용이어야 하면
+    # 프리셋에 준비된 '읽기 전용 실행'(예: 그록 -p --permission-mode plan)으로 바꿔 돈다.
     if not request.write and spec.get("protocol") == council.ACP_STDIO:
-        raise ChefError("read_only_unsupported", "이 실행기는 읽기 전용을 보장할 수 없습니다.")
+        read_only = base.get("read_only")
+        if not (isinstance(read_only, dict) and read_only.get("cmd")):
+            raise ChefError("read_only_unsupported", "이 실행기는 읽기 전용을 보장할 수 없습니다.")
+        merged = {key: value for key, value in base.items() if key not in ("read_only",)}
+        merged.update({key: value for key, value in read_only.items() if key != "read_only"})
+        spec = merged
+        spec, _ = council.effective_spec(spec)
+        spec.pop("fallback", None)
     model = request.model or settings.get("model")
     if model:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/+-]*", model):

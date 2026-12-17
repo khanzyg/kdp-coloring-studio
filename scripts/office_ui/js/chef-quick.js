@@ -144,7 +144,7 @@
         qp.abortReason='timeout';
         ctrl.abort();
       }
-    }, 102000);
+    }, 192000);
     qp.timer=timer;
     const body={ text: trimmed, async: true };
     const picked=opts?.agent || state.chef.quickAgent;
@@ -156,7 +156,7 @@
       // (동기 호출만 하는 서버는 proposal 을 바로 돌려준다 — 그때는 그대로 쓴다.)
       if(res && res.ok && res.ticket){
         qp.ticket=res.ticket;
-        const deadline=Date.now()+95000;
+        const deadline=Date.now()+180000;
         res={ok:false, code:'timeout', message:'전략 제안 시간이 초과되었습니다.'};
         while(Date.now()<deadline && !ctrl.signal.aborted && reqId===qp.reqId){
           await new Promise(done=>setTimeout(done, 3000));

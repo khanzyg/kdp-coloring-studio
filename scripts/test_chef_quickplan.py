@@ -143,17 +143,36 @@ class QuickplanTests(unittest.TestCase):
                 self.assertEqual(prop["skill"], "")
                 self.assertEqual(prop["prompt"], long_text)
 
-    def test_acp_only_agent_is_substituted_for_read_only(self):
-        """ACP 전용 대장(그록)은 읽기 전용 제안을 못 하므로 다음 대장으로 대체하고 알린다."""
+    def test_acp_only_agent_without_read_only_is_substituted(self):
+        """읽기 전용 실행이 없는 ACP 대장은 다음 대장으로 대체하고 사유를 알린다."""
+        import local_council
         cfg = self._cfg()
+        patched = dict(local_council.CLI_PRESETS)
+        patched["grok"] = {k: v for k, v in patched["grok"].items() if k != "read_only"}
         stub = _StubExecutor(AttemptResult("done", output='{"method":"요약","agent":"codex","prompt":"해라"}'))
-        with patch.object(quickplan, "SubprocessExecutor", side_effect=stub.factory):
-            out = quickplan.propose(cfg, "전략", agent="grok")
+        with patch.object(local_council, "CLI_PRESETS", patched):
+            self.assertFalse(quickplan._read_only_capable("grok"))
+            with patch.object(quickplan, "SubprocessExecutor", side_effect=stub.factory):
+                out = quickplan.propose(cfg, "전략", agent="grok")
         self.assertEqual(stub.requests[0].agent, "codex")
         self.assertEqual(out["source"], "agent:codex")
         self.assertIn("grok", out["note"])
-        self.assertFalse(quickplan._read_only_capable("grok"))
         self.assertTrue(quickplan._read_only_capable("codex"))
+
+    def test_grok_read_only_uses_plan_mode_without_auto_approve(self):
+        """그록은 ACP 대신 읽기 전용(-p --permission-mode plan) 실행으로 돈다."""
+        from chef import executor
+        cfg = self._cfg()
+        spec = executor._spec(AttemptRequest("job_test", "task", "att", "grok", "", "프롬프트",
+                                             self.root, 5, write=False), cfg)
+        self.assertEqual(spec.get("protocol"), "")
+        self.assertIn("--permission-mode", spec["cmd"])
+        self.assertEqual(spec["cmd"][spec["cmd"].index("--permission-mode") + 1], "plan")
+        self.assertNotIn("--always-approve", spec["cmd"])
+        self.assertTrue(spec.get("prompt_stdin"))
+        write = executor._spec(AttemptRequest("job_test", "task", "att", "grok", "", "프롬프트",
+                                              self.root, 5, write=True), cfg)
+        self.assertEqual(write.get("protocol"), "acp_stdio")
 
     def test_process_limit_rejects_third_and_restores_both_slots(self):
         # 정상 종료와 시간 초과 뒤에도 두 자리를 모두 다시 쓸 수 있어야 한다.

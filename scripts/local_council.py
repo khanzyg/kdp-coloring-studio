@@ -326,6 +326,25 @@ CLI_PRESETS: dict[str, dict] = {
         "auth_hint": "grok",
         "version": ["--version"],
         "timeout": 900,
+        # 읽기 전용 1회성 실행 — ACP 는 도구 쓰기를 스스로 승인하므로, 파일을 건드리지
+        # 않아야 하는 전략 제안·읽기전용 과제는 `-p --permission-mode plan` 으로 돈다.
+        # PC 실측(grok 1.0.112, 2026-12-17): 인자·stdin 모두 응답, 생성 파일 0개.
+        "read_only": {
+            "cmd": ["grok", "--no-auto-update", "-p", "--model", GROK_MODEL,
+                    "--reasoning-effort", GROK_EFFORT, "--permission-mode", "plan",
+                    "--output-format", "plain"],
+            "prompt_stdin": True,
+            "protocol": "",
+            "output_format": "plain",
+            "isolated_home": True,
+            "env": {
+                "GROK_DISABLE_AUTOUPDATER": "1",
+                "GROK_CLAUDE_SKILLS_ENABLED": "0",
+                "GROK_CLAUDE_HOOKS_ENABLED": "0",
+                "GROK_CURSOR_SKILLS_ENABLED": "0",
+                "GROK_CURSOR_HOOKS_ENABLED": "0",
+            },
+        },
     },
 }
 
