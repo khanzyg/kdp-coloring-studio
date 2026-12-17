@@ -257,8 +257,9 @@
     }
   }
   @media (min-width:1281px){
-    @container kitchen (min-width:920px){
-      .ck-grid{grid-template-columns:clamp(260px,20%,300px) minmax(0,1fr) clamp(300px,23%,340px);
+    /* 열 간격을 뺀 무대 폭에서 주방 55%를 확보한다. */
+    @container kitchen (min-width:900px){
+      .ck-grid{grid-template-columns:minmax(0,22fr) minmax(0,55fr) minmax(0,23fr);
         flex:1 0 330px;min-height:0;grid-template-rows:minmax(0,1fr)}
       .ck-dag .ck-dag-list{max-height:none}
       .ck-feed{grid-column:auto}
@@ -270,6 +271,13 @@
       .ck-approve{order:0}
       .ck-textfeed:not(:has(.ck-empty)){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
       .ck-textfeed li + li{border-inline-start:var(--ck-rule);padding-inline-start:10px}
+    }
+    @container kitchen (min-width:900px) and (max-width:1150px){
+      .ck-dag .ck-dag-list{padding:8px}
+      .ck-order{padding-inline:9px}
+      .ck-order-open{white-space:normal;overflow-wrap:anywhere}
+      .ck-order .ck-chip{padding-inline:5px}
+      .ck-feed-list li[data-type]{grid-template-columns:minmax(0,1fr);gap:3px;padding-block:9px}
     }
   }
   @container kitchen (max-width:810px){

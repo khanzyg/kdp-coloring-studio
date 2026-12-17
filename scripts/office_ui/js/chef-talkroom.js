@@ -11,6 +11,11 @@
     pending:'대기', granted:'승인', rejected:'거절', expired:'만료', timeout:'시간 초과',
     created:'생성', started:'시작', progress:'진행', registered:'등록', user:'사용자',
     system:'시스템', chef:'총괄셰프', worker:'담당자', agent:'담당자', 'phone-ai':'폰 AI',
+    pc:'PC', phone:'휴대폰', read:'읽음', received:'명세 접수', assigned:'배정', work:'실행',
+    assembly:'조립', review:'검수', notice:'알림', stalled:'정체', retry:'재시도', position:'대기 순서',
+    checkpoint:'중간 저장', stale:'이전 응답', handed_off:'승계', invited:'초대', joined:'입장',
+    delegation:'승인 위임', auto_granted:'자동 승인', unverified:'검증 보류', resumed:'재개',
+    completed_with_unread:'미확인 지시 있음', decision:'결정', error:'오류',
     instruct:'지시', edit:'수정', approve:'승인', stop:'중단', reject:'거절'
   };
   function tpLabel(key){
@@ -160,6 +165,7 @@
     $('#tp-back').hidden=$('#tp-thread').hidden=!id;
     $('#tp-threads').hidden=!!id;
     $('#tp-empty').hidden=$('#tp-more').hidden=true;
+    $('#tp-task-filter').hidden=true;
     $('#tp-timeline').replaceChildren();
     $('#tp-threads').replaceChildren();
     $('#tp-sub').textContent=id?'작업 대화':'작업 스레드';
@@ -189,6 +195,7 @@
     const prev=tp.view;
     tpResetView(prev.id,prev.boundary,prev.markRead);
     tp.view.draft=prev.draft;
+    tp.view.taskId=prev.taskId;
     renderTalkroom(state.chef.lastState);
   }
   function tpSelectAgent(agent){
@@ -203,7 +210,10 @@
     const job=snapshot?.job?.job_id===view.id ? snapshot.job : tpJob(view.id);
     const title=$('#tp-thread-title');
     title.textContent=title.title=tpLine(job?.title || view.title) || view.id;
-    $('#tp-thread-step').textContent=job?.phase || '';
+    $('#tp-thread-step').textContent=job?.phase?tpLabel(job.phase):'';
+    const filter=$('#tp-task-filter');
+    filter.hidden=!view.taskId;
+    if(view.taskId) filter.textContent='#'+view.taskId+' · 필터 해제';
     $('#tp-status').textContent=tpLabel(job?.status);
   }
   function tpTimelineUrl(view){
@@ -215,7 +225,7 @@
       params.set('errors_only','1');
       params.set('errors','1'); // 1단계 서버의 필드명
     }
-    view.filtered=params.has('agent') || params.has('kind') || params.has('errors');
+    view.filtered=!!view.taskId || params.has('agent') || params.has('kind') || params.has('errors');
     return '/api/chef/talk?'+params;
   }
   function tpCurrent(view){
@@ -247,15 +257,18 @@
     for(const msg of messages){
       const id=msg.event_id;
       if(!id || view.seen.has(id) || (msg.job_id && msg.job_id!==view.id)) continue;
+      // 서버가 과제 필터를 지원하지 않으므로 숨긴 메시지도 다음 조회 커서에 반영한다.
+      view.after=id;
+      if(msg.status==='read' || (view.taskId && msg.task_id!==view.taskId)) continue;
       if(view.boundary && !view.divider && tpNewer(id,view.boundary)){
         fragment.append(tpNode('div','tp-read','— 여기까지 읽음 —'));
         view.divider=true;
       }
       fragment.append(tpMessage(msg));
       view.seen.add(id);
-      view.after=id;
     }
-    if(!view.seen.size) fragment.append(tpNode('p','tp-notice',view.filtered?'조건에 맞는 메시지가 없습니다.':'첫 대화를 기다립니다.'));
+    if(!view.seen.size) fragment.append(tpNode('p','tp-notice',view.taskId?'해당 과제의 기록이 없습니다.':
+      view.filtered?'조건에 맞는 메시지가 없습니다.':'첫 대화를 기다립니다.'));
     box.append(fragment);
     if(follow) box.scrollTop=box.scrollHeight;
     $('#tp-more').hidden=messages.length<200;
@@ -278,7 +291,11 @@
         }
         return;
       }
-      if(view.id) tpAppend(view,data.messages || []);
+      if(view.id){
+        const before=view.after;
+        tpAppend(view,data.messages || []);
+        if(view.taskId && data.messages?.length===200 && view.after!==before) view.again=true;
+      }
       else{
         const threads=data.threads || [];
         $('#tp-status').textContent=threads.length+'개';
@@ -303,6 +320,7 @@
     tpReleaseMedia(tp.view);
     tpCloseMentions();
     $('#tp-thread').hidden=$('#tp-back').hidden=true;
+    $('#tp-task-filter').hidden=true;
     $('#tp-timeline').replaceChildren();
     $('#tp-status').textContent='대기';
     tpEmpty('총괄셰프 연결을 확인하고 있습니다.');
@@ -519,6 +537,19 @@
     input.parentElement.append(menu);
     input.setAttribute('aria-autocomplete','list'); input.setAttribute('aria-controls',menu.id);
     $('#tp-intent').setAttribute('role','status');
+    const taskFilter=tpNode('button');
+    taskFilter.type='button'; taskFilter.id='tp-task-filter'; taskFilter.hidden=true;
+    $('#tp-thread .tp-threadbar').append(taskFilter);
+    taskFilter.addEventListener('click',()=>{ tp.view.taskId=null; tpFilter(); });
+    window.addEventListener('chef:filter',({detail})=>{
+      const taskId=detail?.taskId, jobId=state.chef.jobId;
+      if(!jobId || !taskId || tp.busy || !tpCurrent(tp.view)) return;
+      tpChangeThread(jobId);
+      tp.view.taskId=taskId;
+      renderTalkroom(state.chef.lastState);
+      taskFilter.focus({preventScroll:true});
+      taskFilter.scrollIntoView({block:'nearest'});
+    });
     $('#tp-back').addEventListener('click',()=>{ tpChangeThread(null); renderTalkroom(null); });
     $$('#tp-agents [data-agent]').forEach(btn=>btn.addEventListener('click',()=>{
       tpSelectAgent(btn.dataset.agent); tpFilter();

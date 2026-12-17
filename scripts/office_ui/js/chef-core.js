@@ -71,6 +71,7 @@
     if(chef.mode!=='chef') return;
     const job=snapshot?.job;
     if(job && job.job_id!==chef.jobId) return;
+    if(job && chefFeed) snapshot={...snapshot,events:chefFeed.events.slice()};
     chef.lastState=snapshot;
     if(job){
       const idx=chef.jobs.findIndex(item=>item.job_id===job.job_id);
@@ -238,7 +239,9 @@
     closeChefFeed();
     chef.jobId=jobId;
     chef.sse={ok:false,lastEventId:'',boot:chef.health.boot_id};
-    const feed=chefFeed={ctrl:new AbortController(),failures:0,version:0};
+    const feed=chefFeed={ctrl:new AbortController(),failures:0,version:0,jobId,events:[]};
+    // 첫 조회와 구독 사이에 생긴 이벤트는 같은 커서부터 SSE가 이어 받는다.
+    if(jobId) feed.history=loadChefEvents(feed);
     applyChefState(null);
     if(jobId) await refreshChefState();
     if(chefFeed===feed) connectChefStream(feed);
@@ -248,7 +251,7 @@
     if(!feed) return;
     const version=++feed.version;
     const path=chef.jobId?'/api/chef/state?job_id='+encodeURIComponent(chef.jobId):'/api/chef/jobs';
-    const snapshot=await chefGet(path,feed.ctrl.signal);
+    const [snapshot]=await Promise.all([chefGet(path,feed.ctrl.signal),feed.history]);
     if(feed!==chefFeed || version!==feed.version) return;
     if(!snapshot.ok){
       if(snapshot.code==='chef_disabled') restartChef();
@@ -285,6 +288,28 @@
     chef.sse.lastEventId=id;
     return true;
   }
+  function appendChefEvent(feed,row,id=row?.event_id){
+    if(!row || (feed.jobId && row.job_id!==feed.jobId) || !acceptChefEvent(id)) return false;
+    if(feed.jobId){
+      feed.events.push(row);
+      if(feed.events.length>300) feed.events.shift();
+    }
+    return true;
+  }
+  async function loadChefEvents(feed){
+    // /events와 SSE는 모두 event_id 오름차순이다. 같은 커서로 중복을 제거한다.
+    const limit=1000;
+    while(feed===chefFeed){
+      const after=chef.sse.lastEventId || 'evt-0000000000';
+      const path='/api/chef/events?'+(feed.jobId?'job_id='+encodeURIComponent(feed.jobId)+'&':'')+
+        'after='+encodeURIComponent(after)+'&limit='+limit;
+      const result=await chefGet(path,feed.ctrl.signal);
+      if(feed!==chefFeed || !result.ok || !Array.isArray(result.events)) return false;
+      for(const row of result.events) appendChefEvent(feed,row);
+      if(result.events.length<limit || chef.sse.lastEventId===after) return true;
+    }
+    return false;
+  }
   function readChefFrame(feed,raw){
     let id='',event='message';
     const data=[];
@@ -304,7 +329,7 @@
     renderChefSignal();
     if(event==='snapshot'){
       ++feed.version;
-      s.lastEventId=id;
+      acceptChefEvent(id);
       if(row.jobs){
         chef.jobs=row.jobs;
         if(row.jobs.length) selectChefJob(row.jobs[0].job_id);
@@ -314,7 +339,7 @@
     }
     // 반복해서 열렸다 바로 닫히는 HTTP 200도 연속 실패로 센다.
     feed.failures=0;
-    if(!row || !acceptChefEvent(id || row.event_id)) return;
+    if(!row || !appendChefEvent(feed,row,id || row.event_id)) return;
     if(feed.refresh) return;
     feed.refresh=setTimeout(()=>{
       feed.refresh=null;
@@ -325,7 +350,7 @@
     if(feed.failures && !await checkChefBoot(feed)) return;
     const stream=feed.stream=new AbortController();
     const headers=authHeaders();
-    if(chef.sse.lastEventId) headers['Last-Event-ID']=chef.sse.lastEventId;
+    if(feed.jobId || chef.sse.lastEventId) headers['Last-Event-ID']=chef.sse.lastEventId || 'evt-0000000000';
     const url='/api/chef/stream'+(chef.jobId?'?job_id='+encodeURIComponent(chef.jobId):'');
     // 15초 생존 신호가 두 번 이상 없으면 버퍼링되거나 멎은 연결을 끊는다.
     let deadline;
@@ -364,15 +389,7 @@
   }
   async function pollChefEvents(feed){
     if(!await checkChefBoot(feed)) return;
-    const after=chef.sse.lastEventId || 'evt-0000000000';
-    const path='/api/chef/events?after='+encodeURIComponent(after)+
-      (chef.jobId?'&job_id='+encodeURIComponent(chef.jobId):'');
-    const result=await chefGet(path,feed.ctrl.signal);
-    if(feed!==chefFeed) return;
-    if(result.ok){
-      acceptChefEvent(result.last_event_id);
-      await refreshChefState();
-    }
+    if(await loadChefEvents(feed) && feed===chefFeed) await refreshChefState();
     if(feed===chefFeed) feed.retry=setTimeout(()=>pollChefEvents(feed),5000);
   }
 

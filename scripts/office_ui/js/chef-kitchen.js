@@ -179,8 +179,12 @@
         put(row.scope,join(Array.isArray(deps)?deps.length?'← '+deps.join(', '):'의존 없음':'의존 미제공',
           Array.isArray(paths)?'쓰기 '+paths.length+'곳':'쓰기 범위 미제공'));
         const criteria=task.done_criteria;
-        put(row.criteria,(Array.isArray(criteria)?criteria.join(' · '):criteria) ||
-          (criteria==null?'완료 기준 미제공':'지정된 기준 없음'));
+        const rule=(Array.isArray(criteria)?criteria.join(' · '):criteria) ||
+          (criteria==null?'완료 기준 미제공':'지정된 기준 없음');
+        const seconds=task.timeout_s;
+        const limits=join(seconds>0 && '제한 시간 '+(seconds%60?seconds+'초':seconds/60+'분'),
+          task.max_attempts>0 && '최대 '+task.max_attempts+'회 시도');
+        put(row.criteria,limits?rule+'\n'+limits:rule);
       });
     }
 
@@ -199,6 +203,7 @@
       'attempt.stale':'이전 시도 응답 제외','approval.pending':'승인 요청','approval.granted':'승인됨',
       'approval.auto_granted':'자동 승인됨','approval.rejected':'승인 거절','approval.expired':'승인 만료',
       'phone_ai.invited':'폰 AI 초대','phone_ai.joined':'폰 AI 입장','phone_ai.timeout':'폰 AI 대기 만료',
+      'chat.user':'사용자 지시','chat.agent':'담당자 답변',
       'chat.instruction.queued':'다음 시도에 전달할 지시 접수','media.registered':'미디어 등록'
     };
     function eventRow(raw){
@@ -243,7 +248,7 @@
     }
     function renderEvents(snapshot,tasks){
       const rows=array(snapshot?.events).slice(-300)
-        .filter(e=>e && view.id && (!e.job_id || e.job_id===view.id)).map(eventRow);
+        .filter(e=>e && view.id && (!e.job_id || e.job_id===view.id) && (e.event_type || e.type)!=='chat.read').map(eventRow);
       const lastProgress=new Map(), unique=new Map(), handoffs=[];
       view.lastByTask=new Map();
       view.latest=rows.at(-1);
@@ -389,7 +394,7 @@
       const sse=view.snapshot?.sse || (typeof chef!=='undefined' && chef.sse);
       const seconds=age(latest?.at);
       const ended=job && (job.status==='done' || stopped.includes(job.status));
-      const stale=!ended && seconds>=120;
+      const stale=['running','assembling','reviewing'].includes(job?.status) && seconds>=120;
       const life=byId('ck-chef-life');
       life.dataset.stale=String(stale);
       byId('ck-chef').dataset.stale=String(stale);
@@ -404,7 +409,8 @@
         if(!task){ put(station.meta,''); continue; }
         const running=task.status==='running', last=age(station.activity);
         const elapsed=duration(task,station.start,stamp(task.finished_at) || (!running?station.activity:null),running);
-        put(station.meta,join('시도 '+(task.attempt_no ?? '—')+'회','경과 '+elapsed,
+        const waiting=!task.attempt_no && !station.start && last==null && task.status==='pending';
+        put(station.meta,waiting?'시작 전':join('시도 '+(task.attempt_no ?? '—')+'회','경과 '+elapsed,
           last==null?'활동 시각 미수신':ago(last)+' 전 활동'));
         station.meta.dataset.stale=String(running && last>=120);
       }

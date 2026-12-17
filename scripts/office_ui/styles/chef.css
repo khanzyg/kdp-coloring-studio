@@ -177,8 +177,18 @@
     #app[data-chef="on"] #panel:has(#chef-panel){right:8px}
   }
   @media(max-width:640px){
-    #pitwall{scroll-snap-type:x proximity;scrollbar-width:none;grid-template-columns:max-content max-content minmax(280px,1fr)}
-    #pitwall > div{scroll-snap-align:start;scroll-margin:8px}
+    /* 상단 모드 버튼과 무대의 예비 목록은 한 번만 보여 준다. 프로젝트 목록만 가로로 넘긴다. */
+    #app[data-chef="on"]{--pw-height:134px}
+    #pitwall{grid-template-columns:minmax(0,46%) minmax(0,1fr);grid-template-rows:48px 37px 48px;
+      grid-template-areas:"chef motion" "live live" "phone ticker";column-gap:6px}
+    #pitwall #pw-mode,#pw-reserve{display:none}
+    #pitwall .pw-chef{gap:6px;min-width:0}
+    .pw-id{min-width:0}
+    #pw-motion{justify-self:end}
+    #pw-live{justify-content:space-between;gap:4px}
+    .pw-live .pw-chip{padding-inline:5px}
+    #pitwall .pw-ticker{min-width:0}
+    #app #pitwall :is(.pw-nav,.pw-refresh){min-width:40px}
     #app[data-chef="on"] #panel:has(#chef-panel){
       inset:var(--chef-top) 0 0;width:100%;border:0;border-radius:0;
       padding-bottom:env(safe-area-inset-bottom)}
@@ -193,6 +203,16 @@
     .tp-agents{gap:2px}
     #app #chef-panel .tp-agents button{padding-inline:1px}
     #tp-status{padding-inline:5px}
+  }
+  @media(max-width:520px){
+    #app[data-chef="on"]{--pw-height:178px}
+    #pitwall{grid-template-columns:minmax(0,1fr) max-content;grid-template-rows:48px 37px 44px 48px;
+      grid-template-areas:"chef motion" "live live" "phone phone" "ticker ticker"}
+    #pw-phone button{flex:1}
+  }
+  @media(max-width:359px){
+    #pitwall .pw-badge{display:none}
+    #pw-live .pw-chip{padding-inline:2px}
   }
   /* 세로 폰에서는 축소된 일반 무대 위의 여백에 모드 진입 버튼을 둔다. */
   @media(max-width:640px) and (max-aspect-ratio:1/1){

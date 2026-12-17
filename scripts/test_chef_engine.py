@@ -94,6 +94,30 @@ class EngineTests(unittest.TestCase):
             self.engine.decide_approval(job["approval_id"], "approve", "user", "pc")
         return key
 
+    def test_state_matches_public_task_fields_by_id(self):
+        key = self.engine.create_job(dict(goal="시험"))["job_id"]
+        spec = plan(dependencies=True)
+        spec["tasks"][1].update(write_scope=["draft.md"], done_criteria=["파일 검사"],
+                                timeout_s=180, max_attempts=2)
+        spec["tasks"].reverse()  # 명세 순서는 실행 순서와 다르다.
+        self.engine.attach_plan(key, spec)
+        job = self.engine._jobs[key]
+        job["tasks"]["second"].update(packet={"private": True}, resume_from="private.json")
+        tasks = {t["task_id"]: t for t in self.engine.state(key)["tasks"]}
+        fields = ("depends_on", "write_scope", "done_criteria", "timeout_s", "max_attempts")
+        for expected in spec["tasks"]:
+            task = tasks[expected["task_id"]]
+            self.assertEqual({k: task[k] for k in fields}, {k: expected[k] for k in fields})
+            for private in ("packet", "resume_from", "input", "assignee"):
+                self.assertNotIn(private, task)
+
+    def test_state_defaults_without_task_spec(self):
+        key = self.submit(approve=False)
+        del self.engine._jobs[key]["plan"]
+        task, = self.engine.state(key)["tasks"]
+        self.assertEqual((task["depends_on"], task["write_scope"], task["done_criteria"],
+                          task["timeout_s"], task["max_attempts"]), ([], [], [], 0, 0))
+
     def test_approved_dag_and_idempotency(self):
         self.engine.executor = FakeExecutor([dict(status="done", activities=["stdout"]), dict(status="done")])
         payload = dict(goal="검토")

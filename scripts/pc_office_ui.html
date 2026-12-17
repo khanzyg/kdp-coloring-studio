@@ -950,8 +950,18 @@
     #app[data-chef="on"] #panel:has(#chef-panel){right:8px}
   }
   @media(max-width:640px){
-    #pitwall{scroll-snap-type:x proximity;scrollbar-width:none;grid-template-columns:max-content max-content minmax(280px,1fr)}
-    #pitwall > div{scroll-snap-align:start;scroll-margin:8px}
+    /* 상단 모드 버튼과 무대의 예비 목록은 한 번만 보여 준다. 프로젝트 목록만 가로로 넘긴다. */
+    #app[data-chef="on"]{--pw-height:134px}
+    #pitwall{grid-template-columns:minmax(0,46%) minmax(0,1fr);grid-template-rows:48px 37px 48px;
+      grid-template-areas:"chef motion" "live live" "phone ticker";column-gap:6px}
+    #pitwall #pw-mode,#pw-reserve{display:none}
+    #pitwall .pw-chef{gap:6px;min-width:0}
+    .pw-id{min-width:0}
+    #pw-motion{justify-self:end}
+    #pw-live{justify-content:space-between;gap:4px}
+    .pw-live .pw-chip{padding-inline:5px}
+    #pitwall .pw-ticker{min-width:0}
+    #app #pitwall :is(.pw-nav,.pw-refresh){min-width:40px}
     #app[data-chef="on"] #panel:has(#chef-panel){
       inset:var(--chef-top) 0 0;width:100%;border:0;border-radius:0;
       padding-bottom:env(safe-area-inset-bottom)}
@@ -966,6 +976,16 @@
     .tp-agents{gap:2px}
     #app #chef-panel .tp-agents button{padding-inline:1px}
     #tp-status{padding-inline:5px}
+  }
+  @media(max-width:520px){
+    #app[data-chef="on"]{--pw-height:178px}
+    #pitwall{grid-template-columns:minmax(0,1fr) max-content;grid-template-rows:48px 37px 44px 48px;
+      grid-template-areas:"chef motion" "live live" "phone phone" "ticker ticker"}
+    #pw-phone button{flex:1}
+  }
+  @media(max-width:359px){
+    #pitwall .pw-badge{display:none}
+    #pw-live .pw-chip{padding-inline:2px}
   }
   /* 세로 폰에서는 축소된 일반 무대 위의 여백에 모드 진입 버튼을 둔다. */
   @media(max-width:640px) and (max-aspect-ratio:1/1){
@@ -1323,8 +1343,9 @@
     }
   }
   @media (min-width:1281px){
-    @container kitchen (min-width:920px){
-      .ck-grid{grid-template-columns:clamp(260px,20%,300px) minmax(0,1fr) clamp(300px,23%,340px);
+    /* 열 간격을 뺀 무대 폭에서 주방 55%를 확보한다. */
+    @container kitchen (min-width:900px){
+      .ck-grid{grid-template-columns:minmax(0,22fr) minmax(0,55fr) minmax(0,23fr);
         flex:1 0 330px;min-height:0;grid-template-rows:minmax(0,1fr)}
       .ck-dag .ck-dag-list{max-height:none}
       .ck-feed{grid-column:auto}
@@ -1336,6 +1357,13 @@
       .ck-approve{order:0}
       .ck-textfeed:not(:has(.ck-empty)){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
       .ck-textfeed li + li{border-inline-start:var(--ck-rule);padding-inline-start:10px}
+    }
+    @container kitchen (min-width:900px) and (max-width:1150px){
+      .ck-dag .ck-dag-list{padding:8px}
+      .ck-order{padding-inline:9px}
+      .ck-order-open{white-space:normal;overflow-wrap:anywhere}
+      .ck-order .ck-chip{padding-inline:5px}
+      .ck-feed-list li[data-type]{grid-template-columns:minmax(0,1fr);gap:3px;padding-block:9px}
     }
   }
   @container kitchen (max-width:810px){
@@ -9540,6 +9568,7 @@ function ogxTickTicker(){
     if(chef.mode!=='chef') return;
     const job=snapshot?.job;
     if(job && job.job_id!==chef.jobId) return;
+    if(job && chefFeed) snapshot={...snapshot,events:chefFeed.events.slice()};
     chef.lastState=snapshot;
     if(job){
       const idx=chef.jobs.findIndex(item=>item.job_id===job.job_id);
@@ -9707,7 +9736,9 @@ function ogxTickTicker(){
     closeChefFeed();
     chef.jobId=jobId;
     chef.sse={ok:false,lastEventId:'',boot:chef.health.boot_id};
-    const feed=chefFeed={ctrl:new AbortController(),failures:0,version:0};
+    const feed=chefFeed={ctrl:new AbortController(),failures:0,version:0,jobId,events:[]};
+    // 첫 조회와 구독 사이에 생긴 이벤트는 같은 커서부터 SSE가 이어 받는다.
+    if(jobId) feed.history=loadChefEvents(feed);
     applyChefState(null);
     if(jobId) await refreshChefState();
     if(chefFeed===feed) connectChefStream(feed);
@@ -9717,7 +9748,7 @@ function ogxTickTicker(){
     if(!feed) return;
     const version=++feed.version;
     const path=chef.jobId?'/api/chef/state?job_id='+encodeURIComponent(chef.jobId):'/api/chef/jobs';
-    const snapshot=await chefGet(path,feed.ctrl.signal);
+    const [snapshot]=await Promise.all([chefGet(path,feed.ctrl.signal),feed.history]);
     if(feed!==chefFeed || version!==feed.version) return;
     if(!snapshot.ok){
       if(snapshot.code==='chef_disabled') restartChef();
@@ -9754,6 +9785,28 @@ function ogxTickTicker(){
     chef.sse.lastEventId=id;
     return true;
   }
+  function appendChefEvent(feed,row,id=row?.event_id){
+    if(!row || (feed.jobId && row.job_id!==feed.jobId) || !acceptChefEvent(id)) return false;
+    if(feed.jobId){
+      feed.events.push(row);
+      if(feed.events.length>300) feed.events.shift();
+    }
+    return true;
+  }
+  async function loadChefEvents(feed){
+    // /events와 SSE는 모두 event_id 오름차순이다. 같은 커서로 중복을 제거한다.
+    const limit=1000;
+    while(feed===chefFeed){
+      const after=chef.sse.lastEventId || 'evt-0000000000';
+      const path='/api/chef/events?'+(feed.jobId?'job_id='+encodeURIComponent(feed.jobId)+'&':'')+
+        'after='+encodeURIComponent(after)+'&limit='+limit;
+      const result=await chefGet(path,feed.ctrl.signal);
+      if(feed!==chefFeed || !result.ok || !Array.isArray(result.events)) return false;
+      for(const row of result.events) appendChefEvent(feed,row);
+      if(result.events.length<limit || chef.sse.lastEventId===after) return true;
+    }
+    return false;
+  }
   function readChefFrame(feed,raw){
     let id='',event='message';
     const data=[];
@@ -9773,7 +9826,7 @@ function ogxTickTicker(){
     renderChefSignal();
     if(event==='snapshot'){
       ++feed.version;
-      s.lastEventId=id;
+      acceptChefEvent(id);
       if(row.jobs){
         chef.jobs=row.jobs;
         if(row.jobs.length) selectChefJob(row.jobs[0].job_id);
@@ -9783,7 +9836,7 @@ function ogxTickTicker(){
     }
     // 반복해서 열렸다 바로 닫히는 HTTP 200도 연속 실패로 센다.
     feed.failures=0;
-    if(!row || !acceptChefEvent(id || row.event_id)) return;
+    if(!row || !appendChefEvent(feed,row,id || row.event_id)) return;
     if(feed.refresh) return;
     feed.refresh=setTimeout(()=>{
       feed.refresh=null;
@@ -9794,7 +9847,7 @@ function ogxTickTicker(){
     if(feed.failures && !await checkChefBoot(feed)) return;
     const stream=feed.stream=new AbortController();
     const headers=authHeaders();
-    if(chef.sse.lastEventId) headers['Last-Event-ID']=chef.sse.lastEventId;
+    if(feed.jobId || chef.sse.lastEventId) headers['Last-Event-ID']=chef.sse.lastEventId || 'evt-0000000000';
     const url='/api/chef/stream'+(chef.jobId?'?job_id='+encodeURIComponent(chef.jobId):'');
     // 15초 생존 신호가 두 번 이상 없으면 버퍼링되거나 멎은 연결을 끊는다.
     let deadline;
@@ -9833,15 +9886,7 @@ function ogxTickTicker(){
   }
   async function pollChefEvents(feed){
     if(!await checkChefBoot(feed)) return;
-    const after=chef.sse.lastEventId || 'evt-0000000000';
-    const path='/api/chef/events?after='+encodeURIComponent(after)+
-      (chef.jobId?'&job_id='+encodeURIComponent(chef.jobId):'');
-    const result=await chefGet(path,feed.ctrl.signal);
-    if(feed!==chefFeed) return;
-    if(result.ok){
-      acceptChefEvent(result.last_event_id);
-      await refreshChefState();
-    }
+    if(await loadChefEvents(feed) && feed===chefFeed) await refreshChefState();
     if(feed===chefFeed) feed.retry=setTimeout(()=>pollChefEvents(feed),5000);
   }
 
@@ -10064,8 +10109,12 @@ function ogxTickTicker(){
         put(row.scope,join(Array.isArray(deps)?deps.length?'← '+deps.join(', '):'의존 없음':'의존 미제공',
           Array.isArray(paths)?'쓰기 '+paths.length+'곳':'쓰기 범위 미제공'));
         const criteria=task.done_criteria;
-        put(row.criteria,(Array.isArray(criteria)?criteria.join(' · '):criteria) ||
-          (criteria==null?'완료 기준 미제공':'지정된 기준 없음'));
+        const rule=(Array.isArray(criteria)?criteria.join(' · '):criteria) ||
+          (criteria==null?'완료 기준 미제공':'지정된 기준 없음');
+        const seconds=task.timeout_s;
+        const limits=join(seconds>0 && '제한 시간 '+(seconds%60?seconds+'초':seconds/60+'분'),
+          task.max_attempts>0 && '최대 '+task.max_attempts+'회 시도');
+        put(row.criteria,limits?rule+'\n'+limits:rule);
       });
     }
 
@@ -10084,6 +10133,7 @@ function ogxTickTicker(){
       'attempt.stale':'이전 시도 응답 제외','approval.pending':'승인 요청','approval.granted':'승인됨',
       'approval.auto_granted':'자동 승인됨','approval.rejected':'승인 거절','approval.expired':'승인 만료',
       'phone_ai.invited':'폰 AI 초대','phone_ai.joined':'폰 AI 입장','phone_ai.timeout':'폰 AI 대기 만료',
+      'chat.user':'사용자 지시','chat.agent':'담당자 답변',
       'chat.instruction.queued':'다음 시도에 전달할 지시 접수','media.registered':'미디어 등록'
     };
     function eventRow(raw){
@@ -10128,7 +10178,7 @@ function ogxTickTicker(){
     }
     function renderEvents(snapshot,tasks){
       const rows=array(snapshot?.events).slice(-300)
-        .filter(e=>e && view.id && (!e.job_id || e.job_id===view.id)).map(eventRow);
+        .filter(e=>e && view.id && (!e.job_id || e.job_id===view.id) && (e.event_type || e.type)!=='chat.read').map(eventRow);
       const lastProgress=new Map(), unique=new Map(), handoffs=[];
       view.lastByTask=new Map();
       view.latest=rows.at(-1);
@@ -10274,7 +10324,7 @@ function ogxTickTicker(){
       const sse=view.snapshot?.sse || (typeof chef!=='undefined' && chef.sse);
       const seconds=age(latest?.at);
       const ended=job && (job.status==='done' || stopped.includes(job.status));
-      const stale=!ended && seconds>=120;
+      const stale=['running','assembling','reviewing'].includes(job?.status) && seconds>=120;
       const life=byId('ck-chef-life');
       life.dataset.stale=String(stale);
       byId('ck-chef').dataset.stale=String(stale);
@@ -10289,7 +10339,8 @@ function ogxTickTicker(){
         if(!task){ put(station.meta,''); continue; }
         const running=task.status==='running', last=age(station.activity);
         const elapsed=duration(task,station.start,stamp(task.finished_at) || (!running?station.activity:null),running);
-        put(station.meta,join('시도 '+(task.attempt_no ?? '—')+'회','경과 '+elapsed,
+        const waiting=!task.attempt_no && !station.start && last==null && task.status==='pending';
+        put(station.meta,waiting?'시작 전':join('시도 '+(task.attempt_no ?? '—')+'회','경과 '+elapsed,
           last==null?'활동 시각 미수신':ago(last)+' 전 활동'));
         station.meta.dataset.stale=String(running && last>=120);
       }
@@ -10454,6 +10505,11 @@ function ogxTickTicker(){
     pending:'대기', granted:'승인', rejected:'거절', expired:'만료', timeout:'시간 초과',
     created:'생성', started:'시작', progress:'진행', registered:'등록', user:'사용자',
     system:'시스템', chef:'총괄셰프', worker:'담당자', agent:'담당자', 'phone-ai':'폰 AI',
+    pc:'PC', phone:'휴대폰', read:'읽음', received:'명세 접수', assigned:'배정', work:'실행',
+    assembly:'조립', review:'검수', notice:'알림', stalled:'정체', retry:'재시도', position:'대기 순서',
+    checkpoint:'중간 저장', stale:'이전 응답', handed_off:'승계', invited:'초대', joined:'입장',
+    delegation:'승인 위임', auto_granted:'자동 승인', unverified:'검증 보류', resumed:'재개',
+    completed_with_unread:'미확인 지시 있음', decision:'결정', error:'오류',
     instruct:'지시', edit:'수정', approve:'승인', stop:'중단', reject:'거절'
   };
   function tpLabel(key){
@@ -10603,6 +10659,7 @@ function ogxTickTicker(){
     $('#tp-back').hidden=$('#tp-thread').hidden=!id;
     $('#tp-threads').hidden=!!id;
     $('#tp-empty').hidden=$('#tp-more').hidden=true;
+    $('#tp-task-filter').hidden=true;
     $('#tp-timeline').replaceChildren();
     $('#tp-threads').replaceChildren();
     $('#tp-sub').textContent=id?'작업 대화':'작업 스레드';
@@ -10632,6 +10689,7 @@ function ogxTickTicker(){
     const prev=tp.view;
     tpResetView(prev.id,prev.boundary,prev.markRead);
     tp.view.draft=prev.draft;
+    tp.view.taskId=prev.taskId;
     renderTalkroom(state.chef.lastState);
   }
   function tpSelectAgent(agent){
@@ -10646,7 +10704,10 @@ function ogxTickTicker(){
     const job=snapshot?.job?.job_id===view.id ? snapshot.job : tpJob(view.id);
     const title=$('#tp-thread-title');
     title.textContent=title.title=tpLine(job?.title || view.title) || view.id;
-    $('#tp-thread-step').textContent=job?.phase || '';
+    $('#tp-thread-step').textContent=job?.phase?tpLabel(job.phase):'';
+    const filter=$('#tp-task-filter');
+    filter.hidden=!view.taskId;
+    if(view.taskId) filter.textContent='#'+view.taskId+' · 필터 해제';
     $('#tp-status').textContent=tpLabel(job?.status);
   }
   function tpTimelineUrl(view){
@@ -10658,7 +10719,7 @@ function ogxTickTicker(){
       params.set('errors_only','1');
       params.set('errors','1'); // 1단계 서버의 필드명
     }
-    view.filtered=params.has('agent') || params.has('kind') || params.has('errors');
+    view.filtered=!!view.taskId || params.has('agent') || params.has('kind') || params.has('errors');
     return '/api/chef/talk?'+params;
   }
   function tpCurrent(view){
@@ -10690,15 +10751,18 @@ function ogxTickTicker(){
     for(const msg of messages){
       const id=msg.event_id;
       if(!id || view.seen.has(id) || (msg.job_id && msg.job_id!==view.id)) continue;
+      // 서버가 과제 필터를 지원하지 않으므로 숨긴 메시지도 다음 조회 커서에 반영한다.
+      view.after=id;
+      if(msg.status==='read' || (view.taskId && msg.task_id!==view.taskId)) continue;
       if(view.boundary && !view.divider && tpNewer(id,view.boundary)){
         fragment.append(tpNode('div','tp-read','— 여기까지 읽음 —'));
         view.divider=true;
       }
       fragment.append(tpMessage(msg));
       view.seen.add(id);
-      view.after=id;
     }
-    if(!view.seen.size) fragment.append(tpNode('p','tp-notice',view.filtered?'조건에 맞는 메시지가 없습니다.':'첫 대화를 기다립니다.'));
+    if(!view.seen.size) fragment.append(tpNode('p','tp-notice',view.taskId?'해당 과제의 기록이 없습니다.':
+      view.filtered?'조건에 맞는 메시지가 없습니다.':'첫 대화를 기다립니다.'));
     box.append(fragment);
     if(follow) box.scrollTop=box.scrollHeight;
     $('#tp-more').hidden=messages.length<200;
@@ -10721,7 +10785,11 @@ function ogxTickTicker(){
         }
         return;
       }
-      if(view.id) tpAppend(view,data.messages || []);
+      if(view.id){
+        const before=view.after;
+        tpAppend(view,data.messages || []);
+        if(view.taskId && data.messages?.length===200 && view.after!==before) view.again=true;
+      }
       else{
         const threads=data.threads || [];
         $('#tp-status').textContent=threads.length+'개';
@@ -10746,6 +10814,7 @@ function ogxTickTicker(){
     tpReleaseMedia(tp.view);
     tpCloseMentions();
     $('#tp-thread').hidden=$('#tp-back').hidden=true;
+    $('#tp-task-filter').hidden=true;
     $('#tp-timeline').replaceChildren();
     $('#tp-status').textContent='대기';
     tpEmpty('총괄셰프 연결을 확인하고 있습니다.');
@@ -10962,6 +11031,19 @@ function ogxTickTicker(){
     input.parentElement.append(menu);
     input.setAttribute('aria-autocomplete','list'); input.setAttribute('aria-controls',menu.id);
     $('#tp-intent').setAttribute('role','status');
+    const taskFilter=tpNode('button');
+    taskFilter.type='button'; taskFilter.id='tp-task-filter'; taskFilter.hidden=true;
+    $('#tp-thread .tp-threadbar').append(taskFilter);
+    taskFilter.addEventListener('click',()=>{ tp.view.taskId=null; tpFilter(); });
+    window.addEventListener('chef:filter',({detail})=>{
+      const taskId=detail?.taskId, jobId=state.chef.jobId;
+      if(!jobId || !taskId || tp.busy || !tpCurrent(tp.view)) return;
+      tpChangeThread(jobId);
+      tp.view.taskId=taskId;
+      renderTalkroom(state.chef.lastState);
+      taskFilter.focus({preventScroll:true});
+      taskFilter.scrollIntoView({block:'nearest'});
+    });
     $('#tp-back').addEventListener('click',()=>{ tpChangeThread(null); renderTalkroom(null); });
     $$('#tp-agents [data-agent]').forEach(btn=>btn.addEventListener('click',()=>{
       tpSelectAgent(btn.dataset.agent); tpFilter();

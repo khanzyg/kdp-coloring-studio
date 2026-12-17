@@ -224,9 +224,15 @@ class ChefEngine:
             private = {"resume_from", "packet", "backups", "_progress_at", "_resuming"}
             tasks = [{k: v for k, v in t.items() if k not in private}
                      for t in job.get("tasks", {}).values()]
-            phases = {t["task_id"]: t.get("phase", "work") for t in job.get("plan", {}).get("tasks", [])}
+            specs = {t["task_id"]: t for t in job.get("plan", {}).get("tasks", [])}
             for task in tasks:
-                task["phase"] = phases.get(task["task_id"], "work")
+                spec = specs.get(task["task_id"], {})
+                task["phase"] = spec.get("phase", "work")
+                task["depends_on"] = spec.get("depends_on", [])
+                task["write_scope"] = spec.get("write_scope", [])
+                task["done_criteria"] = spec.get("done_criteria", [])
+                task["timeout_s"] = spec.get("timeout_s", 0)
+                task["max_attempts"] = spec.get("max_attempts", 0)
                 task["pending_instructions"] = pending.get(task["task_id"], 0)
             return mask_payload(dict(job=self._public(job), tasks=tasks, approvals=approvals,
                                      pending_instructions=sum(pending.values()),
