@@ -63,7 +63,7 @@ _UPLOAD_LIMITS = {
     "video/webm": 24 * 1024 * 1024,
 }
 _INPUT_ERRORS = {
-    "bad_approval", "bad_job", "bad_phone_ai", "bad_decision", "bad_state", "bad_version", "bad_task",
+    "bad_approval", "bad_job", "bad_phone_ai", "bad_state", "bad_version", "bad_task",
     "bad_path", "invalid_id", "invalid_path", "invalid_event_id", "invalid_message", "invalid_intent",
     "dup_task_id", "self_dependency", "unknown_dependency", "cycle", "dup_output",
     "output_outside_scope", "write_scope_conflict", "plan_required", "approval_required",
@@ -431,11 +431,11 @@ def _post(api, route, body, *, actor, channel, human):
                 approval_id = state["job"].get("approval_id")
                 # 재전송으로 별도 행위 승인이나 다른 명세를 승인하지 않는다.
                 approval = next((a for a in state["approvals"] if a["approval_id"] == approval_id), None)
-                # 폰 AI 가 한 번이라도 걸린 작업은 재전송으로 명세를 대신 승인하지 않는다
-                # (합류 뒤·단독 진행 뒤 모두 포함). 발행·삭제·전송 같은 위험 행위도 마찬가지다.
+                # 폰 AI 가 한 번이라도 걸린(옵션이 있는) 작업은 원클릭 승인을 하지 않는다.
+                # 발행·삭제·전송 같은 위험 행위도 마찬가지다.
                 phone_seen = ((state["job"].get("phone_ai") or {}).get("option") or "none") != "none"
                 risky = action_type not in approvals.AUTO_ACTIONS
-                if (not risky and not (replayed and phone_seen) and approval
+                if (not risky and not phone_seen and approval
                         and approval["kind"] == "step1_spec"
                         and approval["spec_sha256"] == dag.validate_plan(plan).spec_hash()):
                     engine.decide_approval(approval_id, "approve", actor, channel, key)
@@ -579,6 +579,9 @@ def _post(api, route, body, *, actor, channel, human):
                 job = engine._public(engine._get(job_id))
             return dict(phone_ai=job["phone_ai"], status=job.get("status", ""), **_clock_fields())
     if action == "resume":
+        # 사람이 중단한 작업을 외부 AI 가 제멋대로 되살리지 않게 한다.
+        if engine._get(job_id).get("user_stopped"):
+            _require(human, "human_required")
         return dict(job=engine.resume(job_id))
     reason = _text(body, "reason", "")
     if action == "stop":

@@ -224,28 +224,36 @@ class ChefHTTPTests(unittest.TestCase):
                                  ["first", "second", "second"])
                 self.request(path, {}, status=400, code="bad_state")
 
-    def test_resume_refuses_user_stop_unapproved_or_changed_plan(self):
+    def test_resume_refuses_blocked_or_changed_plan_and_needs_human_for_user_stop(self):
         self.start(attempts=[dict(status="done")] * 8)
         key = self.create()
         self.request(f"/jobs/{key}/plan", plan())
         self.request(f"/jobs/{key}/resume", {}, status=400, code="bad_state")
         self.request(f"/jobs/{key}/reject", {})
         self.request(f"/jobs/{key}/resume", {}, status=400)
-        stopped, changed = self.held_job(), self.held_job()
-        self.request(f"/jobs/{stopped}/stop", dict(reason="사용자가 중단함"))
         engine = self.server.chef.engine
+        blocked, normal, changed = self.held_job(), self.held_job(), self.held_job()
+        for job_id in (blocked, normal):
+            self.request(f"/jobs/{job_id}/stop", dict(reason="사용자가 중단함"))
         job = engine.store.load_job(changed)
         job["plan"]["tasks"][1]["action_type"] = "publish"
         engine.store.save_job(job)
+        # 중단 전 상태를 '정상 대기'로 바꿔 둔 작업(사용자가 실행 중 멈춘 경우와 같은 모양).
+        job = engine.store.load_job(normal)
+        job["stopped_from"] = dict(status="ready", reason="")
+        engine.store.save_job(job)
         engine.resume_on_boot()
         # 부팅 자동 복구는 사용자가 중단한 작업을 살리지 않는다.
-        self.assertEqual(self.request(f"/state?job_id={stopped}")["job"]["status"], "stopped")
-        # 그러나 화면에서 '재개'를 명시적으로 누르면 다시 배정된다.
-        resumed = self.request(f"/jobs/{stopped}/resume", {})
+        self.assertEqual(self.request(f"/state?job_id={normal}")["job"]["status"], "stopped")
+        # 중단 전 사유(outputs_missing)가 남아 있으면 재개를 거부한다.
+        self.request(f"/jobs/{blocked}/resume", {}, status=400, code="bad_state")
+        # 외부 AI 는 사람이 중단한 작업을 되살리지 못한다.
+        self.request(f"/jobs/{normal}/resume", {}, headers={"Authorization": "Bearer test-exec"},
+                     status=403, code="human_required")
+        # 사용자가 직접 누른 재개는 다시 배정된다(다시 산출물 누락으로 보류될 뿐).
+        resumed = self.request(f"/jobs/{normal}/resume", {})
         self.assertIn(resumed["job"]["status"], ("ready", "running", "queued"))
-        # 다시 배정됐다가 같은 이유(산출물 누락)로 보류된다 — '중단' 상태로 돌아가지 않는다.
-        self.wait_for(f"/state?job_id={stopped}",
-                      lambda s: s["job"]["status"] in ("needs_human", "failed"))
+        self.wait_for(f"/state?job_id={normal}", lambda s: s["job"]["status"] in ("needs_human", "failed"))
         # 명세가 바뀐 작업은 여전히 거부한다.
         self.request(f"/jobs/{changed}/resume", {}, status=400)
         self.assertEqual(self.request(f"/state?job_id={changed}")["job"]["status"], "needs_human")
@@ -932,7 +940,7 @@ class ChefHTTPTests(unittest.TestCase):
         res = self.request("/dispatch", dict(prompt="둘 다 초대", agent="codex", phone_ai="both",
                                              idempotency_key="pa-both"))
         job = res["job_id"]
-        self.request(f"/jobs/{job}/phone-ai", dict(joined=True), status=400, code="bad_request")
+        self.request(f"/jobs/{job}/phone-ai", dict(joined=True), status=400, code="bad_decision")
         partial = self.request(f"/jobs/{job}/phone-ai",
                                dict(joined=True, who="mungchi", idempotency_key="join-1"))
         self.assertFalse(partial["phone_ai"]["joined"])
@@ -967,8 +975,8 @@ class ChefHTTPTests(unittest.TestCase):
         self.start(attempts=[dict(status="done")])
         job = self.request("/dispatch", dict(prompt="입장 시험", agent="codex", phone_ai="mungchi",
                                             idempotency_key="pa-late"))["job_id"]
-        self.request(f"/jobs/{job}/phone-ai", dict(joined=False), status=400, code="bad_request")
-        self.request(f"/jobs/{job}/phone-ai", dict(joined=True, who=7), status=400, code="bad_request")
+        self.request(f"/jobs/{job}/phone-ai", dict(joined=False), status=400, code="bad_decision")
+        self.request(f"/jobs/{job}/phone-ai", dict(joined=True, who=7), status=400, code="bad_decision")
         first = self.request(f"/jobs/{job}/phone-ai", dict(joined=True, who="mungchi"))
         self.assertTrue(first["phone_ai"]["joined"])
         # 대기가 끝난 뒤 같은 입장을 다시 보내면 409 + 현재 상태

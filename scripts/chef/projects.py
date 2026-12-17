@@ -90,7 +90,7 @@ def list_projects(cfg, refresh=False) -> list[dict]:
         except (OSError, ValueError):
             previous = {}
         entries = {}
-        folders, seen = [], set()
+        folders = []
         for root in cfg.project_roots():
             try:
                 candidates = list(root.iterdir())
@@ -99,14 +99,6 @@ def list_projects(cfg, refresh=False) -> list[dict]:
             for folder in candidates:
                 if folder.name.startswith(".") or folder.name.casefold() in hidden:
                     continue
-                try:
-                    # 루트가 겹치면 같은 저장소를 두 번 읽지 않는다.
-                    key = folder.resolve()
-                except (OSError, RuntimeError):
-                    continue
-                if key in seen:
-                    continue
-                seen.add(key)
                 folders.append(folder)
 
         def collect(folder):
@@ -129,6 +121,7 @@ def list_projects(cfg, refresh=False) -> list[dict]:
             if entry is False:
                 result.git_error += 1
                 continue
+            # 같은 저장소(중복 루트·정션이 같은 곳을 가리키는 경우)는 한 번만 넣는다.
             if identity is None or identity in entries:
                 continue
             entries[identity] = entry

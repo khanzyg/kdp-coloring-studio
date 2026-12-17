@@ -11,10 +11,12 @@ _SECRET = re.compile(
     # NGROK_AUTHTOKEN= / GITHUB_TOKEN= / API_KEY= / password: / 비밀번호: 처럼
     # 이름과 값이 함께 적힌 줄은 이름 쪽을 넓게 잡아 값만 가린다.
     (?:(?:\b[A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API[_-]?KEY|CREDENTIAL)[A-Z0-9_]*
-        |비밀\s*번호|패스\s*워드|암호|인증\s*키|토큰)
         ["']?\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s&;,]{1,512}))
+    # 한국어 라벨은 '값이 비밀처럼 생겼을 때'만 가린다(지시문을 망가뜨리지 않도록).
+        |(?:(?:비밀\s*번호|패스\s*워드|암호|인증\s*키|토큰)\s*[:=]\s*
+            (?:"[^"\r\n]*"|'[^'\r\n]*'|[A-Za-z0-9!@#$%^&*_+\-./=:]{6,})))
     # 알려진 발급 형식은 이름 없이 나와도 가린다.
-    |(?:\b(?:sk-|ghp_|gho_|ghs_|ghu_|ghr_|github_pat_|xox[abpsr]-|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,})[\w.:-]+)
+    |(?:\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_|gho_|ghs_|ghu_|ghr_|github_pat_|xox[abpsr]-|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,})[\w.:-]+)
     |(?:\beyJ[\w-]*\.[\w-]+\.[\w-]+)
     |(?:[0-9a-f]{32,})
     """

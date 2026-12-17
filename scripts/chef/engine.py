@@ -954,11 +954,13 @@ class ChefEngine:
             seen = task.setdefault("observed_models", [])
             if model in seen or len(seen) >= 5:
                 return
-            seen.append(model)
             try:
                 self._emit(job, "task.model", task, observed_model=model)
             except Exception as exc:  # noqa: BLE001 - 관측 실패가 실행을 막으면 안 된다
+                # 알림이 실패하면 기록하지 않아 다음 조각에서 다시 시도한다.
                 self._system_error("system.tick_error", exc, req.job_id, attempt_id=req.attempt_id)
+                return
+            seen.append(model)
         finally:
             self._lock.release()
 
@@ -1049,6 +1051,8 @@ class ChefEngine:
         with self._lock:
             job = self._get(job_id)
             if job["status"] not in ("done", "failed", "stopped"):
+                # 중단 직전 상태·사유를 남긴다 — 재개할 때 막힌 이유를 다시 검사한다.
+                job["stopped_from"] = dict(status=job["status"], reason=job.get("reason", ""))
                 job["user_stopped"] = True
                 self._end(job, "stopped", reason)
                 self._pump()
@@ -1059,17 +1063,20 @@ class ChefEngine:
         with self._lock:
             job = self._get(job_id)
             status, reason = job["status"], job.get("reason", "")
+            blocked = ("outputs_missing", "assembly_missing", "review_rejected", "commit_failed",
+                       "write_scope_violation", "approval_required", "state_corrupt", "restore_failed")
+            # 중단이 원래의 막힌 이유를 덮어쓰므로, 중단 직전 사유도 함께 본다.
+            prior = (job.get("stopped_from") or {}).get("reason", "")
+            prior_blocked = isinstance(prior, str) and prior in blocked
+            # 구버전에서 시스템 중단으로 남긴 작업만 사용자 중단과 구별해 복구한다.
             # 구버전에서 최종 커밋 확인만 막힌 작업은 실행기를 다시 부르지 않는다.
             all_done = all(t["status"] == "done" for t in job.get("tasks", {}).values())
             finish_legacy = status == "needs_human" and reason == "outputs_missing" and all_done
-            # 구버전에서 시스템 중단으로 남긴 작업만 사용자 중단과 구별해 복구한다.
             recoverable = (
                 finish_legacy
                 or
-                status == "needs_human" and reason not in (
-                    "outputs_missing", "assembly_missing", "review_rejected", "commit_failed",
-                    "write_scope_violation", "approval_required", "state_corrupt", "restore_failed")
-                or status == "stopped" and reason not in ("rejected", "expired")
+                status == "needs_human" and reason not in blocked
+                or status == "stopped" and reason not in ("rejected", "expired") and not prior_blocked
                 or status == "failed" and reason in ("quota", "timeout")
             )
             # 명시적인 재개 요청은 사용자가 방금 중단한 작업도 다시 살린다(부팅 자동 복구는 제외).

@@ -189,10 +189,9 @@
       }
     }
     if(reqId!==qp.reqId) return;
-    qp.ticket='';
     if(ctrl.signal.aborted){
       if(qp.abortReason==='timeout'){
-        // 화면이 먼저 포기해도 서버 티켓과 실행을 함께 정리한다.
+        // 화면이 먼저 포기해도 서버 티켓과 실행을 함께 정리한다(비우기 전에 보낸다).
         if(qp.ticket) chefPost('/api/chef/quick-plan/'+encodeURIComponent(qp.ticket)+'/cancel',{}).catch(()=>{});
         qp.ticket='';
         renderQuickError(box, '', '응답이 없습니다');
@@ -205,6 +204,7 @@
       }
       return;
     }
+    qp.ticket='';
     if(!res || !res.ok || !res.proposal){
       const code=res?.code ? String(res.code) : '';
       const message=res?.message ? String(res.message) : '전략 제안에 실패했습니다.';
