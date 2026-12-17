@@ -997,14 +997,22 @@ class ChefEngine:
             self._persist(self._jobs[req.job_id], self.store.save_attempt, req.job_id, req.task_id,
                           dict(attempt_id=aid, status="interrupted"))
             if active.snapshot is not None:
-                return active.exited.wait(self.cfg.get("executor.stop_timeout_s") + 1)
+                stopped = active.exited.wait(self.cfg.get("executor.stop_timeout_s") + 1)
+                # 프로세스가 끝난 뒤 한 번 더 본다 — 검사와 종료 사이에 생긴 파일까지 잡는다.
+                self._note_violations(active)
+                return stopped
         return True
 
     def _note_violations(self, active):
-        """시도 중단 시점의 변경을 명세 범위와 대조해 작업에 남긴다(실패해도 중단은 계속)."""
+        """시도 중단 시점의 변경을 명세 범위와 대조해 작업에 남긴다(실패해도 중단은 계속).
+
+        대조하지 못했으면 '확인 못 함'을 남겨, 그 상태로 재개해 위반을 덮지 않게 한다.
+        """
+        job = self._jobs.get(active.request.job_id)
+        if not isinstance(job, dict):
+            return
         try:
-            job = self._jobs.get(active.request.job_id)
-            if not isinstance(job, dict) or active.snapshot is None and active.baseline is None:
+            if active.snapshot is None and active.baseline is None:
                 return
             plan = self._plan(job)
             violations = plan.violations(active.request.task_id, self._changes(active))
@@ -1014,6 +1022,9 @@ class ChefEngine:
                 if isinstance(stopped, dict):
                     stopped["violations"] = violations
         except (_SaveFailed, ChefError, OSError, ValueError, RuntimeError):
+            stopped = job.get("stopped_from")
+            if isinstance(stopped, dict):
+                stopped["violations_unknown"] = True
             return
 
     def _advance(self, job, task, active, action, reason, changes=None):
@@ -1094,6 +1105,7 @@ class ChefEngine:
             prior_blocked = isinstance(prior, str) and prior in blocked
             # 중단 전·중단 중에 이미 잡힌 범위 위반이 있으면 재개하지 않는다.
             noted = job.get("violations") or (job.get("stopped_from") or {}).get("violations")
+            unverified = (job.get("stopped_from") or {}).get("violations_unknown")
             # 구버전에서 시스템 중단으로 남긴 작업만 사용자 중단과 구별해 복구한다.
             # 구버전에서 최종 커밋 확인만 막힌 작업은 실행기를 다시 부르지 않는다.
             all_done = all(t["status"] == "done" for t in job.get("tasks", {}).values())
@@ -1106,7 +1118,7 @@ class ChefEngine:
                 or status == "failed" and reason in ("quota", "timeout")
             )
             # 명시적인 재개 요청은 사용자가 방금 중단한 작업도 다시 살린다(부팅 자동 복구는 제외).
-            if self._closed.is_set() or not recoverable or noted:
+            if self._closed.is_set() or not recoverable or noted or unverified:
                 raise ChefError("bad_state", "재개할 수 없는 작업입니다.")
             plan = self._plan(job)
             if all_done and not finish_legacy:

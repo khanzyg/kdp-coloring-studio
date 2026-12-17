@@ -19,12 +19,12 @@ APPROVE_ACTIONS = frozenset(MANUAL_ONLY)
 # 원클릭 출동 문장에서 위험 행위를 찾는 표 — 위에서부터 먼저 맞는 행위를 쓴다.
 # 자동 승인 대상(local_write)이 아닌 행위는 명세 승인 뒤에 행위 승인을 한 번 더 받는다.
 _ACTION_HINTS = tuple((action, re.compile(pattern, re.I)) for action, pattern in (
-    ("payment", r"결제|구매|주문|충전|송금|이체|payment|checkout|purchase|(?<![a-z])pay(?![a-z])"),
+    ("payment", r"결제|구매|주문|충전|송금|이체|payment|checkout|purchase|"
+                r"transfer\s+(?:the\s+)?(?:money|funds)|(?<![a-z])pay(?![a-z])"),
     ("delete", r"삭제|지워|지우|제거|비우|remove|delete|(?<![a-z])rm\s+-|del\s+/[fsq]"),
     ("account_change", r"계정|비밀번호|패스워드|권한|로그인\s*정보|account|password|credential"),
-    ("publish", r"발행|출판|게시|게시물|포스팅|업로드|배포|publish|deploy|release|"
-                r"(?<![a-z])post(?![a-z])|(?<![a-z])push(?![a-z])|"
-                r"(?:인스타|인스타그램|블로그|유튜브|스레드|틱톡|카페|커뮤니티|사이트)\S*\s*에\s*올려"),
+    ("publish", r"발행|출판|게시|게시물|포스팅|올려|업로드|배포|publish|deploy|release|"
+                r"(?<![a-z])post(?![a-z])|(?<![a-z])push(?![a-z])"),
     ("send", r"보내|보낼|전송|메일|이메일|문자|카톡|쪽지|알림톡|(?<![a-z])send|email|e-mail|(?<![a-z])dm(?![a-z])"),
     ("external_share", r"외부\s*공유|공유\s*링크|공개\s*링크|외부에\s*공개|share\s*link"),
     ("paid_ai", r"유료\s*(?:api|ai|모델|크레딧|서비스|도구|플랜)|크레딧\s*충전|과금|구독\s*결제|"
@@ -69,9 +69,16 @@ def action_requires_approval(action_type):
     return action_type not in AUTO_ACTIONS
 
 
+# '올려'처럼 발행·조정 두 뜻이 있는 말은 조정 쪽 표현을 먼저 지운다.
+_BENIGN = re.compile(
+    r"(?:해상도|해상|크기|음량|볼륨|폰트|글자|폰트\s*크기|수치|점수|단계|레벨|온도|속도|밝기|명암|"
+    r"우선순위)\s*(?:를|을|가|이|좀|조금|더|많이|약간)?\s*(?:올려|높여|키워)[^\s]*", re.I)
+
+
 def classify_action(prompt):
     """한 문장 지시에서 수동 승인이 필요한 행위를 찾고 없으면 local_write 로 둔다."""
     text = prompt if isinstance(prompt, str) else ""
+    text = _BENIGN.sub(" ", text)
     for action, pattern in _ACTION_HINTS:
         if pattern.search(text):
             return action

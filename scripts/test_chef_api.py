@@ -405,7 +405,9 @@ class ChefHTTPTests(unittest.TestCase):
             status, result = api.dispatch(self.server.chef, "POST", PREFIX + path + "/" + action, {}, {},
                                           caller_id="pc", caller_role="exec", loopback=True)
             self.assertEqual((status, result["code"]), (403, "human_required"))
-        self.assertEqual(self.request(f"/state?job_id={key}")["approvals"], [pending])
+        strip = lambda row: {k: v for k, v in row.items() if k != "remaining_s"}
+        self.assertEqual([strip(a) for a in self.request(f"/state?job_id={key}")["approvals"]],
+                         [strip(pending)])
         self.assertIsNone(self.server.chef.engine.store.latest_attempt(key, "first"))
         local = self.request(path + "/approve", dict(actor="mungchi", channel="phone", caller_kind="custom"))
         self.assertEqual((local["status"], local["decided_by"], local["channel"]), ("granted", "pc", "pc"))
