@@ -5,7 +5,7 @@ import re
 from office_redaction import redact
 
 _MASK = "[가림]"
-_KEY = re.compile("token|password|passwd|secret|key|credential", re.I)
+_KEY = re.compile("token|password|passwd|secret|key|credential|비밀번호|패스워드|암호|인증키|토큰", re.I)
 _SECRET = re.compile(
     r"""(?ix)
     # NGROK_AUTHTOKEN= / GITHUB_TOKEN= / API_KEY= / password: / 비밀번호: 처럼
@@ -14,7 +14,7 @@ _SECRET = re.compile(
         ["']?\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s&;,]{1,512}))
     # 한국어 라벨은 '값이 비밀처럼 생겼을 때'만 가린다(지시문을 망가뜨리지 않도록).
         |(?:(?:비밀\s*번호|패스\s*워드|암호|인증\s*키|토큰)\s*[:=]\s*
-            (?:"[^"\r\n]*"|'[^'\r\n]*'|[A-Za-z0-9!@#$%^&*_+\-./=:]{6,})))
+            (?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s&;,]{5,})))
     # 알려진 발급 형식은 이름 없이 나와도 가린다.
     |(?:\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_|gho_|ghs_|ghu_|ghr_|github_pat_|xox[abpsr]-|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,})[\w.:-]+)
     |(?:\beyJ[\w-]*\.[\w-]+\.[\w-]+)

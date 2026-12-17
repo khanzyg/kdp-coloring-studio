@@ -940,27 +940,28 @@ class ChefEngine:
         무한정 기다리면 그 대기가 겹칠 수 있으므로 짧게만 시도하고 버린다.
         """
         if not self._lock.acquire(timeout=0.05):
-            return
+            return False
         try:
             if self._closed.is_set():
-                return
+                return False
             req = running.request
             if self._active.get(req.attempt_id) is not running:
-                return
+                return False
             job = self._jobs.get(req.job_id)
             task = (job or {}).get("tasks", {}).get(req.task_id) if isinstance(job, dict) else None
             if not isinstance(task, dict):
-                return
+                return False
             seen = task.setdefault("observed_models", [])
             if model in seen or len(seen) >= 5:
-                return
+                return True
             try:
                 self._emit(job, "task.model", task, observed_model=model)
             except Exception as exc:  # noqa: BLE001 - 관측 실패가 실행을 막으면 안 된다
                 # 알림이 실패하면 기록하지 않아 다음 조각에서 다시 시도한다.
                 self._system_error("system.tick_error", exc, req.job_id, attempt_id=req.attempt_id)
-                return
+                return False
             seen.append(model)
+            return True
         finally:
             self._lock.release()
 
@@ -983,6 +984,10 @@ class ChefEngine:
         self._end(job, "needs_human", reason, **details)
 
     def _cancel(self, aid):
+        active = self._active.get(aid)
+        if active:
+            # 중단 직전에 이미 범위 밖 파일을 고쳤는지 확인해 둔다 — 재개로 우회하지 못하게.
+            self._note_violations(active)
         active = self._active.pop(aid, None)
         if active:
             req = active.request
@@ -994,6 +999,22 @@ class ChefEngine:
             if active.snapshot is not None:
                 return active.exited.wait(self.cfg.get("executor.stop_timeout_s") + 1)
         return True
+
+    def _note_violations(self, active):
+        """시도 중단 시점의 변경을 명세 범위와 대조해 작업에 남긴다(실패해도 중단은 계속)."""
+        try:
+            job = self._jobs.get(active.request.job_id)
+            if not isinstance(job, dict) or active.snapshot is None and active.baseline is None:
+                return
+            plan = self._plan(job)
+            violations = plan.violations(active.request.task_id, self._changes(active))
+            if violations:
+                job["violations"] = violations
+                stopped = job.get("stopped_from")
+                if isinstance(stopped, dict):
+                    stopped["violations"] = violations
+        except (_SaveFailed, ChefError, OSError, ValueError, RuntimeError):
+            return
 
     def _advance(self, job, task, active, action, reason, changes=None):
         req = active.request
@@ -1058,16 +1079,21 @@ class ChefEngine:
                 self._pump()
             return self._public(job)
 
-    def resume(self, job_id):
-        """사용자가 중단하지 않은 작업의 미완료 과제만 명세 승인 확인 후 다시 배정한다."""
+    def resume(self, job_id, *, human=False):
+        """미완료 과제만 명세 승인 확인 후 다시 배정한다(사람이 중단한 작업은 사람만)."""
         with self._lock:
             job = self._get(job_id)
+            # 중단 여부 검사도 같은 잠금 안에서 해야 중단과 재개가 엮이지 않는다.
+            if job.get("user_stopped") and not human:
+                raise ChefError("human_required", "사람이 중단한 작업은 PC 사무실이나 뭉치에서만 재개할 수 있습니다.")
             status, reason = job["status"], job.get("reason", "")
             blocked = ("outputs_missing", "assembly_missing", "review_rejected", "commit_failed",
                        "write_scope_violation", "approval_required", "state_corrupt", "restore_failed")
             # 중단이 원래의 막힌 이유를 덮어쓰므로, 중단 직전 사유도 함께 본다.
             prior = (job.get("stopped_from") or {}).get("reason", "")
             prior_blocked = isinstance(prior, str) and prior in blocked
+            # 중단 전·중단 중에 이미 잡힌 범위 위반이 있으면 재개하지 않는다.
+            noted = job.get("violations") or (job.get("stopped_from") or {}).get("violations")
             # 구버전에서 시스템 중단으로 남긴 작업만 사용자 중단과 구별해 복구한다.
             # 구버전에서 최종 커밋 확인만 막힌 작업은 실행기를 다시 부르지 않는다.
             all_done = all(t["status"] == "done" for t in job.get("tasks", {}).values())
@@ -1080,7 +1106,7 @@ class ChefEngine:
                 or status == "failed" and reason in ("quota", "timeout")
             )
             # 명시적인 재개 요청은 사용자가 방금 중단한 작업도 다시 살린다(부팅 자동 복구는 제외).
-            if self._closed.is_set() or not recoverable:
+            if self._closed.is_set() or not recoverable or noted:
                 raise ChefError("bad_state", "재개할 수 없는 작업입니다.")
             plan = self._plan(job)
             if all_done and not finish_legacy:

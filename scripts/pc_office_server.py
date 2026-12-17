@@ -3795,10 +3795,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
         환경변수만 물려받은 같은 PC 의 작업 CLI 는 Origin·Sec-Fetch 없이 부르므로 사람으로
         인정하지 않는다(자가 승인 차단). 터널로 들어오는 뭉치(기존 토큰)는 예전처럼 사람이다.
         """
-        # 브라우저로 연 화면의 흔적(Origin·Sec-Fetch·우리 화면 전용 헤더). 어느 하나도 없는
-        # 호출은 스크립트/CLI 로 본다 — 토큰만 물려받은 작업 CLI 가 여기에 걸린다.
-        browser = (bool(self._request_origin()) or bool(self.headers.get("Sec-Fetch-Mode"))
-                   or self._local_client_ok())
+        # 브라우저로 연 화면만 사람이다 — Origin 또는 Sec-Fetch 신호가 있어야 한다.
+        # 우리 화면 전용 헤더는 문서에 공개되어 있어 사람 판정에는 쓰지 않는다.
+        browser = bool(self._request_origin()) or bool(self.headers.get("Sec-Fetch-Mode"))
         caller = self._caller or self._bearer_caller() or {}
         if self._is_local_request():
             # 명부에 등록된 외부 AI(실행 등급)는 PC 앞에서 왔어도 사람이 아니다.

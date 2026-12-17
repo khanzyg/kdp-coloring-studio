@@ -134,11 +134,12 @@ class _ModelScan:
                 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/+-]{2,60}", model)
                 or model in self.seen or len(self.seen) >= self.keep):
             return
-        self.seen.append(model)
         try:
-            self.notify(model)
+            if self.notify(model) is False:
+                return  # 받아 주지 못했으면 기록하지 않고 다음 조각에서 다시 시도한다.
         except Exception:  # noqa: BLE001 - 알림 실패가 실행을 막으면 안 된다
-            pass
+            return
+        self.seen.append(model)
 
 
 def _capture(proc, prompt, timeout, log, on_activity, stop_timeout, cancel_event, on_model=None):

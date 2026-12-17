@@ -441,7 +441,8 @@ class ChefHTTPTests(unittest.TestCase):
         self.assertEqual(approval["payload"], dict(delegated_by="user", delegated_steps=steps))
         self.assertEqual(approval["spec_sha256"], dag.validate_plan(spec).spec_hash())
         state = self.wait_for(f"/state?job_id={key}", lambda s: len(s["approvals"]) == 2)
-        self.assertIn(approval, state["approvals"])
+        strip = lambda row: {k: v for k, v in row.items() if k != "remaining_s"}
+        self.assertIn(strip(approval), [strip(row) for row in state["approvals"]])
         self.assertEqual(state["job"]["status"], "approval_pending")
         action, = [a for a in state["approvals"] if a["kind"] == "task_action"]
         self.assertEqual((action["status"], action["payload"]["action_type"]), ("pending", "publish"))
@@ -475,7 +476,8 @@ class ChefHTTPTests(unittest.TestCase):
             with self.subTest(decision=decision):
                 self.request(path + "/" + decision, dict(approval_id=action["approval_id"]),
                              headers={"Authorization": "Bearer test-exec"}, status=403, code="human_required")
-        self.assertEqual(self.request(f"/state?job_id={key}")["approvals"], state["approvals"])
+        strip = lambda rows: [{k: v for k, v in row.items() if k != "remaining_s"} for row in rows]
+        self.assertEqual(strip(self.request(f"/state?job_id={key}")["approvals"]), strip(state["approvals"]))
         self.assertIsNone(self.server.chef.engine.store.latest_attempt(key, "first"))
 
     def test_explicit_delegation_only_applies_to_selected_step_and_job(self):

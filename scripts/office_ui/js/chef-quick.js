@@ -176,6 +176,10 @@
             break;
           }
         }
+        if(Date.now()>=deadline && qp.ticket){
+          chefPost('/api/chef/quick-plan/'+encodeURIComponent(qp.ticket)+'/cancel',{}).catch(()=>{});
+          qp.ticket='';
+        }
       }
     }finally{
       clearInterval(tick);

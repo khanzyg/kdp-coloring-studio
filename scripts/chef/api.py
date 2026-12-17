@@ -579,10 +579,8 @@ def _post(api, route, body, *, actor, channel, human):
                 job = engine._public(engine._get(job_id))
             return dict(phone_ai=job["phone_ai"], status=job.get("status", ""), **_clock_fields())
     if action == "resume":
-        # 사람이 중단한 작업을 외부 AI 가 제멋대로 되살리지 않게 한다.
-        if engine._get(job_id).get("user_stopped"):
-            _require(human, "human_required")
-        return dict(job=engine.resume(job_id))
+        # 사람이 중단한 작업을 외부 AI 가 제멋대로 되살리지 않게 한다(판정은 엔진 잠금 안에서).
+        return dict(job=engine.resume(job_id, human=bool(human)))
     reason = _text(body, "reason", "")
     if action == "stop":
         return dict(job=engine.stop(job_id, reason))
