@@ -1,0 +1,358 @@
+{
+  "$meta": {
+    "name": "ai-office-mini-design-tokens",
+    "version": "1.0.1",
+    "spec": "docs/03-plans/2026-12-17-uiux-master-spec.md",
+    "sections": ["§1", "§5-1", "§5-2", "§5-3", "§5-4", "§5-5", "§5-6", "§9"],
+    "updatedAt": "2026-12-17",
+    "architecture": "3-tier (primitive -> semantic -> component)",
+    "themes": ["dark", "light"],
+    "rules": {
+      "noRawHexInComponents": true,
+      "noDirectPrimitiveRefInComponents": true,
+      "colorNeverAlone": true,
+      "shadowOnlyOnPopoverOrSheet": true
+    }
+  },
+  "primitive": {
+    "color": {
+      "teal-950": "#091619",
+      "teal-900": "#102429",
+      "teal-850": "#173239",
+      "ink-950": "#0b1f22",
+      "slate-650": "#465c60",
+      "slate-600": "#526669",
+      "slate-500": "#8fa3a6",
+      "slate-400": "#9fb5b8",
+      "paper-200": "#ece7dc",
+      "paper-100": "#f4efe6",
+      "paper-50": "#f5f2eb",
+      "white": "#ffffff",
+      "copper-400": "#d47d42",
+      "copper-700": "#a45622",
+      "amber-500": "#f59e0b",
+      "amber-700": "#b45309",
+      "blue-400": "#60a5fa",
+      "blue-700": "#1d4ed8",
+      "emerald-400": "#34d399",
+      "emerald-700": "#047857",
+      "red-400": "#f87171",
+      "red-700": "#b91c1c",
+      "yellow-400": "#fbbf24",
+      "yellow-700": "#a16207",
+      "id-codex": "#2dd4a7",
+      "id-claude": "#fb923c",
+      "id-gemini": "#7c9dff",
+      "id-grok": "#c084fc",
+      "id-mungchi": "#38bdf8",
+      "id-muse": "#ff7ac8",
+      "paper-100-a14": "rgba(244,239,230,.14)",
+      "paper-100-a40": "rgba(244,239,230,.40)",
+      "ink-950-a14": "rgba(11,31,34,.14)",
+      "ink-950-a50": "rgba(11,31,34,.50)",
+      "black-a45": "rgba(0,0,0,.45)",
+      "ink-950-a12": "rgba(11,31,34,.12)"
+    },
+    "typography": {
+      "fontFamily": {
+        "sans": "\"Pretendard\", -apple-system, BlinkMacSystemFont, \"Apple SD Gothic Neo\", \"Noto Sans KR\", system-ui, sans-serif",
+        "mono": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+      },
+      "fontSize": {
+        "12": "12px",
+        "13": "13px",
+        "14": "14px",
+        "16": "16px",
+        "20": "20px",
+        "28": "28px"
+      },
+      "lineHeight": {
+        "base": 1.45,
+        "tight": 1.25
+      },
+      "fontWeight": {
+        "regular": 400,
+        "medium": 500,
+        "semibold": 600,
+        "bold": 700,
+        "extrabold": 800
+      },
+      "fontVariantNumeric": {
+        "tabular": "tabular-nums"
+      }
+    },
+    "space": {
+      "4": "4px",
+      "6": "6px",
+      "8": "8px",
+      "10": "10px",
+      "12": "12px",
+      "16": "16px",
+      "20": "20px",
+      "24": "24px"
+    },
+    "radius": {
+      "sm": "6px",
+      "md": "10px",
+      "lg": "14px",
+      "pill": "999px"
+    },
+    "shadow": {
+      "popover-dark": "0 10px 28px rgba(0,0,0,.45)",
+      "popover-light": "0 8px 24px rgba(11,31,34,.12)"
+    },
+    "motion": {
+      "duration": {
+        "100": "100ms",
+        "120": "120ms",
+        "160": "160ms",
+        "180": "180ms",
+        "220": "220ms",
+        "360": "360ms",
+        "reduced": "120ms"
+      },
+      "easing": {
+        "out": "cubic-bezier(.23,1,.32,1)",
+        "in-out": "cubic-bezier(.4,0,.2,1)"
+      }
+    }
+  },
+  "semantic": {
+    "shared": {
+      "identity": {
+        "codex": "{primitive.color.id-codex}",
+        "claude": "{primitive.color.id-claude}",
+        "gemini": "{primitive.color.id-gemini}",
+        "grok": "{primitive.color.id-grok}",
+        "mungchi": "{primitive.color.id-mungchi}",
+        "muse": "{primitive.color.id-muse}"
+      },
+      "typography": {
+        "font-sans": "{primitive.typography.fontFamily.sans}",
+        "font-mono": "{primitive.typography.fontFamily.mono}",
+        "text-12": "{primitive.typography.fontSize.12}",
+        "text-13": "{primitive.typography.fontSize.13}",
+        "text-14": "{primitive.typography.fontSize.14}",
+        "text-16": "{primitive.typography.fontSize.16}",
+        "text-20": "{primitive.typography.fontSize.20}",
+        "text-28": "{primitive.typography.fontSize.28}",
+        "leading-base": "{primitive.typography.lineHeight.base}",
+        "leading-tight": "{primitive.typography.lineHeight.tight}",
+        "num-tabular": "{primitive.typography.fontVariantNumeric.tabular}"
+      },
+      "space": {
+        "4": "{primitive.space.4}",
+        "6": "{primitive.space.6}",
+        "8": "{primitive.space.8}",
+        "10": "{primitive.space.10}",
+        "12": "{primitive.space.12}",
+        "16": "{primitive.space.16}",
+        "20": "{primitive.space.20}",
+        "24": "{primitive.space.24}"
+      },
+      "radius": {
+        "sm": "{primitive.radius.sm}",
+        "md": "{primitive.radius.md}",
+        "lg": "{primitive.radius.lg}",
+        "pill": "{primitive.radius.pill}"
+      },
+      "motion": {
+        "dur-100": "{primitive.motion.duration.100}",
+        "dur-120": "{primitive.motion.duration.120}",
+        "dur-160": "{primitive.motion.duration.160}",
+        "dur-180": "{primitive.motion.duration.180}",
+        "dur-220": "{primitive.motion.duration.220}",
+        "dur-360": "{primitive.motion.duration.360}",
+        "dur-instant": "{semantic.shared.motion.dur-100}",
+        "dur-press": "{semantic.shared.motion.dur-120}",
+        "dur-fast": "{semantic.shared.motion.dur-160}",
+        "dur-enter": "{semantic.shared.motion.dur-180}",
+        "dur-base": "{semantic.shared.motion.dur-220}",
+        "dur-slow": "{semantic.shared.motion.dur-360}",
+        "dur-reduced": "{primitive.motion.duration.reduced}",
+        "ease-out": "{primitive.motion.easing.out}",
+        "ease-in-out": "{primitive.motion.easing.in-out}"
+      },
+      "toneMap": {
+        "idle": ["idle", "queued", "pending", "paused", "stopped"],
+        "running": ["running", "assembling", "resuming"],
+        "reviewing": ["reviewing"],
+        "done": ["done", "approved", "granted"],
+        "failed": ["failed", "stalled", "rejected", "timeout"],
+        "approval": ["approval_pending", "task_action"]
+      }
+    },
+    "dark": {
+      "bg": {
+        "canvas": "{primitive.color.teal-950}",
+        "panel": "{primitive.color.teal-900}",
+        "elevated": "{primitive.color.teal-850}"
+      },
+      "border": {
+        "subtle": "{primitive.color.paper-100-a14}",
+        "strong": "{primitive.color.paper-100-a40}",
+        "focus": "{primitive.color.copper-400}"
+      },
+      "fg": {
+        "primary": "{primitive.color.paper-100}",
+        "muted": "{primitive.color.slate-400}",
+        "on-accent": "{primitive.color.teal-950}",
+        "on-id": "{primitive.color.ink-950}"
+      },
+      "accent": {
+        "copper": "{primitive.color.copper-400}"
+      },
+      "tone": {
+        "idle": "{primitive.color.slate-500}",
+        "running": "{primitive.color.amber-500}",
+        "reviewing": "{primitive.color.blue-400}",
+        "done": "{primitive.color.emerald-400}",
+        "failed": "{primitive.color.red-400}",
+        "approval": "{primitive.color.yellow-400}"
+      },
+      "shadow": {
+        "popover": "{primitive.shadow.popover-dark}"
+      }
+    },
+    "light": {
+      "bg": {
+        "canvas": "{primitive.color.paper-50}",
+        "panel": "{primitive.color.white}",
+        "elevated": "{primitive.color.paper-200}"
+      },
+      "border": {
+        "subtle": "{primitive.color.ink-950-a14}",
+        "strong": "{primitive.color.ink-950-a50}",
+        "focus": "{primitive.color.copper-700}"
+      },
+      "fg": {
+        "primary": "{primitive.color.ink-950}",
+        "muted": "{primitive.color.slate-650}",
+        "on-accent": "{primitive.color.white}",
+        "on-id": "{primitive.color.ink-950}"
+      },
+      "accent": {
+        "copper": "{primitive.color.copper-700}"
+      },
+      "tone": {
+        "idle": "{primitive.color.slate-600}",
+        "running": "{primitive.color.amber-700}",
+        "reviewing": "{primitive.color.blue-700}",
+        "done": "{primitive.color.emerald-700}",
+        "failed": "{primitive.color.red-700}",
+        "approval": "{primitive.color.yellow-700}"
+      },
+      "shadow": {
+        "popover": "{primitive.shadow.popover-light}"
+      }
+    }
+  },
+  "component": {
+    "layout": {
+      "topbar-h-desktop": "48px",
+      "topbar-h-mobile": "44px",
+      "pitwall-h-desktop": "44px",
+      "pitwall-h-mobile": "48px",
+      "bottom-tab-h": "56px",
+      "thumb-zone-h": "96px",
+      "grid-gap": "{semantic.shared.space.12}",
+      "grid-pad": "{semantic.shared.space.12}",
+      "chef-col-left": "clamp(280px, 21vw, 320px)",
+      "chef-col-center": "minmax(0, 1fr)",
+      "chef-col-right": "clamp(320px, 25vw, 388px)",
+      "tablet-drawer-w": "340px",
+      "talk-bubble-max-w": "82%"
+    },
+    "control": {
+      "tap-min": "44px",
+      "mobile-cta-min-w": "48px",
+      "input-font-size": "{semantic.shared.typography.text-16}",
+      "border-color": "{semantic.theme.border.strong}",
+      "focus-color": "{semantic.theme.border.focus}",
+      "radius": "{semantic.shared.radius.md}",
+      "press-dur": "{semantic.shared.motion.dur-press}",
+      "press-ease": "{semantic.shared.motion.ease-out}"
+    },
+    "panel": {
+      "bg": "{semantic.theme.bg.panel}",
+      "border": "{semantic.theme.border.subtle}",
+      "radius": "{semantic.shared.radius.lg}",
+      "fg": "{semantic.theme.fg.primary}"
+    },
+    "popover": {
+      "bg": "{semantic.theme.bg.elevated}",
+      "border": "{semantic.theme.border.subtle}",
+      "radius": "{semantic.shared.radius.lg}",
+      "shadow": "{semantic.theme.shadow.popover}"
+    },
+    "chefBadge": {
+      "min-h": "48px",
+      "max-h": "64px",
+      "avatar-sm": "32px",
+      "avatar-md": "44px",
+      "life-dot": "8px",
+      "bg": "{semantic.theme.bg.panel}",
+      "border": "{semantic.theme.border.subtle}",
+      "radius": "{semantic.shared.radius.md}",
+      "model-size": "{semantic.shared.typography.text-12}"
+    },
+    "orderTicket": {
+      "min-h": "96px",
+      "max-h": "128px",
+      "rail-w": "3px",
+      "bg": "{semantic.theme.bg.panel}",
+      "border": "{semantic.theme.border.subtle}",
+      "radius": "{semantic.shared.radius.md}",
+      "id-font": "{semantic.shared.typography.font-mono}",
+      "meta-fg": "{semantic.theme.fg.muted}",
+      "enter-dur": "{semantic.shared.motion.dur-enter}",
+      "ease": "{semantic.shared.motion.ease-out}"
+    },
+    "dag": {
+      "node-min-w": "144px",
+      "node-max-w": "176px",
+      "node-min-h": "56px",
+      "node-max-h": "68px",
+      "edge-w": "1.5px",
+      "node-bg": "{semantic.theme.bg.panel}",
+      "node-border": "{semantic.theme.border.subtle}",
+      "node-radius": "{semantic.shared.radius.md}",
+      "edge-color": "{semantic.theme.border.strong}",
+      "transition-dur": "{semantic.shared.motion.dur-220}",
+      "ease": "{semantic.shared.motion.ease-out}"
+    },
+    "crewTree": {
+      "indent": "{semantic.shared.space.16}",
+      "row-h": "36px",
+      "touch-h": "44px",
+      "connector-w": "1px",
+      "connector-color": "{semantic.theme.border.subtle}",
+      "fg": "{semantic.theme.fg.primary}",
+      "meta-fg": "{semantic.theme.fg.muted}"
+    },
+    "feed": {
+      "avatar-sm": "28px",
+      "avatar-md": "32px",
+      "bg": "{semantic.theme.bg.panel}",
+      "border": "{semantic.theme.border.subtle}",
+      "radius": "{semantic.shared.radius.md}",
+      "fg": "{semantic.theme.fg.primary}",
+      "time-fg": "{semantic.theme.fg.muted}"
+    },
+    "progress": {
+      "track-h": "3px",
+      "track-bg": "{semantic.theme.bg.elevated}",
+      "fill-bg": "{semantic.theme.accent.copper}",
+      "radius": "{semantic.shared.radius.pill}",
+      "dur": "{semantic.shared.motion.dur-220}",
+      "ease": "{semantic.shared.motion.ease-out}"
+    },
+    "chip": {
+      "radius": "{semantic.shared.radius.pill}",
+      "bg": "{semantic.theme.bg.elevated}",
+      "border": "{semantic.theme.border.subtle}",
+      "fg": "{semantic.theme.fg.primary}",
+      "font-size": "{semantic.shared.typography.text-12}"
+    }
+  }
+}

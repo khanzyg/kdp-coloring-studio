@@ -1,0 +1,21 @@
+{
+  "verdict": "pass",
+  "issues": [
+    "미확인: 아이폰 실기(iOS WKWebView) 환경의 실제 statusMessage·THREE.WebGLRenderer 오류 전문 원문 및 스크린숏 확보(§7 P1-S1 실기 기준)는 PC 헤드리스 Chromium 환경에서 직접 수행할 수 없어 실기기 배포 후 확인 필요.",
+    "미확인: 아이폰 실기 재진입 20/20 성공·탭 왕복 30회 실패 0·활성 컨텍스트 1개 유지(§7 P1-S2 실기 기준)는 PC Chromium(SwiftShader)에서만 30/30 모드 왕복·10/10 탭 왕복·40/40 teardown 통과를 확인했으며 iOS 실기기 검증은 별도 필요.",
+    "미확인(참고·비차단): ai-office-mini/v5.js:666-668 에서 첫 renderFrame() 도중 webglcontextlost 가 동기 발화하는 비표준 드라이버 상황이 생기면 onContextLost()→degrade() 로 renderer 가 null 이 된 직후 renderer.getContext() 가 TypeError 를 던져 degrade() 가 2회 호출(백오프 1단계 스킵)될 여지가 있음. 표준 WebGL 명세에서는 비동기 태스크로 전달되므로 차단 사유는 아니며 후속 보강 권장."
+  ],
+  "evidence": [
+    "구문 검사: node --check ai-office-mini/webgl-diag.js (exit 0), node --check ai-office-mini/v5.js (exit 0).",
+    "보호 파일 diff 및 SHA-256: git diff HEAD -- desktop/stage/vendor/three.min.js ai-office-mini/vendor/three.min.js desktop/stage/world3d.js 출력 0건(무변경). ai-office-mini/vendor/three.min.js r160(13767d37502d7b7b72296eac9bc699d083743de85b7ba17557f6842fe789b857), desktop/stage/vendor/three.min.js r128(7ae04663bb431808bc025280122162029ea3a354efc5fcca8bd8f95d1a1933e9), desktop/stage/world3d.js(2d20498b0a8f61643bcc83d08dfe2adbe5ac15a7fe80a3c3718128bb50b06a53).",
+    "index.html 변경 범위: git diff HEAD -- ai-office-mini/index.html +2/-0줄(1815행 <div id=\"webgl-diag\"></div>, 5157행 <script src=\"webgl-diag.js\"></script>). 2165행 vendor/three.min.js 이후·5158행 v5.js 직전 로드 순서 확인.",
+    "규격 1(canvas 직접 전달 금지·domElement 1회 append): ai-office-mini/v5.js:2098-2099 에서 초기 #holoCanvas 플레이스홀더 제거, 640·644행에서 canvas 키 없이 {antialias:true,alpha:false} 생성, 660-663행에서 #holo 에 1회 appendChild. Playwright 측정 appends=1, #holo>#holoCanvas=1, webgl-diag 옵션 canvas:false.",
+    "규격 2(rect>=2·display:none 없음·첫 rAF 이후): ai-office-mini/v5.js:557-566 visibleHost() 및 601-619 requestStage()->requestAnimationFrame(syncStage) 확인. Playwright 측정: 기본 chef 부트 ctorCalls=0(phase=suspended), #stage display:none 시 ctorCount=0, #holo 1x1px 시 ctorCount=0, 복구 후 width=364 height=504.390625·display:none 없음 상태에서 phase=live.",
+    "규격 3(kenshi 등 비3D 테마 생성 금지): ai-office-mini/v5.js:547-555 holoThemes 8종 화이트리스트(index.html:4412-4422 9종 중 kenshi-dojo 제외) + KEN.active 체크 + 2103-2107 MutationObserver(data-theme). Playwright 측정: kenshi-dojo 부트 normal 모드 ctorCount=0·phase=suspended·canvases=0, night-studio 전환 시 phase=live·canvases=1, kenshi-dojo 재전환 시 phase=suspended·canvases=0.",
+    "규격 4(powerPreference 제거·antialias:false 폴백 사다리): ai-office-mini/v5.js 내 powerPreference·WebGL1Renderer 0건. 640-655행 [{antialias:true,alpha:false},{antialias:false,alpha:false}] 순차 시도 후 실패 시 686-693 degrade()->1558 showFallback() 및 holo:state(phase=degraded) 발행. Playwright 측정: webgl-diag powerPreference=\"제거(미지정)\", 실패 시 #1·#2 2회 시도 후 fallback=true·phase=degraded.",
+    "규격 5(teardown 순서 고정): ai-office-mini/v5.js:628-634 releaseRenderer() 가 removeEventListener 후 forceContextLoss()(631)->dispose()(632)->domElement.remove()(633) 순 실행, 695-720 teardown3D() 에서 raf 취소 및 씬 리소스 dispose. Playwright 실측: 40/40 teardown 모두 정확히 forceContextLoss->dispose->remove 순서를 기록, suspend 시 활성 컨텍스트 0.",
+    "규격 6(1회 한도·60초 쿨다운 삭제·지수 백오프 5/15/45/120s): ai-office-mini/v5.js 내 구 1회 제한·60000ms 제거 확인. 545행 retryDelays=[5000,15000,45000,120000], 689-690행 상한 고정, 672행 성공 시 retryStep=0 초기화, 592-593·611·1560-1561행 숨김 시 타이머만 취소하고 retryAt 보존. Playwright 실측: 5회 연속 실패 시 scheduledDelays=[5000,4940,15000,45000,120000,120000,120000], retryAt-now 델타 4794->14878->44885->118163->119880ms, webglcontextlost 직후 4991ms(losses=1).",
+    "규격 7(총괄셰프 suspend/resume 규약): ai-office-mini/chef.js:680-715 setMode() 가 chef-on 토글 후 HOLO.suspend()/HOLO.resume() 호출, v5.js:579-599·2144-2145 가 suspend 시 루프 정지+컨텍스트 파기, resume 시 가시 확인 후 재생성. Playwright 실측: chef<->normal 30회 왕복 실패 0(modeFails=0), ops<->meet 탭 10회 왕복 실패 0(tabFails=0), 총 41회 생성·40회 파기 후 활성 컨텍스트 1 유지·pageErrors 0건.",
+    "규격 8(statusMessage 원문 미절단 디버그 노출·복사): ai-office-mini/webgl-diag.js:70-118·122-240 Shadow DOM 패널에 THREE.REVISION, 생성 직전 #holo rect·display:none 조상, 옵션(antialias·alpha·powerPreference·canvas)·DPR 상한 2, getContext 래핑을 통한 webglcontextcreationerror·webglcontextlost statusMessage 원문, THREE.WebGLRenderer 콘솔·예외 전문 노출 및 전체 복사 버튼 구현. Playwright 실측: 1,241자 합성 statusMessage 끝 마커까지 미절단 표시(전체 63,362자), #copy 버튼 클립보드 63,362자 100% 일치."
+  ]
+}

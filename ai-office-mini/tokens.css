@@ -1,0 +1,369 @@
+/* ============================================================================
+   ai-office-mini/tokens.css — Design Tokens Canonical Stylesheet (P1-S3)
+   Source of truth: ai-office-mini/design-tokens.json
+   Master spec: docs/03-plans/2026-12-17-uiux-master-spec.md (§1, §5-2, §5-3, §5-4, §5-6, §9)
+   Architecture: 3-tier (primitive -> semantic -> component)
+   Rule: Raw hex/rgba color literals are allowed ONLY in the Primitive layer below.
+         Semantic references Primitive (--p-*); Component references Semantic only
+         (zero direct --p-* references; component-local layout metrics use literals).
+         Shadows are restricted to popovers and sheets (--shadow-popover).
+   ========================================================================== */
+
+:root {
+  /* ------------------------------------------------------------------------
+     1. PRIMITIVE LAYER (Raw palette & scales — do NOT reference directly in UI)
+     ------------------------------------------------------------------------ */
+  --p-teal-950: #091619;
+  --p-teal-900: #102429;
+  --p-teal-850: #173239;
+  --p-ink-950: #0b1f22;
+  --p-slate-650: #465c60;
+  --p-slate-600: #526669;
+  --p-slate-500: #8fa3a6;
+  --p-slate-400: #9fb5b8;
+  --p-paper-200: #ece7dc;
+  --p-paper-100: #f4efe6;
+  --p-paper-50: #f5f2eb;
+  --p-white: #ffffff;
+
+  --p-copper-400: #d47d42;
+  --p-copper-700: #a45622;
+
+  --p-amber-500: #f59e0b;
+  --p-amber-700: #b45309;
+  --p-blue-400: #60a5fa;
+  --p-blue-700: #1d4ed8;
+  --p-emerald-400: #34d399;
+  --p-emerald-700: #047857;
+  --p-red-400: #f87171;
+  --p-red-700: #b91c1c;
+  --p-yellow-400: #fbbf24;
+  --p-yellow-700: #a16207;
+
+  --p-id-codex: #2dd4a7;
+  --p-id-claude: #fb923c;
+  --p-id-gemini: #7c9dff;
+  --p-id-grok: #c084fc;
+  --p-id-mungchi: #38bdf8;
+  --p-id-muse: #ff7ac8;
+
+  --p-paper-100-a14: rgba(244, 239, 230, .14);
+  --p-paper-100-a40: rgba(244, 239, 230, .40);
+  --p-ink-950-a14: rgba(11, 31, 34, .14);
+  --p-ink-950-a50: rgba(11, 31, 34, .50);
+
+  --p-shadow-popover-dark: 0 10px 28px rgba(0, 0, 0, .45);
+  --p-shadow-popover-light: 0 8px 24px rgba(11, 31, 34, .12);
+
+  --p-space-4: 4px;
+  --p-space-6: 6px;
+  --p-space-8: 8px;
+  --p-space-10: 10px;
+  --p-space-12: 12px;
+  --p-space-16: 16px;
+  --p-space-20: 20px;
+  --p-space-24: 24px;
+
+  --p-font-sans: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  --p-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --p-text-12: 12px;
+  --p-text-13: 13px;
+  --p-text-14: 14px;
+  --p-text-16: 16px;
+  --p-text-20: 20px;
+  --p-text-28: 28px;
+  --p-leading-base: 1.45;
+  --p-leading-tight: 1.25;
+  --p-num-tabular: tabular-nums;
+
+  --p-radius-sm: 6px;
+  --p-radius-md: 10px;
+  --p-radius-lg: 14px;
+  --p-radius-pill: 999px;
+
+  --p-dur-100: 100ms;
+  --p-dur-120: 120ms;
+  --p-dur-160: 160ms;
+  --p-dur-180: 180ms;
+  --p-dur-220: 220ms;
+  --p-dur-360: 360ms;
+  --p-dur-reduced: 120ms;
+  --p-ease-out: cubic-bezier(.23, 1, .32, 1);
+  --p-ease-in-out: cubic-bezier(.4, 0, .2, 1);
+
+  /* ------------------------------------------------------------------------
+     2. SEMANTIC LAYER — SHARED (Theme-invariant contracts)
+     ------------------------------------------------------------------------ */
+  /* Identity colors (§1, §9) */
+  --id-codex: var(--p-id-codex);
+  --id-claude: var(--p-id-claude);
+  --id-gemini: var(--p-id-gemini);
+  --id-grok: var(--p-id-grok);
+  --id-mungchi: var(--p-id-mungchi);
+  --id-muse: var(--p-id-muse);
+
+  /* Typography (§5-2) */
+  --font-sans: var(--p-font-sans);
+  --font-mono: var(--p-font-mono);
+  --text-12: var(--p-text-12);
+  --text-13: var(--p-text-13);
+  --text-14: var(--p-text-14);
+  --text-16: var(--p-text-16);
+  --text-20: var(--p-text-20);
+  --text-28: var(--p-text-28);
+  --leading-base: var(--p-leading-base);
+  --leading-tight: var(--p-leading-tight);
+  --num-tabular: var(--p-num-tabular);
+
+  /* Space (§5-2) */
+  --space-4: var(--p-space-4);
+  --space-6: var(--p-space-6);
+  --space-8: var(--p-space-8);
+  --space-10: var(--p-space-10);
+  --space-12: var(--p-space-12);
+  --space-16: var(--p-space-16);
+  --space-20: var(--p-space-20);
+  --space-24: var(--p-space-24);
+
+  /* Radius (§5-2) */
+  --radius-sm: var(--p-radius-sm);
+  --radius-md: var(--p-radius-md);
+  --radius-lg: var(--p-radius-lg);
+  --radius-pill: var(--p-radius-pill);
+
+  /* Motion (§5-2 base scale + §5-6 catalog durations) */
+  --dur-100: var(--p-dur-100);
+  --dur-120: var(--p-dur-120);
+  --dur-160: var(--p-dur-160);
+  --dur-180: var(--p-dur-180);
+  --dur-220: var(--p-dur-220);
+  --dur-360: var(--p-dur-360);
+  --dur-instant: var(--dur-100);
+  --dur-press: var(--dur-120);
+  --dur-fast: var(--dur-160);
+  --dur-enter: var(--dur-180);
+  --dur-base: var(--dur-220);
+  --dur-slow: var(--dur-360);
+  --dur-reduced: var(--p-dur-reduced);
+  --ease-out: var(--p-ease-out);
+  --ease-in-out: var(--p-ease-in-out);
+
+  /* ------------------------------------------------------------------------
+     2. SEMANTIC LAYER — DARK THEME (Default: Warm Midnight Atelier)
+     ------------------------------------------------------------------------ */
+  color-scheme: dark;
+
+  --bg-canvas: var(--p-teal-950);
+  --bg-panel: var(--p-teal-900);
+  --bg-elevated: var(--p-teal-850);
+
+  --border-subtle: var(--p-paper-100-a14);
+  --border-strong: var(--p-paper-100-a40);
+  --border-focus: var(--p-copper-400);
+
+  --fg-primary: var(--p-paper-100);
+  --fg-muted: var(--p-slate-400);
+  --fg-on-accent: var(--p-teal-950);
+  --fg-on-id: var(--p-ink-950);
+
+  --accent-copper: var(--p-copper-400);
+
+  /* 6-tone status language (§5-3) */
+  --tone-idle: var(--p-slate-500);
+  --tone-running: var(--p-amber-500);
+  --tone-reviewing: var(--p-blue-400);
+  --tone-done: var(--p-emerald-400);
+  --tone-failed: var(--p-red-400);
+  --tone-approval: var(--p-yellow-400);
+
+  --shadow-popover: var(--p-shadow-popover-dark);
+
+  /* ------------------------------------------------------------------------
+     3. COMPONENT LAYER (Token refs via semantic only — zero --p-* refs, zero raw hex;
+        component-local layout/sizing geometry uses literals)
+     ------------------------------------------------------------------------ */
+  /* Layout shell (§5-1, §6-5) */
+  --layout-topbar-h-desktop: 48px;
+  --layout-topbar-h-mobile: 44px;
+  --layout-pitwall-h-desktop: 44px;
+  --layout-pitwall-h-mobile: 48px;
+  --layout-bottom-tab-h: 56px;
+  --layout-thumb-zone-h: 96px;
+  --layout-grid-gap: var(--space-12);
+  --layout-grid-pad: var(--space-12);
+  --layout-chef-col-left: clamp(280px, 21vw, 320px);
+  --layout-chef-col-center: minmax(0, 1fr);
+  --layout-chef-col-right: clamp(320px, 25vw, 388px);
+  --layout-tablet-drawer-w: 340px;
+  --layout-talk-bubble-max-w: 82%;
+
+  /* Interactive controls (§5-5, §5-6) */
+  --ctrl-tap-min: 44px;
+  --ctrl-mobile-cta-min-w: 48px;
+  --ctrl-input-font-size: var(--text-16);
+  --ctrl-border-color: var(--border-strong);
+  --ctrl-focus-color: var(--border-focus);
+  --ctrl-radius: var(--radius-md);
+  --ctrl-press-dur: var(--dur-press);
+  --ctrl-press-ease: var(--ease-out);
+
+  /* Panels & popovers (§5-2) */
+  --panel-bg: var(--bg-panel);
+  --panel-border: var(--border-subtle);
+  --panel-radius: var(--radius-lg);
+  --panel-fg: var(--fg-primary);
+
+  --popover-bg: var(--bg-elevated);
+  --popover-border: var(--border-subtle);
+  --popover-radius: var(--radius-lg);
+  --popover-shadow: var(--shadow-popover);
+
+  /* 6 core chef components (§5-4, §5-6) */
+  --badge-min-h: 48px;
+  --badge-max-h: 64px;
+  --badge-avatar-sm: 32px;
+  --badge-avatar-md: 44px;
+  --badge-life-dot: 8px;
+  --badge-bg: var(--bg-panel);
+  --badge-border: var(--border-subtle);
+  --badge-radius: var(--radius-md);
+  --badge-model-size: var(--text-12);
+
+  --ticket-min-h: 96px;
+  --ticket-max-h: 128px;
+  --ticket-rail-w: 3px;
+  --ticket-bg: var(--bg-panel);
+  --ticket-border: var(--border-subtle);
+  --ticket-radius: var(--radius-md);
+  --ticket-id-font: var(--font-mono);
+  --ticket-meta-fg: var(--fg-muted);
+  --ticket-enter-dur: var(--dur-enter);
+  --ticket-ease: var(--ease-out);
+
+  --dag-node-min-w: 144px;
+  --dag-node-max-w: 176px;
+  --dag-node-min-h: 56px;
+  --dag-node-max-h: 68px;
+  --dag-edge-w: 1.5px;
+  --dag-node-bg: var(--bg-panel);
+  --dag-node-border: var(--border-subtle);
+  --dag-node-radius: var(--radius-md);
+  --dag-edge-color: var(--border-strong);
+  --dag-transition-dur: var(--dur-220);
+  --dag-ease: var(--ease-out);
+
+  --tree-indent: var(--space-16);
+  --tree-row-h: 36px;
+  --tree-touch-h: 44px;
+  --tree-connector-w: 1px;
+  --tree-connector-color: var(--border-subtle);
+  --tree-fg: var(--fg-primary);
+  --tree-meta-fg: var(--fg-muted);
+
+  --feed-avatar-sm: 28px;
+  --feed-avatar-md: 32px;
+  --feed-bg: var(--bg-panel);
+  --feed-border: var(--border-subtle);
+  --feed-radius: var(--radius-md);
+  --feed-fg: var(--fg-primary);
+  --feed-time-fg: var(--fg-muted);
+
+  --progress-track-h: 3px;
+  --progress-track-bg: var(--bg-elevated);
+  --progress-fill-bg: var(--accent-copper);
+  --progress-radius: var(--radius-pill);
+  --progress-dur: var(--dur-220);
+  --progress-ease: var(--ease-out);
+
+  --chip-radius: var(--radius-pill);
+  --chip-bg: var(--bg-elevated);
+  --chip-border: var(--border-subtle);
+  --chip-fg: var(--fg-primary);
+  --chip-font-size: var(--text-12);
+}
+
+/* --------------------------------------------------------------------------
+   2b. SEMANTIC LAYER — LIGHT THEME (Daylight Architecture Studio)
+   -------------------------------------------------------------------------- */
+:root[data-color-scheme="light"],
+:root[data-theme="light"],
+:root[data-theme="day-studio"] {
+  color-scheme: light;
+
+  --bg-canvas: var(--p-paper-50);
+  --bg-panel: var(--p-white);
+  --bg-elevated: var(--p-paper-200);
+
+  --border-subtle: var(--p-ink-950-a14);
+  --border-strong: var(--p-ink-950-a50);
+  --border-focus: var(--p-copper-700);
+
+  --fg-primary: var(--p-ink-950);
+  --fg-muted: var(--p-slate-650);
+  --fg-on-accent: var(--p-white);
+  --fg-on-id: var(--p-ink-950);
+
+  --accent-copper: var(--p-copper-700);
+
+  /* 6-tone status language — Light (§5-3) */
+  --tone-idle: var(--p-slate-600);
+  --tone-running: var(--p-amber-700);
+  --tone-reviewing: var(--p-blue-700);
+  --tone-done: var(--p-emerald-700);
+  --tone-failed: var(--p-red-700);
+  --tone-approval: var(--p-yellow-700);
+
+  --shadow-popover: var(--p-shadow-popover-light);
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-color-scheme="auto"] {
+    color-scheme: light;
+
+    --bg-canvas: var(--p-paper-50);
+    --bg-panel: var(--p-white);
+    --bg-elevated: var(--p-paper-200);
+
+    --border-subtle: var(--p-ink-950-a14);
+    --border-strong: var(--p-ink-950-a50);
+    --border-focus: var(--p-copper-700);
+
+    --fg-primary: var(--p-ink-950);
+    --fg-muted: var(--p-slate-650);
+    --fg-on-accent: var(--p-white);
+    --fg-on-id: var(--p-ink-950);
+
+    --accent-copper: var(--p-copper-700);
+
+    --tone-idle: var(--p-slate-600);
+    --tone-running: var(--p-amber-700);
+    --tone-reviewing: var(--p-blue-700);
+    --tone-done: var(--p-emerald-700);
+    --tone-failed: var(--p-red-700);
+    --tone-approval: var(--p-yellow-700);
+
+    --shadow-popover: var(--p-shadow-popover-light);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   4. REDUCED MOTION CONTRACT (§5-6: move/confetti/shake = 0, opacity = 120ms)
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-100: 0ms;
+    --dur-120: 0ms;
+    --dur-160: 0ms;
+    --dur-180: 0ms;
+    --dur-220: 0ms;
+    --dur-360: 0ms;
+    --dur-instant: 0ms;
+    --dur-press: 0ms;
+    --dur-fast: 0ms;
+    --dur-enter: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+    --dur-reduced: 120ms;
+  }
+}

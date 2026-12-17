@@ -1,0 +1,20 @@
+{
+  "verdict": "pass",
+  "issues": [
+    "미확인: 8765·8770 서버 재시작·배포 금지 제약 및 로컬 Flask 미설치 환경으로 인해 실제 운영 Flask 프록시(8770)↔PC 브리지(8765) 간 실네트워크 왕복은 직접 실행하지 못함(단, OfficeBridgeServer 임시 루프백 포트 HTTP 왕복 및 app.py 프록시 함수 스텁 테스트·JS/Python 10건 동등성 검증으로 대체 확인).",
+    "미확인: 정본 명세 §8 항목 5(우체통 Google Sheets 타임스탬프가 작성자 기기 시각인지 서버 시각인지)는 실 시트·운영 데이터 미접근 제약으로 미확인. talk-schema.js:56·74–78 에서 첫 관측 ingestedAt 보존 계약과 ±5분(300,000ms) 초과 시각 불일치 판별 로직 자체는 검증 완료.",
+    "미확인(참고·비차단): ai-office-mini/talk-schema.js 는 아직 ai-office-mini/index.html 에 연결되지 않았으며(P2-S9 연동 범위), 실제 브라우저 전역 window.OfficeTalk 런타임 로드는 Node CommonJS 환경에서만 검증함.",
+    "참고(비차단): ai-office-mini/talk-schema.js:40–42 및 ai-office-mini/app.py:3399 가 user·chef·system 작성자에 대해 colorToken 으로 --id-user·--id-chef·--id-system 을 출력하나, ai-office-mini/tokens.css:99–104 는 §1 정본 신원색 6종(--id-codex·--id-claude·--id-gemini·--id-grok·--id-mungchi·--id-muse)만 정의함. P2-S9 화면 연동 시 CSS var(--id-*, var(--fg-muted)) 폴백 또는 토큰 보강 권장."
+  ],
+  "evidence": [
+    "승계 산출물 SHA-256 일치 확인: ai-office-mini/talk-schema.js (B03EC1665B53E1AC5BDE5E16F9300669B023AA07E2C8F2460357072DFC123D49), scripts/office_board.py (33BCBAF60F15B52984FF0622E4F4F84462EC29A9087A731C4B147848F9F9009A), ai-office-mini/app.py (CFC9523B2C0C4FA707C555739A9B0F5987041ED28AFFE82F14C70E9A03B72B37) — t0/t4 보고서 기록과 3/3 일치.",
+    "구문 검사: Node v24.19.0 node --check ai-office-mini/talk-schema.js (exit 0), Python ast.parse scripts/office_board.py 및 ai-office-mini/app.py (PASS, exit 0).",
+    "office.talk.v1 필수 키(§6-1): talk-schema.js:82–96 및 app.py:3395–3409 에서 최상위 16키(id·source·sourceId·seq·threadKey·clientMessageId·author·kind·text·media·createdAt·ingestedAt·replyTo·trusted·syncState·schemaVersion)와 author 4키(id·name·role·colorToken)를 board·chef·exec·mailbox 4소스 전부에 대해 검증 통과. 미지원 소스·sourceId 누락·시각 누락 시 TypeError 예외 및 소스 접두사 중복 제거(board:bm_9→board:bm_9) 확인.",
+    "정렬 우선순위 및 5분 시각 불일치 규칙(§6-4): talk-schema.js:5,78,92,99–105 및 app.py:3362,3403 확인. 유효시각(clockSkew 시 ingestedAt, 그 외 createdAt) → source(board<chef<exec<mailbox) → seq → id 순서 검증. 경계값 ±300,000ms 는 clockSkew=false·timeLabel=\"\"(createdAt 정렬), ±300,001ms 는 clockSkew=true·timeLabel=\"시각 불일치\"(ingestedAt 정렬) 실측 확인.",
+    "중복 제거 3단(§6-4): talk-schema.js:120–145 에서 1차 id(byId), 2차 origin_uid 미러링(originals — 정규/비정규 origin_uid 모두 입력 순서 무관 원본 유지, non-board qualified origin_uid 포함), 3차 clientMessageId 60초 윈도(echoes — <=60,000ms 병합·낙관적 sending/queued_retry→synced 승격, 60,001ms 분리, 빈 문자열 키 오병합 방지) 전부 통과.",
+    "trusted:false 고정(§6-4, §9): talk-schema.js:11,27–34,45–46,95 및 app.py:3365–3375,3384–3385,3406–3407 확인. mailbox 소스 전체(비뮤즈 발신자 mungchi 포함), 4소스 전체의 muse 별칭 6종(muse/MUSE/molkang/mallang/말랑이/뮤즈), actor=external·caller_trusted=false·trusted=false 입력에 대해 trusted:true·kind:instruction/approval·approval_id 강제 주입 시에도 trusted=false 고정·kind=chat/media 강등·approval_id 제거 확인.",
+    "픽스처 100건 테스트 직접 재현(§7 P1-S4): node _work/reports/2026-12-17/p1/t4/verify_talk.cjs 실행 결과 {input:100, output:92, duplicates:0, inversions:0, clockSkew:2, untrusted:24} (exit 0). 별도 독립 100건 픽스처 10회 결정적 무작위 셔플(10 permutations)에서도 100→92, 중복 0, 정렬 역전 0, 10/10 비트 단위 동일 출력 확인.",
+    "office_board.py 멱등 확장 및 하위 호환(§6-4, §8 #4): 기존 회귀 테스트 python -B -X utf8 -m unittest scripts/test_office_callers.py 72/72 PASS (exit 0). 독립 검증에서 레거시 키 미포함 POST 는 기존 8키 응답(clientMessageId 미삽입)·신규 seq 증가 유지, 동일 clientMessageId 10스레드 동시 POST 시 201 동일 응답 10회·디스크 1건·타임라인 1회, 디스크 재로드·안건 종료 후 재전송 멱등 유지, 본문/reply_to 변조 시 409 idempotency_conflict, 빈 값/121자/비문자열 키 400 거부, 작성자별 격리, OfficeBridgeServer 임시 포트 실 HTTP 왕복 전부 PASS.",
+    "app.py 프록시 하위 호환 및 JS/Python 동등성: /api/pc/board/message 키 미포함 시 기존 {ok, seq} 유지·키 포함 시 {ok, seq, id, clientMessageId} 반환, /api/pc/board 기존 필드 보존+id/topic_id/clientMessageId/reply_to 추가, /api/chef/dispatch phone_ai=both 허용·agent=both 400 거부, /api/chef/talk 기존 messages·last_event_id 보존+talk/schemaVersion 추가·비정상 3건(None·잘못된 event_id·잘못된 시각) 안전 제외·민감 경로 미노출, 정상 10건에 대해 talk-schema.js 와 _chef_talk_v1 의 JSON 결과 10/10 deepEqual 일치 확인."
+  ]
+}
