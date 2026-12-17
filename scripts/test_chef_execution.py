@@ -442,6 +442,33 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual((self.calls[0].cwd / "page").read_bytes(), b"two")
         self.assertEqual((self.calls[0].cwd / "book").read_bytes(), b"b")
 
+    def test_stop_mid_run_records_violation_and_blocks_resume(self):
+        """실행 중 중단해도 이미 생긴 범위 밖 변경을 남겨, 재개로 위반을 우회하지 못한다."""
+        def local_spec(req, config):
+            self.calls.append(req)
+            return _local("Path('outside').write_bytes(b'x')\nimport time\ntime.sleep(20)")
+
+        self.enterContext(patch("chef.executor._spec", side_effect=local_spec))
+        plan = dict(version=1, goal="검사", chef=dict(primary="codex", backups=[]),
+                    acceptance=["검사"], tasks=[_task("draft", "page")])
+        key = self.engine.create_job(dict(goal="검사"))["job_id"]
+        aid = self.engine.attach_plan(key, plan)["approval_id"]
+        self.engine.decide_approval(aid, "approve", "user", "pc")
+        until = time.monotonic() + 20
+        while time.monotonic() < until:
+            if self.calls and (Path(self.calls[0].cwd) / "outside").exists():
+                break
+            time.sleep(0.02)
+        self.assertTrue(self.calls and (Path(self.calls[0].cwd) / "outside").exists(),
+                        "범위 밖 파일이 생기지 않았습니다")
+        self.engine.stop(key, "사용자가 중단함")
+        job = self.engine.state(key)["job"]
+        self.assertEqual(job["status"], "stopped")
+        self.assertEqual(job["violations"], ["outside"])
+        with self.assertRaises(ChefError) as caught:
+            self.engine.resume(key, human=True)
+        self.assertEqual(caught.exception.code, "bad_state")
+
     def test_successful_scope_violation_is_held(self):
         job = self.submit([_task("draft", "page")], {
             ("draft", "codex"): "Path('outside').write_bytes(b'kept')"
