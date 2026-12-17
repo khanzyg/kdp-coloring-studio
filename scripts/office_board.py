@@ -17,7 +17,7 @@ API (모두 Bearer 토큰 또는 PC 화면)
   POST /api/board/<id>/invite          외부 AI 초대 {"callers": "all"|[id]}
   GET  /api/board/inbox                열린 안건 중 (1) 내가 아직 안 본 글이 있거나 (2) 나를 초대한 안건(답을 했어도 남는다)
   GET  /api/board/<id>                 안건 + 메시지 (?after=<seq> 이후 것만). 읽으면 '확인함' 표시
-  POST /api/board/<id>/messages        글 남기기 {"text", "reply_to"?}
+  POST /api/board/<id>/messages        글 남기기 {"text", "reply_to"?, "clientMessageId"?}
   POST /api/board/<id>/status          열기·닫기 {"status": "open"|"closed"}
 """
 from __future__ import annotations
@@ -30,7 +30,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from office_permissions import preserve_corrupt, write_private_atomic
 
@@ -269,8 +269,17 @@ class BoardStore:
 
     def add_message(self, topic_id: str, text: Any, caller: Optional[Dict[str, Any]],
                     kind: str = "message", job_id: str = "",
-                    reply_to: Any = None) -> Dict[str, Any]:
+                    reply_to: Any = None, client_message_id: Any = None) -> Dict[str, Any]:
+        return self.add_message_once(topic_id, text, caller, kind, job_id, reply_to,
+                                     client_message_id)[0]
+
+    def add_message_once(self, topic_id: str, text: Any, caller: Optional[Dict[str, Any]],
+                         kind: str = "message", job_id: str = "", reply_to: Any = None,
+                         client_message_id: Any = None) -> Tuple[Dict[str, Any], bool]:
+        """저장된 글과 신규 여부를 돌려준다. 재전송은 타임라인에도 한 번만 남긴다."""
         text = self._clean_text(text, "text", MAX_TEXT_CHARS)
+        if client_message_id is not None:
+            client_message_id = self._clean_text(client_message_id, "clientMessageId", 120)
         if reply_to is not None and not isinstance(reply_to, str):
             raise BoardError("bad_reply_to", "'reply_to' 는 메시지 id 문자열이어야 합니다.")
         with self._lock:
@@ -278,13 +287,22 @@ class BoardStore:
             for topic in topics:
                 if topic["id"] != topic_id:
                     continue
+                if kind == "message" and client_message_id:
+                    author_id = _author(caller)["id"]
+                    for item in topic["messages"]:
+                        if (item.get("clientMessageId") == client_message_id
+                                and item.get("author", {}).get("id") == author_id):
+                            if item["text"] != text or item.get("reply_to") != (reply_to or ""):
+                                raise BoardError("idempotency_conflict", "같은 키로 다른 글을 보냈습니다.",
+                                                 HTTPStatus.CONFLICT)
+                            return dict(item), False
                 if kind == "answer" and job_id:
                     # Check under the same lock as append, even after a lost response.
                     author_id = _author(caller)["id"]
                     for item in topic["messages"]:
                         if (item.get("kind") == kind and item.get("job_id") == job_id
                                 and item.get("author", {}).get("id") == author_id):
-                            return dict(item)
+                            return dict(item), False
                 if topic["status"] != "open" and kind == "message":
                     raise BoardError("topic_closed", "닫힌 안건입니다. 먼저 다시 열어 주세요.",
                                      HTTPStatus.CONFLICT)
@@ -295,12 +313,14 @@ class BoardStore:
                 message = {"id": "bm_" + uuid.uuid4().hex[:10], "seq": seq, "kind": kind,
                            "author": _author(caller), "text": text, "created_at": now,
                            "job_id": job_id, "reply_to": reply_to or ""}
+                if kind == "message" and client_message_id:
+                    message["clientMessageId"] = client_message_id
                 topic["messages"] = (topic["messages"] + [message])[-MAX_MESSAGES_PER_TOPIC:]
                 topic["updated_at"], topic["seq"] = now, seq
                 topic["reads"] = {**(topic.get("reads") or {}),
                                   message["author"]["id"]: {"seq": seq, "at": now}}
                 self._commit_locked(topics, seq)
-                return dict(message)
+                return dict(message), True
         raise BoardError("topic_not_found", "그런 안건이 없습니다.", HTTPStatus.NOT_FOUND)
 
     def set_status(self, topic_id: str, status: Any, caller: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -416,10 +436,12 @@ def handle_board(handler: Any, method: str, path: str, query: Dict[str, List[str
             data = handler._read_json()
             if data is None:
                 return
-            message = board.add_message(parts[0], data.get("text"), caller,
-                                        reply_to=data.get("reply_to"))
-            handler.server.add_timeline("board", f"안건 글 · {message['text'][:80]}",
-                                        agent="mungchi", caller=caller)
+            message, created = board.add_message_once(
+                parts[0], data.get("text"), caller, reply_to=data.get("reply_to"),
+                client_message_id=data.get("clientMessageId"))
+            if created:
+                handler.server.add_timeline("board", f"안건 글 · {message['text'][:80]}",
+                                            agent="mungchi", caller=caller)
             handler._send_json(HTTPStatus.CREATED, {"ok": True, "message": message})
         elif method == "POST" and len(parts) == 2 and parts[1] == "invite":
             data = handler._read_json()

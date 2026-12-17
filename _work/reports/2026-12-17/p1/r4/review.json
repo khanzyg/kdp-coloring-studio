@@ -1,0 +1,16 @@
+{
+  "verdict": "pass",
+  "issues": [
+    "비차단 · 권고 · 390×844에서 첫 진입 토스트(#chefToast, y=615.44–692, pointer-events:none)가 승인·거절·재시도 동작 행(y=727–771)과 상세 버튼(x=21–45)은 완전히 비켜 R4-7 터치 차단·버튼 가림은 해소됐으나, #apBar 높이(179.28–220.88px)가 --layout-thumb-zone-h(96px)보다 커 4.2초간 승인 제목·요약(.ap-main, y=613.72–719) 및 오류 문구 상단 6.6px을 시각적으로 겹쳐 가린다. chef.css:1388–1393. P2-S8에서 승인창 표시 중 토스트를 상단 배너 아래나 #apBar 위로 띄우도록 개선 권고.",
+    "비차단 · 미확인 · 실기기 iOS(Safari/WKWebView) 안전영역(env(safe-area-inset-*))·소프트웨어 키보드 전개 좌표, 실제 모바일 OS 백그라운드 프로세스 중단/복귀, 운영 서버(8765·8770) 실데이터 왕복 및 타 모듈(v5.js·talk-schema.js) 통합 실행. 격리된 헤드리스 Chromium 158.0.8127.18에서 로컬 정적 서빙·합성 응답·visibilitychange/pagehide/pageshow 주입으로 검증함."
+  ],
+  "evidence": [
+    "무결성 · 검수 전후 SHA-256 일치 및 t5i/report.md:35–36 일치: ai-office-mini/chef.css (6AE396661DE109DD2C8A7BF7746C368223BD4498EE84ECCC063080D76795222E), ai-office-mini/chef.js (2A139A05F67C7EB59552F787F74898870951B0085C4DEDA9FFB8ECDB09984A60). node --check ai-office-mini/chef.js 종료 0. 산출물 코드 수정 0건. raw hex 0건·raw rgb()/rgba() 0건 (chef.css·chef.js 모두).",
+    "R4-6 통과 · chef.js:812–823,2441–2482,2603–2626,2768–2782. 390×844에서 첫 GET projects(2,400ms 지연) 중 피트월 시트 열기→숨김 2회+pagehide(2,600ms 동안 요청 0회, aria-busy=false, '화면 복귀 시 다시 조회합니다')→복귀 2회+pageshow 시 추가 GET projects 정확히 1회, 158ms 만에 R4-project 렌더·aria-busy=false 해제. 완료 후 재숨김·복귀 추가 GET 0회. 시트 닫힌 상태 복귀 시 0회·시트 열 때 1회. AbortSignal 무시 지연 응답 차단(FRESH_REQ2 유지), 빈 목록([])·HTTP 502·수동 새로고침 중단/복귀·모드 전환(chef→normal→chef) 모두 로딩 잔류 0건.",
+    "R4-7 통과(버튼·터치 보장) · chef.css:1044–1121,1388–1393. 390×844 신규 컨텍스트에서 첫 진입 토스트 노출 중 #apOk(170×44, 중심 106,749), #apNo(170×44, 중심 284,749), 오류 후 #apRetry(110.67×44, 중심 313.66,749) 모두 토스트 하단(y=692)과 35px 이격, elementFromPoint 본인 소속 확인, 개별 클릭마다 POST 각 1회 정상 전송. .ap-main 시각 겹침은 비차단 권고로 기록.",
+    "R4-1 통과 · chef.js:2103–2130,2210–2230,2518–2530,2603–2626,2768–2782, chef.css:1407–1411. 전략 예약 후·POST 진행 중·GET 진행 중 각 4,200ms 숨김 시 신규 요청 0회, #qpSecN 정지(0초→0초, 0초→0초, 3초→3초), 실행 중 애니메이션 11/11 paused, 복귀 시 sync 1회·기존 티켓 GET 1회·추가 POST 0회·경과 재개(4초/4초/7초). 초기 document.hidden=true 부팅 시 1,600ms 동안 요청 0회·토스트 0건, 가시 전환 시 sync 1회.",
+    "R4-5 통과 · chef.js:387–450,2065–2080,2131–2322,2350–2404. 취소 신호 준수/무시 × A 지연 200/502 4조건 + B2 진행 중 A 지연 도착 2조건 총 6조건 모두 A·B POST 각 1회, B GET 총 2회(숨김 전 중단 1 + 복귀 1, 중복 3회 미발생), #qpPrompt 편집값('편집한 B 프롬프트'/'편집 보존됨') 100% 보존, #qpSec hidden=true.",
+    "R4-2·R4-3·R4-4 유지 · 390×844 승인 버튼 y=727–771(최소 110.66×44px, 입력 #qpText·#tpInput 16px). #ckJobStatus 6톤 정착 대비 다크 경계 5.811–9.629:1·아이콘 4.967–7.469:1·본문 10.887–11.996:1, 라이트 경계 4.923–6.702:1·아이콘 4.204–5.568:1·본문 13.924–14.540:1(전 조합 3:1/4.5:1 이상). prefers-reduced-motion:reduce에서 #apOk :active transform none·opacity 0.82·transition opacity 0.12s linear·파티클 0건.",
+    "§1·§5-1·§5-3 유지 · 1440×900 상단 48·피트월 44·3열 302.391/729.609/360px(넘침 0), 768/1199 2열 392/340·823/340px(넘침 0), 390×844 상단 44·피트월 48·단일 활성 패널·하단 3탭 56px·시트 88/464.19/776.47px(넘침 0). 26상태 × 2테마 × 3위치 = 156건 불일치 0, 고유 SVG 6종, stopped는 라벨 '중단'·톤 idle(#8fa3a6/#526669, 실패색 미사용)."
+  ]
+}

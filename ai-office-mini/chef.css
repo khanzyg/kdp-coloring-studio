@@ -1,605 +1,1451 @@
+@import url("tokens.css");
+
 /* ============================================================================
-   총괄셰프 모드 · 미슐랭 오픈 키친 (Step 3)
-   - PC Step 2 무대(8765)와 같은 데이터를 폰 390px 에서 먼저 읽히게 다시 짠 화면
-   - 모든 선택자는 #chefRoot / .chef-mode-btn 아래로 한정한다 (기존 사무실 CSS와 충돌 금지)
+   총괄셰프 모드 · 오픈키친 + F1 피트월 (P1-S5)
+   - 정본 명세: docs/03-plans/2026-12-17-uiux-master-spec.md (§5-1, §5-3, §5-5, §5-6)
+   - 토큰 정본: ai-office-mini/tokens.css (컴포넌트 내 raw hex 0건)
+   - 선택자는 #chefRoot / .modesw / body.chef-on 아래로 한정한다.
    ========================================================================== */
 
-/* ---------- 헤더 모드 스위치 (처음 연 사람도 바로 보이게 두 칸 전체 폭) ---------- */
-.top.has-modesw{flex-wrap:wrap;row-gap:8px}
-.modesw{
-  flex:1 1 100%;order:5;display:grid;grid-template-columns:1fr 1fr;gap:5px;
-  padding:4px;border-radius:14px;border:1px solid var(--line2,rgba(255,255,255,.15));
-  background:linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.015));
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
+/* ---------- 헤더 모드 스위치 (일반 사무실 모드 유지 + 셰프 모드 1줄 압축) ---------- */
+.top.has-modesw { flex-wrap: wrap; row-gap: 8px; }
+.modesw {
+  flex: 1 1 100%; order: 5; display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
+  padding: 4px; border-radius: var(--radius-lg); border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
 }
-.modesw button{
-  display:flex;align-items:center;justify-content:center;gap:6px;
-  min-height:44px;padding:6px 8px;border-radius:10px;border:1px solid transparent;
-  font-size:13px;font-weight:800;letter-spacing:-.01em;color:var(--dim,#A6ADBB);
-  white-space:nowrap;transition:border-color .16s,background .16s,color .16s,transform .12s;
+.modesw button {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: var(--ctrl-tap-min); padding: 6px 8px; border-radius: var(--radius-md);
+  border: 1px solid transparent; font-size: var(--text-13); font-weight: 800;
+  letter-spacing: -.01em; color: var(--fg-muted); white-space: nowrap;
+  transition: border-color var(--dur-160) var(--ease-out),
+              background var(--dur-160) var(--ease-out),
+              color var(--dur-160) var(--ease-out),
+              transform 120ms var(--ease-out);
 }
-.modesw button i{font-style:normal;font-size:15px;line-height:1}
-.modesw button:active{transform:scale(.98)}
-.modesw button[aria-pressed="true"]{
-  color:var(--ink,#F4F0E7);
-  border-color:rgba(var(--accent-rgb,255,179,71),.62);
-  background:linear-gradient(160deg,rgba(var(--accent-rgb,255,179,71),.26),rgba(var(--accent-rgb,255,179,71),.08));
-  box-shadow:0 0 18px -8px rgba(var(--accent-rgb,255,179,71),.9);
+.modesw button i { font-style: normal; font-size: var(--text-14); line-height: 1; }
+.modesw button:active { transform: scale(.96); }
+.modesw button[aria-pressed="true"] {
+  color: var(--fg-primary);
+  border-color: var(--accent-copper);
+  background: color-mix(in srgb, var(--accent-copper) 20%, var(--bg-panel));
 }
-.modesw button[aria-pressed="true"] i{filter:drop-shadow(0 0 6px rgba(var(--accent-rgb,255,179,71),.75))}
-.modesw .ms-new{
-  font-size:9px;line-height:1.5;font-weight:800;padding:0 5px;border-radius:999px;
-  background:rgba(var(--accent-rgb,255,179,71),.2);color:var(--accent,#FFB347);text-transform:uppercase;
+.modesw .ms-new {
+  font-size: var(--text-12); line-height: 1.3; font-weight: 800; padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--accent-copper) 20%, transparent);
+  color: var(--accent-copper);
 }
-@media (max-width:340px){ .modesw button{font-size:12px;gap:4px} .modesw .ms-new{display:none} }
-
-body.chef-on .top{gap:8px}
-body.chef-on .brand{min-width:0;flex:1 1 auto}
-body.chef-on .brand b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-body.chef-on .brand small{display:none}
-body.chef-on .tools{flex:0 0 auto;gap:6px}
-
-/* ---------- 모드 전환: 본앱 안에서 그대로 갈아 끼운다 ---------- */
-body.chef-on .dock5{display:none!important}
-body.chef-on main{display:block!important;max-width:1180px!important;padding:0 12px calc(190px + var(--safe,0px))!important}
-body.chef-on main > *:not(#chefRoot){display:none!important}
-@media (min-width:900px){
-  body.chef-on main{padding:0 20px 40px!important}
+@media (max-width: 340px) {
+  .modesw button { font-size: var(--text-12); gap: 4px; }
+  .modesw .ms-new { display: none; }
 }
 
-#chefRoot{
-  --ck-bg:var(--panel,#0D1119);
-  --ck-bg2:var(--panel2,#121722);
-  --ck-ink:var(--ink,#F4F0E7);
-  --ck-dim:var(--dim,#A6ADBB);
-  --ck-faint:var(--faint,#6A7280);
-  --ck-line:var(--line,rgba(255,255,255,.09));
-  --ck-line2:var(--line2,rgba(255,255,255,.16));
-  --ck-acc:var(--accent,#FFB347);
-  --ck-acc-rgb:var(--accent-rgb,255,179,71);
-  --ck-acc2:var(--accent2,#38BDF8);
-  --ck-ok:var(--lime,#B9F26B);
-  --ck-ok-rgb:var(--lime-rgb,185,242,107);
-  --ck-bad:var(--coral,#FF8F70);
-  --ck-vio:var(--violet,#A78BFA);
-  --ck-mono:var(--mono,"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace);
-  --ck-ss:#C9D2DF;
-  color:var(--ck-ink);
-  display:flex;flex-direction:column;gap:10px;min-width:0;
-  font-family:Pretendard,system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif;
+/* ---------- 총괄셰프 셸 계약 (height: 100dvh; overflow: hidden; §5-1) ---------- */
+body.chef-on {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  padding-bottom: 0 !important;
+  background: var(--bg-canvas);
+  color: var(--fg-primary);
+  display: flex;
+  flex-direction: column;
 }
-#chefRoot *{box-sizing:border-box;min-width:0}
-#chefRoot button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
-#chefRoot ol,#chefRoot ul,#chefRoot li{margin:0;padding:0;list-style:none}
-#chefRoot p{margin:0}
+body.chef-on::before,
+body.chef-on::after { display: none; }
+body.chef-on .dock5 { display: none !important; }
+body.chef-on .sync .dot { animation: none !important; } /* 기존 2.4초 무한 반짝임 제거 */
 
-/* ---------- F1 피트월 ---------- */
-#chefRoot .f1{
-  position:sticky;top:0;z-index:30;margin:0 -12px;padding:8px 12px 10px;
-  background:linear-gradient(180deg,rgba(8,10,16,.97),rgba(8,10,16,.9) 70%,rgba(8,10,16,.62));
-  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-  border-bottom:1px solid var(--ck-line);
-  display:flex;flex-direction:column;gap:7px;
+/* 상단 바: 모바일 44px / 태블릿·데스크톱 48px, 1줄 고정 */
+body.chef-on .top {
+  flex: 0 0 auto;
+  max-width: none;
+  width: 100%;
+  height: calc(var(--layout-topbar-h-mobile) + env(safe-area-inset-top, 0px));
+  min-height: calc(var(--layout-topbar-h-mobile) + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) 8px 0;
+  gap: 6px;
+  flex-wrap: nowrap;
+  align-items: center;
+  overflow: hidden;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
 }
-/* 스크롤로 F1이 위에 붙으면 노치·상태바 자리를 같은 배경으로 덮는다 (레이아웃 흔들림 없이) */
-#chefRoot .f1::before{
-  content:"";position:absolute;left:0;right:0;bottom:100%;
-  height:env(safe-area-inset-top,0px);background:rgba(8,10,16,.97);
-  opacity:0;transition:opacity .16s;pointer-events:none;
+body.chef-on .brand { min-width: 0; flex: 1 1 auto; gap: 8px; }
+body.chef-on .brand .logo {
+  width: 28px; height: 28px; flex: 0 0 28px; font-size: var(--text-14);
+  border-radius: var(--radius-sm); box-shadow: none;
+  background: var(--bg-elevated); border: 1px solid var(--border-subtle);
 }
-#chefRoot.f1-stuck .f1::before{opacity:1}
-#chefRoot.f1-stuck .f1{box-shadow:0 14px 28px -22px #000}
-#chefRoot .f1::after{ /* F1 커브 스트라이프 — 이 화면이 '관제'라는 표식 */
-  content:"";position:absolute;left:0;right:0;bottom:0;height:2px;
-  background:repeating-linear-gradient(90deg,var(--ck-bad) 0 10px,transparent 10px 20px);
-  opacity:.5;
+body.chef-on .brand .logo::after { display: none; }
+body.chef-on .brand b {
+  display: block; font-size: var(--text-14); color: var(--fg-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-#chefRoot .f1-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-#chefRoot .f1-chef{
-  display:inline-flex;align-items:center;gap:6px;min-width:0;padding:4px 9px 4px 6px;
-  border-radius:11px;border:1px solid rgba(var(--ck-acc-rgb),.34);
-  background:linear-gradient(160deg,rgba(var(--ck-acc-rgb),.16),rgba(var(--ck-acc-rgb),.04));
+body.chef-on .brand small { display: none; }
+body.chef-on .modesw {
+  flex: 0 0 auto; order: 2; padding: 2px; gap: 2px;
+  border-radius: var(--radius-md); background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
 }
-#chefRoot .f1-chef i{font-style:normal;font-size:14px;line-height:1}
-#chefRoot .f1-chef b{font-size:13px;font-weight:800;letter-spacing:.01em}
-#chefRoot .f1-chef small{font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-dim);letter-spacing:-.01em;white-space:nowrap}
-#chefRoot .f1-chef[data-stale="true"]{border-color:rgba(255,143,112,.7);box-shadow:0 0 14px -6px rgba(255,143,112,.9)}
-#chefRoot .f1-res{
-  font-size:10.5px;color:var(--ck-dim);font-family:var(--ck-mono);
-  padding:3px 7px;border-radius:8px;border:1px dashed var(--ck-line2);white-space:nowrap;
+body.chef-on .modesw button {
+  min-height: 32px; padding: 4px 10px; font-size: var(--text-12);
+  border-radius: var(--radius-sm);
 }
-#chefRoot .f1-life{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;color:var(--ck-dim);margin-left:auto;font-family:var(--ck-mono)}
-#chefRoot .dot{width:7px;height:7px;border-radius:50%;background:var(--ck-faint);display:inline-block;flex:0 0 7px}
-#chefRoot [data-st="on"] .dot,#chefRoot .f1-life[data-st="on"] .dot{background:var(--ck-ok);box-shadow:0 0 8px var(--ck-ok);animation:breathe 2.2s infinite}
-#chefRoot [data-st="poll"] .dot{background:var(--ck-acc);box-shadow:0 0 8px var(--ck-acc);animation:breathe 1.4s infinite}
-#chefRoot [data-st="off"] .dot,#chefRoot [data-st="bad"] .dot{background:var(--ck-bad)}
-#chefRoot [data-st="wait"] .dot{background:var(--ck-faint);animation:pulse 1.6s infinite}
-@keyframes breathe{0%,100%{opacity:1}50%{opacity:.35}}
-@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.8)}}
-
-#chefRoot .f1-lb{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ck-faint);font-family:var(--ck-mono)}
-#chefRoot .cseg{display:inline-flex;border:1px solid var(--ck-line2);border-radius:10px;overflow:hidden;background:rgba(255,255,255,.03)}
-#chefRoot .cseg button{
-  padding:6px 10px;min-height:28px;font-size:11.5px;font-weight:600;color:var(--ck-dim);
-  border-right:1px solid var(--ck-line);white-space:nowrap;
+body.chef-on .tools { flex: 0 0 auto; order: 3; gap: 4px; }
+body.chef-on .tool {
+  height: 30px; background: var(--bg-elevated); border-color: var(--border-subtle);
+  color: var(--fg-muted); box-shadow: none; font-size: var(--text-12);
 }
-#chefRoot .cseg button:last-child{border-right:0}
-#chefRoot .cseg button[aria-pressed="true"]{background:rgba(var(--ck-acc-rgb),.22);color:var(--ck-ink);font-weight:800}
-#chefRoot .cseg.sm button{padding:4px 7px;font-size:10.5px;font-family:var(--ck-mono)}
-#chefRoot .cseg[disabled]{opacity:.5}
-
-#chefRoot .f1-c{gap:4px;flex-wrap:nowrap}
-#chefRoot .f1-track{
-  display:flex;gap:5px;overflow-x:auto;overflow-y:hidden;flex:1 1 auto;
-  scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:1px 0;
+body.chef-on .tool.icon { width: 30px; }
+@media (max-width: 520px) {
+  body.chef-on .brand { flex: 0 0 auto; }
+  body.chef-on .brand b { display: none; }
+  body.chef-on .modesw button { padding: 4px 7px; gap: 3px; }
+  body.chef-on .modesw button i { display: none; }
+  body.chef-on #syncText { display: none; }
+  body.chef-on .tool.sync { width: 30px; padding: 0; justify-content: center; }
+  body.chef-on #webgl-diag button { padding: 0 7px !important; height: 30px !important; font-size: var(--text-12) !important; }
 }
-#chefRoot .f1-track::-webkit-scrollbar{display:none}
-#chefRoot .f1-proj{
-  display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;max-width:190px;
-  padding:4px 8px;border-radius:9px;border:1px solid var(--ck-line);
-  background:rgba(255,255,255,.04);font-size:11px;font-family:var(--ck-mono);
-  color:var(--ck-ss);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
-#chefRoot .f1-proj b{color:var(--ck-ok);font-size:9px}
-#chefRoot .f1-nav,#chefRoot .f1-refresh{
-  flex:0 0 auto;width:30px;height:30px;display:grid;place-items:center;border-radius:8px;
-  border:1px solid var(--ck-line);color:var(--ck-dim);font-size:14px;line-height:1;
-}
-#chefRoot .f1-nav:active,#chefRoot .f1-refresh:active{background:rgba(255,255,255,.1)}
-#chefRoot .f1-empty{font-size:10.5px;color:var(--ck-faint);padding:4px 2px}
-#chefRoot .f1-pop{
-  position:fixed;z-index:80;max-width:min(320px,calc(100vw - 24px));
-  padding:9px 11px;border-radius:11px;border:1px solid var(--ck-line2);
-  background:#0B0F16;box-shadow:0 12px 30px -10px rgba(0,0,0,.9);
-  font-size:11.5px;line-height:1.45;color:var(--ck-dim);
-}
-#chefRoot .f1-pop strong{display:block;color:var(--ck-ink);font-family:var(--ck-mono);font-size:11.5px;margin-bottom:3px}
-#chefRoot .f1-pop small{display:block;margin-top:4px;color:var(--ck-faint);font-size:10.5px}
-
-#chefRoot .f1-d{gap:6px}
-#chefRoot .f1-conn{
-  display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-family:var(--ck-mono);
-  color:var(--ck-dim);
-}
-#chefRoot .f1-chip{
-  font-size:10.5px;font-family:var(--ck-mono);padding:5px 8px;min-height:26px;border-radius:8px;
-  border:1px solid var(--ck-line);color:var(--ck-dim);background:rgba(255,255,255,.03);white-space:nowrap;
-  display:inline-flex;align-items:center;gap:4px;
-}
-#chefRoot button.f1-chip{cursor:pointer}
-#chefRoot .f1-chip[data-hot="1"]{border-color:rgba(var(--ck-acc-rgb),.6);color:var(--ck-acc);background:rgba(var(--ck-acc-rgb),.12)}
-
-/* ---------- 작업 줄 + STEP ---------- */
-#chefRoot .ck-top{
-  display:flex;flex-direction:column;gap:9px;padding:11px 12px;
-  border-radius:16px;border:1px solid var(--ck-line);
-  background:linear-gradient(165deg,rgba(255,255,255,.045),rgba(255,255,255,.012));
-}
-#chefRoot .ck-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
-#chefRoot .ck-steps li{
-  position:relative;padding:6px 6px 7px;border-radius:10px;border:1px solid var(--ck-line);
-  background:rgba(255,255,255,.025);display:flex;flex-direction:column;gap:1px;
-}
-#chefRoot .ck-steps li i{
-  font-style:normal;font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint);
-}
-#chefRoot .ck-steps li b{font-size:11.5px;font-weight:700;color:var(--ck-dim);letter-spacing:-.01em}
-#chefRoot .ck-steps li small{
-  font-size:9.5px;color:var(--ck-faint);font-family:var(--ck-mono);
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
-#chefRoot .ck-steps li[data-state="active"]{
-  border-color:rgba(var(--ck-acc-rgb),.7);background:rgba(var(--ck-acc-rgb),.14);
-  box-shadow:0 0 18px -8px rgba(var(--ck-acc-rgb),.9);
-}
-#chefRoot .ck-steps li[data-state="active"] b{color:var(--ck-ink)}
-#chefRoot .ck-steps li[data-state="active"] i{color:var(--ck-acc)}
-#chefRoot .ck-steps li[data-state="done"]{border-color:rgba(var(--ck-ok-rgb),.35);background:rgba(var(--ck-ok-rgb),.09)}
-#chefRoot .ck-steps li[data-state="done"] i{color:var(--ck-ok)}
-#chefRoot .ck-steps li[data-state="done"] b{color:var(--ck-ss)}
-#chefRoot .ck-steps li[data-state="stopped"]{border-color:rgba(255,143,112,.55);background:rgba(255,143,112,.1)}
-#chefRoot .ck-steps li[data-state="stopped"] i,#chefRoot .ck-steps li[data-state="stopped"] b{color:var(--ck-bad)}
-
-#chefRoot .ck-job{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-#chefRoot .ck-job b{
-  flex:1 1 100%;font-size:14px;font-weight:800;letter-spacing:-.01em;line-height:1.32;
-  overflow-wrap:anywhere;
-}
-#chefRoot .ck-job select{
-  flex:1 1 100%;appearance:none;width:100%;padding:6px 9px;border-radius:9px;
-  border:1px solid var(--ck-line);background:rgba(255,255,255,.04);color:var(--ck-ss);
-  font-size:12px;font-family:inherit;
-  text-overflow:ellipsis;
-}
-#chefRoot .ck-chip{
-  font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:999px;
-  border:1px solid var(--ck-line2);color:var(--ck-dim);background:rgba(255,255,255,.04);
-  white-space:nowrap;letter-spacing:.01em;
-}
-#chefRoot .ck-chip.mono{font-family:var(--ck-mono);font-weight:600}
-#chefRoot .ck-chip[data-status="running"],#chefRoot .ck-chip[data-status="assembling"],
-#chefRoot .ck-chip[data-status="reviewing"]{color:#FFD9A0;border-color:rgba(var(--ck-acc-rgb),.55);background:rgba(var(--ck-acc-rgb),.14)}
-#chefRoot .ck-chip[data-status="approval_pending"],#chefRoot .ck-chip[data-status="phone_ai_wait"],
-#chefRoot .ck-chip[data-status="queued"],#chefRoot .ck-chip[data-status="pending"]{color:var(--ck-vio);border-color:rgba(167,139,250,.5);background:rgba(167,139,250,.12)}
-#chefRoot .ck-chip[data-status="done"],#chefRoot .ck-chip[data-status="granted"]{color:var(--ck-ok);border-color:rgba(var(--ck-ok-rgb),.45);background:rgba(var(--ck-ok-rgb),.12)}
-#chefRoot .ck-chip[data-status="failed"],#chefRoot .ck-chip[data-status="stopped"],
-#chefRoot .ck-chip[data-status="needs_human"],#chefRoot .ck-chip[data-status="rejected"],
-#chefRoot .ck-chip[data-status="stalled"]{color:var(--ck-bad);border-color:rgba(255,143,112,.5);background:rgba(255,143,112,.12)}
-#chefRoot .ck-live{
-  font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-faint);
-  display:inline-flex;align-items:center;gap:4px;
-}
-#chefRoot .ck-live[data-state="on"]{color:var(--ck-ok)}
-#chefRoot .ck-live[data-state="poll"]{color:var(--ck-acc)}
-
-/* 톡방·전략은 작업 제목을 각자 머리글에서 보여 준다 — 위 줄은 접는다 */
-#chefRoot[data-compact="1"] .ck-top{display:none}
-
-/* ---------- 탭 ---------- */
-#chefRoot .ctabs{
-  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;position:sticky;
-  top:var(--f1h,0px);z-index:20;
-  padding:4px;border-radius:13px;border:1px solid var(--ck-line);background:rgba(10,13,20,.86);
-  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
-}
-#chefRoot .ctabs button{
-  position:relative;padding:8px 4px;min-height:40px;border-radius:9px;font-size:12px;font-weight:700;
-  color:var(--ck-dim);white-space:nowrap;
-}
-#chefRoot .ctabs button[aria-selected="true"]{
-  background:linear-gradient(160deg,rgba(var(--ck-acc-rgb),.24),rgba(var(--ck-acc-rgb),.08));
-  color:var(--ck-ink);box-shadow:inset 0 0 0 1px rgba(var(--ck-acc-rgb),.42);
-}
-#chefRoot .ctabs em{
-  position:absolute;top:2px;right:3px;font-style:normal;font-family:var(--ck-mono);
-  font-size:9px;padding:0 4px;border-radius:999px;background:var(--ck-bad);color:#1A0B06;font-weight:800;
+@media (min-width: 768px) {
+  body.chef-on .top {
+    height: var(--layout-topbar-h-desktop);
+    min-height: var(--layout-topbar-h-desktop);
+    padding: 0 var(--layout-grid-pad);
+  }
+  body.chef-on .modesw button { min-height: 34px; padding: 4px 12px; font-size: var(--text-13); }
 }
 
-/* ---------- pane 공통 ---------- */
-#chefRoot .pane{display:flex;flex-direction:column;gap:10px;min-width:0}
+body.chef-on main {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex !important;
+  flex-direction: column;
+  max-width: none !important;
+  width: 100%;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden;
+}
+body.chef-on main > *:not(#chefRoot) { display: none !important; }
 
-/* ---------- 셰프 포디움 ---------- */
-#chefRoot .podium{
-  display:flex;flex-direction:column;
-  position:relative;overflow:hidden;border-radius:16px;border:1px solid rgba(var(--ck-acc-rgb),.3);
-  background:
-    radial-gradient(120% 90% at 50% -30%,rgba(var(--ck-acc-rgb),.26),transparent 62%),
-    linear-gradient(170deg,#161B25,#0B0E14);
-  padding:12px 13px;
+/* ---------- #chefRoot 기본 변수·타이포·모션 계약 ---------- */
+#chefRoot {
+  --ck-dur-enter: 180ms;
+  --ck-dur-state: 180ms;
+  --ck-dur-move: 220ms;
+  --ck-dur-celebrate: 600ms;
+  --ck-dur-shake: 300ms;
+  --ck-dur-review: 240ms;
+  --ck-dur-check: 260ms;
+  --ck-dur-press: 120ms;
+  --ck-tone: var(--tone-idle);
+
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+  color: var(--fg-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-14);
+  line-height: var(--leading-base);
+  font-variant-numeric: var(--num-tabular);
+  word-break: keep-all;
 }
-#chefRoot .podium::before{
-  content:"";position:absolute;inset:-40% 28% 42%;border-radius:50%;
-  background:conic-gradient(from 200deg,rgba(var(--ck-acc-rgb),.28),transparent 45%,rgba(var(--ck-acc-rgb),.18) 75%,transparent);
-  filter:blur(18px);pointer-events:none;
+#chefRoot * { box-sizing: border-box; min-width: 0; }
+#chefRoot [hidden] { display: none !important; }
+#chefRoot button {
+  font: inherit; color: inherit; background: none; border: 0; padding: 0;
+  cursor: pointer; touch-action: manipulation;
+  transition: transform var(--ck-dur-press) var(--ease-out),
+              background var(--ck-dur-state) var(--ease-out),
+              border-color var(--ck-dur-state) var(--ease-out),
+              color var(--ck-dur-state) var(--ease-out),
+              opacity var(--dur-reduced) linear;
 }
-#chefRoot .pod-main{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-#chefRoot .pod-ic{font-size:19px;line-height:1}
-#chefRoot .pod-main b{font-size:15px;font-weight:800}
-#chefRoot .pod-main small{font-family:var(--ck-mono);font-size:10px;color:var(--ck-dim)}
-#chefRoot .pod-life{
-  margin-left:auto;font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-dim);
-  padding:3px 7px;border-radius:8px;border:1px solid var(--ck-line);white-space:nowrap;
+#chefRoot button:active:not(:disabled) { transform: scale(.96); }
+#chefRoot :focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+#chefRoot ol, #chefRoot ul, #chefRoot li { margin: 0; padding: 0; list-style: none; }
+#chefRoot p { margin: 0; }
+
+/* ---------- 6상태 톤 바인딩 (§5-3 · stopped 는 idle, 실패색 금지) ---------- */
+#chefRoot [data-tone="idle"]      { --ck-tone: var(--tone-idle); }
+#chefRoot [data-tone="running"]   { --ck-tone: var(--tone-running); }
+#chefRoot [data-tone="reviewing"] { --ck-tone: var(--tone-reviewing); }
+#chefRoot [data-tone="done"]      { --ck-tone: var(--tone-done); }
+#chefRoot [data-tone="failed"]    { --ck-tone: var(--tone-failed); }
+#chefRoot [data-tone="approval"]  { --ck-tone: var(--tone-approval); }
+
+/* 신원색 바인딩 (§1, §9) */
+#chefRoot [data-agent="codex"]   { --ck-id: var(--id-codex); }
+#chefRoot [data-agent="claude"]  { --ck-id: var(--id-claude); }
+#chefRoot [data-agent="gemini"]  { --ck-id: var(--id-gemini); }
+#chefRoot [data-agent="grok"]    { --ck-id: var(--id-grok); }
+#chefRoot [data-agent="mungchi"] { --ck-id: var(--id-mungchi); }
+#chefRoot [data-agent="muse"]    { --ck-id: var(--id-muse); }
+
+/* 상태 칩 (색 + SVG 아이콘 + 라이브 상태 텍스트) */
+#chefRoot .ck-ico {
+  width: 16px; height: 16px; flex: 0 0 16px; display: block;
 }
-#chefRoot .pod-life[data-stale="true"]{color:var(--ck-bad);border-color:rgba(255,143,112,.5)}
-#chefRoot .pod-res{position:relative;display:flex;gap:5px;margin-top:9px;flex-wrap:wrap}
-#chefRoot .pod-res span{
-  font-size:10.5px;font-family:var(--ck-mono);padding:3px 8px;border-radius:999px;
-  border:1px solid var(--ck-line);color:var(--ck-faint);background:rgba(255,255,255,.03);
+#chefRoot .ck-chip {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--chip-radius);
+  border: 1px solid var(--ck-tone);
+  background: color-mix(in srgb, var(--ck-tone) 12%, var(--bg-panel));
+  color: var(--fg-primary);
+  font-size: var(--chip-font-size);
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: border-color var(--ck-dur-state) var(--ease-out),
+              background var(--ck-dur-state) var(--ease-out),
+              color var(--ck-dur-state) var(--ease-out);
 }
-#chefRoot .pod-res span[data-state="active"]{color:var(--ck-acc);border-color:rgba(var(--ck-acc-rgb),.6);background:rgba(var(--ck-acc-rgb),.14)}
-#chefRoot .pod-hand{position:relative;display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
-#chefRoot .pod-hand li{
-  font-size:10px;font-family:var(--ck-mono);color:var(--ck-dim);
-  padding:2px 7px;border-radius:7px;border:1px dashed var(--ck-line2);
+#chefRoot .ck-chip.mono {
+  font-family: var(--font-mono); font-weight: 600;
+  border-color: var(--border-subtle); background: var(--bg-elevated);
+  color: var(--fg-muted);
+}
+#chefRoot .ck-chip .ck-ico {
+  width: 14px; height: 14px; flex: 0 0 14px;
+  color: var(--ck-tone);
+}
+#chefRoot .ck-chip .ck-chip-txt {
+  color: var(--fg-primary);
+}
+/* running 톤 3px 하단 쉬머 바 (1400ms, GPU transform only) */
+#chefRoot .ck-chip[data-tone="running"]::after,
+#chefRoot .stn[data-tone="running"]::after,
+#chefRoot .ord[data-tone="running"]::after {
+  content: "";
+  position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+  background: linear-gradient(90deg, transparent 0%, var(--tone-running) 50%, transparent 100%);
+  transform: translateX(-100%);
+  animation: ckShimmer 1400ms var(--ease-in-out) infinite;
+  pointer-events: none;
+}
+#chefRoot .ck-chip[data-tone="running"] .ck-ico {
+  animation: ckFlame 1400ms var(--ease-in-out) infinite;
+  transform-origin: 50% 65%;
+}
+/* done 체크 draw-on 260ms */
+#chefRoot .ck-anim-done .ck-ico-chk,
+#chefRoot [data-tone="done"].ck-just-done .ck-ico-chk {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: ckCheckDraw var(--ck-dur-check) var(--ease-out) forwards;
+}
+/* reviewing 테두리 240ms 1회 */
+#chefRoot .ck-anim-review {
+  animation: ckReviewRing var(--ck-dur-review) var(--ease-out) 1;
+}
+/* failed ±4px 3회 셰이크 300ms */
+#chefRoot .ck-anim-shake {
+  animation: ckShake var(--ck-dur-shake) var(--ease-out) 1;
+}
+/* 티켓 진입 180ms + stagger */
+#chefRoot .ck-enter {
+  animation: ckEnter var(--ck-dur-enter) var(--ease-out) both;
+  animation-delay: var(--ck-stagger, 0ms);
+}
+/* 배정·승계 이동 강조 220ms */
+#chefRoot .ck-anim-move {
+  animation: ckMovePulse var(--ck-dur-move) var(--ease-out) 1;
+}
+
+@keyframes ckShimmer {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+@keyframes ckFlame {
+  0%, 100% { transform: rotate(-5deg) scale(1); }
+  50%      { transform: rotate(5deg) scale(1.06); }
+}
+@keyframes ckCheckDraw {
+  from { stroke-dashoffset: 1; }
+  to   { stroke-dashoffset: 0; }
+}
+@keyframes ckReviewRing {
+  0%   { outline: 2px solid transparent; outline-offset: 0; }
+  45%  { outline: 2px solid var(--tone-reviewing); outline-offset: 2px; }
+  100% { outline: 2px solid transparent; outline-offset: 4px; }
+}
+@keyframes ckShake {
+  0%, 100% { transform: translateX(0); }
+  16%      { transform: translateX(-4px); }
+  33%      { transform: translateX(4px); }
+  50%      { transform: translateX(-4px); }
+  66%      { transform: translateX(4px); }
+  83%      { transform: translateX(-2px); }
+}
+@keyframes ckEnter {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes ckMovePulse {
+  0%   { transform: translateX(-6px); opacity: .7; }
+  100% { transform: translateX(0); opacity: 1; }
+}
+@keyframes ckApprovalPulse {
+  0%, 100% { opacity: .45; }
+  50%      { opacity: 1; }
+}
+
+/* 완료 폭죽 파티클 (600ms 1회, transform+opacity 전용) */
+#chefRoot .ck-burst {
+  position: fixed;
+  pointer-events: none;
+  z-index: 120;
+  width: 0; height: 0;
+}
+#chefRoot .ck-pt {
+  position: absolute;
+  width: 6px; height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--pt-c, var(--tone-done));
+  will-change: transform, opacity;
+  animation: ckBurst var(--ck-dur-celebrate) var(--ease-out) forwards;
+}
+@keyframes ckBurst {
+  0%   { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+  100% { transform: translate3d(var(--dx, 0px), var(--dy, -28px), 0) scale(.2); opacity: 0; }
+}
+
+/* 배정 이동 비행 칩 (220ms 1회) */
+#chefRoot .ck-flight {
+  position: fixed;
+  z-index: 110;
+  pointer-events: none;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--accent-copper);
+  background: var(--bg-elevated);
+  color: var(--fg-primary);
+  font-size: var(--text-12);
+  font-weight: 700;
+  white-space: nowrap;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: var(--shadow-popover);
+}
+
+/* ---------- 1. 승인요청 배너 (sticky, 있을 때만 · §5-1) ---------- */
+#chefRoot .ap-banner {
+  position: sticky;
+  top: 0;
+  z-index: 45;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 12px;
+  background: color-mix(in srgb, var(--tone-approval) 16%, var(--bg-panel));
+  border-bottom: 1px solid color-mix(in srgb, var(--tone-approval) 55%, var(--border-subtle));
+  color: var(--fg-primary);
+}
+/* 승인요청 상단 2px 펄스 1800ms (§5-3) */
+#chefRoot .ap-banner::before,
+#chefRoot .appr::before {
+  content: "";
+  position: absolute; left: 0; right: 0; top: 0; height: 2px;
+  background: var(--tone-approval);
+  animation: ckApprovalPulse 1800ms var(--ease-in-out) infinite;
+  pointer-events: none;
+}
+#chefRoot .ap-ban-ic {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; flex: 0 0 22px;
+  color: var(--tone-approval);
+}
+#chefRoot .ap-ban-ic svg { width: 18px; height: 18px; }
+#chefRoot .ap-ban-txt {
+  flex: 1 1 auto; min-width: 0; font-size: var(--text-13); line-height: 1.3;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#chefRoot .ap-ban-txt strong { font-weight: 800; color: var(--fg-primary); margin-right: 6px; }
+#chefRoot .ap-ban-txt span { color: var(--fg-muted); }
+#chefRoot .ap-ban-btn {
+  flex: 0 0 auto;
+  min-width: var(--ctrl-mobile-cta-min-w);
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  background: var(--accent-copper);
+  color: var(--fg-on-accent);
+  font-size: var(--text-12);
+  font-weight: 800;
+}
+
+/* ---------- 2. 1줄 피트월 요약 바 (모바일 48px / 데스크톱 44px · §5-1) ---------- */
+#chefRoot .f1 {
+  position: relative;
+  z-index: 30;
+  flex: 0 0 var(--layout-pitwall-h-mobile);
+  height: var(--layout-pitwall-h-mobile);
+  min-height: var(--layout-pitwall-h-mobile);
+  max-height: var(--layout-pitwall-h-mobile);
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+#chefRoot .f1::after {
+  content: "";
+  position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+  background: repeating-linear-gradient(90deg, var(--accent-copper) 0 10px, transparent 10px 20px);
+  opacity: .45;
+  pointer-events: none;
+}
+#chefRoot .f1-chef {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 34px; padding: 4px 9px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  flex: 0 1 auto; overflow: hidden;
+}
+#chefRoot .f1-chef .f1-id-dot {
+  width: var(--badge-life-dot); height: var(--badge-life-dot);
+  flex: 0 0 var(--badge-life-dot);
+  border-radius: var(--radius-pill);
+  background: var(--ck-id, var(--accent-copper));
+}
+#chefRoot .f1-chef b { font-size: var(--text-13); font-weight: 800; white-space: nowrap; }
+#chefRoot .f1-chef small {
+  font-family: var(--font-mono); font-size: var(--text-12); color: var(--fg-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#chefRoot .f1-chef[data-stale="true"] {
+  border-color: var(--tone-failed);
+}
+#chefRoot .f1-sep { flex: 1 1 auto; }
+
+#chefRoot .f1-res {
+  font-size: var(--text-12); color: var(--fg-muted); font-family: var(--font-mono);
+  padding: 3px 8px; border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong); white-space: nowrap;
+}
+#chefRoot .f1-life,
+#chefRoot .f1-conn {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: var(--text-12); font-family: var(--font-mono);
+  color: var(--fg-muted); white-space: nowrap;
+}
+#chefRoot .dot {
+  width: var(--badge-life-dot); height: var(--badge-life-dot);
+  border-radius: var(--radius-pill); background: var(--tone-idle);
+  display: inline-block; flex: 0 0 var(--badge-life-dot);
+}
+#chefRoot [data-st="on"] .dot   { background: var(--tone-done); }
+#chefRoot [data-st="poll"] .dot { background: var(--tone-running); }
+#chefRoot [data-st="off"] .dot,
+#chefRoot [data-st="bad"] .dot  { background: var(--tone-failed); }
+#chefRoot [data-st="wait"] .dot { background: var(--tone-idle); }
+
+#chefRoot .f1-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  min-height: 32px; padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--fg-muted);
+  font-size: var(--text-12); font-family: var(--font-mono);
+  white-space: nowrap;
+}
+#chefRoot .f1-chip[data-hot="1"] {
+  border-color: var(--tone-approval);
+  color: var(--fg-primary);
+  background: color-mix(in srgb, var(--tone-approval) 16%, var(--bg-panel));
+}
+#chefRoot .f1-more {
+  display: inline-flex; align-items: center; gap: 4px;
+  flex: 0 0 auto;
+  min-width: var(--ctrl-tap-min); min-height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--fg-primary);
+  font-size: var(--text-12); font-weight: 700;
+}
+#chefRoot .f1-more svg { width: 14px; height: 14px; transition: transform var(--dur-160) var(--ease-out); }
+#chefRoot .f1-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* 반응형 피트월 가시성 규칙: 모바일 1줄(48px) · 태블릿 톡방 토글 · 데스크톱 1줄(44px) */
+#chefRoot .f1-desk { display: none; }
+#chefRoot .f1-tab-drawer { display: none; }
+@media (max-width: 767px) {
+  #chefRoot .f1-chef small { display: none; }
+}
+@media (min-width: 768px) {
+  #chefRoot .f1 {
+    flex: 0 0 var(--layout-pitwall-h-desktop);
+    height: var(--layout-pitwall-h-desktop);
+    min-height: var(--layout-pitwall-h-desktop);
+    max-height: var(--layout-pitwall-h-desktop);
+    padding: 0 var(--layout-grid-pad);
+  }
+}
+@media (min-width: 768px) and (max-width: 1199px) {
+  #chefRoot .f1-tab-drawer { display: inline-flex; }
+  #chefRoot .f1-tab-drawer[aria-pressed="true"] {
+    border-color: var(--accent-copper);
+    color: var(--fg-primary);
+  }
+}
+@media (min-width: 1200px) {
+  #chefRoot .f1-desk { display: inline-flex; }
+}
+
+/* ---------- 3. 피트월 상세 바텀시트 (88px / 55dvh / 92dvh · §5-1) ---------- */
+#chefRoot .f1-backdrop {
+  position: fixed; inset: 0; z-index: 64;
+  background: color-mix(in srgb, var(--bg-canvas) 62%, transparent);
+}
+#chefRoot .f1-sheet {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: 65;
+  display: flex; flex-direction: column;
+  height: 55dvh;
+  max-height: 92dvh;
+  border-radius: var(--popover-radius) var(--popover-radius) 0 0;
+  border: 1px solid var(--popover-border);
+  border-bottom: 0;
+  background: var(--popover-bg);
+  color: var(--fg-primary);
+  box-shadow: var(--popover-shadow);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  overflow: hidden;
+  transition: height var(--dur-220) var(--ease-out),
+              transform var(--dur-220) var(--ease-out),
+              opacity var(--dur-160) var(--ease-out);
+}
+#chefRoot .f1-sheet[data-snap="peek"] { height: 88px; }
+#chefRoot .f1-sheet[data-snap="half"] { height: 55dvh; }
+#chefRoot .f1-sheet[data-snap="full"] { height: 92dvh; }
+
+@media (min-width: 1200px) {
+  #chefRoot .f1-sheet {
+    left: auto; right: var(--layout-grid-pad); bottom: var(--layout-grid-pad);
+    width: min(540px, calc(100vw - 24px));
+    border: 1px solid var(--popover-border);
+    border-radius: var(--popover-radius);
+  }
+}
+#chefRoot .f1-sheet-head {
+  flex: 0 0 auto;
+  padding: 8px 12px 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  touch-action: none;
+  cursor: ns-resize;
+}
+#chefRoot .f1-grab {
+  width: 36px; height: 4px; margin: 0 auto 6px;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+}
+#chefRoot .f1-sheet-bar {
+  display: flex; align-items: center; gap: 8px;
+}
+#chefRoot .f1-sheet-bar b { font-size: var(--text-14); font-weight: 800; flex: 1 1 auto; }
+#chefRoot .f1-snaps { display: inline-flex; gap: 4px; align-items: center; }
+#chefRoot .f1-snaps button {
+  min-width: 36px; min-height: 32px; padding: 0 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  color: var(--fg-muted);
+  font-size: var(--text-12); font-weight: 700;
+}
+#chefRoot .f1-snaps button[aria-pressed="true"] {
+  border-color: var(--accent-copper);
+  color: var(--fg-primary);
+  background: color-mix(in srgb, var(--accent-copper) 16%, var(--bg-panel));
+}
+#chefRoot .f1-sheet-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  padding: 10px 12px 14px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+#chefRoot .f1-srow {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+#chefRoot .f1-lb {
+  font-size: var(--text-12); font-weight: 700; color: var(--fg-muted);
+  font-family: var(--font-mono); min-width: 44px;
+}
+#chefRoot .cseg {
+  display: inline-flex; border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md); overflow: hidden;
+  background: var(--bg-panel);
+}
+#chefRoot .cseg button {
+  padding: 6px 12px; min-height: 36px; font-size: var(--text-12); font-weight: 700;
+  color: var(--fg-muted); border-right: 1px solid var(--border-subtle); white-space: nowrap;
+}
+#chefRoot .cseg button:last-child { border-right: 0; }
+#chefRoot .cseg button[aria-pressed="true"] {
+  background: var(--accent-copper); color: var(--fg-on-accent); font-weight: 800;
+}
+#chefRoot .cseg.sm button { padding: 4px 10px; min-height: 34px; font-family: var(--font-mono); }
+
+#chefRoot .f1-c { flex-wrap: nowrap; gap: 6px; }
+#chefRoot .f1-track {
+  display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; flex: 1 1 auto;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch; padding: 2px 0;
+}
+#chefRoot .f1-track::-webkit-scrollbar { display: none; }
+#chefRoot .f1-proj {
+  display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; max-width: 196px;
+  min-height: 34px; padding: 4px 10px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle); background: var(--bg-panel);
+  font-size: var(--text-12); font-family: var(--font-mono); color: var(--fg-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#chefRoot .f1-proj b { color: var(--tone-done); font-size: var(--text-12); }
+#chefRoot .f1-nav, #chefRoot .f1-refresh {
+  flex: 0 0 auto; width: 36px; height: 36px; display: grid; place-items: center;
+  border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
+  background: var(--bg-panel); color: var(--fg-primary); font-size: var(--text-16);
+}
+#chefRoot .f1-empty { font-size: var(--text-12); color: var(--fg-muted); padding: 4px 2px; }
+#chefRoot .f1-pop {
+  position: fixed; z-index: 95; max-width: min(320px, calc(100vw - 24px));
+  padding: 10px 12px; border-radius: var(--popover-radius);
+  border: 1px solid var(--popover-border); background: var(--popover-bg);
+  box-shadow: var(--popover-shadow);
+  font-size: var(--text-12); line-height: var(--leading-base); color: var(--fg-muted);
+}
+#chefRoot .f1-pop strong { display: block; color: var(--fg-primary); font-family: var(--font-mono); margin-bottom: 4px; }
+#chefRoot .f1-pop small { display: block; margin-top: 4px; color: var(--fg-muted); }
+
+/* ---------- 4. 메인 3열 / 2열 / 단일컬럼 셸 (§5-1) ---------- */
+#chefRoot .ck-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 10px var(--layout-grid-pad);
+  gap: var(--layout-grid-gap);
+}
+#chefRoot .ck-tabbar-tablet { display: none; }
+
+#chefRoot .pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 12px;
+}
+#chefRoot .pane[data-pane="talk"] {
+  overflow: hidden;
+  padding-bottom: 0;
+}
+#chefRoot[data-has-appr="1"] .pane {
+  padding-bottom: calc(var(--layout-thumb-zone-h) + 28px);
+}
+#chefRoot[data-has-appr="1"] .pane[data-pane="talk"] {
+  padding-bottom: 0;
+}
+
+/* 태블릿 768–1199px: 2열 (1fr + 340px 톡방 드로어) */
+@media (min-width: 768px) and (max-width: 1199px) {
+  #chefRoot .ck-shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--layout-tablet-drawer-w);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: var(--layout-grid-gap);
+    padding: var(--layout-grid-pad);
+  }
+  #chefRoot[data-drawer="closed"] .ck-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #chefRoot .ck-tabbar-tablet {
+    display: flex;
+    grid-column: 1; grid-row: 1;
+    gap: 6px;
+    padding: 4px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-panel);
+  }
+  #chefRoot .ck-tabbar-tablet button {
+    flex: 1 1 0; min-height: 36px; padding: 6px 12px;
+    border-radius: var(--radius-sm);
+    font-size: var(--text-13); font-weight: 700; color: var(--fg-muted);
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  #chefRoot .ck-tabbar-tablet button[aria-selected="true"] {
+    background: color-mix(in srgb, var(--accent-copper) 18%, var(--bg-elevated));
+    color: var(--fg-primary);
+    border: 1px solid var(--accent-copper);
+  }
+  #chefRoot .ck-tabbar-tablet em {
+    font-style: normal; font-family: var(--font-mono); font-size: var(--text-12);
+    padding: 0 6px; border-radius: var(--radius-pill);
+    background: var(--bg-elevated); color: var(--fg-muted);
+  }
+  #chefRoot .ck-col-left,
+  #chefRoot .ck-col-center {
+    grid-column: 1; grid-row: 2;
+  }
+  #chefRoot .ck-col-right {
+    grid-column: 2; grid-row: 1 / 3;
+    border-radius: var(--panel-radius);
+    border: 1px solid var(--panel-border);
+    background: var(--panel-bg);
+    padding: 10px;
+  }
+  #chefRoot[data-drawer="closed"] .ck-col-right { display: none !important; }
+}
+
+/* 데스크톱 >= 1200px (1440 기준 302 / 736 / 360): 3열 고정 */
+@media (min-width: 1200px) {
+  #chefRoot .ck-shell {
+    display: grid;
+    grid-template-columns: var(--layout-chef-col-left) var(--layout-chef-col-center) var(--layout-chef-col-right);
+    grid-template-rows: minmax(0, 1fr);
+    gap: var(--layout-grid-gap);
+    padding: var(--layout-grid-pad);
+  }
+  #chefRoot .ck-col-left,
+  #chefRoot .ck-col-center,
+  #chefRoot .ck-col-right {
+    display: flex !important;
+    min-height: 0;
+    border-radius: var(--panel-radius);
+    border: 1px solid var(--panel-border);
+    background: var(--panel-bg);
+    padding: 12px;
+  }
+  #chefRoot .ck-col-left   { grid-column: 1; }
+  #chefRoot .ck-col-center { grid-column: 2; }
+  #chefRoot .ck-col-right  { grid-column: 3; }
+  #chefRoot[data-has-appr="1"] .pane { padding-bottom: 12px; }
+}
+
+/* ---------- 4단계 진행 + 작업 헤더 ---------- */
+#chefRoot .ck-top {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--panel-radius);
+  border: 1px solid var(--panel-border);
+  background: var(--bg-panel);
+  flex: 0 0 auto;
+}
+#chefRoot .ck-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+#chefRoot .ck-steps li {
+  position: relative; padding: 7px 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  display: flex; flex-direction: column; gap: 2px;
+  transition: border-color var(--ck-dur-state) var(--ease-out),
+              background var(--ck-dur-state) var(--ease-out);
+}
+#chefRoot .ck-steps li i {
+  font-style: normal; font-family: var(--font-mono); font-size: var(--text-12);
+  color: var(--fg-muted); font-weight: 700;
+}
+#chefRoot .ck-steps li b { font-size: var(--text-13); font-weight: 700; color: var(--fg-primary); }
+#chefRoot .ck-steps li small {
+  font-size: var(--text-12); color: var(--fg-muted); font-family: var(--font-mono);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#chefRoot .ck-steps li[data-state="active"] {
+  border-color: var(--ck-tone);
+  background: color-mix(in srgb, var(--ck-tone) 14%, var(--bg-panel));
+}
+#chefRoot .ck-steps li[data-state="active"] i { color: var(--ck-tone); }
+#chefRoot .ck-steps li[data-state="done"] {
+  border-color: color-mix(in srgb, var(--tone-done) 45%, var(--border-subtle));
+  background: color-mix(in srgb, var(--tone-done) 10%, var(--bg-panel));
+}
+#chefRoot .ck-steps li[data-state="done"] i { color: var(--tone-done); }
+/* 중단(stopped)은 idle 톤(실패색 금지), 실패(failed)만 failed 톤 */
+#chefRoot .ck-steps li[data-state="paused_stop"] {
+  border-color: color-mix(in srgb, var(--tone-idle) 55%, var(--border-subtle));
+  background: var(--bg-elevated);
+}
+#chefRoot .ck-steps li[data-state="paused_stop"] i { color: var(--tone-idle); }
+#chefRoot .ck-steps li[data-state="failed"] {
+  border-color: color-mix(in srgb, var(--tone-failed) 60%, var(--border-subtle));
+  background: color-mix(in srgb, var(--tone-failed) 12%, var(--bg-panel));
+}
+#chefRoot .ck-steps li[data-state="failed"] i { color: var(--tone-failed); }
+
+/* 3px 진행 트랙 (scaleX 전용 · §5-4) */
+#chefRoot .ck-prog {
+  height: var(--progress-track-h);
+  border-radius: var(--progress-radius);
+  background: var(--progress-track-bg);
+  overflow: hidden;
+}
+#chefRoot .ck-prog-fill {
+  width: 100%; height: 100%;
+  background: var(--progress-fill-bg);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform var(--progress-dur) var(--progress-ease);
+}
+
+#chefRoot .ck-job { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#chefRoot .ck-job b {
+  flex: 1 1 180px; font-size: var(--text-16); font-weight: 800;
+  line-height: var(--leading-tight); overflow-wrap: anywhere;
+}
+#chefRoot .ck-job select {
+  flex: 1 1 100%; appearance: none; width: 100%;
+  min-height: var(--ctrl-tap-min); padding: 8px 10px;
+  border-radius: var(--ctrl-radius);
+  border: 1px solid var(--ctrl-border-color);
+  background: var(--bg-elevated); color: var(--fg-primary);
+  font-size: var(--ctrl-input-font-size); font-family: inherit;
+}
+#chefRoot .ck-live {
+  font-size: var(--text-12); font-family: var(--font-mono); color: var(--fg-muted);
+  display: inline-flex; align-items: center; gap: 4px;
+}
+#chefRoot .ck-live[data-state="on"]   { color: var(--tone-done); }
+#chefRoot .ck-live[data-state="poll"] { color: var(--tone-running); }
+
+/* ---------- 셰프 포디움 (배지 스펙 · §5-4) ---------- */
+#chefRoot .podium {
+  position: relative;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px;
+  border-radius: var(--panel-radius);
+  border: 1px solid color-mix(in srgb, var(--accent-copper) 40%, var(--border-subtle));
+  background: var(--bg-panel);
+  flex: 0 0 auto;
+}
+#chefRoot .pod-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#chefRoot .pod-av {
+  width: var(--badge-avatar-sm); height: var(--badge-avatar-sm);
+  flex: 0 0 var(--badge-avatar-sm);
+  display: grid; place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--ck-id, var(--accent-copper));
+  color: var(--fg-on-id);
+  font-size: var(--text-14); font-weight: 800;
+}
+#chefRoot .pod-id { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+#chefRoot .pod-id b { font-size: var(--text-16); font-weight: 800; line-height: 1.25; }
+#chefRoot .pod-id small {
+  font-family: var(--font-mono); font-size: var(--badge-model-size); color: var(--fg-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#chefRoot .pod-life {
+  font-size: var(--text-12); font-family: var(--font-mono); color: var(--fg-muted);
+  padding: 4px 8px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle); background: var(--bg-elevated);
+  white-space: nowrap;
+}
+#chefRoot .pod-life[data-stale="true"] {
+  border-color: var(--tone-failed);
+  color: var(--fg-primary);
+  background: color-mix(in srgb, var(--tone-failed) 14%, var(--bg-panel));
+}
+#chefRoot .pod-res { display: flex; gap: 6px; flex-wrap: wrap; }
+#chefRoot .pod-res span {
+  font-size: var(--text-12); font-family: var(--font-mono);
+  padding: 3px 9px; border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle); color: var(--fg-muted); background: var(--bg-elevated);
+}
+#chefRoot .pod-res span[data-state="active"] {
+  color: var(--fg-primary);
+  border-color: var(--accent-copper);
+  background: color-mix(in srgb, var(--accent-copper) 18%, var(--bg-panel));
+}
+#chefRoot .pod-hand { display: flex; flex-wrap: wrap; gap: 6px; }
+#chefRoot .pod-hand:empty { display: none; }
+#chefRoot .pod-hand li {
+  font-size: var(--text-12); font-family: var(--font-mono); color: var(--fg-muted);
+  padding: 3px 8px; border-radius: var(--radius-sm); border: 1px dashed var(--border-strong);
 }
 
 /* ---------- 4대장 조리대 ---------- */
-#chefRoot .stations{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-#chefRoot .stn{
-  position:relative;overflow:hidden;padding:10px;border-radius:14px;
-  border:1px solid var(--ck-line);background:linear-gradient(170deg,rgba(255,255,255,.05),rgba(255,255,255,.012));
-  display:flex;flex-direction:column;gap:5px;
+#chefRoot .stations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; flex: 0 0 auto; }
+#chefRoot .stn {
+  position: relative; overflow: hidden;
+  padding: 10px 10px 12px;
+  border-radius: var(--panel-radius);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--ck-id, var(--border-strong));
+  background: var(--bg-panel);
+  display: flex; flex-direction: column; gap: 6px;
+  transition: border-color var(--ck-dur-state) var(--ease-out),
+              background var(--ck-dur-state) var(--ease-out);
 }
-#chefRoot .stn::after{ /* 인덕션 링 */
-  content:"";position:absolute;right:-22px;bottom:-26px;width:76px;height:76px;border-radius:50%;
-  border:2px solid rgba(var(--ck-acc-rgb),.14);box-shadow:inset 0 0 0 8px rgba(var(--ck-acc-rgb),.05);
-  pointer-events:none;
-}
-#chefRoot .stn header{display:flex;align-items:center;justify-content:space-between;gap:6px}
-#chefRoot .stn header b{font-size:12.5px;font-weight:800}
-#chefRoot .stn[data-state="running"]{border-color:rgba(var(--ck-acc-rgb),.55);background:linear-gradient(170deg,rgba(var(--ck-acc-rgb),.16),rgba(255,255,255,.01))}
-#chefRoot .stn[data-state="failed"],#chefRoot .stn[data-state="needs_human"]{border-color:rgba(255,143,112,.55)}
-#chefRoot .stn[data-state="done"]{border-color:rgba(var(--ck-ok-rgb),.4)}
-#chefRoot .stn-model{font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#chefRoot .stn-task{font-size:12px;line-height:1.35;color:var(--ck-ss);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-#chefRoot .stn-meta{font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-dim);line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
-#chefRoot .stn-meta[data-stale="true"]{color:var(--ck-bad)}
-#chefRoot .stn-crew{display:flex;flex-direction:column;gap:3px;margin-top:2px}
-#chefRoot .stn-crew li{
-  font-size:9.5px;font-family:var(--ck-mono);color:var(--ck-dim);
-  padding:2px 6px;border-radius:6px;background:rgba(255,255,255,.04);
-  border-left:2px solid rgba(var(--ck-acc-rgb),.5);
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
-#chefRoot .stn-crew li[data-state="done"]{border-left-color:var(--ck-ok);color:var(--ck-faint)}
-#chefRoot .stn-crew li[data-state="failed"]{border-left-color:var(--ck-bad);color:var(--ck-bad)}
-#chefRoot .stn-plate{
-  position:absolute;right:9px;bottom:7px;font-size:15px;color:var(--ck-ok);
-  filter:drop-shadow(0 0 6px rgba(var(--ck-ok-rgb),.6));
-}
-#chefRoot .ckwarn{
-  font-size:11px;color:var(--ck-bad);font-family:var(--ck-mono);
-  padding:6px 9px;border-radius:9px;border:1px solid rgba(255,143,112,.3);background:rgba(255,143,112,.08);
-  line-height:1.4;
-}
-#chefRoot .ckwarn[hidden]{display:none}
+#chefRoot .stn[data-tone="running"]   { border-color: color-mix(in srgb, var(--tone-running) 55%, var(--border-subtle)); border-left-color: var(--ck-id, var(--tone-running)); }
+#chefRoot .stn[data-tone="reviewing"] { border-color: color-mix(in srgb, var(--tone-reviewing) 55%, var(--border-subtle)); border-left-color: var(--ck-id, var(--tone-reviewing)); }
+#chefRoot .stn[data-tone="done"]      { border-color: color-mix(in srgb, var(--tone-done) 45%, var(--border-subtle)); border-left-color: var(--ck-id, var(--tone-done)); }
+#chefRoot .stn[data-tone="failed"]    { border-color: color-mix(in srgb, var(--tone-failed) 60%, var(--border-subtle)); border-left-color: var(--tone-failed); }
+#chefRoot .stn[data-tone="approval"]  { border-color: color-mix(in srgb, var(--tone-approval) 60%, var(--border-subtle)); border-left-color: var(--tone-approval); }
 
-/* ---------- 티키타카 ---------- */
-#chefRoot .feed{
-  border-radius:14px;border:1px solid var(--ck-line);background:rgba(255,255,255,.02);overflow:hidden;
+#chefRoot .stn header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+#chefRoot .stn header b { font-size: var(--text-14); font-weight: 800; }
+#chefRoot .stn-model {
+  font-family: var(--font-mono); font-size: var(--text-12); color: var(--fg-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-#chefRoot .feed summary{
-  padding:9px 11px;font-size:12px;font-weight:800;display:flex;align-items:center;gap:6px;
-  cursor:pointer;list-style:none;
+#chefRoot .stn-task {
+  font-size: var(--text-13); line-height: 1.4; color: var(--fg-primary);
+  overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical; overflow: hidden;
 }
-#chefRoot .feed summary::-webkit-details-marker{display:none}
-#chefRoot .feed summary small{font-weight:500;font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint);margin-left:auto}
-#chefRoot .feed ol{max-height:240px;overflow-y:auto;padding:0 11px 10px;display:flex;flex-direction:column;gap:4px}
-#chefRoot .feed li{display:flex;gap:7px;font-size:11px;line-height:1.4;color:var(--ck-ss)}
-#chefRoot .feed li time{font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint);flex:0 0 auto;padding-top:1px}
-#chefRoot .feed li span{overflow-wrap:anywhere}
-#chefRoot .feed li[data-type="task.done"] span{color:var(--ck-ok)}
-#chefRoot .feed li[data-type="task.failed"] span,#chefRoot .feed li[data-type="task.stalled"] span,
-#chefRoot .feed li[data-type="job.needs_human"] span,#chefRoot .feed li[data-type="review.rejected"] span{color:var(--ck-bad)}
-#chefRoot .feed li[data-type="approval.pending"] span,#chefRoot .feed li[data-type="approval.granted"] span{color:var(--ck-acc)}
-#chefRoot .feedempty,#chefRoot .emptymsg{
-  font-size:11.5px;color:var(--ck-faint);line-height:1.5;padding:2px 11px 12px;
+#chefRoot .stn-meta {
+  font-family: var(--font-mono); font-size: var(--text-12); color: var(--fg-muted);
+  line-height: 1.4; overflow-wrap: anywhere;
+}
+#chefRoot .stn-meta[data-stale="true"] { color: var(--tone-failed); font-weight: 700; }
+#chefRoot .stn-crew { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
+#chefRoot .stn-crew:empty { display: none; }
+#chefRoot .stn-crew li {
+  font-size: var(--text-12); font-family: var(--font-mono); color: var(--fg-muted);
+  padding: 4px 8px; border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border-left: 2px solid var(--ck-tone, var(--border-strong));
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#chefRoot .stn-plate {
+  position: absolute; right: 10px; bottom: 8px;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--tone-done) 16%, var(--bg-panel));
+  color: var(--tone-done);
+}
+#chefRoot .stn-plate svg { width: 15px; height: 15px; }
+#chefRoot .ckwarn {
+  font-size: var(--text-12); color: var(--fg-primary); font-family: var(--font-mono);
+  padding: 8px 10px; border-radius: var(--radius-md);
+  border: 1px solid var(--tone-failed);
+  background: color-mix(in srgb, var(--tone-failed) 12%, var(--bg-panel));
+  line-height: 1.4; flex: 0 0 auto;
 }
 
-/* ---------- 파트 분배표 (주문표) ---------- */
-#chefRoot .dag-h{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:800}
-#chefRoot .dag-h small{font-family:var(--ck-mono);font-size:10px;color:var(--ck-faint);font-weight:600}
-#chefRoot .dag{display:flex;flex-direction:column;gap:7px}
-#chefRoot .ord{
-  position:relative;padding:9px 10px 10px;border-radius:12px;border:1px solid var(--ck-line);
-  background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.015));
+/* ---------- 티키타카 피드 ---------- */
+#chefRoot .feed {
+  border-radius: var(--panel-radius); border: 1px solid var(--panel-border);
+  background: var(--bg-panel); overflow: hidden; flex: 0 0 auto;
 }
-#chefRoot .ord::before{ /* 주문표 절취선 */
-  content:"";position:absolute;left:0;right:0;top:0;height:1px;
-  background:repeating-linear-gradient(90deg,var(--ck-line2) 0 6px,transparent 6px 12px);
+#chefRoot .feed summary {
+  padding: 10px 12px; min-height: var(--ctrl-tap-min);
+  font-size: var(--text-14); font-weight: 800;
+  display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none;
 }
-#chefRoot .ord[data-status="running"]{border-color:rgba(var(--ck-acc-rgb),.55)}
-#chefRoot .ord[data-status="done"]{border-color:rgba(var(--ck-ok-rgb),.34)}
-#chefRoot .ord[data-status="failed"],#chefRoot .ord[data-status="rejected"]{border-color:rgba(255,143,112,.5)}
-#chefRoot .ord-open{display:flex;align-items:center;gap:7px;width:100%;text-align:left}
-#chefRoot .ord-open i{
-  font-style:normal;font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint);flex:0 0 auto;
+#chefRoot .feed summary::-webkit-details-marker { display: none; }
+#chefRoot .feed summary small {
+  font-weight: 600; font-family: var(--font-mono); font-size: var(--text-12);
+  color: var(--fg-muted); margin-left: auto;
 }
-#chefRoot .ord-open b{flex:1 1 auto;font-size:12.5px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
-#chefRoot .ord-meta,#chefRoot .ord-scope{
-  font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-dim);margin-top:4px;line-height:1.45;
+#chefRoot .feed ol {
+  max-height: 240px; overflow-y: auto; padding: 0 12px 10px;
+  display: flex; flex-direction: column; gap: 6px;
 }
-#chefRoot .ord details{margin-top:4px}
-#chefRoot .ord details summary{
-  font-size:10px;font-family:var(--ck-mono);color:var(--ck-faint);cursor:pointer;
+#chefRoot .feed li {
+  display: flex; gap: 8px; font-size: var(--text-13); line-height: 1.45;
+  color: var(--fg-primary); padding-left: 8px;
+  border-left: 2px solid var(--ck-tone, var(--border-subtle));
 }
-#chefRoot .ord details p{font-size:11px;color:var(--ck-dim);line-height:1.5;margin-top:3px;white-space:pre-line}
+#chefRoot .feed li time {
+  font-family: var(--font-mono); font-size: var(--text-12);
+  color: var(--fg-muted); flex: 0 0 auto;
+}
+#chefRoot .feed li span { overflow-wrap: anywhere; }
+#chefRoot .feedempty, #chefRoot .emptymsg {
+  font-size: var(--text-13); color: var(--fg-muted); line-height: 1.5; padding: 8px 12px 12px;
+}
 
-/* ---------- 승인 바 ---------- */
-#chefRoot .appr{
-  position:fixed;left:8px;right:8px;bottom:calc(8px + var(--safe,0px));z-index:70;
-  padding:8px 10px;border-radius:14px;
-  border:1px solid rgba(var(--ck-acc-rgb),.6);
-  background:linear-gradient(170deg,#1A1409,#0C0F15);
-  box-shadow:0 -6px 34px -10px rgba(0,0,0,.95),0 0 24px -12px rgba(var(--ck-acc-rgb),.8);
-  display:flex;flex-direction:column;gap:7px;
+/* ---------- 파트 분배표 (주문 티켓 · 좌측 열) ---------- */
+#chefRoot .dag-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto;
 }
-#chefRoot .ap-main{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-#chefRoot .ap-main b{font-size:12.5px;font-weight:800;flex:1 1 auto}
-#chefRoot .ap-main p{flex:1 1 100%;font-size:11.5px;line-height:1.4;color:var(--ck-ss);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-#chefRoot .ap-main .lnk{font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-acc2);text-decoration:underline}
-#chefRoot .ap-main pre{
-  flex:1 1 100%;max-height:120px;overflow:auto;margin:2px 0 0;padding:7px 8px;border-radius:8px;
-  background:rgba(0,0,0,.45);font-family:var(--ck-mono);font-size:10px;line-height:1.45;color:var(--ck-dim);
-  white-space:pre-wrap;overflow-wrap:anywhere;
+#chefRoot .dag-h { display: flex; align-items: center; gap: 8px; font-size: var(--text-14); font-weight: 800; }
+#chefRoot .dag-h small { font-family: var(--font-mono); font-size: var(--text-12); color: var(--fg-muted); font-weight: 700; }
+#chefRoot .dag-qp-btn {
+  min-height: 36px; padding: 0 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent-copper);
+  background: color-mix(in srgb, var(--accent-copper) 16%, var(--bg-panel));
+  color: var(--fg-primary);
+  font-size: var(--text-12); font-weight: 800;
 }
-#chefRoot .ap-acts{display:grid;grid-template-columns:1fr 1fr;gap:7px}
-#chefRoot .ap-acts button{
-  padding:9px 8px;min-height:44px;border-radius:10px;font-size:13px;font-weight:800;letter-spacing:.01em;
+#chefRoot .dag-qp-btn[aria-expanded="true"] {
+  background: var(--accent-copper); color: var(--fg-on-accent);
 }
-#chefRoot .ap-acts .ok{background:linear-gradient(170deg,#2C4A16,#16250B);border:1px solid rgba(var(--ck-ok-rgb),.6);color:var(--ck-ok)}
-#chefRoot .ap-acts .no{background:linear-gradient(170deg,#4A2118,#23100B);border:1px solid rgba(255,143,112,.6);color:var(--ck-bad)}
-#chefRoot .ap-acts button:disabled{opacity:.5}
-#chefRoot .ap-state{font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-dim);text-align:center}
-#chefRoot .ap-state:empty{display:none}
-#chefRoot .ap-state[data-error="true"]{color:var(--ck-bad)}
+#chefRoot .qp-panel {
+  flex: 0 0 auto;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+}
+#chefRoot .dag { display: flex; flex-direction: column; gap: 8px; }
+#chefRoot .ord {
+  position: relative; overflow: hidden;
+  min-height: var(--ticket-min-h);
+  padding: 10px 10px 10px 12px;
+  border-radius: var(--ticket-radius);
+  border: 1px solid var(--ticket-border);
+  border-left: var(--ticket-rail-w) solid var(--ck-tone);
+  background: var(--bg-elevated);
+  display: flex; flex-direction: column; gap: 4px;
+  transition: border-color var(--ck-dur-state) var(--ease-out),
+              background var(--ck-dur-state) var(--ease-out);
+}
+#chefRoot .ord-open {
+  display: flex; align-items: center; gap: 7px; width: 100%; text-align: left; min-height: 32px;
+}
+#chefRoot .ord-open i {
+  font-style: normal; font-family: var(--ticket-id-font);
+  font-size: var(--text-12); color: var(--ticket-meta-fg); flex: 0 0 auto;
+}
+#chefRoot .ord-open b {
+  flex: 1 1 auto; font-size: var(--text-14); font-weight: 700; line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  overflow-wrap: anywhere;
+}
+#chefRoot .ord-meta, #chefRoot .ord-scope {
+  font-family: var(--font-mono); font-size: var(--text-12); color: var(--ticket-meta-fg); line-height: 1.4;
+}
+#chefRoot .ord details { margin-top: 2px; }
+#chefRoot .ord details summary {
+  font-size: var(--text-12); font-family: var(--font-mono); color: var(--fg-muted);
+  cursor: pointer; min-height: 28px; display: flex; align-items: center;
+}
+#chefRoot .ord details p {
+  font-size: var(--text-12); color: var(--fg-muted); line-height: 1.5; margin-top: 4px; white-space: pre-line;
+}
 
-/* ---------- AI 톡방 ---------- */
-#chefRoot .tp-head{display:flex;align-items:center;gap:7px}
-#chefRoot .tp-head b{font-size:13px;font-weight:800;flex:1 1 auto;overflow-wrap:anywhere}
-#chefRoot .tp-head button{
-  font-size:11.5px;font-family:var(--ck-mono);padding:6px 10px;min-height:32px;border-radius:8px;
-  border:1px solid var(--ck-line2);color:var(--ck-dim);white-space:nowrap;flex:0 0 auto;
+/* ---------- 5. 승인·거절·재시도 엄지 존 (하단 96px 존, 버튼 >= 48×44 · §5-5) ---------- */
+#chefRoot .appr {
+  position: fixed;
+  left: 8px; right: 8px;
+  bottom: calc(var(--layout-bottom-tab-h) + env(safe-area-inset-bottom, 0px) + 6px);
+  z-index: 60;
+  max-height: calc(100dvh - var(--layout-topbar-h-mobile) - var(--layout-bottom-tab-h) - 24px);
+  padding: 10px 12px;
+  border-radius: var(--popover-radius);
+  border: 1px solid var(--tone-approval);
+  background: var(--popover-bg);
+  box-shadow: var(--popover-shadow);
+  display: flex; flex-direction: column; gap: 8px;
+  overflow: hidden;
 }
-#chefRoot .tp-threads{display:flex;flex-direction:column;gap:7px}
-#chefRoot .tp-card{
-  position:relative;width:100%;text-align:left;padding:10px 11px;border-radius:12px;
-  border:1px solid var(--ck-line);background:linear-gradient(170deg,rgba(255,255,255,.05),rgba(255,255,255,.012));
-  display:flex;flex-direction:column;gap:4px;
+@media (min-width: 768px) {
+  #chefRoot .appr {
+    left: auto;
+    right: var(--layout-grid-pad);
+    bottom: var(--layout-grid-pad);
+    max-height: calc(100dvh - var(--layout-topbar-h-desktop) - 32px);
+    width: min(460px, calc(100vw - 24px));
+  }
 }
-#chefRoot .tp-card[aria-current="true"]{border-color:rgba(var(--ck-acc-rgb),.55);background:rgba(var(--ck-acc-rgb),.1)}
-#chefRoot .tp-card .tp-meta{display:flex;align-items:center;gap:6px}
-#chefRoot .tp-card .tp-meta strong{flex:1 1 auto;font-size:12.5px;font-weight:800;line-height:1.3;overflow-wrap:anywhere}
-#chefRoot .tp-card time{font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint);flex:0 0 auto}
-#chefRoot .tp-preview{font-size:11.5px;color:var(--ck-dim);line-height:1.4;padding-right:30px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-#chefRoot .tp-unread{
-  position:absolute;bottom:9px;right:9px;min-width:18px;text-align:center;
-  font-family:var(--ck-mono);font-size:9.5px;font-weight:800;padding:1px 5px;border-radius:999px;
-  background:var(--ck-bad);color:#1A0B06;
+#chefRoot .ap-main { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#chefRoot .ap-main b { font-size: var(--text-14); font-weight: 800; flex: 1 1 auto; }
+#chefRoot .ap-main p {
+  flex: 1 1 100%; font-size: var(--text-13); line-height: 1.45; color: var(--fg-primary);
+  overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical; overflow: hidden;
 }
-#chefRoot .tp-filters{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
-#chefRoot .tp-filters .seg{margin-right:auto}
-#chefRoot .tp-filters select{
-  appearance:none;padding:5px 8px;min-height:30px;min-width:68px;border-radius:8px;border:1px solid var(--ck-line);
-  background:rgba(255,255,255,.04);color:var(--ck-dim);font-size:11.5px;font-family:inherit;
-  text-align:center;text-align-last:center;
+#chefRoot .ap-main .lnk {
+  font-size: var(--text-12); font-family: var(--font-mono);
+  color: var(--accent-copper); text-decoration: underline; min-height: 32px;
 }
-#chefRoot .tp-filters #tpErr{
-  font-size:10.5px;font-family:var(--ck-mono);padding:4px 7px;border-radius:8px;
-  border:1px solid var(--ck-line);color:var(--ck-dim);
+#chefRoot .ap-main pre {
+  flex: 1 1 100%; max-height: 120px; overflow: auto; margin: 2px 0 0; padding: 8px;
+  border-radius: var(--radius-sm); background: var(--bg-canvas);
+  font-family: var(--font-mono); font-size: var(--text-12); line-height: 1.45;
+  color: var(--fg-muted); white-space: pre-wrap; overflow-wrap: anywhere;
 }
-#chefRoot .tp-filters #tpErr[aria-pressed="true"]{color:var(--ck-bad);border-color:rgba(255,143,112,.5);background:rgba(255,143,112,.1)}
-#chefRoot .tp-filters #tpTaskFilter{
-  font-size:10.5px;font-family:var(--ck-mono);padding:4px 7px;border-radius:8px;
-  border:1px solid rgba(var(--ck-acc-rgb),.5);color:var(--ck-acc);background:rgba(var(--ck-acc-rgb),.1);
+#chefRoot .ap-acts {
+  display: flex; gap: 8px; align-items: stretch; flex: 0 0 auto;
 }
-#chefRoot .tp-tl{
-  display:flex;flex-direction:column;gap:8px;max-height:min(52vh,460px);overflow-y:auto;
-  padding:2px 0 6px;overscroll-behavior:contain;
+#chefRoot .ap-acts button {
+  flex: 1 1 0;
+  min-width: var(--ctrl-mobile-cta-min-w);
+  min-height: var(--ctrl-tap-min);
+  padding: 10px 8px;
+  border-radius: var(--ctrl-radius);
+  font-size: var(--text-14); font-weight: 800;
+  white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
 }
-#chefRoot .tp-msg{padding:8px 10px;border-radius:11px;border:1px solid var(--ck-line);background:rgba(255,255,255,.028)}
-#chefRoot .tp-msg[data-kind="user"]{border-color:rgba(var(--ck-acc-rgb),.34);background:rgba(var(--ck-acc-rgb),.08)}
-#chefRoot .tp-msg[data-kind="approval"]{border-color:rgba(167,139,250,.34);background:rgba(167,139,250,.07)}
-#chefRoot .tp-msg[data-kind="media"]{border-color:rgba(56,189,248,.3)}
-#chefRoot .tp-msg .tp-meta{display:flex;align-items:center;gap:6px;margin-bottom:3px}
-#chefRoot .tp-msg .tp-meta strong{font-size:11px;font-weight:800}
-#chefRoot .tp-msg .tp-meta time{font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint);margin-left:auto}
-#chefRoot .tp-msg .tp-summary{font-size:12px;line-height:1.5;color:var(--ck-ss);overflow-wrap:anywhere;white-space:pre-wrap}
-#chefRoot .tp-msg details{margin-top:4px}
-#chefRoot .tp-msg details summary{font-size:10px;font-family:var(--ck-mono);color:var(--ck-faint);cursor:pointer}
-#chefRoot .tp-msg pre{
-  margin:4px 0 0;max-height:150px;overflow:auto;padding:6px 7px;border-radius:7px;
-  background:rgba(0,0,0,.4);font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-dim);
-  white-space:pre-wrap;overflow-wrap:anywhere;
+#chefRoot .ap-acts .ok {
+  background: color-mix(in srgb, var(--tone-done) 20%, var(--bg-panel));
+  border: 1px solid var(--tone-done);
+  color: var(--fg-primary);
 }
-#chefRoot .tp-media{margin-top:6px}
-#chefRoot .tp-media img,#chefRoot .tp-media video{
-  display:block;max-width:100%;border-radius:9px;border:1px solid var(--ck-line);
+#chefRoot .ap-acts .ok .ck-ico { color: var(--tone-done); }
+#chefRoot .ap-acts .no {
+  background: color-mix(in srgb, var(--tone-failed) 18%, var(--bg-panel));
+  border: 1px solid var(--tone-failed);
+  color: var(--fg-primary);
 }
-#chefRoot .tp-media-missing{
-  display:block;font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-faint);
-  padding:8px 9px;border-radius:9px;border:1px dashed var(--ck-line2);line-height:1.4;
+#chefRoot .ap-acts .no .ck-ico { color: var(--tone-failed); }
+#chefRoot .ap-acts .retry {
+  background: var(--accent-copper);
+  border: 1px solid var(--accent-copper);
+  color: var(--fg-on-accent);
 }
-#chefRoot .tp-read{font-size:9.5px;font-family:var(--ck-mono);color:var(--ck-faint);text-align:center}
-#chefRoot .tp-notice{font-size:11px;color:var(--ck-faint);text-align:center;padding:8px 0;line-height:1.5}
-#chefRoot .tp-empty{font-size:12px;color:var(--ck-faint);line-height:1.55;padding:6px 2px}
+#chefRoot .ap-acts button:disabled { opacity: .5; }
+#chefRoot .ap-state {
+  font-size: var(--text-12); font-family: var(--font-mono); line-height: 1.4;
+  color: var(--fg-muted); text-align: center;
+  overflow-wrap: anywhere; max-height: 72px; overflow-y: auto; flex: 0 1 auto;
+}
+#chefRoot .ap-state:empty { display: none; }
+#chefRoot .ap-state[data-error="true"] { color: var(--tone-failed); }
 
-#chefRoot .tp-compose{
-  position:relative;z-index:15;display:flex;flex-direction:column;gap:6px;
-  padding:8px;border-radius:14px;border:1px solid var(--ck-line);
-  background:rgba(10,13,20,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+/* ---------- AI 톡방 (우측 열 · 드로어 · 3번째 탭) ---------- */
+#chefRoot .tp-head {
+  display: flex; align-items: center; gap: 8px; flex: 0 0 auto;
+  padding-bottom: 6px; border-bottom: 1px solid var(--border-subtle);
 }
-#chefRoot .tp-strip{display:flex;gap:6px;flex-wrap:wrap}
-#chefRoot .tp-strip[hidden]{display:none}
-#chefRoot .tp-att{position:relative;width:46px;height:46px;border-radius:9px;overflow:hidden;border:1px solid var(--ck-line2);flex:0 0 auto}
-#chefRoot .tp-att img{width:100%;height:100%;object-fit:cover}
-#chefRoot .tp-att button{
-  position:absolute;top:0;right:0;width:17px;height:17px;border-radius:0 0 0 7px;
-  background:rgba(0,0,0,.7);color:#fff;font-size:11px;line-height:1;display:grid;place-items:center;
+#chefRoot .tp-head b { font-size: var(--text-14); font-weight: 800; flex: 1 1 auto; overflow-wrap: anywhere; }
+#chefRoot .tp-head button {
+  font-size: var(--text-12); font-family: var(--font-mono); padding: 4px 10px;
+  min-height: 36px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong); color: var(--fg-primary);
+  white-space: nowrap; flex: 0 0 auto;
 }
-#chefRoot .tp-row{display:flex;align-items:flex-end;gap:6px}
-#chefRoot .tp-row .ic{
-  flex:0 0 auto;width:40px;height:40px;border-radius:11px;border:1px solid var(--ck-line2);
-  display:grid;place-items:center;font-size:16px;background:rgba(255,255,255,.04);
+#chefRoot .tp-scroll {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 8px; padding-right: 2px;
 }
-#chefRoot .tp-row textarea{
-  flex:1 1 auto;min-height:40px;max-height:120px;resize:none;padding:9px 10px;border-radius:11px;
-  border:1px solid var(--ck-line);background:rgba(255,255,255,.05);color:var(--ck-ink);
-  font-size:13px;line-height:1.4;font-family:inherit;
+#chefRoot .tp-threads { display: flex; flex-direction: column; gap: 8px; }
+#chefRoot .tp-card {
+  position: relative; width: 100%; text-align: left; padding: 10px 12px;
+  border-radius: var(--radius-md); border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  display: flex; flex-direction: column; gap: 4px;
 }
-#chefRoot .tp-row textarea:focus{outline:2px solid rgba(var(--ck-acc-rgb),.5);outline-offset:0}
-#chefRoot .tp-row .send{
-  flex:0 0 auto;padding:0 13px;height:40px;border-radius:11px;font-size:12.5px;font-weight:800;
-  background:linear-gradient(170deg,rgba(var(--ck-acc-rgb),.34),rgba(var(--ck-acc-rgb),.16));
-  border:1px solid rgba(var(--ck-acc-rgb),.55);color:var(--ck-ink);
+#chefRoot .tp-card[aria-current="true"] {
+  border-color: var(--accent-copper);
+  background: color-mix(in srgb, var(--accent-copper) 12%, var(--bg-elevated));
 }
-#chefRoot .tp-row .send:disabled{opacity:.5}
-#chefRoot .tp-foot{display:flex;align-items:center;gap:6px;font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint)}
-#chefRoot .tp-foot #tpIntent[data-error="true"]{color:var(--ck-bad)}
-#chefRoot .tp-ment{
-  position:absolute;left:8px;right:8px;bottom:100%;margin-bottom:6px;z-index:20;
-  display:flex;flex-direction:column;gap:2px;padding:5px;border-radius:11px;
-  border:1px solid var(--ck-line2);background:#0C1017;box-shadow:0 12px 30px -12px #000;
+#chefRoot .tp-card .tp-meta { display: flex; align-items: center; gap: 6px; }
+#chefRoot .tp-card .tp-meta strong { flex: 1 1 auto; font-size: var(--text-14); font-weight: 800; line-height: 1.3; overflow-wrap: anywhere; }
+#chefRoot .tp-card time { font-family: var(--font-mono); font-size: var(--text-12); color: var(--fg-muted); flex: 0 0 auto; }
+#chefRoot .tp-preview {
+  font-size: var(--text-13); color: var(--fg-muted); line-height: 1.4; padding-right: 28px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
 }
-#chefRoot .tp-ment button{
-  padding:8px 10px;border-radius:8px;text-align:left;font-size:12px;color:var(--ck-ss);
+#chefRoot .tp-unread {
+  position: absolute; bottom: 10px; right: 10px; min-width: 20px; text-align: center;
+  font-family: var(--font-mono); font-size: var(--text-12); font-weight: 800; padding: 1px 6px;
+  border-radius: var(--radius-pill); background: var(--accent-copper); color: var(--fg-on-accent);
 }
-#chefRoot .tp-ment button[aria-selected="true"]{background:rgba(var(--ck-acc-rgb),.2);color:var(--ck-ink)}
-#chefRoot .tp-wrap{position:relative}
+#chefRoot .tp-filters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+#chefRoot .tp-filters select {
+  appearance: none; padding: 4px 10px; min-height: 36px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong); background: var(--bg-elevated);
+  color: var(--fg-primary); font-size: var(--ctrl-input-font-size); font-family: inherit;
+}
+#chefRoot .tp-filters #tpErr {
+  font-size: var(--text-12); font-family: var(--font-mono); padding: 4px 9px; min-height: 36px;
+  border-radius: var(--radius-sm); border: 1px solid var(--border-strong); color: var(--fg-muted);
+}
+#chefRoot .tp-filters #tpErr[aria-pressed="true"] {
+  color: var(--fg-primary); border-color: var(--tone-failed);
+  background: color-mix(in srgb, var(--tone-failed) 16%, var(--bg-panel));
+}
+#chefRoot .tp-filters #tpTaskFilter {
+  font-size: var(--text-12); font-family: var(--font-mono); padding: 4px 9px; min-height: 36px;
+  border-radius: var(--radius-sm); border: 1px solid var(--accent-copper);
+  color: var(--fg-primary); background: color-mix(in srgb, var(--accent-copper) 16%, var(--bg-panel));
+}
+#chefRoot .tp-tl { display: flex; flex-direction: column; gap: 8px; padding-bottom: 6px; }
+#chefRoot .tp-msg {
+  max-width: 100%; padding: 9px 11px; border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle); background: var(--bg-elevated);
+}
+#chefRoot .tp-msg[data-kind="user"] {
+  border-color: var(--accent-copper);
+  background: color-mix(in srgb, var(--accent-copper) 10%, var(--bg-elevated));
+}
+#chefRoot .tp-msg[data-kind="approval"] {
+  border-color: var(--tone-approval);
+  background: color-mix(in srgb, var(--tone-approval) 10%, var(--bg-elevated));
+}
+#chefRoot .tp-msg .tp-meta { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+#chefRoot .tp-msg .tp-meta strong { font-size: var(--text-13); font-weight: 800; }
+#chefRoot .tp-msg .tp-meta time { font-family: var(--font-mono); font-size: var(--text-12); color: var(--fg-muted); margin-left: auto; }
+#chefRoot .tp-msg .tp-summary {
+  font-size: var(--text-14); line-height: var(--leading-base);
+  color: var(--fg-primary); overflow-wrap: anywhere; white-space: pre-wrap;
+}
+#chefRoot .tp-msg details { margin-top: 4px; }
+#chefRoot .tp-msg details summary { font-size: var(--text-12); font-family: var(--font-mono); color: var(--fg-muted); cursor: pointer; }
+#chefRoot .tp-msg pre {
+  margin: 4px 0 0; max-height: 150px; overflow: auto; padding: 7px 8px;
+  border-radius: var(--radius-sm); background: var(--bg-canvas);
+  font-family: var(--font-mono); font-size: var(--text-12); color: var(--fg-muted);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+#chefRoot .tp-media { margin-top: 6px; }
+#chefRoot .tp-media img, #chefRoot .tp-media video {
+  display: block; max-width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle);
+}
+#chefRoot .tp-media-missing {
+  display: block; font-size: var(--text-12); font-family: var(--font-mono); color: var(--fg-muted);
+  padding: 8px 10px; border-radius: var(--radius-sm); border: 1px dashed var(--border-strong);
+}
+#chefRoot .tp-notice, #chefRoot .tp-empty {
+  font-size: var(--text-13); color: var(--fg-muted); text-align: center; padding: 12px 6px; line-height: 1.5;
+}
+
+/* 톡방 컴포저 (입력창 16px iOS 자동 줌 방지 · §5-5) */
+#chefRoot .tp-wrap { position: relative; flex: 0 0 auto; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
+#chefRoot .tp-compose {
+  display: flex; flex-direction: column; gap: 6px;
+}
+#chefRoot .tp-strip { display: flex; gap: 6px; flex-wrap: wrap; }
+#chefRoot .tp-att {
+  position: relative; width: 46px; height: 46px; border-radius: var(--radius-sm);
+  overflow: hidden; border: 1px solid var(--border-strong); flex: 0 0 auto;
+}
+#chefRoot .tp-att img { width: 100%; height: 100%; object-fit: cover; }
+#chefRoot .tp-att button {
+  position: absolute; top: 0; right: 0; width: 20px; height: 20px;
+  border-radius: 0 0 0 var(--radius-sm);
+  background: var(--bg-canvas); color: var(--fg-primary);
+  font-size: var(--text-12); display: grid; place-items: center;
+}
+#chefRoot .tp-row { display: flex; align-items: flex-end; gap: 6px; }
+#chefRoot .tp-row .ic {
+  flex: 0 0 auto; width: var(--ctrl-tap-min); height: var(--ctrl-tap-min);
+  border-radius: var(--ctrl-radius); border: 1px solid var(--ctrl-border-color);
+  display: grid; place-items: center; font-size: var(--text-16);
+  background: var(--bg-elevated);
+}
+#chefRoot .tp-row textarea {
+  flex: 1 1 auto; min-height: var(--ctrl-tap-min); max-height: 120px;
+  resize: none; padding: 10px 11px; border-radius: var(--ctrl-radius);
+  border: 1px solid var(--ctrl-border-color);
+  background: var(--bg-elevated); color: var(--fg-primary);
+  font-size: var(--ctrl-input-font-size); line-height: 1.4; font-family: inherit;
+}
+#chefRoot .tp-row .send {
+  flex: 0 0 auto; min-width: var(--ctrl-mobile-cta-min-w); height: var(--ctrl-tap-min);
+  padding: 0 14px; border-radius: var(--ctrl-radius);
+  font-size: var(--text-13); font-weight: 800;
+  background: var(--accent-copper); color: var(--fg-on-accent);
+}
+#chefRoot .tp-row .send:disabled { opacity: .5; }
+#chefRoot .tp-foot {
+  display: flex; align-items: center; gap: 8px;
+  font-family: var(--font-mono); font-size: var(--text-12); color: var(--fg-muted);
+}
+#chefRoot .tp-foot #tpIntent[data-error="true"] { color: var(--tone-failed); }
+#chefRoot .tp-ment {
+  position: absolute; left: 0; right: 0; bottom: 100%; margin-bottom: 6px; z-index: 25;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px;
+  border-radius: var(--popover-radius); border: 1px solid var(--popover-border);
+  background: var(--popover-bg); box-shadow: var(--popover-shadow);
+}
+#chefRoot .tp-ment button {
+  min-height: 40px; padding: 8px 10px; border-radius: var(--radius-sm);
+  text-align: left; font-size: var(--text-13); color: var(--fg-primary);
+}
+#chefRoot .tp-ment button[aria-selected="true"] {
+  background: color-mix(in srgb, var(--accent-copper) 20%, var(--bg-panel));
+}
 
 /* ---------- ⚡ 빠른 전략 ---------- */
-#chefRoot .qp{display:flex;flex-direction:column;gap:8px}
-#chefRoot .qp label{font-size:11px;font-family:var(--ck-mono);color:var(--ck-dim);letter-spacing:.02em}
-#chefRoot .qp textarea{
-  width:100%;padding:11px;border-radius:12px;border:1px solid var(--ck-line);
-  background:rgba(255,255,255,.05);color:var(--ck-ink);font-size:13px;line-height:1.5;
-  resize:vertical;min-height:92px;font-family:inherit;
+#chefRoot .qp { display: flex; flex-direction: column; gap: 8px; }
+#chefRoot .qp label { font-size: var(--text-12); font-family: var(--font-mono); color: var(--fg-muted); }
+#chefRoot .qp textarea {
+  width: 100%; padding: 10px 11px; border-radius: var(--ctrl-radius);
+  border: 1px solid var(--ctrl-border-color); background: var(--bg-panel);
+  color: var(--fg-primary); font-size: var(--ctrl-input-font-size); line-height: 1.45;
+  resize: vertical; min-height: 84px; font-family: inherit;
 }
-#chefRoot .qp textarea:focus{outline:2px solid rgba(var(--ck-acc-rgb),.5)}
-#chefRoot .qp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-#chefRoot .qp-row .pri{
-  padding:11px 16px;border-radius:12px;font-size:13.5px;font-weight:800;
-  background:linear-gradient(170deg,rgba(var(--ck-acc-rgb),.38),rgba(var(--ck-acc-rgb),.14));
-  border:1px solid rgba(var(--ck-acc-rgb),.6);color:var(--ck-ink);
-  box-shadow:0 6px 22px -12px rgba(var(--ck-acc-rgb),.9);
+#chefRoot .qp-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#chefRoot .qp-row .pri {
+  min-height: var(--ctrl-tap-min); padding: 8px 16px; border-radius: var(--ctrl-radius);
+  font-size: var(--text-14); font-weight: 800;
+  background: var(--accent-copper); color: var(--fg-on-accent);
 }
-#chefRoot .qp-row .pri:disabled{opacity:.55}
-#chefRoot .qp-hint{font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-faint)}
-#chefRoot .qp-sec{
-  display:flex;align-items:center;gap:8px;font-size:11.5px;font-family:var(--ck-mono);color:var(--ck-acc);
-  padding:8px 10px;border-radius:10px;border:1px dashed rgba(var(--ck-acc-rgb),.45);background:rgba(var(--ck-acc-rgb),.07);
+#chefRoot .qp-row .pri:disabled { opacity: .55; }
+#chefRoot .qp-hint { font-size: var(--text-12); font-family: var(--font-mono); color: var(--fg-muted); }
+#chefRoot .qp-sec {
+  display: flex; align-items: center; gap: 8px; font-size: var(--text-12);
+  font-family: var(--font-mono); color: var(--fg-primary);
+  padding: 8px 10px; border-radius: var(--radius-md);
+  border: 1px dashed var(--accent-copper); background: var(--bg-panel);
 }
-#chefRoot .qp-sec b{font-size:12px}
-#chefRoot .qp-sec button{margin-left:auto;font-size:11px;text-decoration:underline;color:var(--ck-dim)}
-#chefRoot .qp-card{
-  display:flex;flex-direction:column;gap:8px;padding:11px;border-radius:14px;
-  border:1px solid rgba(var(--ck-acc-rgb),.4);
-  background:linear-gradient(170deg,rgba(var(--ck-acc-rgb),.1),rgba(255,255,255,.012));
+#chefRoot .qp-sec button { margin-left: auto; font-size: var(--text-12); text-decoration: underline; color: var(--fg-muted); }
+#chefRoot .qp-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px;
+  border-radius: var(--radius-md); border: 1px solid var(--accent-copper);
+  background: var(--bg-panel);
 }
-#chefRoot .qp-head{display:flex;align-items:center;gap:7px}
-#chefRoot .qp-head b{font-size:13px;font-weight:800}
-#chefRoot .qp-head small{font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-dim);margin-left:auto}
-#chefRoot .qp-method{font-size:12.5px;line-height:1.5;color:var(--ck-ink);font-weight:600;overflow-wrap:anywhere}
-#chefRoot .qp-rows{display:flex;flex-direction:column;gap:3px}
-#chefRoot .qp-rows li{display:flex;gap:8px;font-size:11.5px;line-height:1.45}
-#chefRoot .qp-rows span{flex:0 0 48px;font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint);padding-top:2px}
-#chefRoot .qp-rows b{flex:1 1 auto;font-weight:600;color:var(--ck-ss);overflow-wrap:anywhere}
-#chefRoot .qp-degraded{font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-bad)}
-#chefRoot .qp-plabel{font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-dim)}
-#chefRoot .qp-plabel small{color:var(--ck-faint)}
-#chefRoot .qp-acts{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:6px}
-#chefRoot .qp-acts button{padding:10px 5px;min-height:44px;border-radius:11px;font-size:11.5px;font-weight:800;line-height:1.25;border:1px solid var(--ck-line2);color:var(--ck-ss)}
-#chefRoot .qp-acts .go{
-  border-color:rgba(var(--ck-acc-rgb),.65);color:var(--ck-ink);
-  background:linear-gradient(170deg,rgba(var(--ck-acc-rgb),.4),rgba(var(--ck-acc-rgb),.14));
+#chefRoot .qp-head { display: flex; align-items: center; gap: 8px; }
+#chefRoot .qp-head b { font-size: var(--text-14); font-weight: 800; }
+#chefRoot .qp-head small { font-family: var(--font-mono); font-size: var(--text-12); color: var(--fg-muted); margin-left: auto; }
+#chefRoot .qp-method { font-size: var(--text-14); line-height: 1.45; color: var(--fg-primary); font-weight: 600; overflow-wrap: anywhere; }
+#chefRoot .qp-rows { display: flex; flex-direction: column; gap: 4px; }
+#chefRoot .qp-rows li { display: flex; gap: 8px; font-size: var(--text-12); line-height: 1.45; }
+#chefRoot .qp-rows span { flex: 0 0 52px; font-family: var(--font-mono); color: var(--fg-muted); }
+#chefRoot .qp-rows b { flex: 1 1 auto; font-weight: 600; color: var(--fg-primary); overflow-wrap: anywhere; }
+#chefRoot .qp-degraded { font-size: var(--text-12); font-family: var(--font-mono); color: var(--tone-failed); }
+#chefRoot .qp-plabel { font-size: var(--text-12); font-family: var(--font-mono); color: var(--fg-muted); }
+#chefRoot .qp-acts { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 6px; }
+#chefRoot .qp-acts button {
+  padding: 8px 6px; min-height: var(--ctrl-tap-min); min-width: var(--ctrl-mobile-cta-min-w);
+  border-radius: var(--ctrl-radius); font-size: var(--text-12); font-weight: 800;
+  border: 1px solid var(--border-strong); color: var(--fg-primary); background: var(--bg-elevated);
 }
-#chefRoot .qp-acts button:disabled{opacity:.55}
-#chefRoot .qp-foot{grid-column:1/-1;font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-dim);text-align:center;min-height:0}
-#chefRoot .qp-foot[data-error="true"]{color:var(--ck-bad)}
+#chefRoot .qp-acts .go {
+  border-color: var(--accent-copper); background: var(--accent-copper); color: var(--fg-on-accent);
+}
+#chefRoot .qp-acts button:disabled { opacity: .55; }
+#chefRoot .qp-foot {
+  grid-column: 1 / -1; font-size: var(--text-12); font-family: var(--font-mono);
+  color: var(--fg-muted); text-align: center;
+}
+#chefRoot .qp-foot[data-error="true"] { color: var(--tone-failed); }
+
+/* ---------- 6. 모바일 하단 3탭 바 (56px + env(safe-area-inset-bottom) · §5-1) ---------- */
+#chefRoot .ctabs {
+  flex: 0 0 auto;
+  height: calc(var(--layout-bottom-tab-h) + env(safe-area-inset-bottom, 0px));
+  padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border-subtle);
+  z-index: 40;
+}
+#chefRoot .ctabs button {
+  position: relative;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 48px;
+  border-radius: var(--radius-md);
+  color: var(--fg-muted);
+  font-size: var(--text-12); font-weight: 700;
+  white-space: nowrap;
+}
+#chefRoot .ctabs button svg { width: 18px; height: 18px; }
+#chefRoot .ctabs button[aria-selected="true"] {
+  color: var(--fg-primary);
+  background: color-mix(in srgb, var(--accent-copper) 18%, var(--bg-elevated));
+  border: 1px solid color-mix(in srgb, var(--accent-copper) 55%, transparent);
+}
+#chefRoot .ctabs em {
+  position: absolute; top: 3px; right: 12px;
+  font-style: normal; font-family: var(--font-mono);
+  font-size: var(--text-12); line-height: 1.25;
+  padding: 0 5px; border-radius: var(--radius-pill);
+  background: var(--accent-copper); color: var(--fg-on-accent); font-weight: 800;
+}
+@media (min-width: 768px) {
+  #chefRoot .ctabs { display: none; }
+}
 
 /* ---------- 토스트 ---------- */
-#chefRoot .toast{
-  position:fixed;left:50%;bottom:calc(78px + var(--safe,0px));transform:translateX(-50%);
-  z-index:90;max-width:min(420px,calc(100vw - 28px));
-  padding:9px 13px;border-radius:11px;border:1px solid var(--ck-line2);
-  background:rgba(12,16,23,.97);color:var(--ck-ink);font-size:12px;line-height:1.4;
-  box-shadow:0 14px 34px -14px #000;text-align:center;
+#chefRoot .toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--layout-bottom-tab-h) + env(safe-area-inset-bottom, 0px) + 14px);
+  transform: translateX(-50%);
+  z-index: 100;
+  max-width: min(420px, calc(100vw - 24px));
+  padding: 10px 14px;
+  border-radius: var(--popover-radius);
+  border: 1px solid var(--popover-border);
+  background: var(--popover-bg);
+  color: var(--fg-primary);
+  font-size: var(--text-13); line-height: 1.4;
+  box-shadow: var(--popover-shadow);
+  text-align: center;
+}
+@media (max-width: 767px) {
+  #chefRoot[data-has-appr="1"] .toast {
+    bottom: calc(var(--layout-bottom-tab-h) + env(safe-area-inset-bottom, 0px) + var(--layout-thumb-zone-h));
+    pointer-events: none;
+  }
+}
+@media (min-width: 768px) {
+  #chefRoot .toast { bottom: 20px; }
 }
 
-/* ---------- 넓은 화면 ---------- */
-@media (min-width:720px){
-  #chefRoot .stations{grid-template-columns:repeat(4,minmax(0,1fr))}
-  #chefRoot .ck-job b{flex:1 1 auto}
-  #chefRoot .ck-job select{flex:0 1 240px}
+/* ---------- 넓은 화면 보강 ---------- */
+@media (min-width: 1200px) {
+  #chefRoot .stations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (min-width:980px){
-  #chefRoot .ctabs{position:static}
-  #chefRoot .two{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:12px;align-items:start}
-  #chefRoot .tp-tl{max-height:calc(100vh - 420px)}
-  #chefRoot .appr{left:auto;right:24px;width:min(520px,calc(100vw - 48px))}
-  #chefRoot .qp textarea{min-height:110px}
+@media (min-width: 1400px) {
+  #chefRoot .ck-job select { flex: 0 1 220px; }
 }
-@media (prefers-reduced-motion:reduce){
-  #chefRoot *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}
+
+/* ---------- document.hidden 루프 정지 & prefers-reduced-motion (§5-6) ---------- */
+#chefRoot[data-hidden="1"] *,
+#chefRoot[data-hidden="1"] *::before,
+#chefRoot[data-hidden="1"] *::after {
+  animation-play-state: paused !important;
 }
-#chefRoot[data-motion="off"] *{animation:none!important;transition:none!important}
+#chefRoot[data-motion="off"] *,
+#chefRoot[data-motion="off"] *::before,
+#chefRoot[data-motion="off"] *::after {
+  animation: none !important;
+  transition: opacity var(--dur-reduced) linear !important;
+}
+#chefRoot[data-motion="off"] button:active:not(:disabled) {
+  transform: none !important;
+  opacity: .82;
+}
+@media (prefers-reduced-motion: reduce) {
+  .modesw button {
+    transition: opacity var(--dur-reduced) linear !important;
+  }
+  .modesw button:active {
+    transform: none !important;
+    opacity: .82;
+  }
+  #chefRoot,
+  #chefRoot *,
+  #chefRoot *::before,
+  #chefRoot *::after {
+    --ck-dur-enter: 0ms;
+    --ck-dur-state: 0ms;
+    --ck-dur-move: 0ms;
+    --ck-dur-celebrate: 0ms;
+    --ck-dur-shake: 0ms;
+    --ck-dur-review: 0ms;
+    --ck-dur-check: 0ms;
+    --ck-dur-press: 0ms;
+    animation: none !important;
+    transition: opacity var(--dur-reduced) linear !important;
+  }
+  #chefRoot button:active:not(:disabled) {
+    transform: none !important;
+    opacity: .82;
+  }
+  #chefRoot .ck-burst,
+  #chefRoot .ck-flight { display: none !important; }
+}

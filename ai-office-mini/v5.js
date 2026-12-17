@@ -43,7 +43,7 @@
     sel: null, views: [], job: null,
     tab: body.getAttribute("data-tab") || "ops",
     vcAgent: "codex",
-    ready: false, fallback: false, settingsAt: ""
+    ready: false, fallback: false, phase: "idle", settingsAt: ""
   };
   var LAST_JOB = null;
   var camSaveTimer = 0;
@@ -94,7 +94,7 @@
     if (!noScroll) {
       try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch (e) { window.scrollTo(0, 0); }
     }
-    if (name === "ops") resize();
+    requestStage();
   }
 
   function clickTab(name) {
@@ -475,7 +475,6 @@
   var cam = { theta: 0.12, phi: 1.02, radius: 13.2, tx: 0, ty: 1.55, tz: 0 };
   var camGoal = { theta: 0.12, phi: 1.02, radius: 13.2, tx: 0, ty: 1.55, tz: 0 };
   var RAD = 3.05;
-  var FALLBACK = false;
 
   function glowTexture() {
     var c = document.createElement("canvas");
@@ -489,7 +488,7 @@
     g.fillStyle = rg;
     g.fillRect(0, 0, 128, 128);
     var t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
+    if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
     return t;
   }
 
@@ -498,7 +497,7 @@
     c.width = 512; c.height = 208;
     var g = c.getContext("2d");
     var tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
+    if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 2;
     var mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
     var sp = new THREE.Sprite(mat);
@@ -536,152 +535,168 @@
     return api;
   }
 
-  /* ============================================================
-     3D 초기화 — iOS WKWebView 방어
-     ------------------------------------------------------------
-     예전에는 <canvas>에 시험용 WebGL을 하나 만들었다가 WEBGL_lose_context로
-     버린 뒤 같은 캔버스로 렌더러를 또 만들었다. iOS는 WebGL 컨텍스트 수·메모리에
-     민감하고, 한 번 실패한 캔버스는 그 뒤로 계속 null을 돌려주기 때문에 그대로
-     2D 폴백으로 굳어 버렸다. 그래서 지금은
-       ① 시험용 컨텍스트를 만들지 않고 바로 렌더러를 만든다
-       ② 실패하면 '새 캔버스' + 더 가벼운 옵션으로 단계적으로 다시 시도한다
-          (1) antialias+high-performance → (2) antialias 끄기+default → (3) 기본값
-              → (4) WebGL1 강제(WebGL2를 막는 웹뷰용)
-       ③ 그래도 안 될 때만 2D 폴백으로 내려간다
-       ④ 컨텍스트가 죽으면 1회 복구(재구축)를 시도하고, 그 뒤에만 폴백.
-     ============================================================ */
-  var diag = { attempts: [], reason: "", losses: 0, restored: 0, ua: "" };
+  /* P1-S2 · webgl-diag.js가 THREE 생성자와 내부 canvas의 getContext를 감싼다.
+     생성 실패 시에도 원래 webglcontextcreationerror.statusMessage가 시도별로 남는다. */
+  var diag = { attempts: [], reason: "", statusMessage: "", losses: 0, restored: 0, ua: "" };
   try { diag.ua = String(navigator.userAgent || ""); } catch (e) {}
 
-  /* 실패한 캔버스는 다시 못 쓰므로, 시도마다 깨끗한 캔버스로 바꿔 끼운다 */
-  function freshHoloCanvas() {
-    var old = $("holoCanvas");
-    if (!old || !old.parentNode) return old || null;
-    var c = document.createElement("canvas");
-    for (var i = 0; i < old.attributes.length; i++) {
-      var a = old.attributes[i];
-      if (a.name === "hidden") continue;
-      try { c.setAttribute(a.name, a.value); } catch (e) {}
+  var suspended = false, pageHidden = false, stageFrame = 0;
+  var retryTimer = 0, retryAt = 0, retryStep = 0;
+  var retryDelays = [5000, 15000, 45000, 120000];
+  // index.html의 3D 무대만 허용한다. kenshi-dojo와 미등록 테마는 컨텍스트를 만들지 않는다.
+  var holoThemes = ["night-studio", "org-command", "codex", "claude", "gemini", "grok",
+                    "nano-studio", "abyss-lumen"];
+
+  function stageEnabled() {
+    if (suspended || pageHidden || document.hidden || chefPaused() || state.tab !== "ops") return false;
+    if (window.KEN && window.KEN.active) return false;
+    var theme = document.documentElement.getAttribute("data-theme") || "night-studio";
+    return holoThemes.indexOf(theme) !== -1;
+  }
+
+  function visibleHost() {
+    var host = $("holo");
+    if (!host || !stageEnabled()) return null;
+    var rect = host.getBoundingClientRect();
+    if (!(rect.width >= 2 && rect.height >= 2)) return null;
+    for (var el = host; el; el = el.parentElement) {
+      if (getComputedStyle(el).display === "none") return null;
     }
-    c.id = "holoCanvas";
-    old.parentNode.replaceChild(c, old);
-    return c;
+    return host;
+  }
+
+  function setStagePhase(phase) {
+    if (state.phase === phase) return;
+    state.phase = phase;
+    var host = $("holo");
+    if (host) host.dispatchEvent(new CustomEvent("holo:state", {
+      bubbles: true,
+      detail: { phase: phase, fallback: state.fallback, reason: diag.reason,
+                statusMessage: diag.statusMessage, retryAt: retryAt }
+    }));
+  }
+
+  function suspend() {
+    suspended = true;
+    parkStage();
+  }
+
+  function resume() {
+    suspended = false;
+    requestStage();
+  }
+
+  function parkStage() {
+    if (stageFrame) cancelAnimationFrame(stageFrame);
+    stageFrame = 0;
+    clearTimeout(retryTimer);
+    retryTimer = 0;  // 숨긴 동안 예약만 해제한다. 탭 왕복으로 백오프를 건너뛰지 않는다.
+    teardown3D();
+    state.fallback = false;
+    var f = $("holoFallback");
+    if (f) f.hidden = true;
+    setStagePhase("suspended");
+  }
+
+  function requestStage() {
+    if (!stageEnabled()) return parkStage();
+    if (!stageFrame) stageFrame = requestAnimationFrame(syncStage);
+  }
+
+  function syncStage() {
+    stageFrame = 0;
+    var host = visibleHost();
+    if (!host) return parkStage();
+    if (state.ready) return resize();
+    if (retryAt > Date.now()) return showFallback();
+    clearTimeout(retryTimer);
+    retryTimer = 0;
+    retryAt = 0;
+    diag.reason = diag.statusMessage = "";
+    setStagePhase("boot");
+    if (visibleHost() !== host) return parkStage();
+    buildScene(host);
   }
 
   function tuneRenderer(r) {
-    if (!r) throw new Error("no renderer");
-    if (r.getContext && !r.getContext()) throw new Error("no gl context");
+    var gl = r.getContext();
+    if (!gl || (gl.isContextLost && gl.isContextLost())) throw new Error("no live gl context");
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     if (THREE.SRGBColorSpace && "outputColorSpace" in r) r.outputColorSpace = THREE.SRGBColorSpace;
-    return r;
+  }
+
+  function releaseRenderer(r) {
+    if (!r) return;
+    r.domElement.removeEventListener("webglcontextlost", onContextLost);
+    try { r.forceContextLoss(); } catch (e) {}
+    try { r.dispose(); } catch (e) {}
+    r.domElement.remove();
   }
 
   function makeRenderer() {
-    var tries = [
-      { antialias: true, alpha: false, powerPreference: "high-performance" },
-      { antialias: false, alpha: false, powerPreference: "default" },
-      { antialias: false, alpha: false }
-    ];
-    var r = null;
-    for (var i = 0; i < tries.length; i++) {
-      var cvs = freshHoloCanvas();
-      if (!cvs) break;
+    diag.attempts = [];
+    THREE = window.THREE;
+    if (!THREE) throw new Error("three 없음");
+    var options = [{ antialias: true, alpha: false }, { antialias: false, alpha: false }];
+    for (var i = 0; i < options.length; i++) {
+      var r = null;
       try {
-        var o = { canvas: cvs };
-        for (var k in tries[i]) o[k] = tries[i][k];
-        r = tuneRenderer(new THREE.WebGLRenderer(o));
+        r = new THREE.WebGLRenderer(options[i]);
+        tuneRenderer(r);
         diag.attempts.push("ok#" + (i + 1));
-        break;
-      } catch (e) {
-        diag.attempts.push("#" + (i + 1) + " " + ((e && e.message) || e));
+        return r;
+      } catch (error) {
+        releaseRenderer(r);
+        diag.attempts.push("#" + (i + 1) + " " + String(error));
+        if (error && error.statusMessage != null) diag.statusMessage = error.statusMessage;
       }
     }
-    /* 마지막 수단 — 일부 웹뷰는 WebGL2 생성만 막는다 */
-    if (!r && THREE.WebGL1Renderer) {
-      var c1 = freshHoloCanvas();
-      try {
-        r = tuneRenderer(new THREE.WebGL1Renderer({ canvas: c1, antialias: false, alpha: false }));
-        diag.attempts.push("ok#webgl1");
-      } catch (e1) {
-        diag.attempts.push("#webgl1 " + ((e1 && e1.message) || e1));
-      }
-    }
-    return r;
+    throw new Error(diag.attempts.join(" / "));
   }
 
-  /* 컨텍스트 생성 실패는 three가 console.error로 알린다. 실패 시도마다 찍혀
-     사용자 콘솔이 오류 범벅이 되므로, 초기화 동안에만 THREE.WebGLRenderer 메시지를
-     diag로 돌리고 3초 뒤(또는 첫 프레임 뒤) 원래대로 돌린다. */
-  var threeMute = 0, threeOrigErr = null;
-  function muteThreeInitErrors() {
-    if (threeMute) return;
-    var orig = console.error;
-    threeOrigErr = orig;
-    var wrap = function () {
-      var m = arguments.length ? String(arguments[0] == null ? "" : arguments[0]) : "";
-      if (m.indexOf("THREE.WebGLRenderer") === 0) {
-        try { diag.attempts.push("three " + m + (arguments[1] ? " " + String(arguments[1]) : "")); } catch (e) {}
-        return;
-      }
-      return orig.apply(console, arguments);
-    };
-    wrap.__threeMute = 1;
-    try { console.error = wrap; } catch (e) {}
-    threeMute = setTimeout(unmuteThree, 3000);
-  }
-  function unmuteThree() {
-    if (!threeMute) return;
-    try { clearTimeout(threeMute); } catch (e) {}
-    threeMute = 0;
-    try { if (threeOrigErr) console.error = threeOrigErr; } catch (e) {}
-    threeOrigErr = null;
-  }
-
-  function buildScene() {
-    muteThreeInitErrors();
-    var r = null;
-    try { r = makeRenderer(); } catch (e) { diag.attempts.push("make " + ((e && e.message) || e)); }
-    if (!r) {
-      diag.reason = "renderer — " + diag.attempts.join(" / ");
-      startFallback();
-      return;
-    }
-    renderer = r;
+  function buildScene(host) {
     try {
+      renderer = makeRenderer();
+      renderer.domElement.id = "holoCanvas";
+      renderer.domElement.setAttribute("aria-label", "3D 작전실 홀로그램");
+      renderer.domElement.addEventListener("webglcontextlost", onContextLost);
+      host.appendChild(renderer.domElement);
+      state.fallback = false;
       buildWorld();
-      diag.reason = "";
-    } catch (e) {
-      diag.reason = "world — " + ((e && e.message) || e);
-      try { if (renderer) renderer.dispose(); } catch (e2) {}
-      renderer = null;
-      startFallback();
+      renderFrame();
+      var gl = renderer.getContext();
+      if (gl.isContextLost && gl.isContextLost()) throw new Error("context lost during first frame");
+    } catch (error) {
+      return degrade((renderer ? "world" : "renderer") + " — " + String(error));
     }
+    retryStep = 0;
+    var f = $("holoFallback");
+    if (f) f.hidden = true;
+    if (!raf) raf = requestAnimationFrame(loop);
+    setStagePhase("live");
   }
 
-  /* 컨텍스트 유실 → 1회 재구축, 그래도 안 되면 2D 폴백 */
-  var lostTimer = 0, rebuilds = 0, rebuilding = false;
   function onContextLost(ev) {
-    if (ev && ev.preventDefault) ev.preventDefault();
+    if (!renderer || ev.currentTarget !== renderer.domElement) return;
     diag.losses++;
-    if (state.fallback || rebuilding || lostTimer) return;
-    lostTimer = setTimeout(function () {
-      lostTimer = 0;
-      if (state.fallback || rebuilding) return;
-      var gl = renderer && renderer.getContext ? renderer.getContext() : null;
-      if (gl && gl.isContextLost && !gl.isContextLost()) { if (!raf) loop(); return; }
-      rebuild3D("context lost");
-    }, 900);
+    diag.statusMessage = ev.statusMessage == null ? "" : ev.statusMessage;
+    degrade("context lost — " + diag.statusMessage);
   }
-  function onContextRestored() {
-    diag.restored++;
-    if (lostTimer) { clearTimeout(lostTimer); lostTimer = 0; }
-    if (state.fallback || rebuilding) return;
-    rebuild3D("context restored");
+
+  function degrade(reason) {
+    teardown3D();
+    diag.reason = reason;
+    retryAt = Date.now() + retryDelays[retryStep];
+    retryStep = Math.min(retryStep + 1, retryDelays.length - 1);
+    if (!visibleHost()) return parkStage();
+    showFallback();
   }
+
   function teardown3D() {
     state.ready = false;
     try { if (raf) cancelAnimationFrame(raf); } catch (e) {}
     raf = 0;
+    releaseRenderer(renderer);
     try {
       if (scene) scene.traverse(function (o) {
         if (o.geometry && o.geometry.dispose) { try { o.geometry.dispose(); } catch (e) {} }
@@ -696,37 +711,12 @@
         }
       });
     } catch (e) {}
-    try { if (renderer) renderer.dispose(); } catch (e) {}
-    var cvs = $("holoCanvas");
-    if (cvs) {
-      try {
-        cvs.removeEventListener("webglcontextlost", onContextLost);
-        cvs.removeEventListener("webglcontextrestored", onContextRestored);
-      } catch (e) {}
-    }
     renderer = null; scene = null; camera = null; world = null; clock = null;
     coreGroup = coreWire = coreInner = coreShell = coreGlow = coreDust = null;
     floorGrid = null; stars = null; selRing = null;
     orbitRings = [];
     seats = []; streams = []; walkers = []; bursts = [];
-    cheerTimer = 0; confettiTimer = 0;
-    tAcc = 0;
-  }
-  function rebuild3D(why) {
-    if (state.fallback || rebuilding) return;
-    if (rebuilds >= 1) { diag.reason = why + " — 재구축 한도 초과"; startFallback(); return; }
-    rebuilds++;
-    rebuilding = true;
-    diag.attempts.push("rebuild: " + why);
-    try { teardown3D(); } catch (e) {}
-    try { buildScene(); } catch (e) { try { startFallback(); } catch (e2) {} }
-    rebuilding = false;
-  }
-  function attachLostHandlers() {
-    var cvs = $("holoCanvas");
-    if (!cvs) return;
-    cvs.addEventListener("webglcontextlost", onContextLost, false);
-    cvs.addEventListener("webglcontextrestored", onContextRestored, false);
+    tPrev = tAcc = 0;
   }
 
   function buildWorld() {
@@ -861,14 +851,9 @@
     buildSeats();
     buildStreams();
     buildWalkers();
-    var cvs = $("holoCanvas");
-    if (cvs) cvs.hidden = false;
     state.ready = true;
-    attachLostHandlers();
     resize();
     applyEnv(state.env);
-    resetView(false);
-    if (!raf) loop();
   }
 
   function buildSeats() {
@@ -1267,7 +1252,7 @@
     if (!state.ready || !renderer) return;
     var el = $("holo");
     if (!el) return;
-    var w = el.clientWidth || 360, h = el.clientHeight || 420;
+    var w = el.clientWidth, h = el.clientHeight;
     if (w < 2 || h < 2) return;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
@@ -1319,7 +1304,7 @@
     return target && target.closest && !!target.closest("button,a,.holo-sheet");
   }
   function bindInput() {
-    var el = $("holo"), cvs = $("holoCanvas");
+    var el = $("holo");
     if (!el) return;
 
     function tDist(t0, t1) {
@@ -1416,15 +1401,24 @@
   var tickSig = 0;
   function chefPaused() { return !!(document.body && document.body.classList.contains("chef-on")); }
   function loop() {
+    raf = 0;
     /* 총괄셰프 화면이 떠 있는 동안은 3D 무대를 아예 멈춘다 — 숨은 캔버스가 GPU를 쓰지 않게 */
-    if (chefPaused()) { raf = 0; return; }
-    raf = requestAnimationFrame(loop);
-    var now = performance.now();
-    var dt = Math.min(0.05, (now - tPrev) / 1000 || 0.016);
-    tPrev = now;
-    if (document.hidden || state.tab !== "ops" || !state.ready || state.fallback) return;
     /* 검객 작업실 테마가 켜져 있으면 3D 루프를 쉰다 — 캔버스 2D 무대만 돈다(발열·프레임 예산) */
-    if (window.KEN && window.KEN.active) return;
+    if (!stageEnabled()) return parkStage();
+    if (state.fallback) {
+      if (!fbCtx) return;
+      draw2D();
+    } else if (state.ready) {
+      try { renderFrame(); }
+      catch (error) { return degrade("render — " + String(error)); }
+    } else return;
+    raf = requestAnimationFrame(loop);
+  }
+
+  function renderFrame() {
+    var now = performance.now();
+    var dt = tPrev ? Math.min(0.05, (now - tPrev) / 1000) : 0.016;
+    tPrev = now;
     tAcc += dt;
 
     cam.theta += (camGoal.theta - cam.theta) * 0.10;
@@ -1560,42 +1554,13 @@
     return String(r || "").replace(/\s+/g, " ").trim();
   }
 
-  /* 2D 폴백에서 3D로 한 번 다시 올라가 본다 — 모드를 오가거나 화면을 다시 열었을 때
-     iOS가 WebGL을 돌려주는 경우가 있다. 무한 루프 방지: 60초 쿨다운, 성공하면 초기화. */
-  var retry3DAt = 0;
-  function retry3D() {
-    var now = Date.now();
-    if (!state.fallback) return;
-    if (now - retry3DAt < 60000) return;
-    retry3DAt = now;
-    try { if (!THREE) THREE = window.THREE; } catch (e) {}
-    if (!THREE || !$("holoCanvas")) return;   /* three·캔버스가 없으면 2D 유지 */
-    diag.attempts.push("retry#mode");
-    state.fallback = false;                    /* startFallback이 다시 내려올 수 있게 먼저 푼다 */
-    try {
-      buildScene();
-    } catch (e) {
-      diag.reason = "retry — " + ((e && e.message) || e);
-      try { startFallback(); } catch (e2) {}
-    }
-    if (state.ready && !state.fallback) {
-      retry3DAt = 0;                           /* 살아났으면 다음 실패에 바로 다시 시도 */
-      var c = $("holoCanvas"), f = $("holoFallback");
-      if (c) c.hidden = false;
-      if (f) f.hidden = true;
-      if (!raf) { tPrev = 0; raf = requestAnimationFrame(loop); }
-    }
-  }
-  function startFallback() {
-    if (state.fallback) return;
+  // P2의 2.5D 화면은 holo:state의 degraded 전환에 연결한다. 그전에는 기존 화면을 유지한다.
+  function showFallback() {
     state.fallback = true;
-    try { if (raf) { cancelAnimationFrame(raf); raf = 0; } } catch (e) {}
-    /* 3D 쪽 GPU 자원은 놓아준다 (iOS 메모리·컨텍스트 예산에 도움) */
-    if (renderer || scene) { try { teardown3D(); } catch (e) {} }
-    var c = $("holoCanvas"), f = $("holoFallback");
-    if (c) c.hidden = true;
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(requestStage, Math.max(0, retryAt - Date.now()));
+    var f = $("holoFallback");
     if (f) f.hidden = false;
-    fbCtx = f ? f.getContext("2d") : null;
     draw2DResize();
     if (f && !f.__fbTap) {
       f.__fbTap = 1;
@@ -1604,7 +1569,8 @@
         fbTap(e.clientX - r.left, e.clientY - r.top);
       });
     }
-    draw2D();
+    if (fbCtx && !raf) raf = requestAnimationFrame(loop);
+    setStagePhase("degraded");
   }
   function draw2DResize() {
     var f = $("holoFallback");
@@ -1955,8 +1921,6 @@
         g.fillText(wtxt, wx + 7, chipY + 11.5);
       }
     }
-
-    requestAnimationFrame(function () { if (state.fallback && state.tab === "ops") draw2D(); });
   }
 
   /* ============================================================
@@ -2131,21 +2095,22 @@
     buildCmd();
     initEnv();
     initAction();
-    var st = $("stage");
-    if (st && "ResizeObserver" in window) {
-      try { new ResizeObserver(function () { resize(); }).observe(st); } catch (e) {}
+    var host = $("holo"), placeholder = $("holoCanvas");
+    if (placeholder && placeholder.parentNode === host) placeholder.remove();
+    if (host && "ResizeObserver" in window) {
+      new ResizeObserver(requestStage).observe(host);
     }
-    window.addEventListener("resize", function () { resize(); });
-    try {
-      if (!THREE) THREE = window.THREE;   /* three.js가 늦게 실렸어도 한 번 더 잡는다 */
-      if (THREE && $("holoCanvas")) buildScene();
-      else { diag.reason = diag.reason || "three 없음"; startFallback(); }
-    } catch (e) {
-      diag.reason = "boot — " + ((e && e.message) || e);
-      startFallback();
+    if ("MutationObserver" in window) {
+      new MutationObserver(requestStage).observe(document.documentElement, {
+        attributes: true, attributeFilter: ["data-theme"]
+      });
     }
+    window.addEventListener("resize", requestStage);
+    document.addEventListener("visibilitychange", requestStage);
+    window.addEventListener("pagehide", function () { pageHidden = true; parkStage(); });
+    window.addEventListener("pageshow", function () { pageHidden = false; requestStage(); });
     bindInput();
-    if (state.fallback) startFallback();
+    resetView(false);
     compose(); paintHud(); applyEnv(state.env);
     setTab(state.tab, true);
     /* 서버에 저장된 설정(테마·카메라·행동·음소거)을 덮어 적용 — 노하우 #10 */
@@ -2169,21 +2134,15 @@
   }
   /* 외부(기존 v4 코드)에서 부르는 훅 */
   window.HOLO = {
-    build: "v5-2026-12-10c",
+    build: "v5-2026-12-17-p1-s2",
     live: HOLO_live,
     ext: HOLO_ext,
     setTab: setTab,
     select: select,
     cheer: cheer,
-    /* 총괄셰프 모드 ↔ 일반 모드에서 3D 루프를 재우고 깨운다 */
-    suspend: function () { try { if (raf) { cancelAnimationFrame(raf); raf = 0; } } catch (e) {} },
-    resume: function () {
-      if (raf || chefPaused() || document.hidden) return;
-      if (state.fallback) { retry3D(); return; }   /* 폴백이어도 모드 복귀 때 3D를 한 번 다시 시도 */
-      if (!state.ready) return;
-      tPrev = 0;
-      raf = requestAnimationFrame(loop);
-    },
+    /* 총괄셰프 모드 ↔ 일반 모드에서 3D 루프와 컨텍스트를 함께 관리한다. */
+    suspend: suspend,
+    resume: resume,
     action: function () { return state.action; },
     cam: function () { return { theta: camGoal.theta, phi: camGoal.phi, radius: camGoal.radius }; },
     env: function () { return state.env; },
@@ -2204,7 +2163,11 @@
       return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height };
     },
     get state() { return state; },
-    diag: function () { return { fallback: state.fallback, ready: state.ready, attempts: diag.attempts.slice(), reason: diag.reason, losses: diag.losses, restored: diag.restored, ua: diag.ua }; }
+    diag: function () {
+      return { fallback: state.fallback, ready: state.ready, phase: state.phase, retryAt: retryAt,
+               attempts: diag.attempts.slice(), reason: diag.reason, statusMessage: diag.statusMessage,
+               losses: diag.losses, restored: diag.restored, ua: diag.ua };
+    }
   };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);

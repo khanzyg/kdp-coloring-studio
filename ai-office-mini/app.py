@@ -3050,6 +3050,10 @@ def api_pc_board_topic():
         m = m or {}
         text = str(m.get("text") or "")
         msgs.append({
+            "id": str(m.get("id") or ""),
+            "topic_id": tid,
+            "clientMessageId": m.get("clientMessageId"),
+            "reply_to": str(m.get("reply_to") or ""),
             "seq": int(m.get("seq") or 0),
             "kind": str(m.get("kind") or "message"),
             "text": (text if _safe(text) else "\U0001f512 민감 키워드가 들어 있어 여기서는 표시하지 않아요.")[:4000],
@@ -3109,12 +3113,19 @@ def api_pc_board_message():
         return jsonify(ok=False, reason="text_required", message="남길 글을 넣어 주세요."), 400
     if len(text) > 8000:
         return jsonify(ok=False, reason="text_too_long", message="글은 8,000자 이하여야 해요."), 400
+    payload = {"text": text}
+    for field in ("clientMessageId", "reply_to"):
+        if data.get(field) is not None:
+            payload[field] = data[field]
     try:
         out = _pc_http("/api/board/" + tid + "/messages", timeout=7.0, method="POST",
-                       payload={"text": text})
+                       payload=payload)
     except BridgeOffline as exc:
         return _pc_reason(exc, "남길")
     msg = out.get("message") or {}
+    if msg.get("clientMessageId"):
+        return jsonify(ok=True, seq=int(msg.get("seq") or 0), id=msg.get("id"),
+                       clientMessageId=msg["clientMessageId"])
     return jsonify(ok=True, seq=int(msg.get("seq") or 0))
 
 
@@ -3139,6 +3150,7 @@ def api_pc_board_status():
 # PC 8765 브리지의 /api/chef 만 골라 부른다. 토큰은 이 서버 안에만 있고 화면으로 나가지 않는다.
 # 백엔드는 요청 하나에 10초·192KB 한도라 SSE·긴 응답은 쓸 수 없다 → 짧은 폴링과 잘라낸 응답.
 CHEF_AGENTS = ("codex", "claude", "gemini", "grok")
+CHEF_PHONE_AI = ("none", "mungchi", "molkang", "both")
 CHEF_AGENT_NAMES = {"codex": "코덱스", "claude": "클로드", "gemini": "제미나이", "grok": "그록"}
 CHEF_AGENT_SHORT = {"codex": "덱스", "claude": "로두", "gemini": "나이", "grok": "록"}
 CHEF_DEFAULT_MODELS = {"codex": "gpt-6.3-astra", "claude": "claude-fable-5-2",
@@ -3333,6 +3345,69 @@ def _chef_message(msg):
             "name": _chef_text(str(media.get("path") or "").split("/")[-1][:80], 80),
         }
     return out
+
+
+def _chef_talk_v1(raw, msg, job_id):
+    """talk-schema.js의 chef 변환. 본문과 미디어는 기존 필터를 통과한 값만 사용한다."""
+    event_id = msg["event_id"]
+    if not re.fullmatch(r"evt-\d{1,12}", event_id):
+        return None
+    # talkroom.at is the event server time. A later poll is not a new ingestion.
+    try:
+        created = datetime.fromisoformat(_iso(msg["at"]))
+        received = raw.get("ingestedAt") or raw.get("ingested_at")
+        ingested = datetime.fromisoformat(_iso(received)) if received else created
+    except ValueError:
+        return None
+    skew = abs((created - ingested).total_seconds()) > 300
+    actor = str(raw.get("actor") or "")
+    author = msg["author"].strip() or actor or "system"
+    if raw.get("role") == "muse" or any(re.fullmatch("muse|molkang|mallang|말랑이|뮤즈", value, re.I)
+                                       for value in (author, actor)):
+        author = "muse"
+    trusted = (author != "muse" and actor != "external" and raw.get("external") is not True
+               and raw.get("trusted") is not False
+               and raw.get("caller_trusted") is not False)
+    if author == "muse":
+        role = "muse"
+    elif not trusted:
+        role = "agent"
+    elif author == "user" or actor == "user" or msg["kind"] == "user":
+        role = "user"
+    elif author in CHEF_AGENTS or author == "chef":
+        role = "chief"
+    else:
+        role = "system" if author == "system" else "agent"
+    names = {**CHEF_AGENT_NAMES, "user": "나", "chef": "셰프", "system": "시스템",
+             "mungchi": "뭉치", "muse": "말랑이"}
+    kind = msg["kind"]
+    if not trusted:
+        kind = "media" if msg.get("media") else "chat"
+    elif kind not in ("approval", "media"):
+        if msg["status"] in ("error", "failed", "stalled", "timeout", "needs_human", "expired"):
+            kind = "error"
+        else:
+            kind = {"user": "instruction", "system": "status", "error": "error",
+                    "status": "status", "instruction": "instruction"}.get(kind, "chat")
+    reply = str(raw.get("replyTo") or raw.get("reply_to") or "")
+    if reply and not re.match(r"^(board|chef|exec|mailbox):", reply):
+        reply = "chef:" + reply
+    row = dict(id="chef:" + event_id, source="chef", sourceId=event_id, seq=int(event_id[4:]),
+               threadKey="chef:" + job_id,
+               clientMessageId=raw.get("clientMessageId") or raw.get("idempotency_key") or None,
+               author=dict(id=author, name=names.get(author, author), role=role,
+                           colorToken="--id-" + (author if author in names else "system")),
+               kind=kind, text=msg["text"], media=[msg["media"]] if msg.get("media") else [],
+               createdAt=created.isoformat(), ingestedAt=ingested.isoformat(), replyTo=reply or None,
+               trusted=trusted, syncState="synced", schemaVersion="office.talk.v1",
+               clockSkew=skew, timeLabel="시각 불일치" if skew else "")
+    if msg["status"]:
+        row["status"] = msg["status"]
+    if trusted and raw.get("approval_id"):
+        row["approval_id"] = raw["approval_id"]
+    if raw.get("origin_uid"):
+        row["origin_uid"] = raw["origin_uid"]
+    return row
 
 
 def _chef_agents(health):
@@ -3557,7 +3632,7 @@ def api_chef_dispatch():
         return jsonify(ok=False, code="bad_request", message="프롬프트는 8,000자까지예요."), 400
     if agent not in CHEF_AGENTS:
         return jsonify(ok=False, code="bad_agent", message="담당 AI를 골라 주세요."), 400
-    if phone_ai not in ("none", "mungchi", "molkang"):
+    if phone_ai not in CHEF_PHONE_AI:
         phone_ai = "none"
     payload = {"prompt": prompt, "agent": agent, "phone_ai": phone_ai}
     if key and re.fullmatch(r"[0-9A-Za-z_.:-]{6,120}", key):
@@ -3634,8 +3709,11 @@ def api_chef_talk():
         out = _pc_http("/api/chef/talk?" + "&".join(params), timeout=6.5, allow=_chef_allow_get)
     except BridgeOffline as exc:
         return _chef_fail(exc, "대화를 읽을")
-    msgs = [_chef_message(m) for m in (out.get("messages") or [])][-CHEF_MSGS_MAX:]
-    return jsonify(ok=True, messages=msgs,
+    raw = (out.get("messages") or [])[-CHEF_MSGS_MAX:]
+    msgs = [_chef_message(m) for m in raw]
+    # chef.js still consumes string authors and a single media object in messages.
+    talk = [row for m, msg in zip(raw, msgs) if (row := _chef_talk_v1(m, msg, job_id))]
+    return jsonify(ok=True, messages=msgs, talk=talk, schemaVersion="office.talk.v1",
                    last_event_id=msgs[-1]["event_id"] if msgs else after)
 
 
@@ -3655,7 +3733,7 @@ def api_chef_talk_send():
     mentions = [m for m in (body.get("mentions") or []) if isinstance(m, str) and m in CHEF_AGENTS]
     if mentions:
         payload["mentions"] = mentions[:4]
-    key = str(body.get("idempotency_key") or "").strip()
+    key = str(body.get("idempotency_key") or body.get("clientMessageId") or "").strip()
     if key:
         payload["idempotency_key"] = key[:120]
     try:
@@ -3663,8 +3741,11 @@ def api_chef_talk_send():
                        allow=_chef_allow_post)
     except BridgeOffline as exc:
         return _chef_fail(exc, "지시를 보낼")
-    return jsonify(ok=True, intent=str(out.get("intent") or ""), target=str(out.get("target") or ""),
-                   event_id=str(out.get("event_id") or ""))
+    result = dict(ok=True, intent=str(out.get("intent") or ""), target=str(out.get("target") or ""),
+                  event_id=str(out.get("event_id") or ""))
+    if key:
+        result["clientMessageId"] = payload["idempotency_key"]
+    return jsonify(**result)
 
 
 @app.post("/api/chef/talk/read")
