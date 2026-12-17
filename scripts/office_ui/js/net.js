@@ -23,7 +23,15 @@
     o.headers = Object.assign({'Content-Type':'application/json'}, authHeaders(), (opts&&opts.headers)||{});
     const r = await fetch(path,o);
     let data=null; try{ data=await r.json(); }catch(e){}
-    if(!r.ok) throw new Error((data&&(data.detail||data.error))||('HTTP '+r.status));
+    if(!r.ok){
+      const fallback=(data&&(data.detail||data.error))||('HTTP '+r.status);
+      if(typeof path==='string' && path.startsWith('/api/chef/')){
+        const error=new Error(data?.message || fallback);
+        error.code=data?.code || 'http_'+r.status;
+        throw error;
+      }
+      throw new Error(fallback);
+    }
     return data;
   }
 
