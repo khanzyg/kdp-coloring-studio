@@ -24,6 +24,7 @@ class _Active:
     watch: watchdog.WatchState
     snapshot: dict | None = None
     baseline: dict | None = None
+    start_head: str = ""
     snapshot_options: dict = field(default_factory=dict)
     reported: list[str] = field(default_factory=list)
     pending_progress: str = ""
@@ -564,10 +565,20 @@ class ChefEngine:
         root = self.store._dir(key, "worktrees", "shared") if isolated else self.cfg.repo_root
         reviews = []
         work_outputs = []
+        work_attempts = {}
+        commits = []
         for tid, spec in plan.tasks.items():
             phase = plan.phase_of(tid)
             paths = _outputs(root, spec)
-            if not paths and (spec["outputs"] or phase in ("assemble", "review")):
+            committed = ""
+            if isolated and phase == "work":
+                attempt = self.store.latest_attempt(key, tid) or {}
+                if attempt.get("status") == "done":
+                    work_attempts[tid] = attempt
+                    committed = attempt.get("result_head") or ""
+                    if committed:
+                        commits.append(committed)
+            if not paths and not committed and (spec["outputs"] or phase in ("assemble", "review")):
                 reason = "assembly_missing" if phase == "assemble" else "outputs_missing"
                 self._hold(job, job["tasks"][tid], reason)
                 return
@@ -577,12 +588,12 @@ class ChefEngine:
                 work_outputs.extend(paths)
         job["unreviewed"] = not reviews or not all(
             (self.store.latest_attempt(key, tid) or {}).get("review_passed") for tid in reviews)
-        if not reviews and work_outputs:
+        if not reviews and (work_outputs or commits):
             if not isolated:
                 self._end(job, "needs_human", "commit_failed")
                 return
             try:
-                reason = self._commit_outputs(job, plan, root, work_outputs)
+                reason = self._commit_outputs(job, plan, root, work_outputs, work_attempts, commits)
             except (ChefError, OSError, RuntimeError):
                 reason = "commit_failed"
             if reason:
@@ -590,8 +601,8 @@ class ChefEngine:
                 return
         self._enter_phase(job, "done")
 
-    def _commit_outputs(self, job, plan, root, outputs):
-        """등록된 전용 브랜치에서 명세 범위 안의 미커밋 결과만 저장한다."""
+    def _commit_outputs(self, job, plan, root, outputs, attempts, commits):
+        """등록된 전용 브랜치의 기존 결과를 확인하고 남은 산출물을 저장한다."""
         key = job["job_id"]
         if not (root / ".git").is_file():
             return "commit_failed"
@@ -601,9 +612,30 @@ class ChefEngine:
         changes = worktree.changed_files(tree)
         if any(plan.owner_of(name) is None for name in changes):
             return "write_scope_violation"
-        if not set(outputs).intersection(tree / name for name in changes):
-            return "outputs_missing"
         timeout = self.cfg.get("executor.git_timeout_s")
+        for sha in commits:
+            worktree._git(tree, "merge-base", "--is-ancestor", sha, "HEAD", timeout=timeout)
+        if not set(outputs).intersection(tree / name for name in changes):
+            if not commits:
+                if changes:
+                    return "outputs_missing"
+                # 이전 버전은 HEAD를 쓰지 않았다. 완료로 검증된 산출물만 확인한다.
+                for path in outputs:
+                    name = path.relative_to(tree).as_posix()
+                    attempt = attempts.get(plan.owner_of(name), {})
+                    if name not in attempt.get("changed_files", []):
+                        return "outputs_missing"
+                    start = attempt.get("start_head")
+                    if start:
+                        evidence = worktree._git(tree, "diff", "--name-only", "-z", start, "HEAD",
+                                                 "--", f":(literal){name}", timeout=timeout)
+                    else:
+                        evidence = worktree._git(tree, "ls-tree", "-z", "HEAD", "--", name,
+                                                 timeout=timeout)
+                    if not evidence:
+                        return "outputs_missing"
+            job["committed_sha"] = worktree._git(tree, "rev-parse", "HEAD", timeout=timeout).strip()
+            return ""
         worktree._git(tree, "add", "-A", timeout=timeout)
         if not worktree._git(tree, "diff", "--cached", "--name-only", "-z", timeout=timeout):
             return "outputs_missing"
@@ -682,6 +714,11 @@ class ChefEngine:
             dest = self.store._dir(key, "worktrees", "shared")
             req.cwd = worktree.ensure(self.cfg.repo_root, dest, f"chef/{key}", cfg=self.cfg)
             isolated = self.cfg.get("worktree_isolation")
+            if isolated:
+                timeout = self.cfg.get("executor.git_timeout_s")
+                running.start_head = worktree._git(req.cwd, "rev-parse", "HEAD", timeout=timeout).strip()
+            else:
+                timeout = None
             if isolated or (req.cwd / ".git").exists():
                 if not isolated:
                     running.snapshot_options = dict(exclude=self.store.root)
@@ -693,6 +730,9 @@ class ChefEngine:
                 job = self._jobs[key]
                 task = job["tasks"][tid]
                 spec = self._plan(job).tasks[tid]
+                if running.start_head:
+                    self._persist(job, self.store.save_attempt, key, tid,
+                                  dict(attempt_id=aid, start_head=running.start_head))
                 running.snapshot = watchdog.scope_snapshot(req.cwd, spec["write_scope"])
                 req.prompt = self._prompt(job, task, spec)
             if req.cancel_event.is_set():
@@ -700,6 +740,8 @@ class ChefEngine:
             result = self.executor.run(req, activity)
             running.reported = list(result.changed_files)
             running.signals.quota_hit = result.status == "quota"
+        except _SaveFailed:
+            raise
         except Exception as exc:
             result = AttemptResult("failed", error=_short(exc))
         finally:
@@ -715,6 +757,14 @@ class ChefEngine:
             task = job["tasks"][tid]
             plan = self._plan(job)
             changes = self._changes(running)
+            result_head = ""
+            if running.start_head:
+                head = worktree._git(req.cwd, "rev-parse", "HEAD", timeout=timeout).strip()
+                if head != running.start_head:
+                    result_head = head
+                    committed = worktree._git(req.cwd, "diff", "--no-renames", "--name-only", "-z",
+                                               running.start_head, result_head, "--", timeout=timeout)
+                    changes = list(dict.fromkeys([*changes, *filter(None, committed.split("\0"))]))
             violations = plan.violations(tid, changes)
             reason = "write_scope_violation" if violations else ""
             details = {}
@@ -724,7 +774,7 @@ class ChefEngine:
                 paths = _outputs(req.cwd, plan.tasks[tid], changes)
                 if phase == "assemble" and not paths:
                     reason = "assembly_missing"
-                elif phase == "work" and plan.tasks[tid]["outputs"] and not paths:
+                elif phase == "work" and plan.tasks[tid]["outputs"] and not (paths or result_head):
                     reason = "outputs_missing"
                 elif phase == "review":
                     if not paths:
@@ -750,7 +800,7 @@ class ChefEngine:
             self._persist(job, self.store.save_attempt, key, tid,
                           dict(attempt_id=aid, status="failed" if reason else result.status,
                                has_log=has_log, error=error,
-                               changed_files=changes, reason=reason, **review))
+                               changed_files=changes, reason=reason, result_head=result_head, **review))
             if reason:
                 self._hold(job, task, reason, violations, **details)
             elif result.status == "done":
@@ -869,8 +919,13 @@ class ChefEngine:
         with self._lock:
             job = self._get(job_id)
             status, reason = job["status"], job.get("reason", "")
+            # 구버전에서 최종 커밋 확인만 막힌 작업은 실행기를 다시 부르지 않는다.
+            all_done = all(t["status"] == "done" for t in job.get("tasks", {}).values())
+            finish_legacy = status == "needs_human" and reason == "outputs_missing" and all_done
             # 구버전에서 시스템 중단으로 남긴 작업만 사용자 중단과 구별해 복구한다.
             recoverable = (
+                finish_legacy
+                or
                 status == "needs_human" and reason not in (
                     "outputs_missing", "assembly_missing", "review_rejected", "commit_failed",
                     "write_scope_violation", "approval_required", "state_corrupt", "restore_failed")
@@ -880,7 +935,7 @@ class ChefEngine:
             if self._closed.is_set() or not recoverable or job.get("user_stopped"):
                 raise ChefError("bad_state", "재개할 수 없는 작업입니다.")
             plan = self._plan(job)
-            if not any(t["status"] != "done" for t in job["tasks"].values()):
+            if all_done and not finish_legacy:
                 raise ChefError("bad_state", "재개할 과제가 없습니다.")
             candidate = deepcopy(job)
             candidate.pop("action_approval", None)
@@ -890,7 +945,7 @@ class ChefEngine:
                         task["_resuming"] = True
                     task["status"] = "pending"
                     task.pop("reason", None)
-            if len(self._queue) >= self.cfg.get("queue_max") and not self._available(candidate, plan):
+            if not finish_legacy and len(self._queue) >= self.cfg.get("queue_max") and not self._available(candidate, plan):
                 raise ChefError("queue_full", "대기열에 빈 자리가 없습니다.")
             candidate.update(status="ready", queue_position=0, reason="")
             self._jobs[job_id] = candidate

@@ -42,45 +42,70 @@ def _local(source):
 
 class QuotaTests(unittest.TestCase):
     def test_cli_error_and_success_are_distinct(self):
-        for code, stdout, stderr in [
-            (1, "usage limit reached", ""), (1, "", "Rate limit exceeded"),
-            (1, "", "insufficient_quota"), (1, "", "insufficient credits"),
-            (1, "HTTP 429 too many requests", ""), (1, "", "402 Payment Required"),
-            (1, "", "LIMIT REACHED"), (1, "", "사용 한도 초과"),
-            (0, "Quota exceeded", ""),
+        for message in (
+            "You've hit your limit", "Rate limit exceeded", "insufficient_quota",
+            "insufficient credits", "HTTP 429 Too Many Requests", "402 Payment Required",
+            "사용 한도 초과",
+        ):
+            with self.subTest(message=message):
+                result = AttemptResult("failed")
+                _finish(result, "test", {}, 1, "", message)
+                self.assertEqual((result.status, result.error), ("quota", message))
+        for code, stdout, stderr, expected in [
+            (0, "rate limit 처리를 추가했습니다", "Rate limit exceeded", "done"),
+            (0, "Quota exceeded", "", "done"),
+            (0, "quota 및 한도 검사 완료", "usage limit: 72%", "done"),
+            (1, "Quota exceeded", "", "failed"),
+            (1, "HTTP 429", "", "failed"),
+            (1, "", "HTTP 402", "failed"),
+            (402, "", "", "failed"),
+            (429, "", "", "failed"),
+            (1, "", "connection failed at line 1429", "failed"),
+            (1, "", "limit", "failed"),
+            (1, "", "한도", "failed"),
+            (1, "", "카드 한도 초과", "failed"),
+            (1, "", "rate limit 처리", "failed"),
         ]:
             with self.subTest(code=code, stdout=stdout, stderr=stderr):
                 result = AttemptResult("failed")
                 _finish(result, "test", {}, code, stdout, stderr)
-                self.assertEqual(result.status, "quota")
-        for code, stdout, stderr, expected in [
-            (0, "quota 및 한도 검사 완료", "usage limit: 72%", "done"),
-            (1, "HTTP 429", "", "failed"), (1, "", "HTTP 402", "failed"),
-            (402, "", "", "failed"), (429, "", "", "failed"),
-            (1, "", "connection failed at line 1429", "failed"),
-        ]:
-            result = AttemptResult("failed")
-            _finish(result, "test", {}, code, stdout, stderr)
-            self.assertEqual(result.status, expected)
+                self.assertEqual((result.status, result.output), (expected, stdout))
 
     def test_stream_errors_only(self):
         cases = [
-            ("codex", {"cmd": ["--json"]}, {"type": "turn.failed", "error": {"message": "quota"}}, "quota"),
-            ("codex", {"cmd": ["--json"]}, {"type": "error", "error": {"code": "insufficient_quota"}}, "quota"),
+            ("codex", {"cmd": ["--json"]},
+             {"type": "turn.failed", "error": {"message": "quota"}}, "failed"),
+            ("codex", {"cmd": ["--json"]},
+             {"type": "error", "error": {"code": "RESOURCE_EXHAUSTED"}}, "quota"),
             ("gemini", {"output_format": local_council.STREAM_JSON},
              {"event": "result", "result": {"status": "ERROR", "error": {"code": 429}}}, "failed"),
             ("claude", {"cmd": ["stream-json"]},
-             {"type": "result", "is_error": True, "result": "rate limit"}, "quota"),
+             {"type": "result", "is_error": True, "result": "rate limit exceeded"}, "quota"),
             ("gemini", {"output_format": local_council.STREAM_JSON},
-             {"event": "result", "result": {"status": "ERROR", "error": "credit balance"}}, "quota"),
+             {"event": "result", "result": {"status": "ERROR", "error": "insufficient credit"}}, "quota"),
             ("codex", {"cmd": ["--json"]},
-             {"type": "item.completed", "item": {"type": "command_execution", "command": "echo quota"}}, "failed"),
+             {"type": "item.completed", "item": {
+                 "type": "command_execution", "aggregated_output": "RESOURCE_EXHAUSTED",
+             }}, "failed"),
         ]
         for agent, spec, event, expected in cases:
             with self.subTest(agent=agent, event=event):
                 result = AttemptResult("failed")
                 _finish(result, agent, spec, 0, json.dumps(event), "")
                 self.assertEqual(result.status, expected)
+                if event.get("error") == {"code": "RESOURCE_EXHAUSTED"}:
+                    self.assertEqual(result.error, "RESOURCE_EXHAUSTED")
+
+    def test_stream_final_answer_overrides_earlier_error(self):
+        events = [
+            {"type": "error", "error": {"code": "RESOURCE_EXHAUSTED"}},
+            {"type": "item.completed", "item": {"type": "agent_message", "text": "Quota exceeded 처리 완료"}},
+            {"type": "turn.completed"},
+        ]
+        result = AttemptResult("failed")
+        _finish(result, "codex", {"cmd": ["--json"]}, 0, "\n".join(map(json.dumps, events)), "")
+        self.assertEqual((result.status, result.output, result.error),
+                         ("done", "Quota exceeded 처리 완료", ""))
 
 
 class ExecutionTests(unittest.TestCase):
@@ -155,7 +180,7 @@ class ExecutionTests(unittest.TestCase):
 
     def test_quota_without_backup(self):
         job = self.submit([_task("draft", "page")], {
-            ("draft", "codex"): "Path('page').write_bytes(b'a')\nprint('HTTP 429 too many requests')\nsys.exit(1)"
+            ("draft", "codex"): "Path('page').write_bytes(b'a')\nsys.exit('HTTP 429 too many requests')"
         })
         self.assertEqual(job["status"], "needs_human", self.rows)
         self.assertEqual(len(self.calls), 1)
@@ -169,7 +194,7 @@ class ExecutionTests(unittest.TestCase):
         with patch("chef.executor._spec", return_value=spec), patch("local_council.run_cli") as run:
             for actual, expected in [("error", "quota"), ("canceled", "canceled"), ("timeout", "timeout")]:
                 req = AttemptRequest("job_1", "draft", actual, "grok", "", "test", self.root, 3, write=True)
-                run.return_value = dict(status=actual, output="", error="429 rate limit")
+                run.return_value = dict(status=actual, output="", error="429 Too Many Requests")
                 result = self.exec.run(req, lambda _: None)
                 self.assertEqual(result.status, expected)
 
@@ -299,6 +324,76 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(_git(tree, "status", "--porcelain"), "")
         self.assertEqual(_git(self.root, "rev-parse", "HEAD"), original)
         self.assertFalse((self.root / "page").exists())
+
+    def test_work_only_accepts_executor_commit(self):
+        original = _git(self.root, "rev-parse", "HEAD")
+        for output in ("page", "other"):
+            with self.subTest(output=output):
+                task = _task("draft", "page")
+                task["write_scope"] = ["page", "other"]
+                job = self.submit([task], {
+                    ("draft", "codex"): (
+                        "import subprocess\n"
+                        f"Path({output!r}).write_bytes(b'draft')\n"
+                        f"subprocess.run(['git', 'add', {output!r}], check=True)\n"
+                        "subprocess.run(['git', 'commit', '-m', 'worker result'], check=True)"
+                    ),
+                })
+                self.assertEqual(job["status"], "done", self.rows)
+                tree = self.calls[-1].cwd
+                sha = _git(tree, "rev-parse", "HEAD")
+                self.assertEqual(job["committed_sha"], sha)
+                self.assertEqual(self.store.load_job(self.key)["committed_sha"], sha)
+                self.assertEqual(_git(tree, "log", "-1", "--format=%s"), "worker result")
+                self.assertEqual(_git(tree, "status", "--porcelain"), "")
+                self.assertEqual((tree / "page").is_file(), output == "page")
+                self.assertEqual(_git(self.root, "rev-parse", "HEAD"), original)
+
+    def test_predecessor_commit_does_not_satisfy_a_later_attempt(self):
+        job = self.submit([_task("draft", "page"), _task("next", "other", depends_on=["draft"])], {
+            ("draft", "codex"): (
+                "import subprocess\n"
+                "Path('page').write_bytes(b'draft')\n"
+                "subprocess.run(['git', 'add', 'page'], check=True)\n"
+                "subprocess.run(['git', 'commit', '-m', 'worker result'], check=True)"
+            ),
+            ("next", "codex"): "assert Path('page').exists()",
+        })
+        self.assertEqual((job["status"], job["reason"]), ("needs_human", "outputs_missing"))
+        self.assertEqual(self.store.latest_attempt(self.key, "draft")["status"], "done")
+        self.assertEqual(self.store.latest_attempt(self.key, "next")["status"], "failed")
+
+    def test_resume_finalizes_completed_attempt_without_rerunning(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                output = "page" if legacy else "other"
+                task = _task("draft", "page")
+                task["write_scope"] = ["page", "other"]
+                with patch.object(self.engine, "_commit_outputs", return_value="outputs_missing"):
+                    job = self.submit([task], {
+                        ("draft", "codex"): (
+                            "import subprocess\n"
+                            f"Path({output!r}).write_bytes(b'draft')\n"
+                            f"subprocess.run(['git', 'add', {output!r}], check=True)\n"
+                            "subprocess.run(['git', 'commit', '-m', 'worker result'], check=True)"
+                        ),
+                    })
+                key = self.key
+                call = self.calls[-1]
+                self.assertEqual((job["status"], job["reason"]), ("needs_human", "outputs_missing"))
+                self.assertEqual(self.store.load_job(key)["tasks"]["draft"]["status"], "done")
+                if legacy:
+                    # 재개 시 저장 형식이 이전 버전인 경우를 임시 상태 파일로 시험한다.
+                    attempt = self.store.latest_attempt(key, "draft")
+                    del attempt["start_head"], attempt["result_head"]
+                    record = self.store.jobs / key / "attempts" / "draft" / (call.attempt_id + ".json")
+                    record.write_text(json.dumps(attempt), encoding="utf-8")
+                calls_before = len(self.calls)
+                self.engine.resume(key)
+                state = self.engine.state(key)["job"]
+                self.assertEqual((state["status"], state.get("reason")), ("done", ""))
+                self.assertEqual(state["committed_sha"], _git(call.cwd, "rev-parse", "HEAD"))
+                self.assertEqual(len(self.calls), calls_before)
 
     def test_commit_failure_preserves_result_for_recovery(self):
         # 커밋 명령만 실패시키고 준비·스테이징·복구 검사는 실제 Git으로 수행한다.

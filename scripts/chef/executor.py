@@ -139,76 +139,110 @@ def _capture(proc, prompt, timeout, log, on_activity, stop_timeout, cancel_event
 
 
 _QUOTA = re.compile(
-    r"(?<![a-z0-9])(?:hit your (?:usage )?limit|"
-    r"(?:session|usage|weekly|rate)[ _-]+limits?(?![a-z0-9])(?!\s*:?\s*\d+(?:\.\d+)?\s*%)|"
-    r"limit[ _-]+reached|resource[ _-]+exhausted|exhausted your capacity|"
-    r"quota[ _-]+exceeded|insufficient[ _-]+(?:quota|credits?)|out of credits?|"
-    r"credit balance|too many requests|payment required)(?![a-z0-9])|"
-    r"^(?:(?:api )?error\s*[:\-]\s*)?quota[.!]?$",
+    r"(?<![a-z0-9])(?:hit your (?:(?:usage|session|weekly) )?limit|"
+    r"(?:session|usage|weekly|rate)[ _-]+limits?[ _-]+(?:exceeded|reached)|429[: ]+rate limits?|"
+    r"resource[ _-]+exhausted|exhausted your capacity|"
+    r"quota[ _-]+exceeded|exceeded (?:your |the )?quota|insufficient[ _-]+(?:quota|credits?)|"
+    r"out of credits?|too many requests|payment required)(?![a-z0-9])",
     re.I,
 )
-_KOREAN_QUOTA = re.compile(r"(?<!\w)(?:한도|사용량)(?:(?:초과|도달|소진|제한)|[가이은는을를에도의만]?(?!\w))")
-_KOREAN_QUOTA_REPORT = re.compile(r"검사\s*완료|(?:한도|사용량)\s*[:：]?\s*\d+(?:\.\d+)?\s*%")
+_KOREAN_QUOTA = re.compile(
+    r"(?:사용\s*한도|세션\s*한도|주간\s*한도|요청\s*한도|호출\s*한도|할당량|사용량|크레딧)"
+    r"(?:에|이|을|을\s*모두)?\s*(?:초과|도달|소진|부족)|^한도\s*(?:초과|도달|소진)"
+)
 
 
 def _quota(*messages):
-    """종료 코드와 관계없이 실제 한도 문구가 있는 줄을 돌려준다."""
+    """구체적인 한도 거절이 있는 오류 줄을 돌려준다."""
     for message in messages:
         for line in (message or "").splitlines():
             line = line.strip()
-            if _QUOTA.search(line) or (_KOREAN_QUOTA.search(line) and not _KOREAN_QUOTA_REPORT.search(line)):
+            if _QUOTA.search(line) or _KOREAN_QUOTA.search(line):
                 return line
     return ""
 
 
 def _quota_event(raw):
-    """구조화된 오류와 일반 진단에서 한도를 확인하고 도구 기록은 제외한다."""
+    """구조화된 오류 이벤트의 진단 필드에서만 한도를 확인한다."""
     for line in raw.splitlines():
         try:
             event = json.loads(line)
         except ValueError:
-            if evidence := _quota(line):
-                return evidence
             continue
         if not isinstance(event, dict):
             continue
-        kind = event.get("type") or event.get("event")
-        if kind not in (None, "error", "turn.failed", "result"):
+        kind = str(event.get("type") or event.get("event") or "").lower()
+        if kind in ("error", "turn.failed"):
+            payload = event
+            diagnostic = event.get("error")
+        elif kind in council._RESULT_EVENTS:
+            payload = event.get(kind)
+            if not isinstance(payload, dict):
+                payload = event
+            diagnostic = payload.get("error")
+            if event.get("is_error") and not diagnostic:
+                diagnostic = event.get("result")
+        else:
             continue
-        payload = event.get("result") if isinstance(event.get("result"), dict) else event
-        fields = [payload.get(key) for key in ("error", "code", "status")]
+        fields = [payload.get("code"), payload.get("status")]
         if kind in ("error", "turn.failed"):
             fields.append(event.get("message"))
-        elif kind == "result" and event.get("is_error"):
-            fields.append(event.get("result"))
-        if evidence := _quota(*(str(value) for value in fields if value)):
+        if isinstance(diagnostic, dict):
+            fields = [diagnostic.get(key) for key in ("message", "code", "status", "type")] + fields
+        else:
+            fields.insert(0, diagnostic)
+        if evidence := _quota(*(value for value in fields if isinstance(value, str))):
             return evidence
     return ""
 
 
+def _last_result_line(raw):
+    """나중에 나온 최종 결과가 있으면 앞서 나온 결과를 대체한다."""
+    for line in reversed(raw.splitlines()):
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            kind = str(event.get("event") or event.get("type") or "").lower()
+            if kind in council._RESULT_EVENTS:
+                return line
+    return ""
+
+
 def _finish(result, agent, spec, code, output, error):
-    """도구 호출 기록과 최종 답변을 구분하고 불확실한 실패를 한도로 단정하지 않는다."""
-    detail = status = ""
+    """최종 답변을 보존하고 실패 진단만 한도 판정에 사용한다."""
+    detail = ""
+    missing_final = False
     raw = output
-    if spec.get("output_format") == council.STREAM_JSON:
-        output, status, final = council.parse_stream_json(raw, allow_plain=False)
-        detail = council.stream_result_error(raw)
-        if not final or status.lower() in council._BAD_STATUS:
+    stream_json = spec.get("output_format") == council.STREAM_JSON
+    assistant_json = agent in ("codex", "claude") and (
+        "--json" in spec.get("cmd", ()) or "stream-json" in spec.get("cmd", ())
+    )
+    if stream_json:
+        output, _, final = council.parse_stream_json(raw, allow_plain=False)
+        latest = _last_result_line(raw) if final else ""
+        _, status, _ = council.parse_stream_json(latest, allow_plain=False)
+        detail = council.stream_result_error(latest) or _quota(status)
+        if status.lower() in council._BAD_STATUS:
             detail = detail or "정상적인 최종 결과가 없습니다."
-    elif agent in ("codex", "claude") and ("--json" in spec["cmd"] or "stream-json" in spec["cmd"]):
-        output, detail = council._assistant_result(output, agent)
+        missing_final = not final
+    elif assistant_json:
+        output, detail = council._assistant_result(raw, agent)
     result.output = output
-    failed = bool(code or detail or not output)
-    quota = _quota(detail, error, status, output)
-    if not quota and raw != output:
+    if code == 0 and output and not detail and not missing_final:
+        result.status = "done"
+        return
+    quota = _quota(detail, error) if code or detail else ""
+    if not quota and (stream_json or assistant_json):
         quota = _quota_event(raw)
     if quota:
         result.status = "quota"
         result.error = quota[:1000]
-    elif failed:
-        result.error = detail or error[-1000:] or (f"종료 코드 {code}" if code else "응답이 비었습니다.")
+    elif missing_final:
+        result.error = detail or "정상적인 최종 결과가 없습니다."
     else:
-        result.status = "done"
+        result.error = detail or error[-1000:] or (f"종료 코드 {code}" if code else "응답이 비었습니다.")
 
 
 class SubprocessExecutor:
@@ -296,10 +330,10 @@ class SubprocessExecutor:
         result.status = {"ok": "done", "canceled": "canceled",
                          "timeout": "timeout"}.get(reply["status"], "failed")
         result.output, result.error = reply["output"], reply["error"]
-        quota = _quota(result.error, reply["status"], result.output)
-        if result.status in ("done", "failed") and quota:
-            result.status = "quota"
-            result.error = quota[:1000]
+        if result.status == "failed" or (result.status == "done" and not result.output):
+            if quota := _quota(result.error):
+                result.status = "quota"
+                result.error = quota[:1000]
         if result.error:
             log.write(result.error.encode("utf-8"))
 
