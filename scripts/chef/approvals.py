@@ -1,0 +1,191 @@
+"""PC와 폰이 공유하는 승인 기록과 중복 요청 처리."""
+
+import hashlib
+import math
+import secrets
+import threading
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import PureWindowsPath
+
+from . import ChefError
+from .redact import mask_payload
+from .store import _check_id, _json, _read
+
+AUTO_ACTIONS = {"read", "draft", "local_write"}
+APPROVE_ACTIONS = {"publish", "send", "payment", "delete", "account_change", "external_share", "paid_ai"}
+_ROLES = {"assemble": "worker", "judge": "chef", "final_review": "external_ai"}
+_DECISIONS = {"grant": "granted", "granted": "granted", "approve": "granted",
+              "reject": "rejected", "rejected": "rejected"}
+# 같은 서버에서 서로 다른 게이트와 톡방 인스턴스도 읽기·판정·저장을 직렬화한다.
+_LOCK = threading.RLock()
+
+
+def action_requires_approval(action_type):
+    """자동 허용 목록 밖의 모든 행위를 보류한다."""
+    return action_type not in AUTO_ACTIONS
+
+
+def skill_write_requires_approval(path, mode):
+    """공용 스킬 폴더 아래의 새 파일 작성만 자동 허용한다."""
+    parts = PureWindowsPath(str(path).casefold()).parts
+    return mode != "create" or ".." in parts or not any(
+        parts[i:i + 2] == (".agents", "skills") for i in range(len(parts) - 2)
+    )
+
+
+def role_of(stage):
+    """제작·판정·최종 검토의 고정 역할을 조회한다."""
+    if stage not in _ROLES:
+        raise ChefError("unknown_stage", "작업 단계를 확인하세요.")
+    return _ROLES[stage]
+
+
+def _digest(value):
+    """원문을 중복 저장하지 않고 재전송 여부를 비교한다."""
+    return hashlib.sha256(_json(value).encode("utf-8")).hexdigest()
+
+
+class Idempotency:
+    """기능별로 최근 요청의 지문과 최초 결과를 저장한다."""
+
+    def __init__(self, store, namespace, keep):
+        """보존 개수와 서버 내부 저장 위치를 고정한다."""
+        _check_id(namespace, r"[\w-]+")
+        self.store = store
+        self.path = store._safe(store.root / f"idempotency-{namespace}.json")
+        self.keep = keep
+
+    def run(self, scope, key, payload, fn):
+        """같은 키와 본문은 이전 결과를 반환하고 본문 변경은 거부한다."""
+        with _LOCK:
+            if key is None:
+                return fn()
+            record_id = _digest([scope, key])
+            fingerprint = _digest(payload)
+            records = _read(self.path)["entries"] if self.path.exists() else []
+            for item in records:
+                if item["id"] == record_id:
+                    if item["fingerprint"] != fingerprint:
+                        raise ChefError("idempotency_conflict", "같은 요청 키로 다른 내용을 보낼 수 없습니다.")
+                    return dict(item["result"], replayed=True)
+            result = fn()
+            records.append(dict(id=record_id, fingerprint=fingerprint, result=result))
+            self.store._write(self.path, _json({"entries": records[-self.keep:]}))
+            return result
+
+
+@dataclass
+class Approval:
+    """승인 대상과 최초 결정의 근거를 함께 보관한다."""
+
+    approval_id: str
+    job_id: str
+    kind: str
+    summary: str
+    detail: str
+    risk: str
+    created_at: float
+    expires_at: float
+    idempotency_key: str | None = None
+    status: str = "pending"
+    decided_at: float | None = None
+    decided_by: str = ""
+    channel: str = ""
+    payload: dict = field(default_factory=dict)
+    replayed: bool = False
+
+
+class ApprovalGate:
+    """하나의 요청에 최초 결정만 허용하고 만료와 판정 이벤트를 기록한다."""
+
+    def __init__(self, store, events, cfg, clock=None):
+        """시계와 공용 기록 저장소를 연결한다."""
+        self.store, self.events, self.cfg = store, events, cfg
+        self.clock = clock or time.time
+        self.folder = store._safe(store.root / "approvals")
+        self.keys = Idempotency(store, "approvals", cfg.get("approval.idempotency_keep"))
+
+    def _path(self, approval_id):
+        """승인 파일 이름으로 단일 식별자만 받는다."""
+        _check_id(approval_id, r"apr_[a-f0-9]{12}")
+        return self.store._safe(self.folder / f"{approval_id}.json")
+
+    def _save(self, record):
+        """승인 본문과 요청 키는 이벤트에 복제하지 않는다."""
+        self.store._write(self._path(record.approval_id), _json(asdict(record)))
+        self.events.append("approval." + record.status, job_id=record.job_id,
+                           actor="user" if record.decided_by else "system",
+                           approval_id=record.approval_id, status=record.status,
+                           kind=record.kind, summary=record.summary[:250],
+                           channel=record.channel, decided_by=record.decided_by)
+
+    def request(self, job_id, kind, summary, detail="", risk="normal", idempotency_key=None, ttl_s=None):
+        """승인 요청을 등록하고 재전송 때도 같은 승인 번호의 최신 상태를 반환한다."""
+        ttl = self.cfg.get("approval.ttl_s") if ttl_s is None else ttl_s
+        if not all(isinstance(v, str) and v.strip() for v in (job_id, kind, summary, risk)) or not isinstance(detail, str):
+            raise ChefError("bad_approval", "승인 종류와 요청 내용을 확인하세요.")
+        if type(ttl) not in (int, float) or not math.isfinite(ttl) or ttl < 0:
+            raise ChefError("bad_approval", "승인 유효 시간을 확인하세요.")
+
+        def create():
+            now = self.clock()
+            record = Approval("apr_" + secrets.token_hex(6), job_id, kind, mask_payload(summary),
+                              detail, risk, now, now + ttl, idempotency_key)
+            self._save(record)
+            return {"approval_id": record.approval_id}
+
+        result = self.keys.run(job_id, idempotency_key, [kind, summary, detail, risk, ttl_s], create)
+        record = self.get(result["approval_id"])
+        record.replayed = result.get("replayed", False)
+        return record
+
+    def get(self, approval_id):
+        """저장된 승인 하나를 읽고 만료 시 한 번만 상태를 전환한다."""
+        with _LOCK:
+            path = self._path(approval_id)
+            if not path.is_file():
+                raise ChefError("approval_not_found", "승인 요청을 찾을 수 없습니다.")
+            record = Approval(**_read(path))
+            if record.status == "pending" and self.clock() >= record.expires_at:
+                record.status = "expired"
+                record.decided_at = record.expires_at
+                self._save(record)
+            return record
+
+    def list_for_job(self, job_id):
+        """해당 작업의 승인 이력을 생성 순으로 반환한다."""
+        with _LOCK:
+            records = (self.get(path.stem) for path in self.folder.glob("apr_*.json"))
+            return sorted((a for a in records if a.job_id == job_id), key=lambda a: a.created_at)
+
+    def pending(self, job_id):
+        """현재 결정 가능한 승인만 반환한다."""
+        return [a for a in self.list_for_job(job_id) if a.status == "pending"]
+
+    def decide(self, approval_id, decision, actor, channel, idempotency_key=None):
+        """최초 결정을 저장하고 같은 결정과 키를 재전송하면 원래 판정을 돌려준다."""
+        if (channel not in ("pc", "phone") or not isinstance(decision, str) or decision not in _DECISIONS
+                or not isinstance(actor, str) or not actor.strip() or len(actor) > 100):
+            raise ChefError("bad_decision", "결정 종류와 결정자, 채널을 확인하세요.")
+        with _LOCK:
+            record = self.get(approval_id)
+            status = _DECISIONS[decision]
+            if record.status != "pending":
+                if (record.status == status and idempotency_key is not None
+                        and record.payload.get("decision_key") == _digest(idempotency_key)):
+                    record.replayed = True
+                else:
+                    expired = record.status == "expired"
+                    error = ChefError("approval.expired" if expired else "already_decided",
+                                      f"승인 요청이 이미 처리되었습니다 ({record.status}).")
+                    error.current = mask_payload(asdict(record))
+                    error.status = record.status
+                    raise error
+            else:
+                record.status, record.decided_at = status, self.clock()
+                record.decided_by, record.channel = mask_payload(actor), channel
+                if idempotency_key is not None:
+                    record.payload["decision_key"] = _digest(idempotency_key)
+                self._save(record)
+            return mask_payload(asdict(record))

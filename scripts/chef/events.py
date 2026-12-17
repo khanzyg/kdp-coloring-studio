@@ -91,6 +91,8 @@ class EventLog:
                 or actor not in _ACTORS or not re.fullmatch(r"[^\r\n]+", event_type)):
             raise ChefError("invalid_event", "이벤트 종류나 작성자를 확인하세요.")
         try:
+            from . import redact
+            payload = redact.mask_payload(payload)
             size = len(_json(payload).encode("utf-8"))
         except (TypeError, ValueError, RecursionError) as exc:
             raise ChefError("invalid_event", "이벤트 본문을 JSON으로 저장할 수 없습니다.") from exc

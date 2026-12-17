@@ -71,3 +71,14 @@
 | 업무 | 단독 담당 | 공용 스킬 | 산출물·확인 |
 | --- | --- | --- | --- |
 | main과 codex/bridge-dec16의 충돌 해결과 격리 시험 | 코덱스 병합 담당 | astra-playbook/SKILL.md, astra-playbook/references/quality.md, claudex-route/SKILL.md | [병합 판정](reports/2026-12-16/merge-decisions.md), 양쪽 기능, 순차 러너의 실제 자식 명령, 과거 멱등 지문 검증 |
+
+## 2026-12-17 총괄셰프 1-B
+
+공통 기준은 `astra-playbook/SKILL.md`, `claudex-route/SKILL.md`와 1-A의 설정·이벤트·DAG·저장소·실행기다. 회장 자동 승인 범위에서 코덱스 직원 세 명을 배정했다. 요청 모델은 지피티 6.3 아스트라 높음이다. 엔진은 모델·강도를 지정했고 나머지 두 명은 현재 대화를 상속했다.
+
+| 작업 | 단독 담당 | 산출물 | 합격 조건 |
+| --- | --- | --- | --- |
+| 실행·배정 | 코덱스 엔진 담당 | engine, executor 취소 신호, test_chef_engine | 승인 후 배정, 큐 복구, 중단, 늦은 결과 무시, 초대 기한 |
+| 승인·대화 기록 | 코덱스 톡방 담당 | approvals, talkroom, redact, config, events 및 관련 시험 | 선착 결정, 중복 요청, 가림, 미디어 제한 |
+| 감시·저장소 격리 | 코덱스 감시 담당 | watchdog, projects, worktree 및 관련 시험 | 가상 시각 판정, 임시 Git 저장소 재사용과 경계 검사 |
+| 최종 검수 | 코덱스 지휘자 | 1-B 검수 기록 | 변경 범위, 통합 시험, 기존 오피스 회귀, 원격 커밋 대조 |

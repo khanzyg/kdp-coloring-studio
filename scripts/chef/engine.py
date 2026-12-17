@@ -1,0 +1,567 @@
+"""승인된 셰프 작업을 배정하고 시도별 활동과 복구 순서를 관리한다."""
+
+import json
+import threading
+import time
+from copy import deepcopy
+from dataclasses import asdict, dataclass, field
+
+from . import ChefError, dag, watchdog, worktree
+from .approvals import Idempotency
+from .executor import AttemptRequest, AttemptResult, SubprocessExecutor
+from .redact import mask_payload
+from .talkroom import media_index, register_media
+
+
+@dataclass
+class _Active:
+    """같은 과제를 다시 실행해도 이전 콜백과 섞이지 않는 시도별 자료."""
+
+    request: AttemptRequest
+    signals: watchdog.Signals
+    watch: watchdog.WatchState
+    snapshot: dict | None = None
+    exited: threading.Event = field(default_factory=threading.Event)
+
+
+def _short(value):
+    """이벤트 한도보다 짧게 자르기 전에 민감한 값을 가린다."""
+    return mask_payload(str(value))[:400]
+
+
+class ChefEngine:
+    """한 서버에서 상태 변경과 배정을 직렬화하고 실제 실행은 잠금 밖에서 한다."""
+
+    def __init__(self, cfg, events, store, gate, executor, clock=time.time):
+        self.cfg, self.events, self.store = cfg, events, store
+        self.gate, self.executor, self.clock = gate, executor, clock
+        self._ids = Idempotency(store, "jobs", cfg.get("approval.idempotency_keep"))
+        self._lock = threading.RLock()
+        self._jobs = {}
+        self._active = {}
+        self._workers = []
+        self._queue = []
+        self._closed = threading.Event()
+        self._timer = threading.Thread(target=self._poll, daemon=True)
+        self._timer.start()
+
+    def _poll(self):
+        while not self._closed.wait(self.cfg.get("watchdog.poll_seconds")):
+            self.tick()
+
+    def _get(self, job_id):
+        if job_id not in self._jobs:
+            try:
+                self._jobs[job_id] = self.store.load_job(job_id)
+            except FileNotFoundError as exc:
+                raise ChefError("job_not_found", "작업을 찾지 못했습니다.") from exc
+        return self._jobs[job_id]
+
+    def _save(self, job):
+        self.store.save_job({k: v for k, v in job.items() if k != "plan"})
+
+    def _emit(self, job, name, task=None, **payload):
+        fields = {}
+        if task:
+            task["last_event"] = name
+            fields = dict(task_id=task["task_id"], attempt_id=task["attempt_id"],
+                          model=task["model"], agent=task["agent"], actor="worker")
+        self._save(job)
+        self.events.append(name, job_id=job["job_id"], **fields, **mask_payload(payload))
+
+    @staticmethod
+    def _public(job):
+        tasks = job.get("tasks", {})
+        if not isinstance(tasks, dict):
+            tasks = {}
+        done = sum(isinstance(t, dict) and t.get("status") == "done" for t in tasks.values())
+        data = {k: job[k] for k in ("job_id", "title", "goal", "created_at", "status",
+                                   "approval_id", "queue_position", "reason") if k in job}
+        data.update(progress=100 * done // max(1, len(tasks)), phone_ai=job.get("phone_ai", {}))
+        return mask_payload(data)
+
+    def list_jobs(self):
+        """제출 시각 순으로 작업 요약을 돌려준다."""
+        with self._lock:
+            return [self._public(job) for job in self.store.list_jobs()]
+
+    def register_media(self, job_id, path, kind, caption=""):
+        """같은 서버의 이벤트 순번을 이어서 미디어를 등록한다."""
+        with self._lock:
+            self._get(job_id)
+        return register_media(job_id, path, kind, caption, cfg=self.cfg, events=self.events)
+
+    def state(self, job_id):
+        """시도 입력, 비공개 경로, 멱등키를 제외한 화면 상태를 만든다."""
+        with self._lock:
+            job = self._get(job_id)
+            approvals = [asdict(a) for a in self.gate.list_for_job(job_id)]
+            for row in approvals:
+                row.pop("idempotency_key", None)
+            tasks = [{k: v for k, v in t.items() if k not in ("resume_from", "packet", "backups")}
+                     for t in job.get("tasks", {}).values()]
+            return mask_payload(dict(job=self._public(job), tasks=tasks, approvals=approvals,
+                                     queue=dict(queue_position=job.get("queue_position", 0),
+                                                reason=job.get("reason", ""), length=len(self._queue)),
+                                     phone_ai=job.get("phone_ai", {}), media=media_index(self.events, job_id)))
+
+    def create_job(self, payload, idempotency_key=None):
+        """같은 키의 작업은 재부팅 뒤에도 최초 접수 결과를 돌려준다."""
+        if not isinstance(payload, dict):
+            raise ChefError("bad_job", "작업 요청은 객체여야 합니다.")
+        option = payload.get("phone_ai", "none")
+        goal = payload.get("goal") or payload.get("title")
+        title = payload.get("title") or goal
+        if not all(isinstance(x, str) and x.strip() for x in (title, goal)):
+            raise ChefError("bad_job", "작업 목표가 필요합니다.")
+        if option not in self.cfg.get("phone_ai.options"):
+            raise ChefError("bad_phone_ai", "초대할 폰 AI를 확인하세요.")
+
+        def create():
+            job = self.store.create_job(title, goal, mask_payload(payload.get("meta", {})))
+            self._jobs[job["job_id"]] = job
+            job.update(status="draft", tasks={}, phone_ai=dict(option=option, joined=False))
+            self._emit(job, "job.created")
+            if option == "none":
+                job["status"] = "approval_pending"
+                self._save(job)
+            else:
+                self._invite(job)
+            return self._public(job)
+
+        with self._lock:
+            return self._ids.run("create_job", idempotency_key, payload, create)
+
+    def _invite(self, job):
+        job["status"] = "phone_ai_wait"
+        job["phone_ai"].update(deadline=self.clock() + self.cfg.get("phone_ai.invite_timeout_s"),
+                               timed_out=False)
+        self._emit(job, "phone_ai.invited", **job["phone_ai"])
+
+    def _timeout(self, job):
+        phone = job["phone_ai"]
+        if not phone["timed_out"] and self.clock() >= phone["deadline"]:
+            phone["timed_out"] = True
+            self._emit(job, "phone_ai.timeout")
+
+    def phone_ai_event(self, job_id, joined=False, decision=""):
+        """초대 기한이 지나면 사용자의 연장 또는 단독 진행 선택을 기다린다."""
+        with self._lock:
+            job = self._get(job_id)
+            if job["status"] != "phone_ai_wait":
+                raise ChefError("bad_state", "초대 대기 중인 작업이 아닙니다.")
+            self._timeout(job)
+            phone = job["phone_ai"]
+            if not joined and not decision:
+                return self._public(job)
+            if joined is True and not phone["timed_out"] and not decision:
+                phone["joined"] = True
+                job["status"] = "approval_pending"
+                self._emit(job, "phone_ai.joined")
+            elif phone["timed_out"] and not joined and decision in ("wait", "start_without"):
+                phone["decision"] = decision
+                self._emit(job, "phone_ai.decision", decision=decision)
+                if decision == "wait":
+                    self._invite(job)
+                else:
+                    job["status"] = "approval_pending"
+                    self._save(job)
+            else:
+                raise ChefError("bad_decision", "입장 기한과 대기 또는 단독 진행 선택을 확인하세요.")
+            return self._public(job)
+
+    def _backup_model(self, agent):
+        return self.cfg.get("agents", {}).get(agent, {}).get("model", "")
+
+    def _task(self, spec, plan):
+        agent = spec["assignee"]["agent"]
+        backups = spec.get("backups", plan["chef"].get("backups", self.cfg.get("default_agent_order")))
+        if not isinstance(backups, list) or not all(isinstance(a, str) and a.strip() for a in backups):
+            raise ChefError("bad_task", "예비 담당자 목록을 확인하세요.")
+        return dict(task_id=spec["task_id"], title=spec["title"], status="pending",
+                    agent=agent, model=spec["assignee"]["model"], attempt_no=0, attempt_id="",
+                    backups=list(dict.fromkeys(a for a in backups if a != agent)), last_event="")
+
+    def attach_plan(self, job_id, plan_data):
+        """검증한 명세 전체의 해시에 묶인 승인 요청을 한 번만 만든다."""
+        with self._lock:
+            job = self._get(job_id)
+            if job["status"] != "approval_pending" or job.get("approval_id"):
+                raise ChefError("bad_state", "지금은 명세를 등록할 수 없습니다.")
+            plan = dag.validate_plan(plan_data)
+            tasks = {key: self._task(plan.tasks[key], plan_data) for key in plan.topo_order()}
+            job.update(plan=deepcopy(plan_data), tasks=tasks)
+            self.store.save_job(job)
+            self._emit(job, "plan.received", spec_sha256=plan.spec_hash())
+            approval = self.gate.request(job_id, "step1_spec", "명세 실행 승인", detail=plan.spec_hash())
+            job["approval_id"] = approval.approval_id
+            self._save(job)
+            return self._public(job)
+
+    def _plan(self, job, granted=True):
+        if not job.get("plan") or not job.get("approval_id"):
+            raise ChefError("plan_required", "실행하려면 분배명세와 승인이 필요합니다.")
+        stored = self.store.load_job(job["job_id"])
+        if stored.get("plan") != job["plan"]:
+            raise ChefError("approval_required", "접수 후 저장 명세가 변경되었습니다.")
+        plan = dag.validate_plan(job["plan"])
+        if not isinstance(job.get("tasks"), dict) or plan.tasks.keys() != job["tasks"].keys():
+            raise ChefError("state_corrupt", "과제 목록이 명세와 일치하지 않습니다.")
+        for tid, spec in plan.tasks.items():
+            current = job["tasks"][tid]
+            initial = self._task(spec, job["plan"])
+            if not isinstance(current, dict) or not initial.keys() <= current.keys():
+                raise ChefError("state_corrupt", "저장된 과제의 필수 값이 없습니다.")
+            allowed = [initial["agent"], *initial["backups"]]
+            agent = current["agent"]
+            model = initial["model"] if agent == initial["agent"] else self._backup_model(agent)
+            if (current["task_id"] != tid or agent not in allowed or current["model"] != model
+                    or current["backups"] != allowed[allowed.index(agent) + 1:]
+                    or type(current["attempt_no"]) is not int or current["attempt_no"] < 0):
+                raise ChefError("approval_required", "담당자 또는 시도 정보가 명세와 일치하지 않습니다.")
+        approval = self.gate.get(job["approval_id"])
+        if (approval.job_id != job["job_id"] or approval.kind != "step1_spec"
+                or approval.detail != plan.spec_hash() or granted and approval.status != "granted"):
+            raise ChefError("approval_required", "현재 명세와 일치하는 승인이 필요합니다.")
+        return plan
+
+    def decide_approval(self, approval_id, decision, actor, channel, idempotency_key=None):
+        """승인 범위와 현재 명세가 일치할 때만 대기열에 배정한다."""
+        with self._lock:
+            approval = self.gate.get(approval_id)
+            job = self._get(approval.job_id)
+            if approval_id != job.get("approval_id"):
+                raise ChefError("approval_required", "이 작업의 명세 승인이 아닙니다.")
+            plan = self._plan(job, granted=False)
+            if approval.status == "pending":
+                if job["status"] != "approval_pending":
+                    raise ChefError("bad_state", "승인 대기 상태가 아닙니다.")
+                if (decision in ("approve", "granted", "grant")
+                        and len(self._queue) >= self.cfg.get("queue_max")
+                        and not self._available(job, plan)):
+                    raise ChefError("queue_full", "대기열에 빈 자리가 없습니다.")
+            result = self.gate.decide(approval_id, decision, actor, channel, idempotency_key)
+            if job["status"] == "approval_pending":
+                if result["status"] == "granted":
+                    job["status"] = "ready"
+                    self._save(job)
+                    self.dispatch(job["job_id"])
+                elif result["status"] in ("rejected", "expired"):
+                    self._end(job, "stopped", result["status"])
+            return result
+
+    def _available(self, job, plan):
+        tasks = job["tasks"]
+        ready = plan.ready_tasks(key for key, t in tasks.items() if t["status"] == "done")
+        busy = {a.request.agent for a in self._active.values()}
+        if len(busy) >= self.cfg.get("max_parallel", 3):
+            return []
+        return [key for key in ready if tasks[key]["status"] == "pending" and tasks[key]["agent"] not in busy]
+
+    def dispatch(self, job_id):
+        """대기 순서를 존중해 의존성이 풀리고 담당자가 빈 과제만 배정한다."""
+        with self._lock:
+            job = self._get(job_id)
+            self._plan(job)
+            if job["status"] not in ("ready", "running", "queued") or self._closed.is_set():
+                raise ChefError("bad_state", "실행할 수 없는 작업입니다.")
+            self._pump()
+            return self._public(job)
+
+    def _pump(self):
+        if self._closed.is_set():
+            return
+        for key in list(dict.fromkeys([*self._queue, *self._jobs])):
+            job = self._jobs[key]
+            if job["status"] not in ("ready", "running", "queued"):
+                continue
+            try:
+                plan = self._plan(job)
+            except (ChefError, OSError) as exc:
+                self._end(job, "needs_human", str(exc))
+                continue
+            tasks = job["tasks"]
+            if all(t["status"] == "done" for t in tasks.values()):
+                if key in self._queue:
+                    self._queue.remove(key)
+                job["queue_position"] = 0
+                for status in ("assembling", "reviewing", "done"):
+                    job["status"] = status
+                    self._emit(job, "job." + status)
+                continue
+            while available := self._available(job, plan):
+                if key in self._queue:
+                    self._queue.remove(key)
+                if job["status"] != "running":
+                    job.update(status="running", queue_position=0, reason="")
+                    self._emit(job, "job.started")
+                task_id = available[0]
+                if tasks[task_id]["attempt_no"] >= min(plan.tasks[task_id]["max_attempts"],
+                                                       self.cfg.get("watchdog.max_attempts_per_task")):
+                    self._end(job, "needs_human", "attempts_exhausted")
+                    break
+                self._launch(job, tasks[task_id], plan.tasks[task_id])
+            if job["status"] == "needs_human":
+                continue
+            if not any(t["status"] == "running" for t in tasks.values()) and key not in self._queue:
+                if len(self._queue) >= self.cfg.get("queue_max"):
+                    if job["status"] == "ready":
+                        raise ChefError("queue_full", "대기열에 빈 자리가 없습니다.")
+                    self._end(job, "needs_human", "queue_full")
+                    continue
+                self._queue.append(key)
+                reason = "slots_full" if len(self._active) >= self.cfg.get("max_parallel", 3) else "agent_busy"
+                job.update(status="queued", queue_position=len(self._queue), reason=reason)
+                self._emit(job, "job.queued", queue_position=len(self._queue), reason=reason)
+                self._emit(job, "queue.position", queue_position=len(self._queue))
+        for position, key in enumerate(self._queue, 1):
+            job = self._jobs[key]
+            if job.get("queue_position") != position:
+                job["queue_position"] = position
+                self._emit(job, "queue.position", queue_position=position)
+
+    def _launch(self, job, task, spec):
+        key, tid = job["job_id"], task["task_id"]
+        n = task["attempt_no"] + 1
+        record = self.store.save_attempt(key, tid, dict(status="running", attempt_no=n, agent=task["agent"],
+                                                       model=task["model"], resume_from=task.get("resume_from")))
+        aid = record["attempt_id"]
+        task.update(status="running", attempt_no=n, attempt_id=aid)
+        req = AttemptRequest(key, tid, aid, task["agent"], task["model"], "", self.cfg.repo_root,
+                             min(spec["timeout_s"], self.cfg.get("watchdog.attempt_cap_s")),
+                             write=bool(spec["write_scope"]))
+        running = _Active(req, watchdog.Signals(started_at=self.clock(), attempt_no=n),
+                          watchdog.WatchState(backups_exhausted=not task["backups"]))
+        self._active[aid] = running
+        self._emit(job, "task.started", task, attempt_no=n)
+        worker = threading.Thread(target=self._run_attempt, args=(running, n), daemon=True)
+        self._workers = [w for w in self._workers if w.is_alive()] + [worker]
+        worker.start()
+
+    def _prompt(self, job, task, spec):
+        file = self.store._dir(job["job_id"], "instructions", task["task_id"]).with_suffix(".md")
+        instructions = self.store._safe(file).read_text(encoding="utf-8") if file.exists() else ""
+        packet = self.store.load_checkpoint(task["resume_from"]) if task.get("resume_from") else {}
+        assigned = dict(spec, assignee=dict(agent=task["agent"], model=task["model"]))
+        return json.dumps(dict(goal=job["plan"]["goal"], task=assigned,
+                               forbidden=job["plan"].get("forbidden", []), handoff=packet,
+                               instructions=instructions), ensure_ascii=False)
+
+    def _run_attempt(self, running, attempt_no):
+        """외부 실행 전후로 시도 번호를 확인해 늦은 결과의 반영을 막는다."""
+        req = running.request
+        key, tid, aid = req.job_id, req.task_id, req.attempt_id
+
+        def activity(signal):
+            while not self._lock.acquire(timeout=0.05):
+                if req.cancel_event.is_set():
+                    return
+            try:
+                if aid in self._active:
+                    running.signals.last_output_at = self.clock()
+                    self._emit(job, "task.progress", task, signal=_short(signal))
+            finally:
+                self._lock.release()
+
+        try:
+            dest = self.store._dir(key, "worktrees", tid)
+            req.cwd = worktree.ensure(self.cfg.repo_root, dest, f"chef/{key}/{tid}", cfg=self.cfg)
+            with self._lock:
+                if aid not in self._active:
+                    return
+                job = self._jobs[key]
+                task = job["tasks"][tid]
+                spec = self._plan(job).tasks[tid]
+                req.prompt = self._prompt(job, task, spec)
+                running.snapshot = watchdog.scope_snapshot(req.cwd, spec["write_scope"])
+            if req.cancel_event.is_set():
+                return
+            result = self.executor.run(req, activity)
+        except Exception as exc:
+            result = AttemptResult("failed", error=_short(exc))
+        finally:
+            running.exited.set()
+        with self._lock:
+            if self._closed.is_set():
+                return
+            if aid not in self._active:
+                self.events.append("attempt.stale", job_id=key, task_id=tid, attempt_id=aid,
+                                   attempt_no=attempt_no)
+                return
+            job = self._jobs[key]
+            task = job["tasks"][tid]
+            self._active.pop(aid)
+            self.store.save_attempt(key, tid, dict(attempt_id=aid, status=result.status,
+                                                    output=mask_payload(result.output), error=_short(result.error),
+                                                    changed_files=result.changed_files))
+            if result.status == "done":
+                task["status"] = "done"
+                self._emit(job, "task.done", task)
+            elif result.status in ("quota", "timeout"):
+                if result.status == "quota":
+                    action = "succession"
+                elif req.timeout_s >= self.cfg.get("watchdog.attempt_cap_s"):
+                    action = "continue_after_cap"
+                else:
+                    action = "retry" if attempt_no == 1 else "succession"
+                self._advance(job, task, running, action, result.status, result.changed_files)
+            else:
+                task["status"] = "failed"
+                self._emit(job, "task.failed", task, error=_short(result.error))
+                self._end(job, "failed", result.status)
+            self._pump()
+
+    def _cancel(self, aid):
+        active = self._active.pop(aid, None)
+        if active:
+            req = active.request
+            req.cancel_event.set()
+            if hasattr(self.executor, "stop"):
+                self.executor.stop(aid)
+            self.store.save_attempt(req.job_id, req.task_id, dict(attempt_id=aid, status="interrupted"))
+            if isinstance(self.executor, SubprocessExecutor) and active.snapshot is not None:
+                return active.exited.wait(self.cfg.get("executor.stop_timeout_s") + 1)
+        return True
+
+    def _advance(self, job, task, active, action, reason, changes=None):
+        req = active.request
+        spec = self._plan(job).tasks[req.task_id]
+        if action != "checkpoint":
+            if not self._cancel(req.attempt_id):
+                action, reason = "needs_human", "stop_timeout"
+            if (action == "needs_human" or action == "succession" and not task["backups"]
+                    or task["attempt_no"] >= min(spec["max_attempts"], self.cfg.get("watchdog.max_attempts_per_task"))):
+                task["status"] = "failed"
+                self._emit(job, "task.failed", task, reason=reason)
+                self._end(job, "needs_human", reason)
+                return
+        if changes is None:
+            try:
+                isolated = self.cfg.get("worktree_isolation") and active.snapshot is not None
+                changes = worktree.changed_files(req.cwd) if isolated else []
+            except (ChefError, OSError) as exc:
+                self._end(job, "needs_human", str(exc))
+                return
+        packet = watchdog.handoff_packet(reason, job["plan"], spec, changes, task.get("resume_from"))
+        path = self.store.save_checkpoint(req.job_id, req.task_id, req.attempt_id, packet)
+        task["resume_from"] = str(path)
+        self._emit(job, "task.checkpoint", task, reason=reason)
+        if action == "checkpoint":
+            return
+        task["status"] = "pending"
+        if action == "succession":
+            prior = task["agent"]
+            task["agent"] = task["backups"].pop(0)
+            task["model"] = self._backup_model(task["agent"])
+            self._emit(job, "task.handed_off", task, previous_agent=prior, reason=reason)
+        else:
+            self._emit(job, "task.retry", task, reason=reason)
+
+    def _end(self, job, status, reason):
+        key = job["job_id"]
+        if key in self._queue:
+            self._queue.remove(key)
+        tasks = job.get("tasks")
+        for task in tasks.values() if isinstance(tasks, dict) else ():
+            if isinstance(task, dict) and task.get("status") == "running" and task.get("attempt_id"):
+                self._cancel(task["attempt_id"])
+                task["status"] = "stopped"
+        job.update(status=status, queue_position=0, reason=_short(reason))
+        self._emit(job, "job." + status, reason=job["reason"])
+
+    def stop(self, job_id, reason=""):
+        """중단 표시를 남긴 뒤 빈 자리를 다음 작업에 넘긴다."""
+        with self._lock:
+            job = self._get(job_id)
+            if job["status"] not in ("done", "failed", "stopped"):
+                self._end(job, "stopped", reason)
+                self._pump()
+            return self._public(job)
+
+    def tick(self):
+        """폰 입장 기한과 PC 시도별 무진척 시간을 독립적으로 검사한다."""
+        with self._lock:
+            if self._closed.is_set():
+                return
+            for job in self._jobs.values():
+                if job["status"] == "phone_ai_wait":
+                    self._timeout(job)
+                if job["status"] == "approval_pending" and job.get("approval_id"):
+                    try:
+                        if self.gate.get(job["approval_id"]).status == "expired":
+                            self._end(job, "stopped", "expired")
+                    except (ChefError, OSError):
+                        self._end(job, "needs_human", "approval_unavailable")
+            for aid, active in list(self._active.items()):
+                if aid not in self._active:
+                    continue
+                req = active.request
+                job = self._jobs[req.job_id]
+                task = job["tasks"][req.task_id]
+                try:
+                    now = self.clock()
+                    if active.snapshot is not None:
+                        files = watchdog.scope_snapshot(req.cwd, self._plan(job).tasks[req.task_id]["write_scope"])
+                        if files != active.snapshot:
+                            active.snapshot = files
+                            active.signals.file_activity_at = now
+                            self._emit(job, "task.progress", task, signal="file")
+                    action = watchdog.tick(active.watch, active.signals, now, self.cfg)
+                    if action.kind in ("notice", "stall_warn"):
+                        name = "task.notice" if action.kind == "notice" else "task.stalled"
+                        self._emit(job, name, task, reason=action.reason)
+                    elif action.kind != "none":
+                        self._advance(job, task, active, action.kind, action.reason)
+                except (ChefError, OSError) as exc:
+                    self._end(job, "needs_human", str(exc))
+            self._pump()
+
+    def resume_on_boot(self):
+        """재시작 전 실행 중인 과제부터 새 시도로 복구한 뒤 대기 순서를 복원한다."""
+        with self._lock:
+            if self._active:
+                raise ChefError("bad_state", "실행 도중 복구할 수 없습니다.")
+            restored = self.store.restore()
+            self._jobs = {j["job_id"]: j for j in self.store.list_jobs()}
+            self._queue.clear()
+            resuming = {j["job_id"] for j in restored["resuming"]}
+            queued = []
+            for key, job in self._jobs.items():
+                try:
+                    if job["status"] == "approval_pending" and job.get("approval_id"):
+                        status = self.gate.get(job["approval_id"]).status
+                        if status == "granted":
+                            job["status"] = "ready"
+                        elif status in ("expired", "rejected"):
+                            self._end(job, "stopped", status)
+                    if job["status"] in ("assembling", "reviewing"):
+                        job["status"] = "ready"
+                    if job["status"] in ("running", "resuming"):
+                        if key not in resuming:
+                            raise ChefError("state_corrupt", "저장된 시도를 복구할 수 없습니다.")
+                        self._plan(job)
+                        job["status"] = "ready"
+                        for tid, task in job["tasks"].items():
+                            task["status"] = "pending" if tid in job["resume_tasks"] else "done"
+                            if tid in job["resume_from"]:
+                                task["resume_from"] = job["resume_from"][tid]
+                        self._queue.append(key)
+                    elif job["status"] == "queued":
+                        self._plan(job)
+                        queued.append((int(job.get("queue_position", 0)), key))
+                except (ChefError, OSError, TypeError, ValueError, KeyError):
+                    self._end(job, "needs_human", "restore_failed")
+            self._queue.extend(key for _, key in sorted(queued))
+            self._pump()
+            return self.list_jobs()
+
+    def close(self):
+        """주기 검사를 종료하고 미완료 상태를 유지한 채 실행기 중단을 요청한다."""
+        with self._lock:
+            self._closed.set()
+            for aid in list(self._active):
+                self._cancel(aid)
+        self._timer.join(timeout=1)
+        deadline = time.monotonic() + 0.5
+        for worker in self._workers:
+            worker.join(timeout=max(0, deadline - time.monotonic()))

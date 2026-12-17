@@ -17,6 +17,7 @@ _DEFAULTS = {
     "default_agent_order": ["codex", "claude", "gemini", "grok"],
     "agents": {},
     "queue_max": 50,
+    "max_parallel": 3,
     "executor": {"git_timeout_s": 5, "stop_timeout_s": 3},
     "watchdog": {
         "poll_seconds": 5,
@@ -30,7 +31,12 @@ _DEFAULTS = {
     "phone_ai": {"invite_timeout_s": 90, "options": ["none", "mungchi", "molkang", "both"]},
     "approval": {"ttl_s": 86400, "idempotency_keep": 500},
     "projects": {"cache_ttl_s": 60, "max_readme_chars": 240},
-    "media": {"max_inline_bytes": 4096000, "thumb_px": 320},
+    "media": {
+        "max_inline_bytes": 4096000, "thumb_px": 320,
+        "max_upload_bytes": 67108864,
+        "allowed_mime": ["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm"],
+    },
+    "talkroom": {"idempotency_keep": 500},
     "worktree_isolation": True,
     "events_fsync": False,
 }
@@ -164,6 +170,6 @@ class ChefConfig:
     def to_public(self) -> dict:
         """로컬 경로와 비공개 프로젝트, 실행기 재정의를 뺀 공개 설정을 돌려준다."""
         return {key: self.get(key) for key in (
-            "enabled", "default_agent_order", "queue_max", "executor", "watchdog", "phone_ai",
+            "enabled", "default_agent_order", "queue_max", "max_parallel", "talkroom", "executor", "watchdog", "phone_ai",
             "approval", "projects", "media", "worktree_isolation", "events_fsync",
         )}

@@ -1,0 +1,290 @@
+"""실제 AI와 운영 서버를 사용하지 않는 셰프 실행·복구 시험."""
+
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from chef import ChefError
+from chef.approvals import ApprovalGate
+from chef.config import ChefConfig
+from chef.engine import ChefEngine
+from chef.events import EventLog
+from chef.executor import AttemptRequest, AttemptResult, FakeExecutor, SubprocessExecutor
+from chef.store import ChefStore
+
+
+def plan(agent="codex", dependencies=False):
+    """검증 가능한 단일 또는 두 단계 명세를 만든다."""
+    task = dict(task_id="first", title="초안", assignee=dict(agent=agent, model="test"),
+                input=dict(spec="정리", refs=["input.md"]), depends_on=[], write_scope=[],
+                outputs=[], done_criteria=["검수"], timeout_s=900, max_attempts=3, phone_ai=False)
+    tasks = [task]
+    if dependencies:
+        tasks.append(dict(task, task_id="second", depends_on=["first"]))
+    return dict(version=1, goal="시험", chef=dict(primary=agent, backups=["claude"]),
+                acceptance=["검사"], tasks=tasks, forbidden=["게시 금지"])
+
+
+class Blocking:
+    """중단 신호를 받은 뒤에도 늦게 성공을 보고하는 실행기 대역."""
+
+    def __init__(self):
+        self.calls, self.stops = [], []
+        self.release = threading.Event()
+
+    def run(self, request, on_activity):
+        self.calls.append(request)
+        while not self.release.wait(0.01) and not request.cancel_event.is_set():
+            pass
+        return AttemptResult("done", output="완료")
+
+    def stop(self, attempt_id):
+        self.stops.append(attempt_id)
+
+
+class EngineTests(unittest.TestCase):
+    """임시 저장소에서 승인, 동시 실행, 시간 제한과 재시작을 확인한다."""
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.dict(os.environ))
+        for name in list(os.environ):
+            if name.startswith("CHEF_"):
+                del os.environ[name]
+        (self.root / "chef.config.json").write_text(json.dumps({
+            "worktree_isolation": False, "queue_max": 2, "max_parallel": 2,
+            "watchdog": {"poll_seconds": 3600},
+        }), encoding="utf-8")
+        self.cfg = ChefConfig.load(self.root)
+        self.enterContext(patch.object(ChefConfig, "load", return_value=self.cfg))
+        self.now = 0
+        self.fake = Blocking()
+        self.boot(self.fake)
+
+    def boot(self, executor):
+        clock = lambda: self.now
+        self.store = ChefStore(self.cfg.state_root())
+        self.events = EventLog(self.cfg.state_root())
+        gate = ApprovalGate(self.store, self.events, self.cfg, clock)
+        self.engine = ChefEngine(self.cfg, self.events, self.store, gate, executor, clock)
+        self.addCleanup(self.engine.close)
+
+    def wait_for(self, condition):
+        until = time.monotonic() + 8
+        while not condition():
+            if time.monotonic() > until:
+                self.fail(str(self.events.tail(3)))
+            time.sleep(0.01)
+
+    def types(self, key):
+        return [row["event_type"] for row in self.events.since(job_id=key)]
+
+    def submit(self, agent="codex", approve=True):
+        key = self.engine.create_job(dict(goal="시험"))["job_id"]
+        job = self.engine.attach_plan(key, plan(agent))
+        if approve:
+            self.engine.decide_approval(job["approval_id"], "approve", "user", "pc")
+        return key
+
+    def test_approved_dag_and_idempotency(self):
+        self.engine.executor = FakeExecutor([dict(status="done", activities=["stdout"]), dict(status="done")])
+        payload = dict(goal="검토")
+        job = self.engine.create_job(payload, "once")
+        key = job["job_id"]
+        with self.assertRaises(ChefError):
+            self.engine.dispatch(key)
+        approval = self.engine.attach_plan(key, plan(dependencies=True))["approval_id"]
+        with self.assertRaises(ChefError):
+            self.engine.dispatch(key)
+        self.engine.decide_approval(approval, "approve", "user", "pc", "once")
+        replay = self.engine.decide_approval(approval, "approve", "user", "phone", "once")
+        self.assertTrue(replay["replayed"])
+        self.wait_for(lambda: "job.done" in self.types(key))
+        state = self.engine.state(key)
+        self.assertEqual(state["job"]["progress"], 100)
+        self.assertEqual([task["status"] for task in state["tasks"]], ["done", "done"])
+        events = self.types(key)
+        self.assertEqual(events[-3:], ["job.assembling", "job.reviewing", "job.done"])
+        self.assertLess(events.index("task.done"), len(events) - 1 - events[::-1].index("task.started"))
+        self.assertIn("task.progress", events)
+        self.engine.close()
+        self.boot(self.fake)
+        self.assertEqual(self.engine.create_job(payload, "once")["job_id"], key)
+        self.assertEqual(len(self.store.list_jobs()), 1)
+
+    def test_queue_and_stop(self):
+        first, second, third = self.submit(), self.submit(), self.submit()
+        self.wait_for(lambda: self.fake.calls)
+        state = self.engine.state(second)
+        self.assertEqual(state["queue"], dict(queue_position=1, reason="agent_busy", length=2))
+        self.assertEqual(self.engine.state(third)["queue"]["queue_position"], 2)
+        with self.assertRaises(ChefError) as caught:
+            self.submit()
+        self.assertEqual(caught.exception.code, "queue_full")
+        self.engine.stop(second)
+        self.assertEqual(self.engine.state(third)["queue"]["queue_position"], 1)
+        self.engine.stop(first, "token=do_not_expose")
+        self.wait_for(lambda: len(self.fake.calls) == 2)
+        self.assertEqual(self.fake.calls[-1].job_id, third)
+        self.assertEqual(self.fake.stops, [self.fake.calls[0].attempt_id])
+        self.wait_for(lambda: "attempt.stale" in self.types(first))
+        self.assertEqual(self.engine.state(first)["job"]["status"], "stopped")
+        self.assertNotIn("do_not_expose", self.events.path.read_text(encoding="utf-8"))
+
+    def test_slots(self):
+        self.submit()
+        self.submit("claude")
+        key = self.submit("gemini")
+        self.assertEqual(self.engine.state(key)["queue"]["reason"], "slots_full")
+
+    def test_stall_retry_handoff_and_stale(self):
+        key = self.submit()
+        for index in range(3):
+            self.wait_for(lambda: len(self.fake.calls) == index + 1)
+            for interval in (120, 60, 45):
+                self.now += interval
+                self.engine.tick()
+        self.wait_for(lambda: self.types(key).count("attempt.stale") == 3)
+        calls = self.fake.calls
+        self.assertEqual([call.agent for call in calls], ["codex", "codex", "claude"])
+        self.assertEqual(len({call.attempt_id for call in calls}), 3)
+        self.assertIn("spec_sha256", calls[-1].prompt)
+        self.assertEqual(json.loads(calls[-1].prompt)["task"]["assignee"]["agent"], "claude")
+        self.assertEqual(self.store.load_job(key)["plan"], plan())
+        self.assertEqual(self.engine.state(key)["job"]["status"], "needs_human")
+        events = self.types(key)
+        for name in ("task.retry", "task.handed_off", "job.needs_human"):
+            self.assertEqual(events.count(name), 1)
+        self.assertEqual(events.count("task.stalled"), 3)
+        self.assertNotIn("task.done", events)
+
+    def test_restart(self):
+        a, b, c = self.submit(), self.submit(), self.submit()
+        self.wait_for(lambda: self.fake.calls)
+        original = self.fake.calls[0].attempt_id
+        self.now = 840
+        self.engine.tick()
+        checkpoint = self.store.latest_attempt(a, "first")["resume_from"]
+        self.engine.close()
+        new = Blocking()
+        self.boot(new)
+        self.engine.resume_on_boot()
+        self.wait_for(lambda: new.calls)
+        self.assertEqual(new.calls[0].job_id, a)
+        self.assertNotEqual(new.calls[0].attempt_id, original)
+        self.assertEqual(self.store.latest_attempt(a, "first")["resume_from"], checkpoint)
+        self.assertIn("spec_sha256", new.calls[0].prompt)
+        self.assertEqual([self.engine.state(j)["queue"]["queue_position"] for j in (b, c)], [1, 2])
+        new.release.set()
+        self.wait_for(lambda: "job.done" in self.types(c))
+        self.assertEqual([r.job_id for r in new.calls], [a, b, c])
+
+    def test_phone_ai(self):
+        key = self.engine.create_job(dict(goal="폰", phone_ai="mungchi"))["job_id"]
+        with self.assertRaises(ChefError):
+            self.engine.attach_plan(key, plan())
+        self.now = 90
+        self.engine.phone_ai_event(key)
+        self.engine.tick()
+        self.assertEqual(self.types(key).count("phone_ai.timeout"), 1)
+        self.assertFalse(self.fake.calls)
+        result = self.engine.phone_ai_event(key, decision="start_without")
+        self.assertEqual(result["status"], "approval_pending")
+        key = self.engine.create_job(dict(goal="폰", phone_ai="both"))["job_id"]
+        self.now += 89
+        self.assertTrue(self.engine.phone_ai_event(key, joined=True)["phone_ai"]["joined"])
+
+    def test_reject_and_expiry(self):
+        key = self.submit(approve=False)
+        aid = self.engine.state(key)["job"]["approval_id"]
+        self.engine.decide_approval(aid, "reject", "user", "phone")
+        self.assertEqual(self.engine.state(key)["job"]["status"], "stopped")
+        key = self.submit(approve=False)
+        self.now += 86400
+        self.engine.tick()
+        self.assertEqual(self.engine.state(key)["job"]["status"], "stopped")
+        self.assertFalse(self.fake.calls)
+
+    def test_recovery_after_approval_and_changed_plan(self):
+        """승인 직후 서버가 멈췄을 때 승인한 명세가 온전한 작업만 복구한다."""
+        changed = self.submit(approve=False)
+        valid = self.submit(approve=False)
+        for key in (changed, valid):
+            aid = self.engine.state(key)["job"]["approval_id"]
+            self.engine.gate.decide(aid, "approve", "user", "pc")
+        self.engine.close()
+        job = self.store.load_job(changed)
+        job["plan"]["tasks"][0]["write_scope"] = ["new"]
+        self.store.save_job(job)
+        self.boot(self.fake)
+        self.engine.resume_on_boot()
+        self.wait_for(lambda: self.fake.calls)
+        self.assertEqual([req.job_id for req in self.fake.calls], [valid])
+        self.assertEqual(self.engine.state(changed)["job"]["status"], "needs_human")
+
+    def test_scope_activity_and_instructions(self):
+        """쓰기가 허용된 파일의 변경과 작업 지시를 실제 경로에서 읽는다."""
+        key = self.engine.create_job(dict(goal="수정"))["job_id"]
+        spec = plan()
+        spec["tasks"][0]["write_scope"] = ["draft.md"]
+        aid = self.engine.attach_plan(key, spec)["approval_id"]
+        path = self.store.jobs / key / "instructions" / "first.md"
+        path.parent.mkdir()
+        path.write_text("예시를 추가", encoding="utf-8")
+        self.engine.decide_approval(aid, "approve", "user", "pc")
+        self.wait_for(lambda: self.fake.calls)
+        self.assertTrue(self.fake.calls[0].write)
+        self.assertIn("예시를 추가", self.fake.calls[0].prompt)
+        (self.root / "draft.md").write_text("example", encoding="utf-8")
+        self.now = 180
+        self.engine.tick()
+        self.assertIn("task.progress", self.types(key))
+        self.assertNotIn("task.stalled", self.types(key))
+
+    def test_acp_cancel_signal(self):
+        """외부 서비스를 호출하지 않고 취소 신호가 ACP 실행기에 전달되는지 확인한다."""
+        import local_council
+        req = AttemptRequest("job_test", "task", "att_test", "dummy", "", "내용", self.root, 2)
+        spec = {"cmd": ["dummy"], "protocol": local_council.ACP_STDIO}
+        with patch("chef.executor._spec", return_value=spec), patch("local_council.run_cli") as run:
+            run.return_value = dict(status="canceled", output="", error="token=example")
+            result = SubprocessExecutor(self.cfg.state_root()).run(req, lambda signal: None)
+            self.assertIs(run.call_args.kwargs["cancel_event"], req.cancel_event)
+            self.assertEqual(result.status, "canceled")
+            self.assertNotIn("example", result.error)
+
+    def test_media_sequence(self):
+        """작업과 미디어 사이에 순번이 겹치거나 빠지지 않는다."""
+        key = self.engine.create_job(dict(goal="미디어"))["job_id"]
+        path = self.root / "sample.mp4"
+        path.write_bytes(bytes(4) + b"ftypisom")
+        row = self.engine.register_media(key, path, "video", "표본")
+        self.engine.stop(key)
+        self.assertEqual([r["sequence"] for r in self.events.since()], [1, 2, 3])
+        self.assertEqual(self.engine.state(key)["media"], [row])
+
+    def test_local_process_stop(self):
+        """로컬 파이썬 종료까지 확인한다. 외부 CLI와 통신하지 않는다."""
+        source = "import time; print('ready', flush=True); time.sleep(30)"
+        dummy = {"cmd": [sys.executable, "-I", "-c", source], "prompt_stdin": True}
+        self.enterContext(patch.dict("local_council.CLI_PRESETS", {"dummy": dummy}, clear=True))
+        self.enterContext(patch("local_council.cmd_with_model", side_effect=lambda argv, *a: argv))
+        self.engine.executor = SubprocessExecutor(self.cfg.state_root())
+        import office_loop
+        with patch("office_loop.stop_process", wraps=office_loop.stop_process) as stop:
+            key = self.submit("dummy")
+            self.wait_for(lambda: "task.progress" in self.types(key))
+            self.engine.stop(key)
+            self.wait_for(lambda: "attempt.stale" in self.types(key))
+            self.assertIsNotNone(stop.call_args.args[1].poll())
+            self.assertEqual(self.engine.state(key)["job"]["status"], "stopped")
+
+
+if __name__ == "__main__":
+    unittest.main()

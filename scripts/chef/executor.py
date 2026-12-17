@@ -7,7 +7,7 @@ from pathlib import Path, PureWindowsPath
 from queue import Empty, Queue
 import re
 import subprocess
-from threading import Thread
+from threading import Event, Thread
 import time
 from typing import Callable, Literal, Protocol
 
@@ -17,6 +17,7 @@ from office_permissions import restrict_to_owner
 
 from . import ChefError, new_attempt_id
 from .config import ChefConfig
+from .redact import mask_payload
 
 
 @dataclass
@@ -33,6 +34,7 @@ class AttemptRequest:
     timeout_s: float
     write: bool = False
     env: dict[str, str] = field(default_factory=dict)
+    cancel_event: Event = field(default_factory=Event, repr=False, compare=False)
 
 
 @dataclass
@@ -94,7 +96,7 @@ def _git_status(cwd, timeout) -> dict | None:
     return {os.fsdecode(row[3:]): row[:2] for row in raw.split(b"\0") if row}
 
 
-def _capture(proc, prompt, timeout, log, on_activity, stop_timeout):
+def _capture(proc, prompt, timeout, log, on_activity, stop_timeout, cancel_event):
     """입출력을 동시에 처리하고 시간 초과나 콜백 실패 시 프로세스 트리를 정리한다."""
     chunks = Queue()
     streams = [bytearray(), bytearray()]
@@ -121,16 +123,18 @@ def _capture(proc, prompt, timeout, log, on_activity, stop_timeout):
         Thread(target=send, daemon=True).start()
         open_pipes = 2
         while proc.poll() is None or open_pipes:
+            if cancel_event.is_set():
+                return "", ""
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise subprocess.TimeoutExpired(proc.args, timeout)
             try:
                 if not open_pipes:
-                    proc.wait(timeout=remaining)
-                    break
-                index, data = chunks.get(timeout=remaining)
+                    cancel_event.wait(min(0.1, remaining))
+                    continue
+                index, data = chunks.get(timeout=min(0.1, remaining))
             except Empty:
-                raise subprocess.TimeoutExpired(proc.args, timeout) from None
+                continue
             if data:
                 log.write(data)
                 streams[index].extend(data)
@@ -171,6 +175,8 @@ class SubprocessExecutor:
 
     def run(self, request: AttemptRequest, on_activity) -> AttemptResult:
         """권한을 먼저 확인하고 승인된 쓰기 시도의 전후 상태를 비교한다."""
+        if request.cancel_event.is_set():
+            return AttemptResult("canceled")
         result = AttemptResult("failed", started_at=council.now_kst().isoformat())
         before = None
         try:
@@ -192,6 +198,8 @@ class SubprocessExecutor:
                 result.log_path = str(path)
                 if request.write:
                     before = _git_status(request.cwd, git_timeout)
+                if request.cancel_event.is_set():
+                    return AttemptResult("canceled")
                 if spec.get("protocol") == council.ACP_STDIO:
                     self._acp(request, spec, result, log, on_activity)
                 else:
@@ -203,8 +211,9 @@ class SubprocessExecutor:
                                             **council._spawn_kwargs())
                     result.pid = proc.pid
                     output, error = _capture(proc, prompt, request.timeout_s, log, on_activity,
-                                             config.get("executor.stop_timeout_s"))
-                    _finish(result, request.agent, spec, proc.returncode, output, error)
+                                             config.get("executor.stop_timeout_s"), request.cancel_event)
+                    if not request.cancel_event.is_set():
+                        _finish(result, request.agent, spec, proc.returncode, output, error)
         except subprocess.TimeoutExpired:
             result.status = "timeout"
             result.error = f"실행 제한 시간 {request.timeout_s}초를 넘겼습니다."
@@ -215,6 +224,9 @@ class SubprocessExecutor:
             if before is not None and (after := _git_status(request.cwd, git_timeout)) is not None:
                 result.changed_files = sorted(k for k in before.keys() | after.keys()
                                               if before.get(k) != after.get(k))
+        if request.cancel_event.is_set():
+            result.status = "canceled"
+        result.error = mask_payload(result.error)
         return result
 
     @staticmethod
@@ -231,7 +243,8 @@ class SubprocessExecutor:
 
         spec["env"] = {**spec.get("env", {}), **request.env}
         reply = council.run_cli(request.agent, spec, request.prompt, "", request.timeout_s,
-                                request.cwd, on_spawn=spawned, on_chunk=received)
+                                request.cwd, cancel_event=request.cancel_event,
+                                on_spawn=spawned, on_chunk=received)
         result.status = {"ok": "done", "canceled": "canceled",
                          "timeout": "timeout"}.get(reply["status"], "failed")
         result.output, result.error = reply["output"], reply["error"]
