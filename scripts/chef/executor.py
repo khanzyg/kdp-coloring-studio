@@ -98,7 +98,7 @@ def _spec(request: AttemptRequest, config=None) -> dict:
 
 _MODEL_JSON = re.compile(r'"model"\s*:\s*"([A-Za-z0-9][A-Za-z0-9._:/+-]{2,60})"')
 _MODEL_LINE = re.compile(
-    r"(?im)^\s*(?:model|Model|모델)\s*(?::|=)\s*([A-Za-z0-9][A-Za-z0-9._:/+-]{2,60})\s*$")
+    r"(?im)^[ \t]*(?:model|Model|모델)[ \t]*(?::|=)[ \t]*([A-Za-z0-9][A-Za-z0-9._:/+-]{2,60})[ \t]*\r?\n")
 # 모델 이름처럼 보이지만 모델이 아닌 값들(그대로 두면 대장 모델을 덮어쓴다)
 _NOT_MODEL = {"model", "models", "default", "none", "null", "true", "false", "high", "low", "max"}
 
@@ -120,7 +120,10 @@ class _ModelScan:
         except Exception:  # noqa: BLE001 - 이상한 바이트는 그냥 건너뛴다
             return
         window = self.tail + text
-        self.tail = window[-400:]
+        # 줄이 잘린 채 끝나면 모델명도 잘릴 수 있으므로 마지막 줄은 다음 조각까지 보류한다.
+        self.tail = window[window.rfind("\n") + 1:][-400:]
+        if "\n" in window:
+            window = window[:window.rfind("\n") + 1]
         for pattern in (_MODEL_JSON, _MODEL_LINE):
             for match in pattern.finditer(window):
                 self._offer(match.group(1))

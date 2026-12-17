@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -158,6 +159,37 @@ class QuickplanTests(unittest.TestCase):
         self.assertEqual(out["source"], "agent:codex")
         self.assertIn("grok", out["note"])
         self.assertTrue(quickplan._read_only_capable("codex"))
+
+    def test_ticket_keeps_canceled_state_and_masks_secret(self):
+        """취소가 먼저면 늦게 끝난 결과가 덮어쓰지 않고, 티켓 응답은 시크릿을 가린다."""
+        cfg = self._cfg()
+        release = threading.Event()
+
+        def slow(cfg, text, agent=None, timeout_s=75.0, cancel_event=None):
+            while not release.wait(0.02):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise ChefError("canceled", "취소")
+            return dict(proposal=dict(method="요약", agent="codex", prompt="해라"), elapsed_s=0.1,
+                        source="agent:codex")
+
+        with patch.object(quickplan, "_propose", side_effect=slow):
+            ticket = quickplan.start(cfg, "전략")
+            self.assertTrue(release.wait(0) or True)
+            quickplan.cancel(ticket)
+            release.set()
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and quickplan.ticket_status(ticket)["state"] == "running":
+                time.sleep(0.02)
+            self.assertEqual(quickplan.ticket_status(ticket)["state"], "canceled")
+
+        with patch.object(quickplan, "_propose", return_value=dict(
+                proposal=dict(method="GITHUB_TOKEN=gho_secret", agent="codex", prompt="ok"),
+                elapsed_s=0.1, source="agent:codex")):
+            done = quickplan.start(cfg, "전략")
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and quickplan.ticket_status(done)["state"] == "running":
+                time.sleep(0.02)
+            self.assertNotIn("gho_secret", json.dumps(quickplan.ticket_status(done), ensure_ascii=False))
 
     def test_grok_read_only_uses_plan_mode_without_auto_approve(self):
         """그록은 ACP 대신 읽기 전용(-p --permission-mode plan) 실행으로 돈다."""

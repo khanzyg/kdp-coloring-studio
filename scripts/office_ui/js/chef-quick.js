@@ -192,6 +192,9 @@
     qp.ticket='';
     if(ctrl.signal.aborted){
       if(qp.abortReason==='timeout'){
+        // 화면이 먼저 포기해도 서버 티켓과 실행을 함께 정리한다.
+        if(qp.ticket) chefPost('/api/chef/quick-plan/'+encodeURIComponent(qp.ticket)+'/cancel',{}).catch(()=>{});
+        qp.ticket='';
         renderQuickError(box, '', '응답이 없습니다');
         tpResult('응답이 없습니다', true);
       }else if(qp.abortReason==='user'){

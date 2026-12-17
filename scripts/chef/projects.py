@@ -90,7 +90,7 @@ def list_projects(cfg, refresh=False) -> list[dict]:
         except (OSError, ValueError):
             previous = {}
         entries = {}
-        folders = []
+        folders, seen = [], set()
         for root in cfg.project_roots():
             try:
                 candidates = list(root.iterdir())
@@ -99,6 +99,14 @@ def list_projects(cfg, refresh=False) -> list[dict]:
             for folder in candidates:
                 if folder.name.startswith(".") or folder.name.casefold() in hidden:
                     continue
+                try:
+                    # 루트가 겹치면 같은 저장소를 두 번 읽지 않는다.
+                    key = folder.resolve()
+                except (OSError, RuntimeError):
+                    continue
+                if key in seen:
+                    continue
+                seen.add(key)
                 folders.append(folder)
 
         def collect(folder):

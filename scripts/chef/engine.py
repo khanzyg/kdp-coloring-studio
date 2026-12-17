@@ -333,15 +333,23 @@ class ChefEngine:
                 name = who if who in ("mungchi", "molkang") else (option if option in ("mungchi", "molkang") else "")
                 if option == "both" and name not in ("mungchi", "molkang"):
                     raise ChefError("bad_decision", "어느 폰 AI가 입장하는지 지정하세요.")
-                if name and name not in phone.setdefault("joined_by", []):
-                    phone["joined_by"].append(name)
+                joined_by = phone.setdefault("joined_by", [])
+                if name and name in joined_by:
+                    return self._public(job)  # 같은 입장을 다시 보내도 상태·이벤트를 늘리지 않는다.
+                if name:
+                    joined_by.append(name)
                 need = {"mungchi", "molkang"} if option == "both" else ({name} if name else set())
-                if not need or need.issubset(set(phone["joined_by"])):
+                if not need or need.issubset(set(joined_by)):
                     phone["joined"] = True
                     job["status"] = "approval_pending"
-                    self._emit(job, "phone_ai.joined", joined_by=list(phone["joined_by"]))
+                    self._emit(job, "phone_ai.joined", joined_by=list(joined_by))
                 else:
-                    self._emit(job, "phone_ai.joined", joined_by=list(phone["joined_by"]), partial=True)
+                    self._emit(job, "phone_ai.joined", joined_by=list(joined_by), partial=True)
+            elif joined is True and phone["timed_out"]:
+                # 기한이 지난 뒤의 입장은 사라진 선택이다 — 화면은 결정(대기/단독)을 고르면 된다.
+                error = ChefError("already_decided", "폰 AI 입장 기한이 지났습니다. 더 기다리거나 단독 진행을 고르세요.")
+                error.current = dict(status=job["status"], phone_ai=phone)
+                raise error
             elif phone["timed_out"] and not joined and decision in ("wait", "start_without"):
                 phone["decision"] = decision
                 self._emit(job, "phone_ai.decision", decision=decision)
@@ -916,8 +924,14 @@ class ChefEngine:
         return text
 
     def _observe_model(self, running, model):
-        """실행 로그에서 발견한 부하 모델을 과제에 남기고 새 값만 이벤트로 알린다."""
-        with self._lock:
+        """실행 로그에서 발견한 부하 모델을 과제에 남기고 새 값만 이벤트로 알린다.
+
+        실행 중단은 엔진 잠금을 잡은 채 시도 종료를 기다린다. 관측 콜백이 같은 잠금을
+        무한정 기다리면 그 대기가 겹칠 수 있으므로 짧게만 시도하고 버린다.
+        """
+        if not self._lock.acquire(timeout=0.05):
+            return
+        try:
             if self._closed.is_set():
                 return
             req = running.request
@@ -935,6 +949,8 @@ class ChefEngine:
                 self._emit(job, "task.model", task, observed_model=model)
             except Exception as exc:  # noqa: BLE001 - 관측 실패가 실행을 막으면 안 된다
                 self._system_error("system.tick_error", exc, req.job_id, attempt_id=req.attempt_id)
+        finally:
+            self._lock.release()
 
     @staticmethod
     def _changes(active):
@@ -1001,6 +1017,7 @@ class ChefEngine:
             prior = task["agent"]
             task["agent"] = task["backups"].pop(0)
             task["model"] = self._backup_model(task["agent"])
+            task.pop("observed_models", None)  # 새 담당자의 관측만 남긴다.
             self._emit(job, "task.handed_off", task, previous_agent=prior, reason=reason)
         else:
             self._emit(job, "task.retry", task, reason=reason)
@@ -1042,10 +1059,11 @@ class ChefEngine:
                 status == "needs_human" and reason not in (
                     "outputs_missing", "assembly_missing", "review_rejected", "commit_failed",
                     "write_scope_violation", "approval_required", "state_corrupt", "restore_failed")
-                or status == "stopped" and reason == "interrupted"
+                or status == "stopped" and reason not in ("rejected", "expired")
                 or status == "failed" and reason in ("quota", "timeout")
             )
-            if self._closed.is_set() or not recoverable or job.get("user_stopped"):
+            # 명시적인 재개 요청은 사용자가 방금 중단한 작업도 다시 살린다(부팅 자동 복구는 제외).
+            if self._closed.is_set() or not recoverable:
                 raise ChefError("bad_state", "재개할 수 없는 작업입니다.")
             plan = self._plan(job)
             if all_done and not finish_legacy:
@@ -1061,6 +1079,7 @@ class ChefEngine:
             if not finish_legacy and len(self._queue) >= self.cfg.get("queue_max") and not self._available(candidate, plan):
                 raise ChefError("queue_full", "대기열에 빈 자리가 없습니다.")
             candidate.update(status="ready", queue_position=0, reason="")
+            candidate.pop("user_stopped", None)
             self._jobs[job_id] = candidate
             self._emit(candidate, "job.resumed")
             self._pump()

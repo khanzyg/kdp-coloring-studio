@@ -37,6 +37,18 @@ def _check_id(value, pattern):
         raise ChefError("invalid_id", "작업 또는 시도 식별자를 확인하세요.")
 
 
+def _seq_of(job) -> int:
+    """제출 순번을 정수로 읽는다(손으로 고쳐 문자열이 된 값도 안전하게)."""
+    value = job.get("created_seq")
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    return 0
+
+
 class ChefStore:
     """서버 한 대에서 사용하는 상태 폴더에 작업별 파일을 저장한다."""
 
@@ -130,8 +142,7 @@ class ChefStore:
                     jobs.append(self.load_job(folder.name))
                 except (ChefError, FileNotFoundError):
                     continue
-            return sorted(jobs, key=lambda j: (j.get("created_at", ""),
-                                               j.get("created_seq") or 0, j["job_id"]))
+            return sorted(jobs, key=lambda j: (j.get("created_at", ""), _seq_of(j), j["job_id"]))
 
     def save_attempt(self, job_id, task_id, attempt) -> dict:
         """시도 번호를 자동 부여하거나 같은 시도의 상태를 갱신한다."""

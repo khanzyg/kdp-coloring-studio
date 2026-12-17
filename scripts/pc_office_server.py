@@ -3360,7 +3360,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
     # -- 로깅 -------------------------------------------------------------
     def log_message(self, fmt: str, *args: Any) -> None:
         try:
-            sys.stderr.write("[%s] %s %s\n" % (clock_kst(), self.address_string(), fmt % args))
+            # 주소창의 `?t=토큰` 이 표준 오류 로그에 남지 않게 쿼리 값은 가린다.
+            text = re.sub(r"([?&](?:t|token)=)[^\s&\"']*", r"\1[가림]", fmt % args)
+            sys.stderr.write("[%s] %s %s\n" % (clock_kst(), self.address_string(), text))
         except Exception:  # noqa: BLE001
             pass
 

@@ -48,6 +48,10 @@
     if(r.status===401){
       showTokenGate(CFG.local?undefined:'이 화면은 원격입니다. PC 사무실의 토큰(또는 ?t=토큰 주소)이 필요합니다.');
     }
+    // 토큰 실패가 쌓여 429 로 막힌 경우도 입력창을 띄우고 호출을 멈춘다.
+    if(r.status===429 && data && data.code==='too_many_auth_failures'){
+      showTokenGate('토큰 오류가 반복되었습니다. 올바른 토큰을 넣으면 바로 풀립니다.');
+    }
     if(!r.ok){
       const fallback=(data&&(data.detail||data.error))||('HTTP '+r.status);
       if(typeof path==='string' && path.startsWith('/api/chef/')){

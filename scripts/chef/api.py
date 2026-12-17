@@ -33,6 +33,7 @@ _ERRORS = {
     "bad_agent": (400, "지원하지 않는 에이전트입니다."),
     "bad_media": (400, "지원하지 않거나 크기 제한을 넘은 미디어입니다."),
     "bad_action_type": (400, "과제의 행동 종류를 확인하세요."),
+    "bad_decision": (400, "결정 종류와 입장 정보를 확인하세요."),
     "bad_auto_approve": (400, "자동 승인 설정과 위임할 단계를 확인하세요."),
     "bad_state": (400, "현재 상태에서는 작업을 재개할 수 없습니다."),
     "unsupported_project": (400, "현재 셰프 실행 저장소를 선택하세요."),
@@ -413,11 +414,11 @@ def _post(api, route, body, *, actor, channel, human):
                 approval_id = state["job"].get("approval_id")
                 # 재전송으로 별도 행위 승인이나 다른 명세를 승인하지 않는다.
                 approval = next((a for a in state["approvals"] if a["approval_id"] == approval_id), None)
-                # 폰 AI 가 입장해 대기 상태가 끝난 뒤의 재전송은 명세 승인까지 하지 않는다.
-                # 발행·삭제·전송 같은 위험 행위도 원클릭 승인으로 건너뛰지 않는다.
-                phone_joined = bool((state["job"].get("phone_ai") or {}).get("joined"))
+                # 폰 AI 가 한 번이라도 걸린 작업은 재전송으로 명세를 대신 승인하지 않는다
+                # (합류 뒤·단독 진행 뒤 모두 포함). 발행·삭제·전송 같은 위험 행위도 마찬가지다.
+                phone_seen = ((state["job"].get("phone_ai") or {}).get("option") or "none") != "none"
                 risky = action_type not in approvals.AUTO_ACTIONS
-                if (not risky and not (replayed and phone_joined) and approval
+                if (not risky and not (replayed and phone_seen) and approval
                         and approval["kind"] == "step1_spec"
                         and approval["spec_sha256"] == dag.validate_plan(plan).spec_hash()):
                     engine.decide_approval(approval_id, "approve", actor, channel, key)

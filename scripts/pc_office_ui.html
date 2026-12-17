@@ -8223,6 +8223,10 @@ body:has(#app[data-office-theme="silk-loom"]) #guest-dock {
     if(r.status===401){
       showTokenGate(CFG.local?undefined:'이 화면은 원격입니다. PC 사무실의 토큰(또는 ?t=토큰 주소)이 필요합니다.');
     }
+    // 토큰 실패가 쌓여 429 로 막힌 경우도 입력창을 띄우고 호출을 멈춘다.
+    if(r.status===429 && data && data.code==='too_many_auth_failures'){
+      showTokenGate('토큰 오류가 반복되었습니다. 올바른 토큰을 넣으면 바로 풀립니다.');
+    }
     if(!r.ok){
       const fallback=(data&&(data.detail||data.error))||('HTTP '+r.status);
       if(typeof path==='string' && path.startsWith('/api/chef/')){
@@ -9652,7 +9656,9 @@ function ogxTickTicker(){
       if(opts.method==='POST') opts.body=JSON.stringify(opts.body);
       return await chefApi(path,opts) || {ok:false,code:'invalid_response',message:'셰프 응답을 읽지 못했습니다.'};
     }catch(e){
-      return {ok:false,code:e.code || 'network_error',message:e.message || '셰프에 연결하지 못했습니다.'};
+      // 409 already_decided 의 current(누가·어디서 결정했는지)까지 화면에 전달한다.
+      return {ok:false,code:e.code || 'network_error',message:e.message || '셰프에 연결하지 못했습니다.',
+        current:e.current};
     }
   }
   function chefGet(path,signal){
@@ -11551,6 +11557,9 @@ function ogxTickTicker(){
     qp.ticket='';
     if(ctrl.signal.aborted){
       if(qp.abortReason==='timeout'){
+        // 화면이 먼저 포기해도 서버 티켓과 실행을 함께 정리한다.
+        if(qp.ticket) chefPost('/api/chef/quick-plan/'+encodeURIComponent(qp.ticket)+'/cancel',{}).catch(()=>{});
+        qp.ticket='';
         renderQuickError(box, '', '응답이 없습니다');
         tpResult('응답이 없습니다', true);
       }else if(qp.abortReason==='user'){

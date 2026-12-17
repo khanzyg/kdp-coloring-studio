@@ -79,6 +79,21 @@ class EventTests(unittest.TestCase):
         self.assertEqual(last["sequence"], 2)
         self.assertTrue(list(self.root.glob("events.meta.json.corrupt-*")))
 
+    def test_out_of_order_sequences_fall_back_to_full_scan(self):
+        """손으로 고친(순번 역전) 로그에서도 since 는 전체 스캔과 같은 결과를 준다."""
+        rows = []
+        for seq in (3, 1, 2):
+            rows.append((json.dumps({"event_id": f"evt-{seq:010d}", "sequence": seq, "boot_id": "b",
+                                     "job_id": "job_a", "task_id": "", "attempt_id": "",
+                                     "actor": "system", "model": "", "event_type": "job.created",
+                                     "server_time": "t", "payload": {}}) + "\n").encode())
+        self.log.path.write_bytes(b"".join(rows))
+        self.log.meta.unlink(missing_ok=True)
+        reopened = EventLog(self.root)
+        self.assertIsNone(reopened._index)
+        self.assertEqual([row["sequence"] for row in reopened.since("evt-0000000000")], [3, 1, 2])
+        self.assertEqual([row["sequence"] for row in reopened.since("evt-0000000001")][:2], [3, 2])
+
     def test_payload_and_actor(self):
         """본문 제한은 UTF-8 바이트 기준이며 거절한 이벤트는 순번을 쓰지 않는다."""
         for params in [{"text": "가" * 1500}, {"actor": "unknown"},

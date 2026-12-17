@@ -25,7 +25,8 @@ _ACTION_HINTS = tuple((action, re.compile(pattern, re.I)) for action, pattern in
     ("publish", r"발행|출판|게시|업로드|배포|publish|deploy|release|(?<![a-z])push(?![a-z])"),
     ("send", r"보내|보낼|전송|메일|이메일|문자|카톡|쪽지|알림톡|(?<![a-z])send|email|e-mail|(?<![a-z])dm(?![a-z])"),
     ("external_share", r"외부\s*공유|공유\s*링크|공개\s*링크|외부에\s*공개|share\s*link"),
-    ("paid_ai", r"유료\s*(?:api|모델|크레딧)|크레딧\s*충전|paid\s*api"),
+    ("paid_ai", r"유료\s*(?:api|ai|모델|크레딧|서비스|도구|플랜)|크레딧\s*충전|과금|구독\s*결제|"
+                r"paid\s*(?:api|ai|model|credit|plan)"),
 ))
 _ROLES = {"assemble": "worker", "judge": "chef", "final_review": "external_ai"}
 _DECISIONS = {"grant": "granted", "granted": "granted", "approve": "granted",

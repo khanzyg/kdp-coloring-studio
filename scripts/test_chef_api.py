@@ -225,7 +225,7 @@ class ChefHTTPTests(unittest.TestCase):
                 self.request(path, {}, status=400, code="bad_state")
 
     def test_resume_refuses_user_stop_unapproved_or_changed_plan(self):
-        self.start(attempts=[dict(status="done")] * 4)
+        self.start(attempts=[dict(status="done")] * 8)
         key = self.create()
         self.request(f"/jobs/{key}/plan", plan())
         self.request(f"/jobs/{key}/resume", {}, status=400, code="bad_state")
@@ -238,10 +238,17 @@ class ChefHTTPTests(unittest.TestCase):
         job["plan"]["tasks"][1]["action_type"] = "publish"
         engine.store.save_job(job)
         engine.resume_on_boot()
-        self.request(f"/jobs/{stopped}/resume", {}, status=400, code="bad_state")
+        # 부팅 자동 복구는 사용자가 중단한 작업을 살리지 않는다.
+        self.assertEqual(self.request(f"/state?job_id={stopped}")["job"]["status"], "stopped")
+        # 그러나 화면에서 '재개'를 명시적으로 누르면 다시 배정된다.
+        resumed = self.request(f"/jobs/{stopped}/resume", {})
+        self.assertIn(resumed["job"]["status"], ("ready", "running", "queued"))
+        # 다시 배정됐다가 같은 이유(산출물 누락)로 보류된다 — '중단' 상태로 돌아가지 않는다.
+        self.wait_for(f"/state?job_id={stopped}",
+                      lambda s: s["job"]["status"] in ("needs_human", "failed"))
+        # 명세가 바뀐 작업은 여전히 거부한다.
         self.request(f"/jobs/{changed}/resume", {}, status=400)
-        for job_id, status in ((stopped, "stopped"), (changed, "needs_human")):
-            self.assertEqual(self.request(f"/state?job_id={job_id}")["job"]["status"], status)
+        self.assertEqual(self.request(f"/state?job_id={changed}")["job"]["status"], "needs_human")
 
     def test_publish_requires_its_own_approval_after_local_write(self):
         self.start(attempts=[dict(status="done")] * 3)
@@ -950,6 +957,40 @@ class ChefHTTPTests(unittest.TestCase):
         self.assertNotIn("chat.instruction.queued", [e["event_type"] for e in events])
         folder = self.server.chef.engine.store._dir(key) / "instructions"
         self.assertFalse(folder.exists() and any(folder.iterdir()))
+
+    def test_phone_ai_bad_input_and_late_join(self):
+        """입력 오류는 400, 기한이 지난 입장은 409 + current, 같은 입장 반복은 이벤트를 늘리지 않는다."""
+        self.start(attempts=[dict(status="done")])
+        job = self.request("/dispatch", dict(prompt="입장 시험", agent="codex", phone_ai="mungchi",
+                                            idempotency_key="pa-late"))["job_id"]
+        self.request(f"/jobs/{job}/phone-ai", dict(joined=False), status=400, code="bad_request")
+        self.request(f"/jobs/{job}/phone-ai", dict(joined=True, who=7), status=400, code="bad_request")
+        first = self.request(f"/jobs/{job}/phone-ai", dict(joined=True, who="mungchi"))
+        self.assertTrue(first["phone_ai"]["joined"])
+        # 대기가 끝난 뒤 같은 입장을 다시 보내면 409 + 현재 상태
+        conflict = self.request(f"/jobs/{job}/phone-ai", dict(joined=True, who="mungchi"),
+                                status=409, code="already_decided")
+        self.assertEqual(conflict["current"]["status"], "approval_pending")
+        self.assertEqual(sum(e["event_type"] == "phone_ai.joined"
+                             for e in self.request(f"/events?job_id={job}")["events"]), 1)
+
+    def test_dispatch_replay_after_start_without_does_not_approve(self):
+        """단독 진행 뒤 같은 멱등키로 재전송해도 명세를 대신 승인하지 않는다."""
+        self.start(attempts=[dict(status="done")])
+        payload = dict(prompt="단독 진행 시험", agent="codex", phone_ai="mungchi",
+                       idempotency_key="disp-alone")
+        job = self.request("/dispatch", payload)["job_id"]
+        engine = self.server.chef.engine
+        with engine._lock:
+            self.server.chef.engine._jobs[job]["phone_ai"]["deadline"] = 0
+        self.server.chef.engine.tick()
+        decision = self.request(f"/jobs/{job}/phone-ai", dict(decision="start_without"))
+        self.assertEqual(decision["status"], "approval_pending")
+        replay = self.request("/dispatch", payload)
+        self.assertTrue(replay["replayed"])
+        self.assertEqual(replay["status"], "approval_pending")
+        state = self.request(f"/state?job_id={job}")
+        self.assertEqual([a["status"] for a in state["approvals"] if a["kind"] == "step1_spec"], ["pending"])
 
     def test_ui_token_only_for_loopback_page(self):
         """토큰은 이 PC 에서 연 화면에만 — 허용 출처(원격) 페이지가 루프백 HTML 을 읽어도 없다."""

@@ -9,6 +9,7 @@ import local_council
 
 from . import ChefError
 from .executor import AttemptRequest, SubprocessExecutor
+from .redact import mask_payload
 
 
 AGENTS = ("codex", "claude", "gemini", "grok")
@@ -144,18 +145,22 @@ def start(cfg, text, agent=None, timeout_s=75.0) -> str:
 
     def work():
         """습득 실패도 티켓 상태로 남겨 화면이 오류를 표시하게 한다."""
+        outcome = dict(state="error", code="internal_error", message="전략 제안을 처리하지 못했습니다.")
         try:
             result = _propose(cfg, text, agent, timeout_s, cancel)
-            entry.update(state="proposal", **result)
+            outcome = dict(state="proposal", **result)
         except ChefError as exc:
-            entry.update(state="canceled" if exc.code == "canceled" else "error",
-                         code="" if exc.code == "canceled" else exc.code,
-                         message="" if exc.code == "canceled" else exc.message)
+            outcome = (dict(state="canceled", code="", message="") if exc.code == "canceled"
+                       else dict(state="error", code=exc.code, message=exc.message))
         except Exception:  # noqa: BLE001 - 어떤 실패든 티켓으로 알린다
-            entry.update(state="error", code="internal_error", message="전략 제안을 처리하지 못했습니다.")
+            pass
         finally:
-            entry["at"] = time.time()
-            entry.pop("cancel", None)
+            with _TICKET_LOCK:
+                # 취소가 먼저 기록됐으면 늦게 끝난 결과로 덮어쓰지 않는다.
+                if entry.get("state") == "running":
+                    entry.update(outcome)
+                entry["at"] = time.time()
+                entry.pop("cancel", None)
             _PROPOSAL_SLOTS.release()
 
     try:
@@ -169,13 +174,17 @@ def start(cfg, text, agent=None, timeout_s=75.0) -> str:
 
 
 def ticket_status(ticket) -> dict:
-    """티켓의 진행 상태와 결과를 돌려준다."""
+    """티켓의 진행 상태와 결과를 돌려준다(가림 처리된 사본)."""
     with _TICKET_LOCK:
         entry = _TICKETS.get(ticket)
         if entry is None:
             raise ChefError("not_found", "전략 제안 티켓을 찾지 못했습니다.")
-        result = {k: v for k, v in entry.items() if k in ("state", "proposal", "source", "elapsed_s", "code", "message", "note")}
-    return result
+        if entry.get("state") != "running" and time.time() - entry.get("at", 0) > _TICKET_TTL_S:
+            _TICKETS.pop(ticket, None)
+            raise ChefError("not_found", "전략 제안 티켓이 만료되었습니다.")
+        result = {k: v for k, v in entry.items()
+                  if k in ("state", "proposal", "source", "elapsed_s", "code", "message", "note")}
+    return mask_payload(result)
 
 
 def cancel(ticket) -> dict:

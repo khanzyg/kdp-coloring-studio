@@ -12,7 +12,9 @@
       if(opts.method==='POST') opts.body=JSON.stringify(opts.body);
       return await chefApi(path,opts) || {ok:false,code:'invalid_response',message:'셰프 응답을 읽지 못했습니다.'};
     }catch(e){
-      return {ok:false,code:e.code || 'network_error',message:e.message || '셰프에 연결하지 못했습니다.'};
+      // 409 already_decided 의 current(누가·어디서 결정했는지)까지 화면에 전달한다.
+      return {ok:false,code:e.code || 'network_error',message:e.message || '셰프에 연결하지 못했습니다.',
+        current:e.current};
     }
   }
   function chefGet(path,signal){

@@ -83,6 +83,9 @@ class EventLog:
                 if row["event_type"] == "system.save_failed":
                     self._failed_saves.add(row["job_id"])
         self._index, self._seqs = index, seqs
+        # 순번이 단조 증가가 아니면(손으로 고친 로그 등) 색인을 쓰지 않고 전체 스캔으로 돈다.
+        if any(b <= a for a, b in zip(seqs, seqs[1:])):
+            self._index = self._seqs = None
 
     def save_failed(self, job_id):
         """상태 파일이 갱신되지 않은 경우에도 실패한 실행의 자동 재개를 막는다."""
@@ -149,8 +152,9 @@ class EventLog:
                 if self._fsync:
                     os.fsync(handle.fileno())
             self._sequence = seq
-            self._index.append((seq, start))
-            self._seqs.append(seq)
+            if self._index is not None:
+                self._index.append((seq, start))
+                self._seqs.append(seq)
             if event_type == "system.save_failed":
                 self._failed_saves.add(job_id)
             self._recent.append((seq, job_id, _frame(row["event_id"], event_type, row)))
@@ -169,10 +173,14 @@ class EventLog:
             raise ChefError("invalid_event_id", "이벤트 번호를 확인하세요.")
         after = int(last_event_id[4:]) if last_event_id else 0
         with self._changed:
-            start = bisect_right(self._seqs, after)
             rows, limit = [], max(0, limit)
             if not limit:
                 return rows
+            if self._index is None:
+                matches = (row for row in self._records() if row["sequence"] > after
+                           and (job_id is None or row["job_id"] == job_id))
+                return list(islice(matches, limit))
+            start = bisect_right(self._seqs, after)
             with self.path.open("rb") as handle:
                 for seq, offset in islice(self._index, start, None):
                     if len(rows) >= limit:
