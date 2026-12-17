@@ -61,7 +61,7 @@
     markChefOption('mode',chef.mode);
     if(save) saveChefOption('mungchi.chefMode',chef.mode);
     if(on && !chefSession) chefBoot();
-    if(!on) closeChefSession();
+    if(!on){ closeChefSession(); poll(); }
   }
 
   function renderKitchen(snapshot){
@@ -103,11 +103,15 @@
   function renderPitwall(){
     const snap=chef.lastState, job=snap?.job;
     const names={codex:'덱스',claude:'로두',gemini:'나이',grok:'록'};
-    const primary=job?.chef?.primary || job?.chef_name || (typeof job?.chef==='string' && job.chef);
-    setText('#pw-chef-name',names[primary] || primary || '덱스');
-    setText('#pw-chef-model',job?.chef?.model || job?.chef_model || 'gpt-6.3-astra');
+    const lead=job?.chef;
+    const primary=lead?.primary || job?.chef_name || (typeof lead==='string' && lead);
+    const current=lead?.current || primary;
+    setText('#pw-chef-name',names[current] || current || '덱스');
+    const model=lead?.model || job?.chef_model || '';
+    setText('#pw-chef-model',model || '모델 미제공');
     $('#pw-chef').title=primary?'작업 총괄셰프':'총괄셰프 기본 설정';
-    setText('#pw-reserve','예비 로두 → 나이 → 록');
+    const backups=(Array.isArray(lead?.backups)&&lead.backups.length?lead.backups:[]).filter(a=>a!==primary);
+    setText('#pw-reserve',backups.length?'예비 '+backups.map(a=>names[a]||a).join(' → '):'예비 —');
     const pending=snap?.approvals?.filter(a=>a.status==='pending').length;
     renderChefQueue(snap?.queue?.length ?? chef.health?.queue);
     setText('#pw-approvals',pending==null?'승인 —':'승인 대기 '+pending+'건');
@@ -448,7 +452,7 @@
     $('#pw-proj-refresh').addEventListener('click',()=>loadChefProjects(true));
     const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     setMotion(readChefOption('mungchi.chefMotion',['full','low','off'],reduced?'low':'full'),false);
-    chef.phoneAi=readChefOption('mungchi.chefPhone',['none','mungchi','molkang'],'none');
+    chef.phoneAi=readChefOption('mungchi.chefPhone',['none','mungchi','molkang','both'],'none');
     markChefOption('phone',chef.phoneAi);
     setChefMode(readChefOption('mungchi.chefMode',['normal','chef'],'normal'),false);
   }

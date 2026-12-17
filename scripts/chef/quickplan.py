@@ -5,12 +5,18 @@ import threading
 import time
 import uuid
 
+import local_council
+
 from . import ChefError
 from .executor import AttemptRequest, SubprocessExecutor
 
 
 AGENTS = ("codex", "claude", "gemini", "grok")
 _PROPOSAL_SLOTS = threading.BoundedSemaphore(2)
+_TICKETS = {}
+_TICKET_KEEP = 8
+_TICKET_TTL_S = 900.0
+_TICKET_LOCK = threading.Lock()
 _FIELDS = ("method", "reason", "alternative", "risk", "cost", "time", "agent", "skill", "prompt")
 _SCHEMA = (
     '{"method":"","reason":"1줄","alternative":"","risk":"","cost":"",'
@@ -78,23 +84,107 @@ def _parse_proposal(raw: str, text: str, agent: str) -> dict:
     return proposal
 
 
-def propose(cfg, text, agent=None, timeout_s=75.0) -> dict:
-    """지정 에이전트 1회 읽기 전용 호출로 전략 제안을 생성한다."""
-    if not _PROPOSAL_SLOTS.acquire(blocking=False):
-        raise ChefError("busy", "전략 제안 두 건이 진행 중입니다. 잠시 후 다시 시도해 주세요.")
-    try:
-        return _propose(cfg, text, agent, timeout_s)
-    finally:
-        _PROPOSAL_SLOTS.release()
+def _read_only_capable(agent) -> bool:
+    """읽기 전용이 보장되는 실행기인지 — ACP 전용 대장은 파일 쓰기를 스스로 승인한다."""
+    base = local_council.CLI_PRESETS.get(agent) or {}
+    return bool(base) and base.get("protocol") != local_council.ACP_STDIO
 
 
-def _propose(cfg, text, agent, timeout_s) -> dict:
+def _resolve_agent(cfg, agent):
+    """읽기 전용을 못 하는 대장을 고르면 다음 대장으로 투명하게 대체한다."""
     if agent is None:
         order = cfg.get("default_agent_order") or []
         agent = order[0] if order else "codex"
     if not isinstance(agent, str) or agent not in AGENTS:
         raise ChefError("bad_agent", "지원하지 않는 에이전트입니다.")
+    if _read_only_capable(agent):
+        return agent, ""
+    for alt in [*(cfg.get("default_agent_order") or []), *AGENTS]:
+        if alt != agent and alt in AGENTS and _read_only_capable(alt):
+            return alt, f"{agent} 는 읽기 전용 실행을 지원하지 않아 {alt} 가 대신 분석했습니다."
+    raise ChefError("read_only_unsupported", "읽기 전용 전량 제안을 실행할 수 있는 대장이 없습니다.")
+
+
+def propose(cfg, text, agent=None, timeout_s=75.0, cancel_event=None) -> dict:
+    """지정 에이전트 1회 읽기 전용 호출로 전략 제안을 생성한다."""
+    if not _PROPOSAL_SLOTS.acquire(blocking=False):
+        raise ChefError("busy", "전략 제안 두 건이 진행 중입니다. 잠시 후 다시 시도해 주세요.")
+    try:
+        return _propose(cfg, text, agent, timeout_s, cancel_event)
+    finally:
+        _PROPOSAL_SLOTS.release()
+
+
+def _drop_old_locked(now):
+    """끝난 지 오래된 티켓을 지우고 최근 것만 남긴다."""
+    for key in [k for k, v in _TICKETS.items() if now - v.get("at", now) > _TICKET_TTL_S]:
+        _TICKETS.pop(key, None)
+    while len(_TICKETS) > _TICKET_KEEP:
+        oldest = min(_TICKETS, key=lambda k: _TICKETS[k].get("at", 0))
+        if _TICKETS[oldest].get("state") == "running":
+            break
+        _TICKETS.pop(oldest, None)
+
+
+def start(cfg, text, agent=None, timeout_s=75.0) -> str:
+    """백그라운드에서 제안을 만들고 바로 티켓 번호를 돌려준다(인앱 비동기 호출)."""
+    if not _PROPOSAL_SLOTS.acquire(blocking=False):
+        raise ChefError("busy", "전략 제안 두 건이 진행 중입니다. 잠시 후 다시 시도해 주세요.")
+    cancel = threading.Event()
+    ticket = "qpt_" + uuid.uuid4().hex[:12]
+    entry = dict(state="running", at=time.time(), cancel=cancel)
+    with _TICKET_LOCK:
+        _drop_old_locked(entry["at"])
+        _TICKETS[ticket] = entry
+
+    def work():
+        """습득 실패도 티켓 상태로 남겨 화면이 오류를 표시하게 한다."""
+        try:
+            result = _propose(cfg, text, agent, timeout_s, cancel)
+            entry.update(state="proposal", **result)
+        except ChefError as exc:
+            entry.update(state="canceled" if exc.code == "canceled" else "error",
+                         code="" if exc.code == "canceled" else exc.code,
+                         message="" if exc.code == "canceled" else exc.message)
+        except Exception:  # noqa: BLE001 - 어떤 실패든 티켓으로 알린다
+            entry.update(state="error", code="internal_error", message="전략 제안을 처리하지 못했습니다.")
+        finally:
+            entry["at"] = time.time()
+            entry.pop("cancel", None)
+            _PROPOSAL_SLOTS.release()
+
+    threading.Thread(target=work, daemon=True).start()
+    return ticket
+
+
+def ticket_status(ticket) -> dict:
+    """티켓의 진행 상태와 결과를 돌려준다."""
+    with _TICKET_LOCK:
+        entry = _TICKETS.get(ticket)
+        if entry is None:
+            raise ChefError("not_found", "전략 제안 티켓을 찾지 못했습니다.")
+        result = {k: v for k, v in entry.items() if k in ("state", "proposal", "source", "elapsed_s", "code", "message", "note")}
+    return result
+
+
+def cancel(ticket) -> dict:
+    """진행 중인 제안의 실행을 중단하고 취소 상태로 표시한다."""
+    with _TICKET_LOCK:
+        entry = _TICKETS.get(ticket)
+        if entry is None:
+            raise ChefError("not_found", "전략 제안 티켓을 찾지 못했습니다.")
+        event = entry.get("cancel")
+        if event is not None and entry.get("state") == "running":
+            event.set()
+            entry.update(state="canceled", at=time.time())
+        return dict(state=entry.get("state"))
+
+
+def _propose(cfg, text, agent, timeout_s, cancel_event=None) -> dict:
+    agent, note = _resolve_agent(cfg, agent)
     model = ((cfg.get("agents") or {}).get(agent) or {}).get("model") or ""
+    if not model:
+        model = str(local_council.TOP_MODEL_IDS.get(agent) or "")
     started = time.monotonic()
     req = AttemptRequest(
         job_id="quickplan",
@@ -106,8 +196,11 @@ def _propose(cfg, text, agent, timeout_s) -> dict:
         cwd=cfg.repo_root,
         timeout_s=timeout_s,
         write=False,
+        cancel_event=cancel_event or threading.Event(),
     )
     result = SubprocessExecutor(cfg.state_root()).run(req, lambda _sig: None)
+    if result.status == "canceled":
+        raise ChefError("canceled", "취소된 전략 제안입니다.")
     if result.status == "timeout":
         raise ChefError("timeout", "전략 제안 시간이 초과되었습니다.")
     if result.status == "quota":
@@ -119,4 +212,5 @@ def _propose(cfg, text, agent, timeout_s) -> dict:
         proposal=proposal,
         elapsed_s=round(time.monotonic() - started, 1),
         source="agent:" + agent,
+        note=note,
     )

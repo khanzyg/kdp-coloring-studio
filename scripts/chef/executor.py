@@ -10,7 +10,7 @@ import re
 import subprocess
 from threading import Event, Thread
 import time
-from typing import Callable, Literal, Protocol
+from typing import Callable, Literal, Optional, Protocol
 
 import local_council as council
 import office_loop
@@ -37,6 +37,8 @@ class AttemptRequest:
     env: dict[str, str] = field(default_factory=dict)
     cancel_event: Event = field(default_factory=Event, repr=False, compare=False)
     engine_tracks_changes: bool = False
+    # 실행 로그에서 발견한 모델 이름을 한 번씩 알린다(부하 직원 트리 표시용).
+    on_model: Optional[Callable[[str], None]] = field(default=None, repr=False, compare=False)
 
 
 @dataclass
@@ -86,10 +88,53 @@ def _spec(request: AttemptRequest, config=None) -> dict:
     return spec
 
 
-def _capture(proc, prompt, timeout, log, on_activity, stop_timeout, cancel_event):
+_MODEL_JSON = re.compile(r'"model"\s*:\s*"([A-Za-z0-9][A-Za-z0-9._:/+-]{2,60})"')
+_MODEL_LINE = re.compile(
+    r"(?im)^\s*(?:model|Model|모델)\s*(?::|=)\s*([A-Za-z0-9][A-Za-z0-9._:/+-]{2,60})\s*$")
+# 모델 이름처럼 보이지만 모델이 아닌 값들(그대로 두면 대장 모델을 덮어쓴다)
+_NOT_MODEL = {"model", "models", "default", "none", "null", "true", "false", "high", "low", "max"}
+
+
+class _ModelScan:
+    """출력 조각에서 모델 이름을 찾아 새 값만 알린다(부하 서브에이전트 관측)."""
+
+    def __init__(self, notify=None, keep=5):
+        self.notify = notify
+        self.keep = keep
+        self.seen = []
+        self.tail = ""
+
+    def feed(self, data):
+        if not self.notify or len(self.seen) >= self.keep:
+            return
+        try:
+            text = data.decode("utf-8", errors="replace")
+        except Exception:  # noqa: BLE001 - 이상한 바이트는 그냥 건너뛴다
+            return
+        window = self.tail + text
+        self.tail = window[-400:]
+        for pattern in (_MODEL_JSON, _MODEL_LINE):
+            for match in pattern.finditer(window):
+                self._offer(match.group(1))
+
+    def _offer(self, value):
+        model = str(value or "").strip()
+        if (not model or model.casefold() in _NOT_MODEL
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/+-]{2,60}", model)
+                or model in self.seen or len(self.seen) >= self.keep):
+            return
+        self.seen.append(model)
+        try:
+            self.notify(model)
+        except Exception:  # noqa: BLE001 - 알림 실패가 실행을 막으면 안 된다
+            pass
+
+
+def _capture(proc, prompt, timeout, log, on_activity, stop_timeout, cancel_event, on_model=None):
     """입출력을 동시에 처리하고 시간 초과나 콜백 실패 시 프로세스 트리를 정리한다."""
     chunks = Queue()
     streams = [bytearray(), bytearray()]
+    scanner = _ModelScan(on_model)
 
     def read(pipe, index):
         """줄바꿈 없이 출력되는 진행 상황도 즉시 전달한다."""
@@ -128,6 +173,7 @@ def _capture(proc, prompt, timeout, log, on_activity, stop_timeout, cancel_event
             if data:
                 log.write(data)
                 streams[index].extend(data)
+                scanner.feed(data)
                 on_activity("stdout")
             else:
                 open_pipes -= 1
@@ -291,7 +337,8 @@ class SubprocessExecutor:
                                             **council._spawn_kwargs())
                     result.pid = proc.pid
                     output, error = _capture(proc, prompt, request.timeout_s, log, on_activity,
-                                             config.get("executor.stop_timeout_s"), request.cancel_event)
+                                             config.get("executor.stop_timeout_s"), request.cancel_event,
+                                             request.on_model)
                     if not request.cancel_event.is_set():
                         _finish(result, request.agent, spec, proc.returncode, output, error)
         except subprocess.TimeoutExpired:
@@ -318,9 +365,12 @@ class SubprocessExecutor:
             """기존 실행기가 생성한 프로세스 번호를 기록한다."""
             result.pid = proc.pid
 
+        scanner = _ModelScan(request.on_model)
+
         def received(chunk, meta):
             """프로토콜에서 추출한 답변을 즉시 저장한다."""
             log.write(chunk.encode("utf-8"))
+            scanner.feed(chunk.encode("utf-8"))
             on_activity("stdout")
 
         spec["env"] = {**spec.get("env", {}), **request.env}

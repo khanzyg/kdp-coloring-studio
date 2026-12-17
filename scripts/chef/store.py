@@ -69,6 +69,18 @@ class ChefStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         write_private_atomic(path, text)
 
+    def _next_seq(self) -> int:
+        """같은 시각(마이크로초)에 만들어진 작업도 제출 순서를 갖도록 단조 번호를 준다."""
+        path = self._safe(self.jobs / ".seq")
+        with self._lock:
+            try:
+                value = int(path.read_text(encoding="utf-8").strip() or 0)
+            except (OSError, ValueError):
+                value = 0
+            value = value + 1 if value > 0 else 1
+            write_private_atomic(path, f"{value}\n")
+            return value
+
     def create_job(self, title, goal, meta=None, *, save=True) -> dict:
         """식별자와 폴더를 한 번 만든다. 엔진은 첫 저장에도 같은 재시도 정책을 적용한다."""
         with self._lock:
@@ -78,6 +90,7 @@ class ChefStore:
             for name in ("attempts", "checkpoints", "worktrees"):
                 (folder / name).mkdir()
             job = dict(job_id=job_id, title=title, goal=goal, meta=meta or {}, status="queued",
+                       created_seq=self._next_seq(),
                        created_at=datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="microseconds"),
                        plan={})
             if save:
@@ -109,7 +122,7 @@ class ChefStore:
             return job
 
     def list_jobs(self) -> list[dict]:
-        """손상된 작업만 건너뛰고 제출 순으로 정렬한다."""
+        """손상된 작업만 건너뛰고 제출 순으로 정렬한다(같은 시각은 단조 번호로 가른다)."""
         with self._lock:
             jobs = []
             for folder in self.jobs.glob("job_*"):
@@ -117,7 +130,8 @@ class ChefStore:
                     jobs.append(self.load_job(folder.name))
                 except (ChefError, FileNotFoundError):
                     continue
-            return sorted(jobs, key=lambda j: j.get("created_at", ""))
+            return sorted(jobs, key=lambda j: (j.get("created_at", ""),
+                                               j.get("created_seq") or 0, j["job_id"]))
 
     def save_attempt(self, job_id, task_id, attempt) -> dict:
         """시도 번호를 자동 부여하거나 같은 시도의 상태를 갱신한다."""

@@ -94,6 +94,29 @@ class EngineTests(unittest.TestCase):
             self.engine.decide_approval(job["approval_id"], "approve", "user", "pc")
         return key
 
+    def test_public_reports_chef_and_succession_model(self):
+        """전광판이 실제 지휘자·모델·예비 순번을 받고, 승계 모델이 비지 않는다."""
+        import local_council
+        key = self.engine.create_job(dict(goal="시험"))["job_id"]
+        self.engine.attach_plan(key, plan())
+        lead = self.engine.state(key)["job"]["chef"]
+        self.assertEqual((lead["primary"], lead["model"]), ("codex", "test"))
+        self.assertEqual(lead["backups"], ["claude"])
+        self.assertEqual(self.engine._backup_model("claude"), local_council.TOP_MODEL_IDS["claude"])
+        self.assertTrue(self.engine._backup_model("grok"))
+        self.assertEqual(self.engine._backup_model("nobody"), "")
+
+    def test_observed_subagent_model_is_kept(self):
+        """CLI 로그에서 본 부하 모델을 새 값만 알린다."""
+        from chef.executor import _ModelScan
+        seen = []
+        scan = _ModelScan(seen.append)
+        scan.feed(b'{"type":"assistant","message":{"model":"gpt-6.3-astra"}}\n')
+        scan.feed(b'{"type":"assistant","message":{"model":"gpt-6.3-astra"}}\n')
+        scan.feed(b'{"type":"assistant","message":{"model":"claude-fable-5-2"}}\n')
+        scan.feed(b'{"model":"model"}\n')
+        self.assertEqual(seen, ["gpt-6.3-astra", "claude-fable-5-2"])
+
     def test_state_matches_public_task_fields_by_id(self):
         key = self.engine.create_job(dict(goal="시험"))["job_id"]
         spec = plan(dependencies=True)
@@ -428,7 +451,15 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "approval_pending")
         key = self.engine.create_job(dict(goal="폰", phone_ai="both"))["job_id"]
         self.now += 89
-        self.assertTrue(self.engine.phone_ai_event(key, joined=True)["phone_ai"]["joined"])
+        # 둘 다 입장해야 시작한다 — 한 명만으로는 대기가 끝나지 않는다.
+        partial = self.engine.phone_ai_event(key, joined=True, who="mungchi")
+        self.assertFalse(partial["phone_ai"]["joined"])
+        self.assertEqual(partial["status"], "phone_ai_wait")
+        with self.assertRaises(ChefError):
+            self.engine.phone_ai_event(key, joined=True)
+        joined = self.engine.phone_ai_event(key, joined=True, who="molkang")
+        self.assertTrue(joined["phone_ai"]["joined"])
+        self.assertEqual(joined["status"], "approval_pending")
 
     def test_reject_and_expiry(self):
         key = self.submit(approve=False)
@@ -575,7 +606,6 @@ class EngineTests(unittest.TestCase):
             self.assertIn(value, log.read_text(encoding="utf-8"))
             self.assertNotIn(value, str(attempt))
             self.assertNotIn(value, self.events.path.read_text(encoding="utf-8"))
-
     def test_acp_cancel_signal(self):
         """외부 서비스를 호출하지 않고 취소 신호가 ACP 실행기에 전달되는지 확인한다."""
         import local_council

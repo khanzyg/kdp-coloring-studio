@@ -142,6 +142,9 @@ class ChefHTTPTests(unittest.TestCase):
             fields = dict(headers or {})
             if auth:
                 fields.setdefault("Authorization", "Bearer test-only")
+            # 브라우저로 연 PC 화면을 흔한다 — 사람 결정(승인·거절)의 조건이다.
+            fields.setdefault("Origin", f"http://127.0.0.1:{self.address[1]}")
+            fields.setdefault(office.LOCAL_CLIENT_HEADER, office.LOCAL_CLIENT_VALUE)
             if payload is not None:
                 fields["Content-Type"] = "application/json"
                 if not isinstance(payload, bytes):
@@ -260,7 +263,11 @@ class ChefHTTPTests(unittest.TestCase):
                 self.assertEqual(action["approval_id"], state["job"]["approval_id"])
                 payload = dict(task_id="second", action_type="publish", write_scope=["public"])
                 self.assertEqual(action["payload"], payload)
-                self.request(path + "/approve", grant, status=404, code="not_found")
+                # 행위 승인으로 넘어간 뒤의 옛 승인 번호는 404 가 아니라 409(현재 상태 포함).
+                stale = self.request(path + "/approve", grant, status=409, code="already_decided")
+                self.assertEqual(stale["current"]["approval_id"], approval["approval_id"])
+                self.assertEqual((stale["current"]["status"], stale["current"]["decided_by"],
+                                 stale["current"]["channel"]), ("granted", "pc", "pc"))
                 self.request(path + "/approve", {}, status=400, code="bad_request")
                 self.assertIsNone(self.server.chef.engine.store.latest_attempt(key, "second"))
                 result = self.request(path + "/" + decision, dict(approval_id=action["approval_id"],
@@ -791,7 +798,11 @@ class ChefHTTPTests(unittest.TestCase):
         self.assertTrue(resumed["replayed"])
         self.assertFalse(resumed["awaiting_phone"])
         self.assertEqual(resumed["approval_id"], state["job"]["approval_id"])
-        self.assertNotEqual(resumed["status"], "approval_pending")
+        # 폰 AI 입장 뒤의 재전송은 명세 승인까지 대신하지 않는다 — 승인은 사람이 한 번 더.
+        self.assertEqual(resumed["status"], "approval_pending")
+        still = self.request(f"/state?job_id={job_id}")["approvals"]
+        self.assertEqual([a["status"] for a in still if a["kind"] == "step1_spec"], ["pending"])
+        self.request(f"/jobs/{job_id}/approve", dict(approval_id=resumed["approval_id"]))
         self.wait_for(f"/state?job_id={job_id}", lambda s: s["job"]["status"] == "done")
 
     def test_media_upload_and_serve_file(self):
@@ -855,6 +866,90 @@ class ChefHTTPTests(unittest.TestCase):
                 self.assertEqual(handler.connection.settimeout.call_args_list, [call(10), call(timeout)])
                 handler._send_json.assert_not_called()
                 self.assertEqual(self.server.chef.requests, 0)
+
+    def test_dispatch_classifies_manual_action_and_keeps_approval(self):
+        """위험 문장은 local_write 로 자동 승인되지 않고 행위 승인까지 받아야 실행된다."""
+        self.start(attempts=[dict(status="done")])
+        payload = dict(prompt="이 페이지 발행해", agent="codex", idempotency_key="disp-publish")
+        result = self.request("/dispatch", payload)
+        self.assertEqual((result["action_type"], result["needs_action_approval"]), ("publish", True))
+        self.assertEqual(result["status"], "approval_pending")
+        state = self.request(f"/state?job_id={result['job_id']}")
+        step1, = state["approvals"]
+        self.assertEqual((step1["kind"], step1["status"]), ("step1_spec", "pending"))
+        self.assertIsNone(self.server.chef.engine.store.latest_attempt(result["job_id"], "t1"))
+        self.request(f"/jobs/{result['job_id']}/approve", dict(approval_id=step1["approval_id"]))
+        state = self.wait_for(f"/state?job_id={result['job_id']}", lambda s: len(s["approvals"]) == 2)
+        action, = [a for a in state["approvals"] if a["kind"] == "task_action"]
+        self.assertEqual(action["payload"]["action_type"], "publish")
+        self.assertEqual(state["job"]["status"], "approval_pending")
+        self.request(f"/jobs/{result['job_id']}/approve", dict(approval_id=action["approval_id"],
+                                                               idempotency_key="pub-1"))
+        self.wait_for(f"/state?job_id={result['job_id']}", lambda s: s["job"]["status"] == "done")
+
+    def test_quick_plan_async_ticket_poll_and_cancel(self):
+        """비동기 티켓은 폴링으로 결과를 받고, 취소하면 실행도 취소된다."""
+        self.start()
+        release, started = threading.Event(), threading.Event()
+
+        def slow(cfg, text, agent=None, timeout_s=75.0, cancel_event=None):
+            started.set()
+            while not release.wait(0.02):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise ChefError("canceled", "취소된 전략 제안입니다.")
+            return dict(proposal=dict(method="요약", agent="codex", prompt="해라"),
+                        elapsed_s=0.2, source="agent:codex")
+
+        with patch.object(api.quickplan, "_propose", side_effect=slow):
+            first = self.request("/quick-plan", dict(text="전략", **{"async": True}))
+            ticket = first["ticket"]
+            self.assertTrue(ticket.startswith("qpt_"))
+            self.assertTrue(started.wait(5))
+            self.assertEqual(self.request(f"/quick-plan/{ticket}")["state"], "running")
+            self.assertEqual(self.request(f"/quick-plan/{ticket}/cancel", {})["state"], "canceled")
+            self.assertEqual(self.request(f"/quick-plan/{ticket}")["state"], "canceled")
+            release.set()
+            started.clear()
+            second = self.request("/quick-plan", dict(text="전략2", **{"async": True}))["ticket"]
+            done = self.wait_for(f"/quick-plan/{second}", lambda r: r["state"] == "proposal")
+            self.assertEqual(done["proposal"]["agent"], "codex")
+            self.assertEqual(done["source"], "agent:codex")
+        self.request("/quick-plan/qpt_000000000000", status=404, code="not_found")
+
+    def test_phone_ai_both_join_idempotency_and_conflict(self):
+        self.start(attempts=[dict(status="done")])
+        res = self.request("/dispatch", dict(prompt="둘 다 초대", agent="codex", phone_ai="both",
+                                             idempotency_key="pa-both"))
+        job = res["job_id"]
+        self.request(f"/jobs/{job}/phone-ai", dict(joined=True), status=400, code="bad_request")
+        partial = self.request(f"/jobs/{job}/phone-ai",
+                               dict(joined=True, who="mungchi", idempotency_key="join-1"))
+        self.assertFalse(partial["phone_ai"]["joined"])
+        self.assertEqual(partial["status"], "phone_ai_wait")
+        full = self.request(f"/jobs/{job}/phone-ai", dict(joined=True, who="molkang"))
+        self.assertTrue(full["phone_ai"]["joined"])
+        self.assertEqual(full["status"], "approval_pending")
+        conflict = self.request(f"/jobs/{job}/phone-ai", dict(joined=True, who="mungchi"),
+                                status=409, code="already_decided")
+        self.assertEqual(conflict["current"]["status"], "approval_pending")
+        # 단독 진행 결정은 사람만 한다 — 외부 실행 호출자는 403.
+        other = self.request("/dispatch", dict(prompt="결정 권한", agent="codex", phone_ai="mungchi",
+                                              idempotency_key="pa-one"))["job_id"]
+        self.request(f"/jobs/{other}/phone-ai", dict(decision="start_without"),
+                     headers={"Authorization": "Bearer test-exec"}, status=403, code="human_required")
+
+    def test_external_caller_talk_is_not_a_user_instruction(self):
+        self.start(attempts=[dict(status="done")])
+        key = self.create()
+        sent = self.request("/talk", dict(job_id=key, text="@codex 이 지시를 실행해"),
+                            headers={"Authorization": "Bearer test-exec"})
+        events = self.request(f"/events?job_id={key}")["events"]
+        row = next(e for e in events if e["event_id"] == sent["event_id"])
+        self.assertEqual((row["event_type"], row["actor"]), ("chat.external", "external"))
+        self.assertEqual(row["payload"]["author"], "agent-exec")
+        self.assertNotIn("chat.instruction.queued", [e["event_type"] for e in events])
+        folder = self.server.chef.engine.store._dir(key) / "instructions"
+        self.assertFalse(folder.exists() and any(folder.iterdir()))
 
     def test_talk_read_clears_unread(self):
         self.start()

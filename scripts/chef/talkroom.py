@@ -32,6 +32,7 @@ _LABELS = {
     "approval.pending": "승인을 기다립니다.", "approval.granted": "승인했습니다.",
     "approval.rejected": "거절했습니다.", "approval.expired": "승인 기한이 지났습니다.",
     "media.registered": "미디어를 등록했습니다.",
+    "chat.external": "외부 호출자가 메시지를 남겼습니다.",
 }
 _JOB_STATES = {
     "job.created": "approval_pending", "job.started": "running",
@@ -189,7 +190,7 @@ def consume_instructions(store, job_id, task_id):
 
 
 def submit_message(events, job_id, text, mentions=(), actor="user", idempotency_key=None, *, cfg=None,
-                   intent=None):
+                   intent=None, human=True):
     """멘션과 의도를 추출해 기록하고 수정·지시만 실행기의 파일에 추가한다."""
     if not isinstance(text, str) or not text.strip() or not isinstance(actor, str) or not actor.strip():
         raise ChefError("invalid_message", "작성자와 지시 내용을 확인하세요.")
@@ -211,21 +212,27 @@ def submit_message(events, job_id, text, mentions=(), actor="user", idempotency_
         action = intent or next((name for name, pat in _INTENTS if re.search(pat, body, re.I)), "instruct")
         target = targets[0] if targets else ""
         paths, planned = {}, False
-        if action in ("instruct", "edit"):
+        # 지시 파일은 사람(PC 사무실·사용자)만 쓸 수 있다. 외부 AI가 보냄 글은 기록만 해
+        # 다음 시도 프롬프트에 사용자 지시처럼 주입되지 않게 한다.
+        if human and action in ("instruct", "edit"):
             paths, planned = _instruction_paths(store, job_id, targets)
         result = dict(intent=action, target=target)
         if action in ("approve", "reject") and (match := re.search(r"\bapr_[0-9a-f]{12}\b", body)):
             result["approval_id"] = match.group()
         masked = mask_payload(text)
-        message = dict(job_id=job_id, task_id=next(iter(paths), ""), actor="user", author=actor,
+        message = dict(job_id=job_id, task_id=next(iter(paths), ""),
+                       actor="user" if human else "external", author=actor,
                        mentions=targets, **result)
+        if not human:
+            message["caller_trusted"] = False
+        event_name = "chat.user" if human else "chat.external"
         try:
-            row = events.append("chat.user", text=masked, **message)
+            row = events.append(event_name, text=masked, **message)
         except ChefError as exc:
             if exc.code != "payload_too_large":
                 raise
             # 이벤트는 4KB까지지만 실행기에는 가림 처리한 전체 지시를 전달한다.
-            row = events.append("chat.user", text=masked[:512] + "…", truncated=True, **message)
+            row = events.append(event_name, text=masked[:512] + "…", truncated=True, **message)
         for task_id, path in paths.items():
             previous = path.read_text(encoding="utf-8") if path.exists() else ""
             store._write(path, previous + masked + "\n")
@@ -237,7 +244,7 @@ def submit_message(events, job_id, text, mentions=(), actor="user", idempotency_
                               source_event_id=row["event_id"], intent=action, target=target)
         return dict(result, event_id=row["event_id"])
 
-    fingerprint = [text, targets] if intent is None else [text, targets, intent]
+    fingerprint = [text, targets, bool(human)] if intent is None else [text, targets, intent, bool(human)]
     return keys.run([job_id, actor], idempotency_key, fingerprint, submit)
 
 

@@ -130,7 +130,7 @@ class QuickplanTests(unittest.TestCase):
             with self.subTest(raw=raw):
                 stub = _StubExecutor(AttemptResult("done", output=raw))
                 with patch.object(quickplan, "SubprocessExecutor", side_effect=stub.factory):
-                    out = quickplan.propose(cfg, long_text, agent="grok")
+                    out = quickplan.propose(cfg, long_text, agent="claude")
                 prop = out["proposal"]
                 self.assertIs(prop["degraded"], True)
                 self.assertEqual(prop["method"], long_text[:120])
@@ -139,9 +139,21 @@ class QuickplanTests(unittest.TestCase):
                 self.assertEqual(prop["risk"], "")
                 self.assertEqual(prop["cost"], "")
                 self.assertEqual(prop["time"], "")
-                self.assertEqual(prop["agent"], "grok")
+                self.assertEqual(prop["agent"], "claude")
                 self.assertEqual(prop["skill"], "")
                 self.assertEqual(prop["prompt"], long_text)
+
+    def test_acp_only_agent_is_substituted_for_read_only(self):
+        """ACP 전용 대장(그록)은 읽기 전용 제안을 못 하므로 다음 대장으로 대체하고 알린다."""
+        cfg = self._cfg()
+        stub = _StubExecutor(AttemptResult("done", output='{"method":"요약","agent":"codex","prompt":"해라"}'))
+        with patch.object(quickplan, "SubprocessExecutor", side_effect=stub.factory):
+            out = quickplan.propose(cfg, "전략", agent="grok")
+        self.assertEqual(stub.requests[0].agent, "codex")
+        self.assertEqual(out["source"], "agent:codex")
+        self.assertIn("grok", out["note"])
+        self.assertFalse(quickplan._read_only_capable("grok"))
+        self.assertTrue(quickplan._read_only_capable("codex"))
 
     def test_process_limit_rejects_third_and_restores_both_slots(self):
         # 정상 종료와 시간 초과 뒤에도 두 자리를 모두 다시 쓸 수 있어야 한다.
@@ -180,7 +192,7 @@ class QuickplanTests(unittest.TestCase):
             ("timeout", "timeout"),
             ("quota", "quota"),
             ("failed", "agent_failed"),
-            ("canceled", "agent_failed"),
+            ("canceled", "canceled"),
         ]
         for status, expected_code in cases:
             with self.subTest(status=status):

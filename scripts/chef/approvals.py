@@ -16,6 +16,17 @@ from .store import _check_id, _json, _read
 
 AUTO_ACTIONS = {"read", "draft", "local_write"}
 APPROVE_ACTIONS = frozenset(MANUAL_ONLY)
+# 원클릭 출동 문장에서 위험 행위를 찾는 표 — 위에서부터 먼저 맞는 행위를 쓴다.
+# 자동 승인 대상(local_write)이 아닌 행위는 명세 승인 뒤에 행위 승인을 한 번 더 받는다.
+_ACTION_HINTS = tuple((action, re.compile(pattern, re.I)) for action, pattern in (
+    ("payment", r"결제|구매|주문|충전|payment|checkout|purchase|(?<![a-z])pay(?![a-z])"),
+    ("delete", r"삭제|지워|지우|제거|비우|remove|delete|(?<![a-z])rm\s+-|del\s+/[fsq]"),
+    ("account_change", r"계정|비밀번호|패스워드|권한|로그인\s*정보|account|password|credential"),
+    ("publish", r"발행|출판|게시|업로드|배포|publish|deploy|release|(?<![a-z])push(?![a-z])"),
+    ("send", r"보내|보낼|전송|메일|이메일|문자|카톡|쪽지|알림톡|(?<![a-z])send|email|e-mail|(?<![a-z])dm(?![a-z])"),
+    ("external_share", r"외부\s*공유|공유\s*링크|공개\s*링크|외부에\s*공개|share\s*link"),
+    ("paid_ai", r"유료\s*(?:api|모델|크레딧)|크레딧\s*충전|paid\s*api"),
+))
 _ROLES = {"assemble": "worker", "judge": "chef", "final_review": "external_ai"}
 _DECISIONS = {"grant": "granted", "granted": "granted", "approve": "granted",
               "reject": "rejected", "rejected": "rejected"}
@@ -53,6 +64,15 @@ def job_delegation(job, cfg):
 def action_requires_approval(action_type):
     """자동 허용 목록 밖의 모든 행위를 보류한다."""
     return action_type not in AUTO_ACTIONS
+
+
+def classify_action(prompt):
+    """한 문장 지시에서 수동 승인이 필요한 행위를 찾고 없으면 local_write 로 둔다."""
+    text = prompt if isinstance(prompt, str) else ""
+    for action, pattern in _ACTION_HINTS:
+        if pattern.search(text):
+            return action
+    return "local_write"
 
 
 def skill_write_requires_approval(path, mode):

@@ -1,4 +1,15 @@
   const CFG = window.OFFICE_CONFIG || {local:false, agents:['codex','claude','gemini','grok']};
+  // 원격(터널) 화면은 ?t=토큰으로 한 번 열면 기기에 기억된다 — 주소창에서는 지운다.
+  // (서버는 로컬에서 연 화면에만 토큰을 넣어 준다. 원격 HTML 에는 비밀이 없다.)
+  (function officeToken(){
+    try{
+      const url=new URL(location.href);
+      const given=(url.searchParams.get('t')||'').trim();
+      if(given){ localStorage.setItem('mungchi.officeToken',given); url.searchParams.delete('t');
+        history.replaceState(null,'',url.pathname+(url.searchParams.toString()?'?'+url.searchParams:'')+url.hash); }
+      if(!CFG.token){ const saved=localStorage.getItem('mungchi.officeToken'); if(saved) CFG.token=saved.trim(); }
+    }catch(e){}
+  })();
   const AGENT_KEYS = ['codex','claude','gemini','grok'];
   const META = {
     codex:  {label:'코덱스',  color:'#2dd4a7', fur:'#d8b184', furDark:'#c39a6c', shirt:'#2dd4a7'},

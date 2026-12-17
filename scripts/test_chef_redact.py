@@ -14,11 +14,19 @@ class RedactTests(unittest.TestCase):
         """사무실 공용 패턴과 추가 인증 정보 패턴을 확인한다."""
         for sample in ("Authorization: Bearer credential", "sk-123abc", "ghp_123abc", "xoxb-123abc",
                        "token=abc", "secret=abc", 'password="a b"', "eyJabc.def.ghi", "abc4" * 8,
-                       "user@example.invalid"):
+                       "user@example.invalid", "NGROK_AUTHTOKEN=abc123def456",
+                       "GITHUB_TOKEN=gho_abcdefghijklmnop", "password: hunter2",
+                       "AIzaSyD-abcdefghijklmnopqrstu", "api_key: 12345"):
             with self.subTest(sample=sample):
                 self.assertNotIn(sample, mask_payload(sample))
                 self.assertIn("[가림]", mask_payload(sample))
         self.assertEqual(mask_payload("task-alpha disk-name"), "task-alpha disk-name")
+
+    def test_relative_path_with_long_hash_is_kept(self):
+        """32자 이상 해시가 든 업로드 경로는 가리지 않는다(미디어 404 방지)."""
+        path = "_work/chef/media/uploads/0123456789abcdef0123456789abcdef-note.png"
+        self.assertEqual(mask_payload(dict(path=path)), dict(path=path))
+        self.assertEqual(mask_payload(dict(path="abc4" * 8))["path"], "[가림]")
 
     def test_only_named_spec_digest_survives(self):
         digest = "abcdef01" * 8

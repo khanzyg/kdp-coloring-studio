@@ -32,6 +32,18 @@ class StoreTests(unittest.TestCase):
         for name in ("worktrees", "attempts", "checkpoints", "job.json", "plan.json"):
             self.assertTrue((self.folder / name).exists())
 
+    def test_list_jobs_orders_equal_timestamps_by_submit_sequence(self):
+        """같은 마이크로초에 만들어진 작업도 제출 순서를 지킨다."""
+        keys = [self.key]
+        for _ in range(4):
+            keys.append(self.store.create_job("같은 시각", "목표")["job_id"])
+        for key in keys:
+            job = self.store.load_job(key)
+            job["created_at"] = "2026-12-17T12:00:00.000000+09:00"
+            self.store.save_job(job)
+        self.assertEqual([job["job_id"] for job in self.store.list_jobs()], keys)
+        self.assertEqual([job["job_id"] for job in ChefStore(self.root).list_jobs()], keys)
+
     def test_checkpoints(self):
         """같은 본문은 같은 파일에 저장하고 각 시도의 재개 정보를 보존한다."""
         self.assertIsNone(self.store.latest_attempt(self.key, "준비"))

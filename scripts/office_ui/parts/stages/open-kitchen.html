@@ -42,6 +42,21 @@
       <button type="button" id="ap-reject" class="bad">⛔ 거절</button>
       <span class="ap-state" id="ap-state" role="status"></span></div>
   </div>
+  <div class="ck-phone-panel" id="ck-phone-panel" role="region" aria-labelledby="ck-phone-title" hidden>
+    <div class="ap-main"><b id="ck-phone-title">폰 AI 입장 대기</b>
+      <span class="ck-chip" id="ck-phone-clock">—</span>
+      <p id="ck-phone-state" role="status"></p></div>
+    <div class="ap-acts">
+      <button type="button" id="ck-phone-join" class="ok">입장</button>
+      <button type="button" id="ck-phone-join2" class="ok" hidden>몰캉이 입장</button>
+      <button type="button" id="ck-phone-wait">더 기다리기</button>
+      <button type="button" id="ck-phone-alone">단독 진행</button>
+      <span class="ap-state" id="ck-phone-msg" role="status"></span></div>
+  </div>
+  <div class="ck-results" id="ck-results" hidden>
+    <h3>출동 결과 <small id="ck-results-note">시도 로그의 요약</small></h3>
+    <ul id="ck-results-list"></ul>
+  </div>
   <div class="ck-bottom">
     <span id="ck-queue">대기열 없음</span><span id="ck-warn" role="status"></span><span id="ck-tick"></span>
     <ol id="ck-textfeed" class="ck-textfeed" aria-label="텍스트 피드"></ol>

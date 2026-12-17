@@ -1,6 +1,6 @@
   /* ---------- 빠른 전략 모듈 ---------- */
   const qp={
-    ctrl:null, timer:null, tick:null, reqId:0, abortReason:'',
+    ctrl:null, timer:null, tick:null, reqId:0, abortReason:'', ticket:'',
     open:false, dispatching:false, proposal:null, idemKey:null
   };
   let qpLocked=false;
@@ -41,6 +41,11 @@
   function abortChefQuick(reason='user'){
     clearInterval(qp.tick); qp.tick=null;
     clearTimeout(qp.timer); qp.timer=null;
+    if(reason==='user' && qp.ticket){
+      // 화면을 닫으면 서버 티켓도 취소해 제안 슬롯과 실행을 함께 비운다.
+      chefPost('/api/chef/quick-plan/'+encodeURIComponent(qp.ticket)+'/cancel',{}).catch(()=>{});
+    }
+    qp.ticket='';
     if(qp.ctrl){
       qp.abortReason=reason;
       qp.ctrl.abort();
@@ -127,6 +132,7 @@
       $('.qp-x', box)?.addEventListener('click', onAbort);
     }
     const startedAt=Date.now();
+    qp.ticket='';
     const tick=setInterval(()=>{
       if(reqId!==qp.reqId || !box) return;
       const secEl=$('.qp-sec', box);
@@ -138,14 +144,39 @@
         qp.abortReason='timeout';
         ctrl.abort();
       }
-    }, 76000);
+    }, 102000);
     qp.timer=timer;
-    const body={ text: trimmed };
+    const body={ text: trimmed, async: true };
     const picked=opts?.agent || state.chef.quickAgent;
     if(AGENT_KEYS.includes(picked)) body.agent=picked;
     let res=null;
     try{
       res=await chefRequest('/api/chef/quick-plan', { method:'POST', body, signal: ctrl.signal });
+      // 비동기 티켓이면 3초마다 진행 상황을 물어 20~60초 뒤 제안을 받는다.
+      // (동기 호출만 하는 서버는 proposal 을 바로 돌려준다 — 그때는 그대로 쓴다.)
+      if(res && res.ok && res.ticket){
+        qp.ticket=res.ticket;
+        const deadline=Date.now()+95000;
+        res={ok:false, code:'timeout', message:'전략 제안 시간이 초과되었습니다.'};
+        while(Date.now()<deadline && !ctrl.signal.aborted && reqId===qp.reqId){
+          await new Promise(done=>setTimeout(done, 3000));
+          if(ctrl.signal.aborted || reqId!==qp.reqId) break;
+          const state=await chefRequest('/api/chef/quick-plan/'+encodeURIComponent(qp.ticket),{signal:ctrl.signal});
+          if(!state || !state.ok){ res=state || res; break; }
+          if(state.state==='proposal'){
+            res={ok:true, proposal:state.proposal, source:state.source, elapsed_s:state.elapsed_s, note:state.note};
+            break;
+          }
+          if(state.state==='error'){
+            res={ok:false, code:state.code || 'agent_failed', message:state.message || '전략 제안에 실패했습니다.'};
+            break;
+          }
+          if(state.state==='canceled'){
+            res={ok:false, code:'canceled', message:'취소된 전략 제안입니다.'};
+            break;
+          }
+        }
+      }
     }finally{
       clearInterval(tick);
       clearTimeout(timer);
@@ -158,6 +189,7 @@
       }
     }
     if(reqId!==qp.reqId) return;
+    qp.ticket='';
     if(ctrl.signal.aborted){
       if(qp.abortReason==='timeout'){
         renderQuickError(box, '', '응답이 없습니다');
@@ -186,9 +218,11 @@
       : (proposal.agent ? String(proposal.agent).trim() : '');
     const secText=res.elapsed_s!=null && String(res.elapsed_s).trim()!=='' ? String(res.elapsed_s)+'초' : '';
     const headMeta=[srcText, secText].filter(Boolean).join(' · ') || '—';
-    const degradedHtml=proposal.degraded===true
-      ? '<div class="qp-degraded" role="status">모델 응답을 해석하지 못해 원문만 정리했습니다</div>'
-      : '';
+    const noteText=res.note!=null ? String(res.note).trim() : '';
+    const degradedHtml=(noteText?'<div class="qp-degraded" role="status">'+esc(noteText)+'</div>':'')+
+      (proposal.degraded===true
+        ? '<div class="qp-degraded" role="status">모델 응답을 해석하지 못해 원문만 정리했습니다</div>'
+        : '');
     box.innerHTML=
       '<div class="qp-head"><b>⚡ 전략 제안</b><small>'+esc(headMeta)+'</small>'+
       '<button class="qp-x" type="button" aria-label="닫기">✕</button></div>'+

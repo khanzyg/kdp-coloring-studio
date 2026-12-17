@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import threading
+from bisect import bisect_right
 from collections import deque
 from datetime import datetime, timedelta, timezone
 from itertools import islice
@@ -18,7 +19,7 @@ from . import ChefError
 from .config import ChefConfig
 
 _KST = timezone(timedelta(hours=9))
-_ACTORS = {"system", "chef", "worker", "user", "phone-ai", "auto"}
+_ACTORS = {"system", "chef", "worker", "user", "phone-ai", "auto", "external"}
 
 
 def _json(value) -> str:
@@ -61,36 +62,59 @@ class EventLog:
                 preserve_corrupt(self.meta)
         self.path.touch(exist_ok=True)
         restrict_to_owner(self.path)
-        for event in self._records():
-            self._sequence = max(self._sequence, event["sequence"])
-            if event["event_type"] == "system.save_failed":
-                self._failed_saves.add(event["job_id"])
+        self._index = []        # (순번, 줄 시작 바이트)
+        self._seqs = []         # 위 목록의 순번만 — 이분 검색용
+        self._scan_index()
+
+    def _scan_index(self):
+        """파일을 한 번만 읽어 순번→바이트 위치 색인을 만들고 마지막 순번을 맞춘다."""
+        index, seqs = [], []
+        with self.path.open("rb") as handle:
+            offset = 0
+            for line in handle:
+                start = offset
+                offset += len(line)
+                row = self._parse(line)
+                if row is None:
+                    continue
+                self._sequence = max(self._sequence, row["sequence"])
+                index.append((row["sequence"], start))
+                seqs.append(row["sequence"])
+                if row["event_type"] == "system.save_failed":
+                    self._failed_saves.add(row["job_id"])
+        self._index, self._seqs = index, seqs
 
     def save_failed(self, job_id):
         """상태 파일이 갱신되지 않은 경우에도 실패한 실행의 자동 재개를 막는다."""
         with self._changed:
             return job_id in self._failed_saves
 
+    def _parse(self, line):
+        """한 줄을 검증해 이벤트로 돌려주고 손상된 줄은 경고 한 번만 남기고 건너뛴다."""
+        try:
+            row = json.loads(line)
+            seq = row["sequence"]
+            if (type(seq) is not int or seq < 1 or row["event_id"] != f"evt-{seq:010d}"
+                    or not all(isinstance(row[k], str) for k in (
+                        "job_id", "task_id", "attempt_id", "boot_id", "server_time", "model"))
+                    or row["actor"] not in _ACTORS
+                    or not isinstance(row["payload"], dict)
+                    or not re.fullmatch(r"[^\r\n]+", row["event_type"])):
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            if not self._warned:
+                logging.getLogger(__name__).warning("손상된 이벤트 줄을 건너뜁니다.")
+                self._warned = True
+            return None
+        return row
+
     def _records(self):
         """손상된 줄만 건너뛰되 같은 로그의 경고는 한 번으로 제한한다."""
         with self.path.open("rb") as handle:
             for line in handle:
-                try:
-                    row = json.loads(line)
-                    seq = row["sequence"]
-                    if (type(seq) is not int or seq < 1 or row["event_id"] != f"evt-{seq:010d}"
-                            or not all(isinstance(row[k], str) for k in (
-                                "job_id", "task_id", "attempt_id", "boot_id", "server_time", "model"))
-                            or row["actor"] not in _ACTORS
-                            or not isinstance(row["payload"], dict)
-                            or not re.fullmatch(r"[^\r\n]+", row["event_type"])):
-                        raise ValueError
-                except (KeyError, TypeError, ValueError):
-                    if not self._warned:
-                        logging.getLogger(__name__).warning("손상된 이벤트 줄을 건너뜁니다.")
-                        self._warned = True
-                    continue
-                yield row
+                row = self._parse(line)
+                if row is not None:
+                    yield row
 
     def append(self, event_type, *, job_id="", task_id="", attempt_id="",
                actor="system", model="", **payload) -> dict:
@@ -114,15 +138,19 @@ class EventLog:
                        server_time=datetime.now(_KST).isoformat(), payload=payload)
             line = (_json(row) + "\n").encode("utf-8")
             with self.path.open("a+b") as handle:
-                if handle.tell():
+                start = os.fstat(handle.fileno()).st_size
+                if start:
                     handle.seek(-1, os.SEEK_END)
                     if handle.read(1) != b"\n":
                         line = b"\n" + line
+                        start += 1
                 handle.write(line)
                 handle.flush()
                 if self._fsync:
                     os.fsync(handle.fileno())
             self._sequence = seq
+            self._index.append((seq, start))
+            self._seqs.append(seq)
             if event_type == "system.save_failed":
                 self._failed_saves.add(job_id)
             self._recent.append((seq, job_id, _frame(row["event_id"], event_type, row)))
@@ -131,15 +159,31 @@ class EventLog:
             return row
 
     def since(self, last_event_id=None, job_id=None, limit=1000) -> list[dict]:
-        """지정한 이벤트 다음부터 해당 작업의 기록을 순서대로 반환한다."""
+        """지정한 이벤트 다음부터 해당 작업의 기록을 순서대로 반환한다.
+
+        색인된 바이트 위치로 필요한 줄만 읽어, 기록이 길어져도 매 호출이 전체를
+        해석하지 않는다(SSE·폴링이 반복되는 긴 작업에서의 병목 제거).
+        """
         if last_event_id and (not isinstance(last_event_id, str)
                               or not re.fullmatch(r"evt-\d+", last_event_id)):
             raise ChefError("invalid_event_id", "이벤트 번호를 확인하세요.")
         after = int(last_event_id[4:]) if last_event_id else 0
         with self._changed:
-            matches = (row for row in self._records() if row["sequence"] > after
-                       and (job_id is None or row["job_id"] == job_id))
-            return list(islice(matches, max(0, limit)))
+            start = bisect_right(self._seqs, after)
+            rows, limit = [], max(0, limit)
+            if not limit:
+                return rows
+            with self.path.open("rb") as handle:
+                for seq, offset in islice(self._index, start, None):
+                    if len(rows) >= limit:
+                        break
+                    handle.seek(offset)
+                    row = self._parse(handle.readline())
+                    if row is None or row["sequence"] != seq:
+                        continue
+                    if job_id is None or row["job_id"] == job_id:
+                        rows.append(row)
+            return rows
 
     def tail(self, n) -> list[dict]:
         """마지막 정상 기록을 오래된 순으로 반환한다."""

@@ -763,3 +763,19 @@
     100%{opacity:0;transform:translate(var(--sx,0px),var(--sy,-70px)) scale(1.15) rotate(140deg)}}
   @keyframes progSweep{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
   @keyframes confettiTwinkle{0%,100%{opacity:1}50%{opacity:.45}}
+
+  /* 원격 화면 토큰 입력 — 401 이 오면 한 번만 띄우고, 저장하면 새로고침된다. */
+  .token-gate{
+    position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;
+    width:min(360px,calc(100vw - 32px));padding:16px 18px;border-radius:14px;
+    background:#0f1b26;color:#e8f1fa;border:1px solid #2f4a63;box-shadow:0 18px 48px #000a;
+    font-size:13px;line-height:1.5
+  }
+  .token-gate b{display:block;font-size:15px;margin-bottom:6px}
+  .token-gate p{margin:0 0 10px;color:#a9c6e6;font-size:12px;overflow-wrap:anywhere}
+  .token-gate .tg-row{display:grid;grid-template-columns:minmax(0,1fr) 72px;gap:8px}
+  .token-gate input{
+    min-height:40px;padding:0 10px;border-radius:8px;border:1px solid #2f4a63;
+    background:#0a141d;color:#e8f1fa;font-size:14px
+  }
+  .token-gate button{min-height:40px;border-radius:8px;border:1px solid #38bdf8;background:#0e7490;color:#fff;font-weight:700}

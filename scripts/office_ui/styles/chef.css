@@ -236,6 +236,17 @@
     background:#fff;color:#132629;border:1.5px solid var(--chef-copper);
     color-scheme:light;border-radius:12px;box-shadow:0 12px 32px #0005;
   }
+  /* 좁은 폰에서 카드 머리가 잘리지 않게 머리를 고정하고 닫기 버튼을 40px 로 키운다. */
+  @media(max-width:640px){
+    #app #chef-panel .qp-card{
+      max-height:calc(100dvh - var(--chef-top) - 96px);
+      border-radius:12px 12px 0 0;
+    }
+    #app #chef-panel .qp-card .qp-head{
+      position:sticky;top:0;z-index:2;background:#fff;border-radius:12px 12px 0 0
+    }
+    #app #chef-panel .qp-card :is(.qp-x,.qp-abort){min-width:40px;min-height:40px}
+  }
   #app #chef-panel .qp-scroll{
     min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 12px 10px;
   }

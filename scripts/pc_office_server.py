@@ -3497,6 +3497,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             api, self.command, "/api/chef" + suffix, query, body,
             caller_id=self._caller.get("id"), caller_role=self._caller.get("role"),
             caller_kind=kind if kind in ("local", "legacy") else "custom",
+            human=self._human_intent(),
             loopback=self._is_local_request() and self._loopback_origin()))
 
     def _read_chef_body(self, limit: int = 64 * 1024) -> Dict[str, Any]:
@@ -3784,6 +3785,24 @@ class BridgeHandler(BaseHTTPRequestHandler):
     def _local_client_ok(self) -> bool:
         """로컬 UI 가 보내는 커스텀 헤더 — 브라우저 드라이브바이 POST 를 막는 최소 장치."""
         return (self.headers.get(LOCAL_CLIENT_HEADER) or "").strip() == LOCAL_CLIENT_VALUE
+
+    def _human_intent(self) -> bool:
+        """승인·거절처럼 사람이 결정해야 하는 요청인지 판단한다.
+
+        PC 에서 브라우저로 연 화면(루프백 출처 + 브라우저 신호)만 '사람'이다. 토큰 파일이나
+        환경변수만 물려받은 같은 PC 의 작업 CLI 는 Origin·Sec-Fetch 없이 부르므로 사람으로
+        인정하지 않는다(자가 승인 차단). 터널로 들어오는 뭉치(기존 토큰)는 예전처럼 사람이다.
+        """
+        browser = bool(self._request_origin()) or bool(self.headers.get("Sec-Fetch-Mode"))
+        caller = self._caller or self._bearer_caller() or {}
+        if self._is_local_request():
+            # 명부에 등록된 외부 AI(실행 등급)는 PC 앞에서 왔어도 사람이 아니다.
+            if caller.get("kind") not in ("local", "legacy"):
+                return False
+            if not (browser and self._loopback_origin()):
+                return False
+            return self.command != "POST" or not REQUIRE_LOCAL_CLIENT_HEADER or self._local_client_ok()
+        return caller.get("id") == office_callers.LEGACY_CALLER_ID
 
     def _require_token(self, *, bearer_only: bool = False) -> bool:
         caller = self._bearer_caller()
@@ -4088,7 +4107,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
     # -- 대시보드 ---------------------------------------------------------
     def _serve_ui(self) -> None:
-        local = self._is_local_request()
+        # 토큰은 이 PC 에서 연 화면에만 넣는다. 허용 출처(khanzyg.github.io·터널) 페이지가
+        # 127.0.0.1 을 불러 와도 피어는 루프백이라, 출처까지 확인해야 토큰이 새지 않는다.
+        local = self._is_local_request() and self._loopback_origin()
         ui_path = SCRIPTS_DIR / UI_FILE_NAME
         try:
             html = ui_path.read_text(encoding="utf-8")

@@ -5,13 +5,26 @@ import re
 from office_redaction import redact
 
 _MASK = "[가림]"
-_KEY = re.compile("token|password|secret|key", re.I)
+_KEY = re.compile("token|password|passwd|secret|key|credential", re.I)
 _SECRET = re.compile(
-    r"""(?ix)(?:\b(?:password|token|secret)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s&;,]+)"""
-    r"""|\b(?:sk-|ghp_|xoxb-)[\w.-]+"""
-    r"""|\beyJ[\w-]*\.[\w-]+\.[\w-]+"""
-    r"""|[0-9a-f]{32,})"""
+    r"""(?ix)
+    # NGROK_AUTHTOKEN= / GITHUB_TOKEN= / API_KEY= / password: / 비밀번호: 처럼
+    # 이름과 값이 함께 적힌 줄은 이름 쪽을 넓게 잡아 값만 가린다.
+    (?:\b[A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API[_-]?KEY|CREDENTIAL)[A-Z0-9_]*["']?\s*[:=]\s*
+        (?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s&;,]{1,512}))
+    # 알려진 발급 형식은 이름 없이 나와도 가린다.
+    |(?:\b(?:sk-|ghp_|gho_|ghs_|ghu_|ghr_|github_pat_|xox[abpsr]-|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,})[\w.:-]+)
+    |(?:\beyJ[\w-]*\.[\w-]+\.[\w-]+)
+    |(?:[0-9a-f]{32,})
+    """
 )
+# 저장소 안 상대 경로(32자 이상 해시 파일명 포함)는 404 가 나지 않도록 그대로 둔다.
+_PATH = re.compile(r"[\w./\\-]{1,400}")
+
+
+def _relative_path(value):
+    """구분자가 있고 공백·제어문자가 없는 상대 경로만 참으로 본다."""
+    return bool(_PATH.fullmatch(value)) and ("/" in value or "\\" in value)
 
 
 def mask_payload(value):
@@ -20,6 +33,8 @@ def mask_payload(value):
         result = {}
         for key, item in value.items():
             if key == "thumb" and isinstance(item, str) and re.fullmatch(r"media/thumbs/[0-9a-f]{64}\.jpg", item):
+                result[key] = item
+            elif key == "path" and isinstance(item, str) and _relative_path(item):
                 result[key] = item
             elif _KEY.search(str(key)):
                 result[key] = _MASK

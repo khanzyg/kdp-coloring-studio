@@ -17,17 +17,44 @@
     if (CFG.token) h['Authorization'] = 'Bearer '+CFG.token;
     return h;
   }
+  // 토큰이 없거나 틀린 화면은 더 부르지 않는다 — 60초에 20회 실패하면 서버가 429 로 막는다.
+  let authBlocked=false;
+  function showTokenGate(message){
+    authBlocked=true;
+    const gate=$('#token-gate');
+    if(!gate){ return; }
+    gate.hidden=false;
+    const note=$('#token-gate-note');
+    if(note && message) note.textContent=message;
+    const input=$('#token-gate-input');
+    if(input && document.activeElement!==input) input.focus({preventScroll:true});
+  }
+  function saveTokenGate(){
+    const input=$('#token-gate-input');
+    const value=(input&&input.value||'').trim();
+    if(!value){ toast('토큰을 입력해 주세요'); return; }
+    try{ localStorage.setItem('mungchi.officeToken', value); }catch(e){}
+    CFG.token=value;
+    authBlocked=false;
+    location.reload();
+  }
   async function api(path, opts){
+    if(authBlocked) throw Object.assign(new Error('토큰이 필요합니다'),{code:'unauthorized'});
     const o = Object.assign({}, opts||{});
     // 호출 측이 headers 를 줘도 인증·클라이언트 헤더를 덮어쓰지 않게 병합한다.
     o.headers = Object.assign({'Content-Type':'application/json'}, authHeaders(), (opts&&opts.headers)||{});
     const r = await fetch(path,o);
     let data=null; try{ data=await r.json(); }catch(e){}
+    if(r.status===401){
+      showTokenGate(CFG.local?undefined:'이 화면은 원격입니다. PC 사무실의 토큰(또는 ?t=토큰 주소)이 필요합니다.');
+    }
     if(!r.ok){
       const fallback=(data&&(data.detail||data.error))||('HTTP '+r.status);
       if(typeof path==='string' && path.startsWith('/api/chef/')){
         const error=new Error(data?.message || fallback);
         error.code=data?.code || 'http_'+r.status;
+        // 이미 결정된 승인은 누가·어디서 결정했는지 함께 온다.
+        if(data&&data.current) error.current=data.current;
         throw error;
       }
       throw new Error(fallback);
@@ -140,6 +167,9 @@
     if(node.textContent!==label) node.textContent=label;
   }
   async function poll(){
+    // 총괄셰프 모드에서는 일반 무대가 보이지 않으므로 1초 폴링을 멈춘다.
+    if(typeof state.chef!=='undefined' && state.chef.mode==='chef') return;
+    if(authBlocked) return;
     renderSnapshotStatus();
     const url=liveUrl();
     if(liveRequest && liveRequest.url===url) return;

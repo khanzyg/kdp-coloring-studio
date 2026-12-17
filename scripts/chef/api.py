@@ -23,6 +23,7 @@ from .events import EventLog
 from .executor import SubprocessExecutor
 from .instance import acquire_instance
 from .paths import is_within
+from .redact import mask_payload
 from .store import ChefStore
 
 HEARTBEAT_SECONDS = 15
@@ -41,6 +42,8 @@ _ERRORS = {
     "not_found": (404, "요청한 항목을 찾을 수 없습니다."),
     "media_missing": (404, "미디어를 찾지 못했습니다."),
     "already_decided": (409, "이미 처리된 요청입니다."),
+    "canceled": (409, "취소된 요청입니다."),
+    "read_only_unsupported": (409, "이 대장은 읽기 전용 실행을 보장하지 못합니다."),
     "queue_full": (429, "대기열에 빈 자리가 없습니다."),
     "busy": (429, "전략 제안 요청이 많습니다. 잠시 후 다시 시도하세요."),
     "quota": (429, "모델 사용 한도에 도달했습니다."),
@@ -66,8 +69,12 @@ _INPUT_ERRORS = {
 }
 
 
-def _error(code, *, resume=False):
-    """저장 경로와 내부 예외 내용은 HTTP 응답에 노출하지 않는다."""
+def _error(code, *, resume=False, exc=None):
+    """저장 경로와 내부 예외 내용은 HTTP 응답에 노출하지 않는다.
+
+    승인처럼 이미 결정된 항목은 `current`(상태·결정자·채널)를 함께 돌려주어
+    PC·폰 화면이 "누가 먼저 결정했는지"를 정확히 표시하게 한다.
+    """
     if code in _INPUT_ERRORS and not (resume and code == "bad_state"):
         code = "bad_request"
     elif code in ("job_not_found", "approval_not_found"):
@@ -77,7 +84,14 @@ def _error(code, *, resume=False):
     elif code not in _ERRORS:
         code = "internal_error"
     status, message = _ERRORS[code]
-    return status, dict(ok=False, code=code, message=message)
+    payload = dict(ok=False, code=code, message=message)
+    current = getattr(exc, "current", None) if exc is not None else None
+    if code == "already_decided" and isinstance(current, dict):
+        # 승인 기록 전체(요청 키·본문 포함)는 싣지 않고 화면이 쓰는 칸만 보낸다.
+        payload["current"] = {k: current[k] for k in
+                              ("approval_id", "job_id", "kind", "status", "decided_by", "channel",
+                               "decided_at", "summary", "phone_ai") if k in current}
+    return status, payload
 
 
 def _require(condition, code="bad_request"):
@@ -295,6 +309,9 @@ def _get(api, route, params):
         return dict(threads=talkroom.threads(events, _limit(params, 50)))
     if route == "projects":
         return dict(projects=projects.list_projects(api.cfg, refresh=_flag(params, "refresh")))
+    if route.startswith("quick-plan/"):
+        # 비동기 티켓 조회 — 인앱이 3초마다 물어보며 진행·제안·오류를 받아 간다.
+        return quickplan.ticket_status(route[len("quick-plan/"):])
     if route == "state":
         return _state(engine, _job_id(params))
     _require(route in ("events", "talk", "media"), "not_found")
@@ -323,8 +340,13 @@ def _post(api, route, body, *, actor, channel, human):
         _require(text is not None and 1 <= len(text) <= 4000)
         agent = body.get("agent")
         _require(agent is None or (isinstance(agent, str) and "\0" not in agent))
+        if body.get("async") is True:
+            return dict(ticket=quickplan.start(api.cfg, text, agent=agent), state="running")
         res = quickplan.propose(api.cfg, text, agent=agent)
-        return {k: v for k, v in res.items() if k != "ok"}
+        return mask_payload({k: v for k, v in res.items() if k != "ok"})
+    if match := re.fullmatch(r"quick-plan/(qpt_[a-f0-9]{12})/cancel", route):
+        _require(human, "human_required")
+        return quickplan.cancel(match[1])
     if route == "dispatch":
         _require(human, "human_required")
         prompt = _text(body, "prompt")
@@ -352,16 +374,20 @@ def _post(api, route, body, *, actor, channel, human):
                  or local_council.TOP_MODEL_IDS.get(agent)
                  or "default")
         backups = [a for a in api.cfg.get("default_agent_order", list(quickplan.AGENTS)) if a != agent]
+        action_type = approvals.classify_action(prompt)
+        risk = "normal" if action_type in approvals.AUTO_ACTIONS else "high"
         plan = {
             "version": 1,
             "goal": prompt,
             "chef": {"primary": agent, "backups": backups},
+            "risk": risk,
             "acceptance": ["요청 결과를 확인한다."],
             "tasks": [{
                 "task_id": "t1",
                 "title": title,
                 "phase": "work",
-                "action_type": "local_write",
+                # 발행·삭제·전송 같은 수동 승인 행위는 그대로 행위 승인을 받는다.
+                "action_type": action_type,
                 "assignee": {"agent": agent, "model": model},
                 "input": {"spec": prompt, "refs": []},
                 "depends_on": [],
@@ -387,12 +413,18 @@ def _post(api, route, body, *, actor, channel, human):
                 approval_id = state["job"].get("approval_id")
                 # 재전송으로 별도 행위 승인이나 다른 명세를 승인하지 않는다.
                 approval = next((a for a in state["approvals"] if a["approval_id"] == approval_id), None)
-                if (approval and approval["kind"] == "step1_spec"
+                # 폰 AI 가 입장해 대기 상태가 끝난 뒤의 재전송은 명세 승인까지 하지 않는다.
+                # 발행·삭제·전송 같은 위험 행위도 원클릭 승인으로 건너뛰지 않는다.
+                phone_joined = bool((state["job"].get("phone_ai") or {}).get("joined"))
+                risky = action_type not in approvals.AUTO_ACTIONS
+                if (not risky and not (replayed and phone_joined) and approval
+                        and approval["kind"] == "step1_spec"
                         and approval["spec_sha256"] == dag.validate_plan(plan).spec_hash()):
                     engine.decide_approval(approval_id, "approve", actor, channel, key)
                     state = engine.state(job_id)
         return dict(job_id=job_id, approval_id=state["job"].get("approval_id", ""),
-                    status=state["job"]["status"],
+                    status=state["job"]["status"], action_type=action_type,
+                    needs_action_approval=action_type not in approvals.AUTO_ACTIONS,
                     awaiting_phone=state["job"]["status"] == "phone_ai_wait",
                     queued=bool(state["queue"]["queue_position"] > 0),
                     queue_position=state["queue"]["queue_position"], replayed=replayed)
@@ -474,9 +506,12 @@ def _post(api, route, body, *, actor, channel, human):
         if route == "talk":
             with engine._lock:
                 engine.store.load_job(job_id)
+                # 호출자 아이덴티티를 고정한다. 외부 실행 호출자의 글이 '사용자 지시'로
+                # 둔갑해 다음 시도 프롬프트에 주입되지 않도록 사람 여부도 함께 넘긴다.
                 return talkroom.submit_message(engine.events, job_id, _text(body, "text"),
-                                               body.get("mentions", []), idempotency_key=key,
-                                               cfg=api.cfg, intent=body.get("intent"))
+                                               body.get("mentions", []), actor=actor,
+                                               idempotency_key=key, cfg=api.cfg,
+                                               intent=body.get("intent"), human=human)
         path, kind = _text(body, "path"), _text(body, "kind")
         _require(path and kind)
         return dict(media=engine.register_media(job_id, _check_path(root, path), kind,
@@ -498,18 +533,33 @@ def _post(api, route, body, *, actor, channel, human):
         approval = next(a for a in state["approvals"] if a["kind"] == "step1_spec")
         return dict(plan=dict(tasks=state["tasks"], order=plan.topo_order()), approval=approval)
     if action == "phone-ai":
-        joined = set(body) == {"joined"} and body["joined"] is True
-        decision = set(body) == {"decision"} and body["decision"] in ("wait", "start_without")
-        _require(joined or decision)
+        allowed = {"joined", "decision", "who", "idempotency_key"}
+        _require(set(body) <= allowed, "bad_request")
+        joined = "joined" in body and body["joined"] is True and "decision" not in body
+        decision = ("decision" in body and body["decision"] in ("wait", "start_without")
+                    and "joined" not in body)
+        _require(joined or decision, "bad_decision")
+        who = body.get("who", "")
+        _require(isinstance(who, str), "bad_decision")
+        if decision:
+            _require(human, "human_required")
         with engine._lock:
-            job = engine.phone_ai_event(job_id, **body)
+            job = engine._get(job_id)
+            if job.get("status") != "phone_ai_wait":
+                error = ChefError("already_decided", "이미 폰 AI 대기가 끝난 작업입니다.")
+                error.current = dict(approval_id=job.get("approval_id", ""), job_id=job_id,
+                                     kind="phone_ai", status=job.get("status", ""),
+                                     phone_ai=job.get("phone_ai", {}))
+                raise error
+            job = engine.phone_ai_event(job_id, joined=joined, decision=body.get("decision", ""), who=who)
             if job.get("status") == "approval_pending":
                 pending = engine.store._safe(engine.store._dir(job_id) / "pending_plan.json")
                 if pending.is_file():
                     plan_data = json.loads(pending.read_text(encoding="utf-8"))
                     engine.attach_plan(job_id, plan_data)
                     pending.unlink(missing_ok=True)
-            return dict(phone_ai=job["phone_ai"])
+                job = engine._public(engine._get(job_id))
+            return dict(phone_ai=job["phone_ai"], status=job.get("status", ""))
     if action == "resume":
         return dict(job=engine.resume(job_id))
     reason = _text(body, "reason", "")
@@ -517,17 +567,25 @@ def _post(api, route, body, *, actor, channel, human):
         return dict(job=engine.stop(job_id, reason))
     state = engine.state(job_id)
     approval_id = state["job"].get("approval_id")
-    _require(approval_id)
     approval = next((row for row in state["approvals"] if row["approval_id"] == approval_id), None)
     if approval and approval["kind"] == "task_action":
         _require("approval_id" in body)
-    _require(_text(body, "approval_id", approval_id) == approval_id, "not_found")
-    result = engine.decide_approval(approval_id, action, actor, channel, key)
+    requested = _text(body, "approval_id", approval_id)
+    # 행위 승인을 처리한 뒤 같은 승인 번호로 다시 누르면 404 가 아니라
+    # 그 승인의 현재 상태(409 already_decided)를 돌려준다.
+    known = {row["approval_id"]: row for row in state["approvals"]}
+    if requested != approval_id:
+        _require(requested in known, "not_found")
+        if known[requested]["status"] != "pending":
+            error = ChefError("already_decided", f"승인 요청이 이미 처리되었습니다 ({known[requested]['status']}).")
+            error.current = dict(known[requested])
+            raise error
+    result = engine.decide_approval(requested or approval_id, action, actor, channel, key)
     return _public_approval(result)
 
 
 def dispatch(api, method, path, query, body, *, caller_id=None, caller_role=None,
-             caller_kind="custom", loopback=False):
+             caller_kind="custom", loopback=False, human=None):
     """인증된 서버 정보로만 결정자와 채널을 만들고 본문에서 받은 값은 무시한다."""
     try:
         with api.request():
@@ -538,16 +596,18 @@ def dispatch(api, method, path, query, body, *, caller_id=None, caller_role=None
             elif method == "POST":
                 _require(caller_role == "exec" and (caller_id or loopback), "forbidden_role")
                 actor = caller_id or "local-pc"
-                human = ((caller_kind == "local" and loopback)
-                         or (caller_kind == "legacy" and caller_id == office_callers.LEGACY_CALLER_ID))
+                if human is None:
+                    # 서버가 판단한 '사람' 값이 없을 때만(구 호출자) 예전 규칙을 쓴다.
+                    human = ((caller_kind == "local" and loopback)
+                             or (caller_kind == "legacy" and caller_id == office_callers.LEGACY_CALLER_ID))
                 result = _post(api, route, body, actor=actor, channel="pc" if loopback else "phone",
-                               human=human)
+                               human=bool(human))
             else:
                 return _error("not_found")
             return 200, dict(ok=True, **result)
     except ChefError as exc:
         resume = method == "POST" and re.fullmatch(r"/api/chef/jobs/[^/]+/resume", path) is not None
-        return _error(exc.code, resume=resume)
+        return _error(exc.code, resume=resume, exc=exc)
     except FileNotFoundError:
         return _error("not_found")
     except Exception:

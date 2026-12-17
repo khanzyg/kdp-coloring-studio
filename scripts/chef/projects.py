@@ -1,5 +1,6 @@
 """등록·선택 상태를 건드리지 않고 설정한 루트 바로 아래 Git 프로젝트를 읽는다."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -89,25 +90,41 @@ def list_projects(cfg, refresh=False) -> list[dict]:
         except (OSError, ValueError):
             previous = {}
         entries = {}
+        folders = []
         for root in cfg.project_roots():
             try:
-                folders = list(root.iterdir())
+                candidates = list(root.iterdir())
             except OSError:
                 continue
-            for folder in folders:
+            for folder in candidates:
                 if folder.name.startswith(".") or folder.name.casefold() in hidden:
                     continue
-                try:
-                    marker = folder / ".git"
-                    if folder.resolve() != folder or not marker.exists() or marker.resolve() != marker:
-                        continue
-                    identity = hashlib.sha256(str(folder).encode()).hexdigest()
-                    if identity in entries:
-                        continue
-                    item, entries[identity] = _project(folder, cfg, previous.get(identity), now)
-                    result.append(item)
-                except (OSError, RuntimeError, ValueError, OverflowError, subprocess.SubprocessError):
-                    result.git_error += 1
+                folders.append(folder)
+
+        def collect(folder):
+            """한 저장소를 읽고 결과를 돌려준다(타임아웃·오류는 그 항목만 실패)."""
+            try:
+                marker = folder / ".git"
+                if folder.resolve() != folder or not marker.exists() or marker.resolve() != marker:
+                    return None, None, None
+                identity = hashlib.sha256(str(folder).encode()).hexdigest()
+                item, entry = _project(folder, cfg, previous.get(identity), now)
+                return identity, item, entry
+            except (OSError, RuntimeError, ValueError, OverflowError, subprocess.SubprocessError):
+                return None, None, False
+
+        # 저장소별 git 호출을 병렬로 돌려 목록 응답 시간을 줄인다(결과 순서는 아래에서 정렬).
+        workers = max(1, min(8, len(folders)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(collect, folders))
+        for identity, item, entry in results:
+            if entry is False:
+                result.git_error += 1
+                continue
+            if identity is None or identity in entries:
+                continue
+            entries[identity] = entry
+            result.append(item)
         if entries != previous or not cache.exists() or refresh:
             cache.parent.mkdir(parents=True, exist_ok=True)
             write_private_atomic(cache, json.dumps(entries, ensure_ascii=False))

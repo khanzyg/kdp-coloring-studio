@@ -245,6 +245,27 @@
   .ap-acts button:focus-visible{outline-offset:2px;outline-color:var(--chef-ink)}
   .ap-state{flex-basis:100%;font-size:13px;text-align:center}
 
+  /* 폰 AI 입장 대기 — 승인 카드와 같은 자리에 서고, 버튼은 44px 터치 목표를 지킨다. */
+  .ck-phone-panel{
+    order:-1;display:flex;align-items:center;flex-wrap:wrap;flex:none;gap:8px 14px;
+    border:1px solid #2f6f8f;border-radius:10px;padding:12px 14px;
+    color:var(--chef-ink);background:#f2fbff;box-shadow:inset 4px 0 #2f6f8f
+  }
+  .ck-phone-panel .ap-acts button{min-height:44px;border-radius:7px;padding:8px 14px;border:1px solid currentColor}
+  .ck-phone-panel .ap-acts .ok{color:#fff;background:#16553f}
+  .ck-phone-panel .ap-acts button:disabled{color:#445b5f;background:#e2e4e0}
+  #ck-phone-state{margin-top:4px}
+  #ck-phone-clock{font-variant-numeric:tabular-nums}
+
+  /* 출동 결과 요약 — 전문은 시도 로그에 두고, 여기엔 가린 요약만 보인다. */
+  .ck-results{order:-1;flex:none;border:var(--ck-rule);border-radius:10px;padding:10px 14px;
+    background:var(--chef-paper);color:var(--chef-ink);max-height:22dvh;overflow:auto}
+  .ck-results h3{font-size:14px;margin-bottom:6px}
+  .ck-results h3 small{font-weight:500;color:#4b5d60}
+  .ck-results li{padding:6px 0;border-top:var(--ck-rule)}
+  .ck-results li:first-child{border-top:0}
+  .ck-results p{margin-top:3px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+
   /* 1280px 이하에서는 피드를 아래로 내리고, 남은 폭이 좁으면 한 열로 접는다. */
   @media (min-width:901px){
     @container kitchen (min-width:620px){
@@ -322,6 +343,13 @@
     .ck-station .ck-chip{padding:2px 5px}
     .ck-badge{width:42px;height:42px;font-size:23px}
     .ck-feed summary{min-height:44px}
+    /* 단계표가 상단 고정 바(pitwall) 뒤로 숨지 않게 여백을 준다. */
+    #app[data-chef="on"] .chef-stage{padding-inline:8px}
+    #app .ck-steps{padding:4px;gap:3px}
+    #app .ck-steps li{grid-template-columns:16px max-content;padding:4px 2px}
+    #app .ck-phone-panel,#app .ck-approve{padding:9px}
+    #app .ck-phone-panel .ap-acts,#app .ck-approve .ap-acts{gap:6px}
+    #app .ck-phone-panel .ap-acts button,#app .ck-approve .ap-acts button{min-height:44px;flex:1 1 46%}
   }
 
   @media (max-width:560px){
@@ -330,7 +358,7 @@
     #app[data-chef="on"] .ck-kitchen{scroll-margin-block-start:76px}
     #app .ck-job{flex:none;background:var(--chef-deep);border:var(--ck-rule);border-radius:12px}
     #app .ck-steps{
-      position:sticky;top:0;z-index:4;flex:none;display:grid;
+      position:sticky;top:calc(var(--chef-top) + 4px);z-index:4;flex:none;display:grid;
       grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(82px,1fr);
       gap:4px;padding:4px;background:var(--chef-deep);border:var(--ck-rule);border-radius:12px;
       overflow-x:auto;scroll-snap-type:x proximity;scroll-padding-inline:4px

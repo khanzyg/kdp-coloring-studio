@@ -9,6 +9,9 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+import local_council
+import office_permissions
+
 from . import ChefError, dag, new_attempt_id, talkroom, watchdog, worktree
 from .approvals import Idempotency, action_requires_approval, delegated_steps, job_delegation
 from .executor import AttemptRequest, AttemptResult
@@ -94,6 +97,7 @@ class ChefEngine:
         self._workers = []
         self._queue = []
         self._tick_errors = {}
+        self._outputs = {}
         self._closed = threading.Event()
         self._timer = threading.Thread(target=self._poll, daemon=True)
         self._timer.start()
@@ -187,8 +191,32 @@ class ChefEngine:
         sent[signal] = now
         self._emit(job, "task.progress", task, signal=signal)
 
-    @staticmethod
-    def _public(job):
+    def _model_of(self, agent):
+        """설정에 없으면 그 대장의 최상위 모델을 쓴다(빈 모델로 승계되는 일 방지)."""
+        return self._backup_model(agent) or "default"
+
+    def _chef_view(self, job, tasks):
+        """전광판·무대가 실제 지휘자와 관측 모델을 그릴 수 있게 현재 값을 계산한다."""
+        plan = job.get("plan") if isinstance(job.get("plan"), dict) else {}
+        lead = plan.get("chef") if isinstance(plan.get("chef"), dict) else {}
+        primary = lead.get("primary") or ""
+        rows = [t for t in tasks.values() if isinstance(t, dict)]
+        running = next((t for t in rows if t.get("status") == "running"), None)
+        current = (running or {}).get("agent") or primary or (rows[0].get("agent") if rows else "")
+        model = ((running or {}).get("model")
+                 or next((t.get("model") for t in rows if t.get("agent") == current and t.get("model")), "")
+                 or (self._model_of(current) if current else ""))
+        order = [a for a in (self.cfg.get("default_agent_order") or []) if isinstance(a, str) and a]
+        backups = [a for a in (lead.get("backups") or order) if isinstance(a, str) and a != primary]
+        observed = list((running or {}).get("observed_models") or [])
+        if not observed:
+            seen = next((t.get("observed_models") for t in rows
+                         if t.get("agent") == current and t.get("observed_models")), [])
+            observed = list(seen or []) if isinstance(seen, list) else []
+        return dict(primary=primary or current, current=current, model=model,
+                    observed=observed[:5], backups=list(dict.fromkeys(backups))[:3])
+
+    def _public(self, job):
         tasks = job.get("tasks", {})
         if not isinstance(tasks, dict):
             tasks = {}
@@ -199,7 +227,8 @@ class ChefEngine:
                                    "committed_sha", "auto_approve", "auto_approve_steps") if k in job}
         if job["status"] == "approval_pending" and job.get("action_approval"):
             data["approval_id"] = job["action_approval"]["approval_id"]
-        data.update(progress=100 * done // max(1, len(tasks)), phone_ai=job.get("phone_ai", {}))
+        data.update(progress=100 * done // max(1, len(tasks)), phone_ai=job.get("phone_ai", {}),
+                    chef=self._chef_view(job, tasks))
         return mask_payload(data)
 
     def list_jobs(self):
@@ -221,7 +250,7 @@ class ChefEngine:
             for row in approvals:
                 row.pop("idempotency_key", None)
             pending = talkroom.instruction_counts(self.store, job_id)
-            private = {"resume_from", "packet", "backups", "_progress_at", "_resuming"}
+            private = {"resume_from", "packet", "backups", "_progress_at", "_resuming", "_model_at"}
             tasks = [{k: v for k, v in t.items() if k not in private}
                      for t in job.get("tasks", {}).values()]
             specs = {t["task_id"]: t for t in job.get("plan", {}).get("tasks", [])}
@@ -234,6 +263,8 @@ class ChefEngine:
                 task["timeout_s"] = spec.get("timeout_s", 0)
                 task["max_attempts"] = spec.get("max_attempts", 0)
                 task["pending_instructions"] = pending.get(task["task_id"], 0)
+                task["output_summary"] = (self._output_summary(job_id, task)
+                                          if task.get("status") == "done" else "")
             return mask_payload(dict(job=self._public(job), tasks=tasks, approvals=approvals,
                                      pending_instructions=sum(pending.values()),
                                      unread_instructions=job.get("unread_instructions", 0),
@@ -285,20 +316,32 @@ class ChefEngine:
             phone["timed_out"] = True
             self._emit(job, "phone_ai.timeout")
 
-    def phone_ai_event(self, job_id, joined=False, decision=""):
+    def phone_ai_event(self, job_id, joined=False, decision="", who=""):
         """초대 기한이 지나면 사용자의 연장 또는 단독 진행 선택을 기다린다."""
         with self._lock:
             job = self._get(job_id)
             if job["status"] != "phone_ai_wait":
-                raise ChefError("bad_state", "초대 대기 중인 작업이 아닙니다.")
+                error = ChefError("already_decided", "이미 폰 AI 대기가 끝난 작업입니다.")
+                error.current = dict(status=job["status"], phone_ai=job.get("phone_ai", {}))
+                raise error
             self._timeout(job)
             phone = job["phone_ai"]
             if not joined and not decision:
                 return self._public(job)
             if joined is True and not phone["timed_out"] and not decision:
-                phone["joined"] = True
-                job["status"] = "approval_pending"
-                self._emit(job, "phone_ai.joined")
+                option = phone.get("option") or "none"
+                name = who if who in ("mungchi", "molkang") else (option if option in ("mungchi", "molkang") else "")
+                if option == "both" and name not in ("mungchi", "molkang"):
+                    raise ChefError("bad_decision", "어느 폰 AI가 입장하는지 지정하세요.")
+                if name and name not in phone.setdefault("joined_by", []):
+                    phone["joined_by"].append(name)
+                need = {"mungchi", "molkang"} if option == "both" else ({name} if name else set())
+                if not need or need.issubset(set(phone["joined_by"])):
+                    phone["joined"] = True
+                    job["status"] = "approval_pending"
+                    self._emit(job, "phone_ai.joined", joined_by=list(phone["joined_by"]))
+                else:
+                    self._emit(job, "phone_ai.joined", joined_by=list(phone["joined_by"]), partial=True)
             elif phone["timed_out"] and not joined and decision in ("wait", "start_without"):
                 phone["decision"] = decision
                 self._emit(job, "phone_ai.decision", decision=decision)
@@ -312,7 +355,14 @@ class ChefEngine:
             return self._public(job)
 
     def _backup_model(self, agent):
-        return self.cfg.get("agents", {}).get(agent, {}).get("model", "")
+        """승계 담당자의 모델 — 설정 → 그 대장의 최상위 모델 → 빈 값 순으로 찾는다."""
+        if not isinstance(agent, str) or not agent:
+            return ""
+        configured = (self.cfg.get("agents") or {}).get(agent) or {}
+        model = configured.get("model") if isinstance(configured, dict) else ""
+        if isinstance(model, str) and model.strip():
+            return model.strip()
+        return str(local_council.TOP_MODEL_IDS.get(agent) or "")
 
     def _task(self, spec, plan):
         agent = spec["assignee"]["agent"]
@@ -364,7 +414,9 @@ class ChefEngine:
             allowed = [initial["agent"], *initial["backups"]]
             agent = current["agent"]
             model = initial["model"] if agent == initial["agent"] else self._backup_model(agent)
-            if (current["task_id"] != tid or agent not in allowed or current["model"] != model
+            # 예전에 빈 모델로 저장된 승계 기록은 그대로 받아들인다(재개 호환).
+            stale_model = current["model"] != model and not (current["model"] == "" and model)
+            if (current["task_id"] != tid or agent not in allowed or stale_model
                     or current["backups"] != allowed[allowed.index(agent) + 1:]
                     or type(current["attempt_no"]) is not int or current["attempt_no"] < 0):
                 raise ChefError("approval_required", "담당자 또는 시도 정보가 명세와 일치하지 않습니다.")
@@ -669,6 +721,8 @@ class ChefEngine:
                              write=bool(spec["write_scope"]))
         running = _Active(req, watchdog.Signals(started_at=self.clock(), attempt_no=n),
                           watchdog.WatchState(backups_exhausted=not task["backups"]))
+        # 대장이 CLI 안에서 고용한 부하가 쓰는 모델을 실행 로그에서 발견하면 바로 알린다.
+        req.on_model = lambda model: self._observe_model(running, model)
         self._active[aid] = running
         self._emit(job, "task.started", task, attempt_no=n, resumed=resumed)
         worker = threading.Thread(target=self._run_attempt, args=(running, n), daemon=True)
@@ -807,6 +861,9 @@ class ChefEngine:
                           dict(attempt_id=aid, status="failed" if reason else result.status,
                                has_log=has_log, error=error,
                                changed_files=changes, reason=reason, result_head=result_head, **review))
+            # 답변 원문은 이벤트·상태 파일에 복제하지 않고 시도 폴더의 비공개 파일에만 둔다.
+            # 화면에는 state()가 가린 요약만 내보낸다.
+            excerpt = self._write_output(key, tid, aid, result.output)
             if reason:
                 self._hold(job, task, reason, violations, **details)
             elif result.status == "done":
@@ -828,6 +885,56 @@ class ChefEngine:
                 self._emit(job, "task.failed", task, error=error)
                 self._end(job, "failed", result.status)
             self._pump()
+
+    def _write_output(self, job_id, task_id, attempt_id, output):
+        """답변 요약을 시도 폴더의 0600 파일로 남기고 가린 짧은 본문을 돌려준다."""
+        text = mask_payload(str(output or "").strip())
+        if not text:
+            return ""
+        try:
+            path = self.store._safe(self.store._dir(job_id, "attempts", task_id) / f"{attempt_id}.out.txt")
+            office_permissions.write_private_atomic(path, text[:4000])
+        except (ChefError, OSError):
+            return ""
+        self._outputs[(job_id, task_id, attempt_id)] = text[:700]
+        return self._outputs[(job_id, task_id, attempt_id)]
+
+    def _output_summary(self, job_id, task):
+        """완료된 과제의 답변 요약을 읽어 온다(없으면 빈 값)."""
+        attempt = (task or {}).get("attempt_id")
+        if not attempt:
+            return ""
+        cache_key = (job_id, task.get("task_id"), attempt)
+        if cache_key in self._outputs:
+            return self._outputs[cache_key]
+        try:
+            path = self.store._safe(self.store._dir(job_id, "attempts", task["task_id"]) / f"{attempt}.out.txt")
+            text = path.read_text(encoding="utf-8")[:700] if path.is_file() else ""
+        except (ChefError, OSError):
+            text = ""
+        self._outputs[cache_key] = text
+        return text
+
+    def _observe_model(self, running, model):
+        """실행 로그에서 발견한 부하 모델을 과제에 남기고 새 값만 이벤트로 알린다."""
+        with self._lock:
+            if self._closed.is_set():
+                return
+            req = running.request
+            if self._active.get(req.attempt_id) is not running:
+                return
+            job = self._jobs.get(req.job_id)
+            task = (job or {}).get("tasks", {}).get(req.task_id) if isinstance(job, dict) else None
+            if not isinstance(task, dict):
+                return
+            seen = task.setdefault("observed_models", [])
+            if model in seen or len(seen) >= 5:
+                return
+            seen.append(model)
+            try:
+                self._emit(job, "task.model", task, observed_model=model)
+            except Exception as exc:  # noqa: BLE001 - 관측 실패가 실행을 막으면 안 된다
+                self._system_error("system.tick_error", exc, req.job_id, attempt_id=req.attempt_id)
 
     @staticmethod
     def _changes(active):

@@ -198,12 +198,12 @@
       'task.assigned':'배정','task.hired':'고용','worker.hired':'고용','task.started':'조리 시작',
       'task.progress':'진행','task.notice':'진척 확인 필요','task.stalled':'정체 감지',
       'task.checkpoint':'이어갈 위치 저장','task.retry':'다시 시도','task.failed':'조리 실패',
-      'task.done':'완료 · 결과 전달','task.delivered':'결과 전달','task.rejected':'반려',
+      'task.done':'완료 · 결과 전달','task.delivered':'결과 전달','task.model':'부하 모델 관측','task.rejected':'반려',
       'task.handed_off':'승계','review.rejected':'검수 반려','review.passed':'검수 통과',
       'attempt.stale':'이전 시도 응답 제외','approval.pending':'승인 요청','approval.granted':'승인됨',
       'approval.auto_granted':'자동 승인됨','approval.rejected':'거절됨','approval.expired':'승인 만료',
       'phone_ai.invited':'폰 AI 초대','phone_ai.joined':'폰 AI 입장','phone_ai.timeout':'폰 AI 대기 만료',
-      'chat.user':'사용자 지시','chat.agent':'담당자 답변',
+      'chat.user':'사용자 지시','chat.external':'외부 호출자 메시지','chat.agent':'담당자 답변',
       'chat.instruction.queued':'다음 시도에 전달할 지시 접수','media.registered':'미디어 등록'
     };
     function eventRow(raw){
@@ -325,7 +325,9 @@
         }
         const prev=li.dataset.state;
         li.dataset.state=task.status;
-        put(li,join(task.model || '모델 미제공',task.title,taskStatus(task.status)));
+        // 대장이 고용한 부하가 쓴 모델(실행 로그에서 관측)을 함께 적는다.
+        const seen=array(task.observed_models);
+        put(li,join(task.model || '모델 미제공',seen.length?'관측 '+seen.join(' · '):'',task.title,taskStatus(task.status)));
         if(finished && prev!==task.status){
           const owner=view;
           clearTimeout(li.retireTimer);
@@ -356,7 +358,8 @@
         station.item.dataset.state=state;
         put(station.chip,taskStatus(state));
         station.model.hidden=station.current.hidden=station.meta.hidden=!current;
-        put(station.model,current?.model || (current?'모델 미제공':''));
+        const observed=array(current?.observed_models);
+        put(station.model,current?(observed.length?observed.join(' · '):current.model || '모델 미제공'):'');
         put(station.current,current?.title || '');
         renderCrew(station,rows);
         const event=view.lastByTask.get(current?.task_id);
@@ -382,7 +385,8 @@
       const lead=job?.chef, primary=lead?.primary || job?.chef_name || (typeof lead==='string' && lead) || 'codex';
       const current=lead?.current || lead?.agent || primary;
       set('ck-chef-name',lookup(names,current));
-      set('ck-chef-model',lead?.model || job?.chef_model || (current==='codex'?'gpt-6.3-astra':'모델 미제공'));
+      const observed=array(lead?.observed);
+      set('ck-chef-model',observed.length?observed.join(' · '):(lead?.model || job?.chef_model || '모델 미제공'));
       byId('ck-chef').title=lead || job?.chef_name?'작업 총괄셰프':'총괄셰프 기본 설정';
       const list=byId('ck-reserve'), handoff=view.handoff;
       const backups=[...new Set([...array(lead?.backups),...agents])].filter(a=>a!==primary).slice(0,3);
@@ -400,6 +404,7 @@
 
     function tick(){
       const {job,latest}=view;
+      if(!byId('ck-phone-panel')?.hidden) renderPhone();
       const sse=view.snapshot?.sse || (typeof chef!=='undefined' && chef.sse);
       const seconds=age(latest?.at);
       const ended=job && (job.status==='done' || stopped.includes(job.status));
@@ -520,6 +525,81 @@
     grant.addEventListener('click',()=>decide('approve'));
     reject.addEventListener('click',()=>decide('reject'));
 
+    /* 폰 AI 입장 대기 — 예전에는 라벨만 있고 조작이 없어 90초 뒤 작업이 멈춰 있었다. */
+    const phonePanel=byId('ck-phone-panel');
+    const phoneNames={mungchi:'뭉치',molkang:'몰캉이',both:'뭉치·몰캉이'};
+    function phoneInfo(){
+      const job=view?.job;
+      return {job, phone:job?.phone_ai || view?.snapshot?.phone_ai || {}};
+    }
+    function phoneAct(body){
+      const job=view?.job;
+      const note=byId('ck-phone-msg');
+      if(!job?.job_id) return;
+      note.textContent='전송 중…';
+      chefPost('/api/chef/jobs/'+encodeURIComponent(job.job_id)+'/phone-ai',body).then(res=>{
+        if(!res.ok){
+          note.textContent=res.code==='already_decided'
+            ? join('이미 폰 AI 대기가 끝났습니다',status(res.current?.status || job.status))
+            : (res.message || '전송하지 못했습니다.');
+          if(res.code==='already_decided') refreshChefState();
+          return;
+        }
+        note.textContent='반영됨';
+        refreshChefState();
+      });
+    }
+    function renderPhone(){
+      if(!phonePanel) return;
+      const {job,phone}=phoneInfo();
+      const waiting=job?.status==='phone_ai_wait';
+      phonePanel.hidden=!waiting;
+      if(!waiting) return;
+      const option=phone.option || 'none';
+      const deadline=stamp(phone.deadline);
+      const left=deadline?Math.max(0,Math.ceil((deadline-Date.now())/1000)):null;
+      const timedOut=Boolean(phone.timed_out) || left===0;
+      const joinedBy=array(phone.joined_by);
+      put(byId('ck-phone-clock'),left==null?'—':timedOut?'시간 지남':left+'초');
+      put(byId('ck-phone-state'),timedOut
+        ? '입장 시간이 지났습니다 — 계속 기다리거나 단독으로 진행하세요.'
+        : join((phoneNames[option]||'폰 AI')+' 입장을 기다립니다', joinedBy.length?'입장 '+joinedBy.map(n=>phoneNames[n]||n).join(', '):''));
+      const joinBtn=byId('ck-phone-join'), join2=byId('ck-phone-join2');
+      const canJoin=!timedOut && option!=='none';
+      joinBtn.hidden=!canJoin || joinedBy.includes('mungchi');
+      join2.hidden=!canJoin || option!=='both' || joinedBy.includes('molkang');
+      put(joinBtn, option==='molkang'?'몰캉이 입장':'뭉치 입장');
+      byId('ck-phone-wait').hidden=!timedOut;
+      byId('ck-phone-alone').hidden=!timedOut;
+    }
+    byId('ck-phone-join')?.addEventListener('click',()=>{
+      const {phone}=phoneInfo();
+      phoneAct({joined:true, who:phone.option==='molkang'?'molkang':'mungchi'});
+    });
+    byId('ck-phone-join2')?.addEventListener('click',()=>phoneAct({joined:true, who:'molkang'}));
+    byId('ck-phone-wait')?.addEventListener('click',()=>phoneAct(
+      {decision:'wait', idempotency_key:'pw-'+tpUuidSafe()}));
+    byId('ck-phone-alone')?.addEventListener('click',()=>phoneAct(
+      {decision:'start_without', idempotency_key:'pa-'+tpUuidSafe()}));
+    function tpUuidSafe(){
+      try{ return crypto.randomUUID?.() || String(Date.now())+Math.random().toString(16).slice(2); }
+      catch(e){ return String(Date.now()); }
+    }
+
+    /* 출동 결과 — 시도 폴더에만 있는 답변 요약을 화면에 보여 준다. */
+    function renderResults(tasks){
+      const box=byId('ck-results'), list=byId('ck-results-list');
+      if(!box || !list) return;
+      const rows=tasks.filter(t=>t.output_summary);
+      box.hidden=!rows.length;
+      if(!rows.length){ list.replaceChildren(); return; }
+      list.replaceChildren(...rows.map(t=>{
+        const li=node('li');
+        li.append(node('b','','#'+t.task_id+' '+(t.title || '')),node('p','',t.output_summary));
+        return li;
+      }));
+    }
+
     function reset(id){
       clearInterval(timer);
       cancelMotion();
@@ -560,6 +640,8 @@
       renderStations(tasks,prev);
       renderBottom(snapshot,job,tasks);
       renderApproval(job,approvals);
+      renderPhone();
+      renderResults(tasks);
       tick();
       flushLayout();
     }

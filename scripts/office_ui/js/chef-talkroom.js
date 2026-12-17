@@ -215,6 +215,11 @@
     filter.hidden=!view.taskId;
     if(view.taskId) filter.textContent='#'+view.taskId+' · 필터 해제';
     $('#tp-status').textContent=tpLabel(job?.status);
+    // 중단·재개 — 톡방에서 바로 engine.stop/resume 으로 이어지게 한다.
+    const state=job?.status || '';
+    const stopBtn=$('#tp-stop'), resumeBtn=$('#tp-resume');
+    if(stopBtn) stopBtn.hidden=!['draft','approval_pending','phone_ai_wait','ready','queued','running','assembling','reviewing'].includes(state);
+    if(resumeBtn) resumeBtn.hidden=!['stopped','failed','needs_human','paused'].includes(state);
   }
   function tpTimelineUrl(view){
     const params=new URLSearchParams({job_id:view.id,limit:'200'});
@@ -349,6 +354,23 @@
   function tpResult(text,error=false){
     const line=$('#tp-intent');
     line.textContent=text; line.dataset.error=String(error);
+  }
+  async function tpJobAction(action){
+    const id=state.chef.jobId;
+    if(!id || tp.busy) return;
+    tpLock(true);
+    try{
+      const body=action==='stop'?{reason:'톡방에서 중단'}:{};
+      const data=await chefPost('/api/chef/jobs/'+encodeURIComponent(id)+'/'+action,body);
+      if(!data.ok) tpResult(tpError(data),true);
+      else tpResult(action==='stop'?'작업을 중단했습니다.':'작업을 다시 배정했습니다.');
+      await refreshChefState();
+    }catch(error){
+      tpResult(tpError(error),true);
+    }finally{
+      tpLock(false);
+      renderTalkroom(state.chef.lastState);
+    }
   }
   function tpPreview(){
     if(state.chef.tpMode==='quick') return tpResult('빠른 전략 · 제안 요청');
@@ -557,6 +579,15 @@
     $('#tp-errors').addEventListener('click',({currentTarget:btn})=>{
       btn.setAttribute('aria-pressed',String(btn.getAttribute('aria-pressed')!=='true')); tpFilter();
     });
+    const stopBtn=tpNode('button');
+    stopBtn.type='button'; stopBtn.id='tp-stop'; stopBtn.className='tp-act';
+    stopBtn.textContent='중단'; stopBtn.hidden=true; stopBtn.title='이 작업을 지금 중단합니다';
+    const resumeBtn=tpNode('button');
+    resumeBtn.type='button'; resumeBtn.id='tp-resume'; resumeBtn.className='tp-act';
+    resumeBtn.textContent='재개'; resumeBtn.hidden=true; resumeBtn.title='멈춘 작업을 이어서 다시 배정합니다';
+    $('#tp-thread .tp-threadbar').append(stopBtn,resumeBtn);
+    stopBtn.addEventListener('click',()=>tpJobAction('stop'));
+    resumeBtn.addEventListener('click',()=>tpJobAction('resume'));
     $('#tp-kind').addEventListener('change',tpFilter);
     $('#tp-more').addEventListener('click',()=>tpLoad(tp.view));
     $('#tp-timeline').addEventListener('scroll',tpMarkRead);
