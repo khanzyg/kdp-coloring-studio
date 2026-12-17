@@ -42,7 +42,7 @@ class RouteTableTests(unittest.TestCase):
 
     def test_groups_cover_all(self):
         groups = office_routes.table_by_group()
-        self.assertEqual(set(groups), {"system", "ui", "jobs", "projects", "inbox", "settings"})
+        self.assertEqual(set(groups), {"system", "ui", "jobs", "projects", "inbox", "settings", "chef"})
 
 
 if __name__ == "__main__":

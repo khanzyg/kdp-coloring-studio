@@ -1,0 +1,44 @@
+"""셰프 기록에 평문 인증 정보가 남지 않는지 확인한다."""
+
+import tempfile
+import unittest
+
+from chef.events import EventLog
+from chef.redact import mask_payload
+
+
+class RedactTests(unittest.TestCase):
+    """문자열과 재귀 구조 및 실제 파일 저장을 검증한다."""
+
+    def test_patterns(self):
+        """사무실 공용 패턴과 추가 인증 정보 패턴을 확인한다."""
+        for sample in ("Authorization: Bearer credential", "sk-123abc", "ghp_123abc", "xoxb-123abc",
+                       "token=abc", "secret=abc", 'password="a b"', "eyJabc.def.ghi", "abc4" * 8,
+                       "user@example.invalid"):
+            with self.subTest(sample=sample):
+                self.assertNotIn(sample, mask_payload(sample))
+                self.assertIn("[가림]", mask_payload(sample))
+        self.assertEqual(mask_payload("task-alpha disk-name"), "task-alpha disk-name")
+
+    def test_only_named_spec_digest_survives(self):
+        digest = "abcdef01" * 8
+        masked = mask_payload(dict(detail=digest, spec_sha256=digest, access_token=digest))
+        self.assertEqual(masked, dict(detail="[가림]", spec_sha256=digest, access_token="[가림]"))
+        self.assertEqual(mask_payload(dict(spec_sha256="token=secret"))["spec_sha256"], "[가림]")
+
+    def test_nested_and_file(self):
+        """가려진 사본만 파일과 실시간 이벤트에 보존한다."""
+        data = {"children": [{"apiKey": ["raw"], "userPassword": "raw", "AccessToken": "raw",
+                              "client_secret": "raw", "error": "ghp_raw"}], "n": 3}
+        with tempfile.TemporaryDirectory() as folder:
+            events = EventLog(folder)
+            message = events.append("task.failed", **data)
+            self.assertNotIn("raw", events.path.read_text(encoding="utf-8"))
+            self.assertEqual(message["payload"], mask_payload(data))
+            self.assertEqual(set(message["payload"]["children"][0].values()), {"[가림]"})
+            self.assertEqual(data["children"][0]["apiKey"], ["raw"])
+            self.assertEqual(events.since()[0], message)
+
+
+if __name__ == "__main__":
+    unittest.main()

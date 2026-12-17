@@ -1,0 +1,674 @@
+"""셰프 API를 임시 브리지의 실제 HTTP와 SSE로 검사한다. 운영 서버와 AI는 쓰지 않는다."""
+
+from contextlib import contextmanager
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+import pc_office_server as office
+from chef import ChefError, api, dag
+from chef.config import ChefConfig
+from chef.executor import FakeExecutor
+from office_test_support import use_fixture_commands
+from test_chef_engine import plan
+from test_chef_projects import _git
+
+
+PREFIX = "/api/chef"
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c02"
+    "0000000b4944415478da6364f80f00010501012718e3660000000049454e44ae426082"
+)
+
+
+class InstanceLockTests(unittest.TestCase):
+    """복구 전 배타 잠금과 종료·초기화 실패 뒤 재획득을 확인한다."""
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.state = self.root / "state"
+        self.enterContext(patch.dict(os.environ, CHEF_ENABLED="true"))
+        self.lock = self.state / "instance.lock"
+
+    def build(self):
+        app = api.build_chef_app(self.root, executor=FakeExecutor([]), state_dir=self.state)
+        self.addCleanup(app.close)
+        return app
+
+    def test_lock_metadata_contention_and_restart(self):
+        owner = self.build()
+        previous = self.lock.read_bytes()
+        meta = json.loads(previous)
+        self.assertEqual(meta["pid"], os.getpid())
+        self.assertEqual(meta["boot_id"], owner.engine.events.boot_id)
+        self.assertTrue(meta["started_at"])
+        with patch.object(api, "EventLog") as events, self.assertRaises(ChefError) as caught:
+            self.build()
+        self.assertEqual(caught.exception.code, "instance_locked")
+        events.assert_not_called()
+        child = """from chef.instance import acquire_instance
+from chef import ChefError
+from pathlib import Path
+import sys
+try:
+    lock, _ = acquire_instance(Path(sys.argv[1]))
+except ChefError as exc:
+    print(exc.code)
+else:
+    lock.close()
+    print('unexpectedly acquired')
+"""
+        result = subprocess.run([sys.executable, "-B", "-X", "utf8", "-c", child, str(self.state)],
+                                cwd=Path(__file__).parent, capture_output=True, timeout=10, check=True)
+        self.assertEqual(result.stdout.strip(), b"instance_locked")
+        self.assertEqual(self.lock.read_bytes(), previous)
+        owner.close()
+        owner.close()
+        restarted = self.build()
+        self.assertNotEqual(restarted.engine.events.boot_id, meta["boot_id"])
+        self.assertEqual(json.loads(self.lock.read_bytes())["boot_id"], restarted.engine.events.boot_id)
+
+    def test_startup_failure_releases_lock(self):
+        with patch.object(api.ChefEngine, "resume_on_boot", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            self.build()
+        self.assertTrue(self.build().enabled)
+
+
+class ChefHTTPTests(unittest.TestCase):
+    """실제 브리지 경로, 인증, 직렬화, 엔진, 파일 저장과 연결 정리를 함께 확인한다."""
+
+    def start(self, *, enabled=True, attempts=(), locked=False):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.dict(os.environ))
+        for name in list(os.environ):
+            if name.startswith(("CHEF_", "GIT_")):
+                del os.environ[name]
+        os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        use_fixture_commands(self, self.root, ("codex", "claude", "agy", "gemini", "grok"))
+        config = dict(enabled=enabled, worktree_isolation=False, projects_roots=["repos"],
+                      hidden_projects=["secret"], watchdog=dict(poll_seconds=3600),
+                      media=dict(max_upload_bytes=len(PNG), allowed_mime=["image/png"]))
+        (self.root / "chef.config.json").write_text(json.dumps(config), encoding="utf-8")
+        # EventLog도 인수 없이 설정을 읽으므로 테스트 루트로 한정한다.
+        load = ChefConfig.load
+        self.enterContext(patch.object(ChefConfig, "load", side_effect=lambda repo_root=None, **kwargs:
+                                       load(repo_root or self.root, **kwargs)))
+        self.enterContext(patch.object(office, "REPO_ROOT", self.root))
+        self.enterContext(patch.object(office.BridgeHandler, "log_message", lambda *args: None))
+        self.enterContext(patch.object(api, "HEARTBEAT_SECONDS", 0.1))
+        self.enterContext(patch.object(api, "SubprocessExecutor", return_value=FakeExecutor(attempts)))
+        if locked:
+            os.environ["CHEF_STATE_DIR"] = str(self.root / "shared")
+            self.owner = api.build_chef_app(self.root)
+            self.addCleanup(self.owner.close)
+        callers = self.root / "callers.json"
+        entries = [dict(id="agent-" + role, role=role,
+                        token_sha256=office.office_callers.hash_token("test-" + role))
+                   for role in ("read", "exec")]
+        callers.write_text(json.dumps({"callers": entries}), encoding="utf-8")
+        server = office.OfficeBridgeServer(
+            ("127.0.0.1", 0), office.BridgeHandler, token="test-only", presets={},
+            token_file=None, tunnel_file=None, state_file=None, save_minutes_enabled=False,
+            inbox_dir=self.root / "inbox", projects=office.ProjectRegistry(None, self.root), callers_file=callers)
+        self.server = server
+        self.address = server.server_address
+        thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
+        thread.start()
+        self.thread = thread
+        self.addCleanup(self.shutdown)
+
+    def shutdown(self):
+        if self.server is not None:
+            self.server.shutdown()
+            self.thread.join(3)
+            self.server.server_close()
+            self.server = None
+            self.assertFalse(self.thread.is_alive())
+
+    @contextmanager
+    def response(self, path, payload=None, *, auth=True, headers=None, timeout=8):
+        conn = http.client.HTTPConnection(*self.address, timeout=timeout)
+        try:
+            fields = dict(headers or {})
+            if auth:
+                fields.setdefault("Authorization", "Bearer test-only")
+            if payload is not None:
+                fields["Content-Type"] = "application/json"
+                if not isinstance(payload, bytes):
+                    payload = json.dumps(payload, ensure_ascii=False).encode()
+            conn.request("GET" if payload is None else "POST", path, body=payload, headers=fields)
+            with conn.getresponse() as response:
+                yield response
+        finally:
+            conn.close()
+
+    def request(self, path, payload=None, *, status=200, code=None, auth=True, prefix=PREFIX, headers=None):
+        with self.response(prefix + path, payload, auth=auth, headers=headers) as response:
+            self.assertEqual(response.headers.get_content_type(), "application/json", response.status)
+            result = json.loads(response.read())
+            self.assertEqual(response.status, status, result)
+            self.assertEqual(result["ok"], status == 200, result)
+            if code:
+                self.assertEqual(result["code"], code, result)
+            return result
+
+    def wait_for(self, path, condition):
+        deadline = time.monotonic() + 8
+        while True:
+            result = self.request(path)
+            if condition(result):
+                return result
+            if time.monotonic() >= deadline:
+                self.fail(f"{path} 대기 초과 {result}")
+            time.sleep(0.03)
+
+    def create(self, phone_ai="none"):
+        return self.request("/jobs", dict(title="통합 검사", goal="시험", phone_ai=phone_ai))["job"]["job_id"]
+
+    def test_job_project_must_be_the_current_repository(self):
+        self.start()
+        self.request("/jobs", dict(goal="다른 저장소", project_id="other"),
+                     status=400, code="unsupported_project")
+        self.assertEqual(self.request("/jobs")["jobs"], [])
+        self.request("/jobs", dict(goal="현재 저장소", project_id=self.root.name))
+        self.create()
+        self.assertEqual(len(self.request("/jobs")["jobs"]), 2)
+
+    def held_job(self, *, quota=False):
+        """첫 과제 완료 후 두 번째 과제에서 한도 소진 또는 산출물 누락으로 보류한다."""
+        key = self.create()
+        spec = plan(dependencies=True)
+        if quota:
+            spec["tasks"][1].update(backups=[])
+        else:
+            spec["tasks"][1].update(write_scope=["out"], outputs=["out/result"])
+        self.request(f"/jobs/{key}/plan", spec)
+        self.request(f"/jobs/{key}/approve", {})
+        state = self.wait_for(f"/state?job_id={key}", lambda s: s["job"]["status"] == "needs_human")
+        if quota:
+            self.assertEqual(self.server.chef.engine.store.latest_attempt(key, "second")["status"], "quota")
+        else:
+            self.assertEqual(state["job"]["reason"], "outputs_missing")
+        return key
+
+    def test_resume_only_incomplete_tasks(self):
+        self.start(attempts=[dict(status="done"), dict(status="quota"), dict(status="done")] * 2)
+        for status in ("needs_human", "stopped"):
+            with self.subTest(status=status):
+                key = self.held_job(quota=True)
+                if status == "stopped":
+                    # 승인 후 사용자의 중단 요청 없이 멈춘 저장 상태를 재현한다.
+                    engine = self.server.chef.engine
+                    job = engine.store.load_job(key)
+                    job.update(status="stopped", reason="interrupted")
+                    engine.store.save_job(job)
+                    engine.resume_on_boot()
+                path = f"/jobs/{key}/resume"
+                self.assertEqual(self.request(path, {})["job"]["job_id"], key)
+                self.wait_for(f"/state?job_id={key}", lambda s: s["job"]["status"] == "done")
+                events = self.request(f"/events?job_id={key}")["events"]
+                self.assertEqual([e["task_id"] for e in events if e["event_type"] == "task.started"],
+                                 ["first", "second", "second"])
+                self.request(path, {}, status=400, code="bad_state")
+
+    def test_resume_refuses_user_stop_unapproved_or_changed_plan(self):
+        self.start(attempts=[dict(status="done")] * 4)
+        key = self.create()
+        self.request(f"/jobs/{key}/plan", plan())
+        self.request(f"/jobs/{key}/resume", {}, status=400, code="bad_state")
+        self.request(f"/jobs/{key}/reject", {})
+        self.request(f"/jobs/{key}/resume", {}, status=400)
+        stopped, changed = self.held_job(), self.held_job()
+        self.request(f"/jobs/{stopped}/stop", dict(reason="사용자가 중단함"))
+        engine = self.server.chef.engine
+        job = engine.store.load_job(changed)
+        job["plan"]["tasks"][1]["action_type"] = "publish"
+        engine.store.save_job(job)
+        engine.resume_on_boot()
+        self.request(f"/jobs/{stopped}/resume", {}, status=400, code="bad_state")
+        self.request(f"/jobs/{changed}/resume", {}, status=400)
+        for job_id, status in ((stopped, "stopped"), (changed, "needs_human")):
+            self.assertEqual(self.request(f"/state?job_id={job_id}")["job"]["status"], status)
+
+    def test_publish_requires_its_own_approval_after_local_write(self):
+        self.start(attempts=[dict(status="done")] * 3)
+        for decision, expected in (("approve", "done"), ("reject", "needs_human")):
+            with self.subTest(decision=decision):
+                key = self.create()
+                path = f"/jobs/{key}"
+                spec = plan(dependencies=True)
+                spec["tasks"][0].update(action_type="local_write", write_scope=["draft"])
+                spec["tasks"][1].update(action_type="publish", write_scope=["public"])
+                approval = self.request(path + "/plan", spec)["approval"]
+                grant = dict(approval_id=approval["approval_id"], idempotency_key="plan-" + key)
+                self.request(path + "/approve", grant)
+                state = self.wait_for(f"/state?job_id={key}", lambda s: len(s["approvals"]) == 2)
+                self.assertEqual(state["job"]["status"], "approval_pending")
+                self.assertEqual([t["status"] for t in state["tasks"]], ["done", "pending"])
+                action, = [a for a in state["approvals"] if a["kind"] == "task_action"]
+                self.assertEqual(action["status"], "pending")
+                self.assertEqual(action["approval_id"], state["job"]["approval_id"])
+                payload = dict(task_id="second", action_type="publish", write_scope=["public"])
+                self.assertEqual(action["payload"], payload)
+                self.request(path + "/approve", grant, status=404, code="not_found")
+                self.request(path + "/approve", {}, status=400, code="bad_request")
+                self.assertIsNone(self.server.chef.engine.store.latest_attempt(key, "second"))
+                result = self.request(path + "/" + decision, dict(approval_id=action["approval_id"],
+                                                                   idempotency_key="action-" + key))
+                self.assertEqual(result["payload"], payload)
+                self.wait_for(f"/state?job_id={key}", lambda s: s["job"]["status"] == expected)
+                events = self.request(f"/events?job_id={key}")["events"]
+                started = [e["task_id"] for e in events if e["event_type"] == "task.started"]
+                self.assertEqual(started, ["first", "second"] if decision == "approve" else ["first"])
+
+    def test_phone_approval_dispatch_replay_and_event_cursor(self):
+        self.start(attempts=[dict(status="done"), dict(status="done")])
+        key = self.create()
+        path = f"/jobs/{key}"
+        result = self.request(path + "/plan", plan(dependencies=True))
+        self.assertEqual(result["plan"]["order"], ["first", "second"])
+        approval = result["approval"]
+        self.assertEqual(approval["status"], "pending")
+        state = self.request(f"/state?job_id={key}")
+        self.assertEqual(state["job"]["status"], "approval_pending")
+        self.assertEqual([task["status"] for task in state["tasks"]], ["pending", "pending"])
+        self.assertEqual(self.request("/api/live", prefix="")["jobs"], [])
+        remote = {"X-Forwarded-For": "192.0.2.1"}
+        decision = dict(channel="pc", actor="local-pc", approval_id=approval["approval_id"],
+                        idempotency_key="phone-once")
+        granted = self.request(path + "/approve", decision, headers=remote)
+        self.assertEqual((granted["status"], granted["channel"], granted["decided_by"]),
+                         ("granted", "phone", "mungchi"))
+        self.assertTrue(self.request(path + "/approve", decision, headers=remote)["replayed"])
+        self.request(path + "/reject", dict(channel="pc"), status=409, code="already_decided")
+        state = self.wait_for(f"/state?job_id={key}", lambda s: s["job"]["status"] == "done")
+        self.assertEqual(state["job"]["progress"], 100)
+        self.assertEqual([task["status"] for task in state["tasks"]], ["done", "done"])
+        self.assertEqual(self.request("/jobs?limit=1")["jobs"][0]["job_id"], key)
+        page = self.request(f"/events?job_id={key}")
+        rows = page["events"]
+        self.assertEqual(page["last_event_id"], rows[-1]["event_id"])
+        self.assertEqual(rows[-1]["event_type"], "job.done")
+        self.assertEqual([r["event_type"] for r in rows if r["event_type"].startswith("approval.")],
+                         ["approval.pending", "approval.granted"])
+        self.assertEqual([(r["event_type"], r["task_id"]) for r in rows
+                          if r["event_type"] in ("task.started", "task.done")],
+                         [("task.started", "first"), ("task.done", "first"),
+                          ("task.started", "second"), ("task.done", "second")])
+        after = rows[-3]["event_id"]
+        self.assertEqual(self.request(f"/events?job_id={key}&after={after}&limit=1")["events"], rows[-2:-1])
+
+    def test_cross_job_approval_and_invalid_plan(self):
+        self.start()
+        first, second = self.create(), self.create()
+        cycle = plan(dependencies=True)
+        cycle["tasks"][0]["depends_on"] = ["second"]
+        self.request(f"/jobs/{first}/plan", cycle, status=400, code="bad_request")
+        self.assertEqual(self.request(f"/state?job_id={first}")["approvals"], [])
+        approval = self.request(f"/jobs/{first}/plan", plan())["approval"]
+        self.request(f"/jobs/{second}/plan", plan())
+        self.request(f"/jobs/{second}/approve", dict(channel="pc", approval_id=approval["approval_id"]),
+                     status=404, code="not_found")
+        for key in (first, second):
+            self.assertEqual(self.request(f"/state?job_id={key}")["approvals"][0]["status"], "pending")
+        rejected = self.request(f"/jobs/{first}/reject", dict(channel="phone", actor="someone-else"))
+        self.assertEqual((rejected["status"], rejected["channel"], rejected["decided_by"]),
+                         ("rejected", "pc", "pc"))
+
+    def test_authenticated_exec_and_approval_summary(self):
+        self.start(attempts=[dict(status="done")])
+        key = self.create()
+        spec = plan()
+        spec.update(goal="다른 이름의 명세 목표", risk="high", actor="proposer", channel="saved")
+        task = spec["tasks"][0]
+        task["write_scope"] = ["drafts"]
+        task["assignee"]["extra"] = "private-value"
+        task["input"]["spec"] = "private-instruction"
+        path = f"/jobs/{key}"
+        pending = self.request(path + "/plan", spec)["approval"]
+        spoof = dict(actor="local-pc", channel="pc", role="exec", caller_id="pc")
+        self.request(path + "/approve", spoof, status=403, code="forbidden_role",
+                     headers={"Authorization": "Bearer test-read"})
+        state = self.request(f"/state?job_id={key}")
+        self.assertEqual(state["approvals"], [pending])
+        remote = {"X-Forwarded-For": "192.0.2.1"}
+        self.request(path + "/approve", spoof, status=403, code="human_required",
+                     headers={**remote, "Authorization": "Bearer test-exec"})
+        decision = self.request(path + "/approve", spoof, headers=remote)
+        self.assertEqual((decision["decided_by"], decision["channel"]), ("mungchi", "phone"))
+        self.assertEqual(dict(ok=True, **self.request(f"/state?job_id={key}")["approvals"][0]), decision)
+        for row in (pending, decision):
+            self.assertEqual(row["summary"], spec["goal"])
+            self.assertEqual(row["risk"], "high")
+            self.assertEqual(row["tasks"], [dict(task_id="first", title="초안", write_scope=["drafts"],
+                                                assignee=dict(agent="codex", model="test"))])
+            self.assertEqual(row["spec_sha256"], dag.validate_plan(spec).spec_hash())
+            self.assertNotIn("private-", str(row))
+            self.assertNotIn("payload", row)
+            self.assertNotIn("idempotency_key", row)
+        audit = [event["payload"] for event in self.request(f"/events?job_id={key}")["events"]
+                 if event["event_type"] == "approval.granted"]
+        self.assertEqual([(row["decided_by"], row["channel"]) for row in audit], [("mungchi", "phone")])
+
+    def test_custom_exec_cannot_decide_even_on_loopback(self):
+        self.start(attempts=[dict(status="done")])
+        key = self.create()
+        path = f"/jobs/{key}"
+        pending = self.request(path + "/plan", plan())["approval"]
+        for action in ("approve", "reject"):
+            for loopback in (True, False):
+                with self.subTest(action=action, loopback=loopback):
+                    headers = {"Authorization": "Bearer test-exec"}
+                    if not loopback:
+                        headers["X-Forwarded-For"] = "192.0.2.1"
+                    spoof = dict(caller_kind="local" if loopback else "legacy", caller_id="pc",
+                                 actor="mungchi", channel="pc", loopback=True, role="exec",
+                                 approval_id=pending["approval_id"])
+                    self.request(path + "/" + action, spoof, headers=headers, status=403, code="human_required")
+            # 구형 호출 코드가 인증 종류를 빠뜨려도 ID와 루프백만으로 사람으로 간주하지 않는다.
+            status, result = api.dispatch(self.server.chef, "POST", PREFIX + path + "/" + action, {}, {},
+                                          caller_id="pc", caller_role="exec", loopback=True)
+            self.assertEqual((status, result["code"]), (403, "human_required"))
+        self.assertEqual(self.request(f"/state?job_id={key}")["approvals"], [pending])
+        self.assertIsNone(self.server.chef.engine.store.latest_attempt(key, "first"))
+        local = self.request(path + "/approve", dict(actor="mungchi", channel="phone", caller_kind="custom"))
+        self.assertEqual((local["status"], local["decided_by"], local["channel"]), ("granted", "pc", "pc"))
+        self.wait_for(f"/state?job_id={key}", lambda s: s["job"]["status"] == "done")
+
+    def test_custom_exec_cannot_delegate_to_itself(self):
+        self.start()
+        headers = {"Authorization": "Bearer test-exec"}
+        for options in (dict(auto_approve=True), dict(auto_approve_steps=["step1_spec"])):
+            with self.subTest(options=options):
+                body = dict(goal="위임 시도", caller_kind="local", actor="pc", delegated_by="user", **options)
+                self.request("/jobs", body, headers=headers, status=403, code="human_required")
+        self.assertEqual(self.request("/jobs")["jobs"], [])
+        # 일반 작업 접수와 명세 제출은 여전히 허용되며, 명세에 넣은 위임 지시는 효력이 없다.
+        key = self.request("/jobs", dict(goal="일반 접수"), headers=headers)["job"]["job_id"]
+        spec = dict(plan(), auto_approve=True, auto_approve_steps=["step1_spec"])
+        approval = self.request(f"/jobs/{key}/plan", spec, headers=headers)["approval"]
+        self.assertEqual(approval["status"], "pending")
+
+    def test_auto_grant_audit_and_publish_still_pending(self):
+        self.start(attempts=[dict(status="done")])
+        job = self.request("/jobs", dict(goal="초안 후 게시", auto_approve=True))["job"]
+        key = job["job_id"]
+        steps = job["auto_approve_steps"]
+        self.assertIs(job["auto_approve"], True)
+        self.assertCountEqual(steps, ["step1_spec", "local_write", "draft", "read"])
+        spec = plan(dependencies=True)
+        spec["tasks"][0].update(action_type="local_write", write_scope=["draft"])
+        spec["tasks"][1].update(action_type="publish", write_scope=["public"])
+        approval = self.request(f"/jobs/{key}/plan", spec)["approval"]
+        self.assertEqual((approval["kind"], approval["status"], approval["decided_by"], approval["channel"]),
+                         ("step1_spec", "granted", "auto", "auto"))
+        self.assertEqual(approval["payload"], dict(delegated_by="user", delegated_steps=steps))
+        self.assertEqual(approval["spec_sha256"], dag.validate_plan(spec).spec_hash())
+        state = self.wait_for(f"/state?job_id={key}", lambda s: len(s["approvals"]) == 2)
+        self.assertIn(approval, state["approvals"])
+        self.assertEqual(state["job"]["status"], "approval_pending")
+        action, = [a for a in state["approvals"] if a["kind"] == "task_action"]
+        self.assertEqual((action["status"], action["payload"]["action_type"]), ("pending", "publish"))
+        self.assertEqual(action["approval_id"], state["job"]["approval_id"])
+        self.assertEqual([task["status"] for task in state["tasks"]], ["done", "pending"])
+        self.assertIsNone(self.server.chef.engine.store.latest_attempt(key, "second"))
+        rows = self.request(f"/events?job_id={key}")["events"]
+        audit = [e for e in rows if e["event_type"] in ("job.delegation", "approval.auto_granted")]
+        self.assertEqual([(e["event_type"], e["actor"]) for e in audit],
+                         [("job.delegation", "user"), ("approval.auto_granted", "auto")])
+        for event in audit:
+            self.assertEqual(event["payload"]["delegated_by"], "user")
+            self.assertEqual(event["payload"]["delegated_steps"], steps)
+        self.assertEqual(audit[1]["payload"]["channel"], "auto")
+        self.assertEqual(audit[1]["payload"]["approval_id"], approval["approval_id"])
+        self.assertNotIn("approval.granted", [event["event_type"] for event in rows])
+
+    def test_publish_first_keeps_spec_response_and_requires_human_action(self):
+        self.start()
+        key = self.request("/jobs", dict(goal="즉시 게시", auto_approve=True))["job"]["job_id"]
+        path = f"/jobs/{key}"
+        spec = plan()
+        spec["tasks"][0].update(action_type="publish", write_scope=["public"])
+        granted = self.request(path + "/plan", spec)["approval"]
+        self.assertEqual((granted["kind"], granted["status"]), ("step1_spec", "granted"))
+        state = self.wait_for(f"/state?job_id={key}", lambda s: len(s["approvals"]) == 2)
+        action, = [a for a in state["approvals"] if a["kind"] == "task_action"]
+        self.assertEqual((action["status"], action["payload"]["action_type"]), ("pending", "publish"))
+        self.assertEqual(state["job"]["approval_id"], action["approval_id"])
+        for decision in ("approve", "reject"):
+            with self.subTest(decision=decision):
+                self.request(path + "/" + decision, dict(approval_id=action["approval_id"]),
+                             headers={"Authorization": "Bearer test-exec"}, status=403, code="human_required")
+        self.assertEqual(self.request(f"/state?job_id={key}")["approvals"], state["approvals"])
+        self.assertIsNone(self.server.chef.engine.store.latest_attempt(key, "first"))
+
+    def test_explicit_delegation_only_applies_to_selected_step_and_job(self):
+        self.start(attempts=[dict(status="done")])
+        remote = {"X-Forwarded-For": "192.0.2.1"}
+        delegated = self.request("/jobs", dict(goal="명세만", auto_approve_steps=["step1_spec"]),
+                                 headers=remote)["job"]
+        key = delegated["job_id"]
+        self.assertIs(delegated["auto_approve"], True)
+        self.assertEqual(delegated["auto_approve_steps"], ["step1_spec"])
+        granted = self.request(f"/jobs/{key}/plan", plan())["approval"]
+        self.assertEqual(granted["status"], "granted")
+        self.assertEqual(granted["payload"]["delegated_steps"], ["step1_spec"])
+        self.wait_for(f"/state?job_id={key}", lambda s: s["job"]["status"] == "done")
+        for options in ({}, dict(auto_approve=False), dict(auto_approve_steps=[]),
+                        dict(auto_approve=False, auto_approve_steps=["step1_spec"]),
+                        dict(auto_approve=True, auto_approve_steps=["draft"])):
+            with self.subTest(options=options):
+                other = self.request("/jobs", dict(goal="직접 명세 승인", **options))["job"]
+                other_key = other["job_id"]
+                self.assertNotEqual(other_key, key)
+                pending = self.request(f"/jobs/{other_key}/plan", plan())["approval"]
+                self.assertEqual(pending["status"], "pending")
+                self.assertIsNone(self.server.chef.engine.store.latest_attempt(other_key, "first"))
+
+    def test_invalid_auto_approval_is_rejected_before_job_creation(self):
+        self.start()
+        invalid = [dict(auto_approve=value) for value in (1, "true", None, [])]
+        invalid += [dict(auto_approve_steps=value) for value in (
+            ["payment"], ["step1_spec", "publish"], ["unknown"], ["*"], [None], [{}], "read", True, None)]
+        for options in invalid:
+            with self.subTest(options=options):
+                self.request("/jobs", dict(goal="잘못된 위임", **options), status=400, code="bad_auto_approve")
+        self.assertEqual(self.request("/jobs")["jobs"], [])
+
+    def test_ephemeral_bridge_owns_temporary_state(self):
+        self.start()
+        root = self.server.chef.cfg.state_root()
+        self.assertFalse((self.root / "_work/chef").exists())
+        self.assertTrue((root / "instance.lock").is_file())
+        self.shutdown()
+        self.assertFalse(root.exists())
+
+    def test_instance_locked_only_disables_chef(self):
+        self.start(locked=True)
+        self.request("/health", auth=False, status=401)
+        self.assertEqual(self.request("/health"), dict(ok=True, enabled=False, reason="instance_locked"))
+        self.request("/jobs", status=503, code="chef_disabled")
+        self.assertEqual(self.request("/health", auth=False, prefix="")["service"], office.SERVICE_NAME)
+        self.assertEqual(self.request("/api/live", prefix="")["jobs"], [])
+        self.assertEqual(self.owner.engine.list_jobs(), [])
+
+    def test_phone_join_and_stop(self):
+        self.start()
+        key = self.create("mungchi")
+        self.assertEqual(self.request(f"/state?job_id={key}")["job"]["status"], "phone_ai_wait")
+        joined = self.request(f"/jobs/{key}/phone-ai", dict(joined=True))
+        self.assertTrue(joined["phone_ai"]["joined"])
+        stopped = self.request(f"/jobs/{key}/stop", dict(reason="시험 종료"))
+        self.assertEqual(stopped["job"]["status"], "stopped")
+
+    def test_talk_mentions_replay_and_error_filters(self):
+        self.start(attempts=[dict(status="failed", error="시험 실패")])
+        key = self.create()
+        self.request(f"/jobs/{key}/plan", plan())
+        message = dict(job_id=key, text="@codex 시작", idempotency_key="send-once")
+        sent = self.request("/talk", message)
+        self.assertEqual((sent["intent"], sent["target"]), ("instruct", "codex"))
+        replay = self.request("/talk", message)
+        self.assertTrue(replay["replayed"])
+        self.assertEqual(replay["event_id"], sent["event_id"])
+        path = f"/talk?job_id={key}&agent="
+        messages = self.request(path + "codex&kind=user")["messages"]
+        self.assertEqual([m["event_id"] for m in messages], [sent["event_id"]])
+        self.assertEqual(self.request(path + "codex&errors=1")["messages"], [])
+        self.request(f"/jobs/{key}/approve", dict(channel="pc"))
+        self.wait_for(f"/state?job_id={key}", lambda s: s["job"]["status"] == "failed")
+        errors = self.request(path + "codex&errors=1")["messages"]
+        self.assertEqual([(m["text"], m["status"]) for m in errors], [("시험 실패", "failed")])
+        self.assertEqual(self.request(path + "claude&errors=1")["messages"], [])
+        self.assertEqual(self.request("/talk/threads?limit=1")["threads"][0]["job_id"], key)
+
+    def test_talk_explicit_intent_and_instruction_length(self):
+        self.start()
+        key = self.create()
+        self.request(f"/jobs/{key}/plan", plan())
+        message = "정지" + "가" * 3998
+        self.request("/talk", dict(job_id=key, text="확인", intent="unknown"),
+                     status=400, code="bad_request")
+        self.request("/talk", dict(job_id=key, text=message + "가", intent="instruct"),
+                     status=400, code="instruction_too_long")
+        sent = self.request("/talk", dict(job_id=key, text=message, intent="instruct"))
+        self.assertEqual(sent["intent"], "instruct")
+        rows = self.request(f"/talk?job_id={key}&kind=user")["messages"]
+        self.assertEqual([row["event_id"] for row in rows], [sent["event_id"]])
+        self.assertTrue(rows[0]["text"].startswith(message[:100]))
+        instruction = self.server.chef.engine.store.jobs / key / "instructions" / "first.md"
+        self.assertEqual(instruction.read_text(encoding="utf-8"), message + "\n")
+
+    def test_media_metadata_type_size_and_path_boundary(self):
+        self.start()
+        key = self.create()
+        info = dict(job_id=key, kind="image", path="asset.png", caption="미리보기")
+        asset = self.root / info["path"]
+        asset.write_bytes(PNG)
+        item = self.request("/media", info)["media"]
+        self.assertEqual(set(item), {"path", "kind", "sha256", "bytes", "mime", "thumb", "caption"})
+        self.assertEqual(item["path"], info["path"])
+        self.assertEqual((item["bytes"], item["mime"]), (len(PNG), "image/png"))
+        self.assertEqual(item["sha256"], hashlib.sha256(PNG).hexdigest())
+        for raw in (b"GIF89a", PNG + b"1"):
+            with self.subTest(size=len(raw)):
+                asset.write_bytes(raw)
+                self.request("/media", info, status=400, code="bad_request")
+        with tempfile.TemporaryDirectory() as outside:
+            external = Path(outside) / "external.png"
+            external.write_bytes(PNG)
+            self.request("/media", dict(info, path=str(external)), status=400, code="bad_request")
+        self.assertEqual(self.request(f"/media?job_id={key}")["items"], [item])
+        self.assertEqual(self.request(f"/state?job_id={key}")["media"], [item])
+
+    def test_projects_git_sort_dirty_and_hidden(self):
+        self.start()
+        for day, name in enumerate(("alpha", "zulu", "secret", ".hidden"), 1):
+            repo = self.root / "repos" / name
+            repo.mkdir(parents=True)
+            _git(repo, "init", "-b", "main")
+            _git(repo, "commit", "--allow-empty", "-m", name, date=f"2026-01-{day:02}T00:00:00+00:00")
+        (self.root / "repos/zulu/untracked.txt").touch()
+        rows = self.request("/projects?refresh=1")["projects"]
+        self.assertEqual([(r["name"], r["dirty"]) for r in rows], [("zulu", True), ("alpha", False)])
+        self.assertNotIn(str(self.root), str(rows))
+
+    def read_frame(self, response, *, ping=False):
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            line = response.readline()
+            if line == b": ping\n":
+                self.assertEqual(response.readline(), b"\n")
+                if ping:
+                    return
+                continue
+            self.assertFalse(ping, line)
+            self.assertRegex(line, rb"^id: evt-\d+\n$")
+            event = response.readline()
+            data = response.readline()
+            self.assertTrue(event.startswith(b"event: "), event)
+            self.assertTrue(data.startswith(b"data: "), data)
+            self.assertEqual(response.readline(), b"\n")
+            return line[4:].strip().decode(), event[7:].strip().decode(), json.loads(data[6:])
+        self.fail("SSE 프레임 대기 초과")
+
+    def test_stream_snapshot_live_heartbeat_reconnect_and_cleanup(self):
+        self.start()
+        key = self.create()
+        path = PREFIX + f"/stream?job_id={key}"
+        with self.response(path, timeout=3) as stream:
+            self.assertEqual(stream.status, 200)
+            self.assertEqual(stream.headers.get_content_type(), "text/event-stream")
+            _, event, data = self.read_frame(stream)
+            self.assertEqual((event, data["job"]["job_id"]), ("snapshot", key))
+            self.assertEqual(self.request("/health")["subscribers"], 1)
+            self.read_frame(stream, ping=True)
+            self.create()  # 다른 작업의 이벤트는 들어오지 않아야 한다.
+            sent = self.request("/talk", dict(job_id=key, text="진행"))
+            cursor, event, data = self.read_frame(stream)
+            self.assertEqual((cursor, event), (sent["event_id"], "chat.user"))
+            self.assertEqual((data["event_id"], data["payload"]["text"]), (cursor, "진행"))
+        self.wait_for("/health", lambda h: h["subscribers"] == 0)
+        missed = self.request("/talk", dict(job_id=key, text="다음"))
+        with self.response(path, timeout=3, headers={"Last-Event-ID": cursor}) as stream:
+            self.assertEqual(self.read_frame(stream)[:2], (cursor, "snapshot"))
+            self.assertEqual(self.read_frame(stream)[:2], (missed["event_id"], "chat.user"))
+            self.read_frame(stream, ping=True)
+        self.wait_for("/health", lambda h: h["subscribers"] == 0)
+
+    def test_stream_shutdown_and_query_cursor(self):
+        self.start()
+        key = self.create()
+        cursor = self.request("/events")["last_event_id"]
+        sent = self.request("/talk", dict(job_id=key, text="연결 종료 시험"))
+        with self.response(PREFIX + f"/stream?last_event_id={cursor}", timeout=3) as stream:
+            self.assertEqual(self.read_frame(stream)[:2], (cursor, "snapshot"))
+            self.assertEqual(self.read_frame(stream)[:2], (sent["event_id"], "chat.user"))
+            self.shutdown()
+            # 계속 오는 ping에 막히지 않도록 종료까지 읽을 양을 제한한다.
+            self.assertLess(len(stream.read(128)), 128)
+
+    def test_auth_body_limit_and_validation(self):
+        self.start()
+        for route, payload in (("/health", None), ("/stream", None), ("/jobs", {"goal": "test"})):
+            self.request(route, payload, auth=False, status=401)
+        health = self.request("/health")
+        self.assertTrue(health["enabled"])
+        self.assertTrue(health["boot_id"])
+        self.assertEqual((health["queue"], health["restored"]), (0, {"jobs": 0, "queue": 0}))
+        body = b'{"goal":"size"}'.ljust(64 * 1024)
+        for raw in (body + b" ", b"[]", b"{", b'{"goal":"\\ud800"}', b'{"goal":"bad","x":NaN}'):
+            with self.subTest(size=len(raw)):
+                self.request("/jobs", raw, status=400, code="bad_request")
+        self.assertEqual(self.request("/jobs")["jobs"], [])
+        self.request("/jobs", body)
+        self.request("/state", status=400, code="bad_request")
+        self.request("/events?after=oops", status=400, code="bad_request")
+        self.request("/jobs?limit=1&limit=2", status=400, code="bad_request")
+        self.request("/state?job_id=job_000000000000", status=404, code="not_found")
+        self.request("/unknown", status=404, code="not_found")
+
+    def test_disabled_and_existing_office_routes(self):
+        self.start(enabled=False)
+        self.request("/jobs", {"goal": "test"}, status=503, code="chef_disabled")
+        self.request("/health", status=503, code="chef_disabled")
+        self.request("/stream", status=503, code="chef_disabled")
+        self.assertFalse((self.root / "_work/chef").exists())
+        health = self.request("/health", auth=False, prefix="")
+        self.assertEqual(health["service"], office.SERVICE_NAME)
+        live = self.request("/api/live", prefix="")
+        self.assertTrue(live["boot_id"])
+        self.assertEqual(live["jobs"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

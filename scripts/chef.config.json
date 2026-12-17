@@ -1,0 +1,54 @@
+{
+  "enabled": true,
+  "state_dir": "_work/chef",
+  "projects_roots": [
+    ".."
+  ],
+  "hidden_projects": [],
+  "default_agent_order": [
+    "codex",
+    "claude",
+    "gemini",
+    "grok"
+  ],
+  "agents": {},
+  "queue_max": 50,
+  "executor": {
+    "git_timeout_s": 5,
+    "stop_timeout_s": 3
+  },
+  "watchdog": {
+    "poll_seconds": 5,
+    "notice_after_s": 120,
+    "stall_after_s": 180,
+    "recheck_s": 45,
+    "checkpoint_after_s": 840,
+    "attempt_cap_s": 900,
+    "max_attempts_per_task": 3
+  },
+  "phone_ai": {
+    "invite_timeout_s": 90,
+    "options": [
+      "none",
+      "mungchi",
+      "molkang",
+      "both"
+    ]
+  },
+  "approval": {
+    "ttl_s": 86400,
+    "idempotency_keep": 500,
+    "manual_only": ["payment", "delete", "account_change", "external_share", "publish", "send", "paid_ai"],
+    "delegable": ["step1_spec", "local_write", "draft", "read"]
+  },
+  "projects": {
+    "cache_ttl_s": 60,
+    "max_readme_chars": 240
+  },
+  "media": {
+    "max_inline_bytes": 4096000,
+    "thumb_px": 320
+  },
+  "worktree_isolation": true,
+  "events_fsync": false
+}
