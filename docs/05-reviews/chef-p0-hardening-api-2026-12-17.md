@@ -21,7 +21,7 @@
 - 문장에서 행위를 분류한다: `payment` > `delete` > `account_change` > `publish` > `send` > `external_share` > `paid_ai` > (없으면) `local_write`.
 - `local_write`만 종전처럼 바로 승인·실행된다.
 - 위험 행위는 응답이 `status: "approval_pending"`, `needs_action_approval: true`이며 **사람이 명세 승인 → 행위 승인** 두 번을 눌러야 실행된다.
-- 같은 `idempotency_key`로 다시 보내도 **대신 승인하지 않는다**(폰 AI가 입장한 뒤의 재전송 포함). 재전송은 현재 상태만 돌려준다.
+- 폰 AI 옵션이 걸린 작업(`mungchi`/`molkang`/`both`)은 같은 `idempotency_key`로 다시 보내도 **대신 승인하지 않는다**(합류 전·후·단독 진행 모두). 재전송은 현재 상태만 돌려준다. 옵션이 `none`인 작업의 재전송은 큐 포화 같은 일시 실패 뒤 한 번 더 승인을 시도한다.
 - 응답 필드 추가: `action_type`, `needs_action_approval`.
 
 ## 3. `POST /api/chef/jobs/<id>/phone-ai` — 화면에서 실제로 조작된다
@@ -67,7 +67,13 @@
 - `tasks[].observed_models` — 대장이 고용한 부하(서브에이전트)가 CLI 로그에서 쓴 모델(최대 5개).
 - `tasks[].output_summary` — 완료된 출동의 답변 요약(가림 처리, 최대 700자). **원문은 이벤트·상태 파일에 없다**(시도 폴더 비공개 파일 + 로그).
 
-## 8. 그 밖에 알아 둘 것
+## 8. 중단·재개
+
+- `POST /api/chef/jobs/<id>/stop` → 중단. `POST /api/chef/jobs/<id>/resume` → 다시 배정.
+- **명시적으로 누른 재개**는 사용자가 방금 중단한 작업도 살린다. 부팅 자동 복구는 하지 않는다.
+- 거절·만료로 끝난 작업, 명세가 바뀐 작업은 재개 대신 400.
+
+## 9. 그 밖에 알아 둘 것
 
 - `EventLog.since()`는 순번→바이트 색인으로 필요한 줄만 읽는다(긴 작업에서도 폴링 비용 일정).
 - `GET /api/chef/projects`는 저장소별 git 호출을 병렬로 돌린다(직렬 1.5~2.6초 → 단축).
