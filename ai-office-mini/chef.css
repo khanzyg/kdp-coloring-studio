@@ -1,0 +1,605 @@
+/* ============================================================================
+   총괄셰프 모드 · 미슐랭 오픈 키친 (Step 3)
+   - PC Step 2 무대(8765)와 같은 데이터를 폰 390px 에서 먼저 읽히게 다시 짠 화면
+   - 모든 선택자는 #chefRoot / .chef-mode-btn 아래로 한정한다 (기존 사무실 CSS와 충돌 금지)
+   ========================================================================== */
+
+/* ---------- 헤더 모드 스위치 (처음 연 사람도 바로 보이게 두 칸 전체 폭) ---------- */
+.top.has-modesw{flex-wrap:wrap;row-gap:8px}
+.modesw{
+  flex:1 1 100%;order:5;display:grid;grid-template-columns:1fr 1fr;gap:5px;
+  padding:4px;border-radius:14px;border:1px solid var(--line2,rgba(255,255,255,.15));
+  background:linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.015));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
+}
+.modesw button{
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  min-height:44px;padding:6px 8px;border-radius:10px;border:1px solid transparent;
+  font-size:13px;font-weight:800;letter-spacing:-.01em;color:var(--dim,#A6ADBB);
+  white-space:nowrap;transition:border-color .16s,background .16s,color .16s,transform .12s;
+}
+.modesw button i{font-style:normal;font-size:15px;line-height:1}
+.modesw button:active{transform:scale(.98)}
+.modesw button[aria-pressed="true"]{
+  color:var(--ink,#F4F0E7);
+  border-color:rgba(var(--accent-rgb,255,179,71),.62);
+  background:linear-gradient(160deg,rgba(var(--accent-rgb,255,179,71),.26),rgba(var(--accent-rgb,255,179,71),.08));
+  box-shadow:0 0 18px -8px rgba(var(--accent-rgb,255,179,71),.9);
+}
+.modesw button[aria-pressed="true"] i{filter:drop-shadow(0 0 6px rgba(var(--accent-rgb,255,179,71),.75))}
+.modesw .ms-new{
+  font-size:9px;line-height:1.5;font-weight:800;padding:0 5px;border-radius:999px;
+  background:rgba(var(--accent-rgb,255,179,71),.2);color:var(--accent,#FFB347);text-transform:uppercase;
+}
+@media (max-width:340px){ .modesw button{font-size:12px;gap:4px} .modesw .ms-new{display:none} }
+
+body.chef-on .top{gap:8px}
+body.chef-on .brand{min-width:0;flex:1 1 auto}
+body.chef-on .brand b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.chef-on .brand small{display:none}
+body.chef-on .tools{flex:0 0 auto;gap:6px}
+
+/* ---------- 모드 전환: 본앱 안에서 그대로 갈아 끼운다 ---------- */
+body.chef-on .dock5{display:none!important}
+body.chef-on main{display:block!important;max-width:1180px!important;padding:0 12px calc(190px + var(--safe,0px))!important}
+body.chef-on main > *:not(#chefRoot){display:none!important}
+@media (min-width:900px){
+  body.chef-on main{padding:0 20px 40px!important}
+}
+
+#chefRoot{
+  --ck-bg:var(--panel,#0D1119);
+  --ck-bg2:var(--panel2,#121722);
+  --ck-ink:var(--ink,#F4F0E7);
+  --ck-dim:var(--dim,#A6ADBB);
+  --ck-faint:var(--faint,#6A7280);
+  --ck-line:var(--line,rgba(255,255,255,.09));
+  --ck-line2:var(--line2,rgba(255,255,255,.16));
+  --ck-acc:var(--accent,#FFB347);
+  --ck-acc-rgb:var(--accent-rgb,255,179,71);
+  --ck-acc2:var(--accent2,#38BDF8);
+  --ck-ok:var(--lime,#B9F26B);
+  --ck-ok-rgb:var(--lime-rgb,185,242,107);
+  --ck-bad:var(--coral,#FF8F70);
+  --ck-vio:var(--violet,#A78BFA);
+  --ck-mono:var(--mono,"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace);
+  --ck-ss:#C9D2DF;
+  color:var(--ck-ink);
+  display:flex;flex-direction:column;gap:10px;min-width:0;
+  font-family:Pretendard,system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif;
+}
+#chefRoot *{box-sizing:border-box;min-width:0}
+#chefRoot button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+#chefRoot ol,#chefRoot ul,#chefRoot li{margin:0;padding:0;list-style:none}
+#chefRoot p{margin:0}
+
+/* ---------- F1 피트월 ---------- */
+#chefRoot .f1{
+  position:sticky;top:0;z-index:30;margin:0 -12px;padding:8px 12px 10px;
+  background:linear-gradient(180deg,rgba(8,10,16,.97),rgba(8,10,16,.9) 70%,rgba(8,10,16,.62));
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--ck-line);
+  display:flex;flex-direction:column;gap:7px;
+}
+/* 스크롤로 F1이 위에 붙으면 노치·상태바 자리를 같은 배경으로 덮는다 (레이아웃 흔들림 없이) */
+#chefRoot .f1::before{
+  content:"";position:absolute;left:0;right:0;bottom:100%;
+  height:env(safe-area-inset-top,0px);background:rgba(8,10,16,.97);
+  opacity:0;transition:opacity .16s;pointer-events:none;
+}
+#chefRoot.f1-stuck .f1::before{opacity:1}
+#chefRoot.f1-stuck .f1{box-shadow:0 14px 28px -22px #000}
+#chefRoot .f1::after{ /* F1 커브 스트라이프 — 이 화면이 '관제'라는 표식 */
+  content:"";position:absolute;left:0;right:0;bottom:0;height:2px;
+  background:repeating-linear-gradient(90deg,var(--ck-bad) 0 10px,transparent 10px 20px);
+  opacity:.5;
+}
+#chefRoot .f1-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+#chefRoot .f1-chef{
+  display:inline-flex;align-items:center;gap:6px;min-width:0;padding:4px 9px 4px 6px;
+  border-radius:11px;border:1px solid rgba(var(--ck-acc-rgb),.34);
+  background:linear-gradient(160deg,rgba(var(--ck-acc-rgb),.16),rgba(var(--ck-acc-rgb),.04));
+}
+#chefRoot .f1-chef i{font-style:normal;font-size:14px;line-height:1}
+#chefRoot .f1-chef b{font-size:13px;font-weight:800;letter-spacing:.01em}
+#chefRoot .f1-chef small{font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-dim);letter-spacing:-.01em;white-space:nowrap}
+#chefRoot .f1-chef[data-stale="true"]{border-color:rgba(255,143,112,.7);box-shadow:0 0 14px -6px rgba(255,143,112,.9)}
+#chefRoot .f1-res{
+  font-size:10.5px;color:var(--ck-dim);font-family:var(--ck-mono);
+  padding:3px 7px;border-radius:8px;border:1px dashed var(--ck-line2);white-space:nowrap;
+}
+#chefRoot .f1-life{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;color:var(--ck-dim);margin-left:auto;font-family:var(--ck-mono)}
+#chefRoot .dot{width:7px;height:7px;border-radius:50%;background:var(--ck-faint);display:inline-block;flex:0 0 7px}
+#chefRoot [data-st="on"] .dot,#chefRoot .f1-life[data-st="on"] .dot{background:var(--ck-ok);box-shadow:0 0 8px var(--ck-ok);animation:breathe 2.2s infinite}
+#chefRoot [data-st="poll"] .dot{background:var(--ck-acc);box-shadow:0 0 8px var(--ck-acc);animation:breathe 1.4s infinite}
+#chefRoot [data-st="off"] .dot,#chefRoot [data-st="bad"] .dot{background:var(--ck-bad)}
+#chefRoot [data-st="wait"] .dot{background:var(--ck-faint);animation:pulse 1.6s infinite}
+@keyframes breathe{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.8)}}
+
+#chefRoot .f1-lb{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ck-faint);font-family:var(--ck-mono)}
+#chefRoot .cseg{display:inline-flex;border:1px solid var(--ck-line2);border-radius:10px;overflow:hidden;background:rgba(255,255,255,.03)}
+#chefRoot .cseg button{
+  padding:6px 10px;min-height:28px;font-size:11.5px;font-weight:600;color:var(--ck-dim);
+  border-right:1px solid var(--ck-line);white-space:nowrap;
+}
+#chefRoot .cseg button:last-child{border-right:0}
+#chefRoot .cseg button[aria-pressed="true"]{background:rgba(var(--ck-acc-rgb),.22);color:var(--ck-ink);font-weight:800}
+#chefRoot .cseg.sm button{padding:4px 7px;font-size:10.5px;font-family:var(--ck-mono)}
+#chefRoot .cseg[disabled]{opacity:.5}
+
+#chefRoot .f1-c{gap:4px;flex-wrap:nowrap}
+#chefRoot .f1-track{
+  display:flex;gap:5px;overflow-x:auto;overflow-y:hidden;flex:1 1 auto;
+  scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:1px 0;
+}
+#chefRoot .f1-track::-webkit-scrollbar{display:none}
+#chefRoot .f1-proj{
+  display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;max-width:190px;
+  padding:4px 8px;border-radius:9px;border:1px solid var(--ck-line);
+  background:rgba(255,255,255,.04);font-size:11px;font-family:var(--ck-mono);
+  color:var(--ck-ss);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#chefRoot .f1-proj b{color:var(--ck-ok);font-size:9px}
+#chefRoot .f1-nav,#chefRoot .f1-refresh{
+  flex:0 0 auto;width:30px;height:30px;display:grid;place-items:center;border-radius:8px;
+  border:1px solid var(--ck-line);color:var(--ck-dim);font-size:14px;line-height:1;
+}
+#chefRoot .f1-nav:active,#chefRoot .f1-refresh:active{background:rgba(255,255,255,.1)}
+#chefRoot .f1-empty{font-size:10.5px;color:var(--ck-faint);padding:4px 2px}
+#chefRoot .f1-pop{
+  position:fixed;z-index:80;max-width:min(320px,calc(100vw - 24px));
+  padding:9px 11px;border-radius:11px;border:1px solid var(--ck-line2);
+  background:#0B0F16;box-shadow:0 12px 30px -10px rgba(0,0,0,.9);
+  font-size:11.5px;line-height:1.45;color:var(--ck-dim);
+}
+#chefRoot .f1-pop strong{display:block;color:var(--ck-ink);font-family:var(--ck-mono);font-size:11.5px;margin-bottom:3px}
+#chefRoot .f1-pop small{display:block;margin-top:4px;color:var(--ck-faint);font-size:10.5px}
+
+#chefRoot .f1-d{gap:6px}
+#chefRoot .f1-conn{
+  display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-family:var(--ck-mono);
+  color:var(--ck-dim);
+}
+#chefRoot .f1-chip{
+  font-size:10.5px;font-family:var(--ck-mono);padding:5px 8px;min-height:26px;border-radius:8px;
+  border:1px solid var(--ck-line);color:var(--ck-dim);background:rgba(255,255,255,.03);white-space:nowrap;
+  display:inline-flex;align-items:center;gap:4px;
+}
+#chefRoot button.f1-chip{cursor:pointer}
+#chefRoot .f1-chip[data-hot="1"]{border-color:rgba(var(--ck-acc-rgb),.6);color:var(--ck-acc);background:rgba(var(--ck-acc-rgb),.12)}
+
+/* ---------- 작업 줄 + STEP ---------- */
+#chefRoot .ck-top{
+  display:flex;flex-direction:column;gap:9px;padding:11px 12px;
+  border-radius:16px;border:1px solid var(--ck-line);
+  background:linear-gradient(165deg,rgba(255,255,255,.045),rgba(255,255,255,.012));
+}
+#chefRoot .ck-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+#chefRoot .ck-steps li{
+  position:relative;padding:6px 6px 7px;border-radius:10px;border:1px solid var(--ck-line);
+  background:rgba(255,255,255,.025);display:flex;flex-direction:column;gap:1px;
+}
+#chefRoot .ck-steps li i{
+  font-style:normal;font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint);
+}
+#chefRoot .ck-steps li b{font-size:11.5px;font-weight:700;color:var(--ck-dim);letter-spacing:-.01em}
+#chefRoot .ck-steps li small{
+  font-size:9.5px;color:var(--ck-faint);font-family:var(--ck-mono);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#chefRoot .ck-steps li[data-state="active"]{
+  border-color:rgba(var(--ck-acc-rgb),.7);background:rgba(var(--ck-acc-rgb),.14);
+  box-shadow:0 0 18px -8px rgba(var(--ck-acc-rgb),.9);
+}
+#chefRoot .ck-steps li[data-state="active"] b{color:var(--ck-ink)}
+#chefRoot .ck-steps li[data-state="active"] i{color:var(--ck-acc)}
+#chefRoot .ck-steps li[data-state="done"]{border-color:rgba(var(--ck-ok-rgb),.35);background:rgba(var(--ck-ok-rgb),.09)}
+#chefRoot .ck-steps li[data-state="done"] i{color:var(--ck-ok)}
+#chefRoot .ck-steps li[data-state="done"] b{color:var(--ck-ss)}
+#chefRoot .ck-steps li[data-state="stopped"]{border-color:rgba(255,143,112,.55);background:rgba(255,143,112,.1)}
+#chefRoot .ck-steps li[data-state="stopped"] i,#chefRoot .ck-steps li[data-state="stopped"] b{color:var(--ck-bad)}
+
+#chefRoot .ck-job{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#chefRoot .ck-job b{
+  flex:1 1 100%;font-size:14px;font-weight:800;letter-spacing:-.01em;line-height:1.32;
+  overflow-wrap:anywhere;
+}
+#chefRoot .ck-job select{
+  flex:1 1 100%;appearance:none;width:100%;padding:6px 9px;border-radius:9px;
+  border:1px solid var(--ck-line);background:rgba(255,255,255,.04);color:var(--ck-ss);
+  font-size:12px;font-family:inherit;
+  text-overflow:ellipsis;
+}
+#chefRoot .ck-chip{
+  font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:999px;
+  border:1px solid var(--ck-line2);color:var(--ck-dim);background:rgba(255,255,255,.04);
+  white-space:nowrap;letter-spacing:.01em;
+}
+#chefRoot .ck-chip.mono{font-family:var(--ck-mono);font-weight:600}
+#chefRoot .ck-chip[data-status="running"],#chefRoot .ck-chip[data-status="assembling"],
+#chefRoot .ck-chip[data-status="reviewing"]{color:#FFD9A0;border-color:rgba(var(--ck-acc-rgb),.55);background:rgba(var(--ck-acc-rgb),.14)}
+#chefRoot .ck-chip[data-status="approval_pending"],#chefRoot .ck-chip[data-status="phone_ai_wait"],
+#chefRoot .ck-chip[data-status="queued"],#chefRoot .ck-chip[data-status="pending"]{color:var(--ck-vio);border-color:rgba(167,139,250,.5);background:rgba(167,139,250,.12)}
+#chefRoot .ck-chip[data-status="done"],#chefRoot .ck-chip[data-status="granted"]{color:var(--ck-ok);border-color:rgba(var(--ck-ok-rgb),.45);background:rgba(var(--ck-ok-rgb),.12)}
+#chefRoot .ck-chip[data-status="failed"],#chefRoot .ck-chip[data-status="stopped"],
+#chefRoot .ck-chip[data-status="needs_human"],#chefRoot .ck-chip[data-status="rejected"],
+#chefRoot .ck-chip[data-status="stalled"]{color:var(--ck-bad);border-color:rgba(255,143,112,.5);background:rgba(255,143,112,.12)}
+#chefRoot .ck-live{
+  font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-faint);
+  display:inline-flex;align-items:center;gap:4px;
+}
+#chefRoot .ck-live[data-state="on"]{color:var(--ck-ok)}
+#chefRoot .ck-live[data-state="poll"]{color:var(--ck-acc)}
+
+/* 톡방·전략은 작업 제목을 각자 머리글에서 보여 준다 — 위 줄은 접는다 */
+#chefRoot[data-compact="1"] .ck-top{display:none}
+
+/* ---------- 탭 ---------- */
+#chefRoot .ctabs{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;position:sticky;
+  top:var(--f1h,0px);z-index:20;
+  padding:4px;border-radius:13px;border:1px solid var(--ck-line);background:rgba(10,13,20,.86);
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+}
+#chefRoot .ctabs button{
+  position:relative;padding:8px 4px;min-height:40px;border-radius:9px;font-size:12px;font-weight:700;
+  color:var(--ck-dim);white-space:nowrap;
+}
+#chefRoot .ctabs button[aria-selected="true"]{
+  background:linear-gradient(160deg,rgba(var(--ck-acc-rgb),.24),rgba(var(--ck-acc-rgb),.08));
+  color:var(--ck-ink);box-shadow:inset 0 0 0 1px rgba(var(--ck-acc-rgb),.42);
+}
+#chefRoot .ctabs em{
+  position:absolute;top:2px;right:3px;font-style:normal;font-family:var(--ck-mono);
+  font-size:9px;padding:0 4px;border-radius:999px;background:var(--ck-bad);color:#1A0B06;font-weight:800;
+}
+
+/* ---------- pane 공통 ---------- */
+#chefRoot .pane{display:flex;flex-direction:column;gap:10px;min-width:0}
+
+/* ---------- 셰프 포디움 ---------- */
+#chefRoot .podium{
+  display:flex;flex-direction:column;
+  position:relative;overflow:hidden;border-radius:16px;border:1px solid rgba(var(--ck-acc-rgb),.3);
+  background:
+    radial-gradient(120% 90% at 50% -30%,rgba(var(--ck-acc-rgb),.26),transparent 62%),
+    linear-gradient(170deg,#161B25,#0B0E14);
+  padding:12px 13px;
+}
+#chefRoot .podium::before{
+  content:"";position:absolute;inset:-40% 28% 42%;border-radius:50%;
+  background:conic-gradient(from 200deg,rgba(var(--ck-acc-rgb),.28),transparent 45%,rgba(var(--ck-acc-rgb),.18) 75%,transparent);
+  filter:blur(18px);pointer-events:none;
+}
+#chefRoot .pod-main{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#chefRoot .pod-ic{font-size:19px;line-height:1}
+#chefRoot .pod-main b{font-size:15px;font-weight:800}
+#chefRoot .pod-main small{font-family:var(--ck-mono);font-size:10px;color:var(--ck-dim)}
+#chefRoot .pod-life{
+  margin-left:auto;font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-dim);
+  padding:3px 7px;border-radius:8px;border:1px solid var(--ck-line);white-space:nowrap;
+}
+#chefRoot .pod-life[data-stale="true"]{color:var(--ck-bad);border-color:rgba(255,143,112,.5)}
+#chefRoot .pod-res{position:relative;display:flex;gap:5px;margin-top:9px;flex-wrap:wrap}
+#chefRoot .pod-res span{
+  font-size:10.5px;font-family:var(--ck-mono);padding:3px 8px;border-radius:999px;
+  border:1px solid var(--ck-line);color:var(--ck-faint);background:rgba(255,255,255,.03);
+}
+#chefRoot .pod-res span[data-state="active"]{color:var(--ck-acc);border-color:rgba(var(--ck-acc-rgb),.6);background:rgba(var(--ck-acc-rgb),.14)}
+#chefRoot .pod-hand{position:relative;display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+#chefRoot .pod-hand li{
+  font-size:10px;font-family:var(--ck-mono);color:var(--ck-dim);
+  padding:2px 7px;border-radius:7px;border:1px dashed var(--ck-line2);
+}
+
+/* ---------- 4대장 조리대 ---------- */
+#chefRoot .stations{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#chefRoot .stn{
+  position:relative;overflow:hidden;padding:10px;border-radius:14px;
+  border:1px solid var(--ck-line);background:linear-gradient(170deg,rgba(255,255,255,.05),rgba(255,255,255,.012));
+  display:flex;flex-direction:column;gap:5px;
+}
+#chefRoot .stn::after{ /* 인덕션 링 */
+  content:"";position:absolute;right:-22px;bottom:-26px;width:76px;height:76px;border-radius:50%;
+  border:2px solid rgba(var(--ck-acc-rgb),.14);box-shadow:inset 0 0 0 8px rgba(var(--ck-acc-rgb),.05);
+  pointer-events:none;
+}
+#chefRoot .stn header{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#chefRoot .stn header b{font-size:12.5px;font-weight:800}
+#chefRoot .stn[data-state="running"]{border-color:rgba(var(--ck-acc-rgb),.55);background:linear-gradient(170deg,rgba(var(--ck-acc-rgb),.16),rgba(255,255,255,.01))}
+#chefRoot .stn[data-state="failed"],#chefRoot .stn[data-state="needs_human"]{border-color:rgba(255,143,112,.55)}
+#chefRoot .stn[data-state="done"]{border-color:rgba(var(--ck-ok-rgb),.4)}
+#chefRoot .stn-model{font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chefRoot .stn-task{font-size:12px;line-height:1.35;color:var(--ck-ss);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#chefRoot .stn-meta{font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-dim);line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
+#chefRoot .stn-meta[data-stale="true"]{color:var(--ck-bad)}
+#chefRoot .stn-crew{display:flex;flex-direction:column;gap:3px;margin-top:2px}
+#chefRoot .stn-crew li{
+  font-size:9.5px;font-family:var(--ck-mono);color:var(--ck-dim);
+  padding:2px 6px;border-radius:6px;background:rgba(255,255,255,.04);
+  border-left:2px solid rgba(var(--ck-acc-rgb),.5);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#chefRoot .stn-crew li[data-state="done"]{border-left-color:var(--ck-ok);color:var(--ck-faint)}
+#chefRoot .stn-crew li[data-state="failed"]{border-left-color:var(--ck-bad);color:var(--ck-bad)}
+#chefRoot .stn-plate{
+  position:absolute;right:9px;bottom:7px;font-size:15px;color:var(--ck-ok);
+  filter:drop-shadow(0 0 6px rgba(var(--ck-ok-rgb),.6));
+}
+#chefRoot .ckwarn{
+  font-size:11px;color:var(--ck-bad);font-family:var(--ck-mono);
+  padding:6px 9px;border-radius:9px;border:1px solid rgba(255,143,112,.3);background:rgba(255,143,112,.08);
+  line-height:1.4;
+}
+#chefRoot .ckwarn[hidden]{display:none}
+
+/* ---------- 티키타카 ---------- */
+#chefRoot .feed{
+  border-radius:14px;border:1px solid var(--ck-line);background:rgba(255,255,255,.02);overflow:hidden;
+}
+#chefRoot .feed summary{
+  padding:9px 11px;font-size:12px;font-weight:800;display:flex;align-items:center;gap:6px;
+  cursor:pointer;list-style:none;
+}
+#chefRoot .feed summary::-webkit-details-marker{display:none}
+#chefRoot .feed summary small{font-weight:500;font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint);margin-left:auto}
+#chefRoot .feed ol{max-height:240px;overflow-y:auto;padding:0 11px 10px;display:flex;flex-direction:column;gap:4px}
+#chefRoot .feed li{display:flex;gap:7px;font-size:11px;line-height:1.4;color:var(--ck-ss)}
+#chefRoot .feed li time{font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint);flex:0 0 auto;padding-top:1px}
+#chefRoot .feed li span{overflow-wrap:anywhere}
+#chefRoot .feed li[data-type="task.done"] span{color:var(--ck-ok)}
+#chefRoot .feed li[data-type="task.failed"] span,#chefRoot .feed li[data-type="task.stalled"] span,
+#chefRoot .feed li[data-type="job.needs_human"] span,#chefRoot .feed li[data-type="review.rejected"] span{color:var(--ck-bad)}
+#chefRoot .feed li[data-type="approval.pending"] span,#chefRoot .feed li[data-type="approval.granted"] span{color:var(--ck-acc)}
+#chefRoot .feedempty,#chefRoot .emptymsg{
+  font-size:11.5px;color:var(--ck-faint);line-height:1.5;padding:2px 11px 12px;
+}
+
+/* ---------- 파트 분배표 (주문표) ---------- */
+#chefRoot .dag-h{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:800}
+#chefRoot .dag-h small{font-family:var(--ck-mono);font-size:10px;color:var(--ck-faint);font-weight:600}
+#chefRoot .dag{display:flex;flex-direction:column;gap:7px}
+#chefRoot .ord{
+  position:relative;padding:9px 10px 10px;border-radius:12px;border:1px solid var(--ck-line);
+  background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.015));
+}
+#chefRoot .ord::before{ /* 주문표 절취선 */
+  content:"";position:absolute;left:0;right:0;top:0;height:1px;
+  background:repeating-linear-gradient(90deg,var(--ck-line2) 0 6px,transparent 6px 12px);
+}
+#chefRoot .ord[data-status="running"]{border-color:rgba(var(--ck-acc-rgb),.55)}
+#chefRoot .ord[data-status="done"]{border-color:rgba(var(--ck-ok-rgb),.34)}
+#chefRoot .ord[data-status="failed"],#chefRoot .ord[data-status="rejected"]{border-color:rgba(255,143,112,.5)}
+#chefRoot .ord-open{display:flex;align-items:center;gap:7px;width:100%;text-align:left}
+#chefRoot .ord-open i{
+  font-style:normal;font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint);flex:0 0 auto;
+}
+#chefRoot .ord-open b{flex:1 1 auto;font-size:12.5px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+#chefRoot .ord-meta,#chefRoot .ord-scope{
+  font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-dim);margin-top:4px;line-height:1.45;
+}
+#chefRoot .ord details{margin-top:4px}
+#chefRoot .ord details summary{
+  font-size:10px;font-family:var(--ck-mono);color:var(--ck-faint);cursor:pointer;
+}
+#chefRoot .ord details p{font-size:11px;color:var(--ck-dim);line-height:1.5;margin-top:3px;white-space:pre-line}
+
+/* ---------- 승인 바 ---------- */
+#chefRoot .appr{
+  position:fixed;left:8px;right:8px;bottom:calc(8px + var(--safe,0px));z-index:70;
+  padding:8px 10px;border-radius:14px;
+  border:1px solid rgba(var(--ck-acc-rgb),.6);
+  background:linear-gradient(170deg,#1A1409,#0C0F15);
+  box-shadow:0 -6px 34px -10px rgba(0,0,0,.95),0 0 24px -12px rgba(var(--ck-acc-rgb),.8);
+  display:flex;flex-direction:column;gap:7px;
+}
+#chefRoot .ap-main{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#chefRoot .ap-main b{font-size:12.5px;font-weight:800;flex:1 1 auto}
+#chefRoot .ap-main p{flex:1 1 100%;font-size:11.5px;line-height:1.4;color:var(--ck-ss);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#chefRoot .ap-main .lnk{font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-acc2);text-decoration:underline}
+#chefRoot .ap-main pre{
+  flex:1 1 100%;max-height:120px;overflow:auto;margin:2px 0 0;padding:7px 8px;border-radius:8px;
+  background:rgba(0,0,0,.45);font-family:var(--ck-mono);font-size:10px;line-height:1.45;color:var(--ck-dim);
+  white-space:pre-wrap;overflow-wrap:anywhere;
+}
+#chefRoot .ap-acts{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#chefRoot .ap-acts button{
+  padding:9px 8px;min-height:44px;border-radius:10px;font-size:13px;font-weight:800;letter-spacing:.01em;
+}
+#chefRoot .ap-acts .ok{background:linear-gradient(170deg,#2C4A16,#16250B);border:1px solid rgba(var(--ck-ok-rgb),.6);color:var(--ck-ok)}
+#chefRoot .ap-acts .no{background:linear-gradient(170deg,#4A2118,#23100B);border:1px solid rgba(255,143,112,.6);color:var(--ck-bad)}
+#chefRoot .ap-acts button:disabled{opacity:.5}
+#chefRoot .ap-state{font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-dim);text-align:center}
+#chefRoot .ap-state:empty{display:none}
+#chefRoot .ap-state[data-error="true"]{color:var(--ck-bad)}
+
+/* ---------- AI 톡방 ---------- */
+#chefRoot .tp-head{display:flex;align-items:center;gap:7px}
+#chefRoot .tp-head b{font-size:13px;font-weight:800;flex:1 1 auto;overflow-wrap:anywhere}
+#chefRoot .tp-head button{
+  font-size:11.5px;font-family:var(--ck-mono);padding:6px 10px;min-height:32px;border-radius:8px;
+  border:1px solid var(--ck-line2);color:var(--ck-dim);white-space:nowrap;flex:0 0 auto;
+}
+#chefRoot .tp-threads{display:flex;flex-direction:column;gap:7px}
+#chefRoot .tp-card{
+  position:relative;width:100%;text-align:left;padding:10px 11px;border-radius:12px;
+  border:1px solid var(--ck-line);background:linear-gradient(170deg,rgba(255,255,255,.05),rgba(255,255,255,.012));
+  display:flex;flex-direction:column;gap:4px;
+}
+#chefRoot .tp-card[aria-current="true"]{border-color:rgba(var(--ck-acc-rgb),.55);background:rgba(var(--ck-acc-rgb),.1)}
+#chefRoot .tp-card .tp-meta{display:flex;align-items:center;gap:6px}
+#chefRoot .tp-card .tp-meta strong{flex:1 1 auto;font-size:12.5px;font-weight:800;line-height:1.3;overflow-wrap:anywhere}
+#chefRoot .tp-card time{font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint);flex:0 0 auto}
+#chefRoot .tp-preview{font-size:11.5px;color:var(--ck-dim);line-height:1.4;padding-right:30px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+#chefRoot .tp-unread{
+  position:absolute;bottom:9px;right:9px;min-width:18px;text-align:center;
+  font-family:var(--ck-mono);font-size:9.5px;font-weight:800;padding:1px 5px;border-radius:999px;
+  background:var(--ck-bad);color:#1A0B06;
+}
+#chefRoot .tp-filters{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+#chefRoot .tp-filters .seg{margin-right:auto}
+#chefRoot .tp-filters select{
+  appearance:none;padding:5px 8px;min-height:30px;min-width:68px;border-radius:8px;border:1px solid var(--ck-line);
+  background:rgba(255,255,255,.04);color:var(--ck-dim);font-size:11.5px;font-family:inherit;
+  text-align:center;text-align-last:center;
+}
+#chefRoot .tp-filters #tpErr{
+  font-size:10.5px;font-family:var(--ck-mono);padding:4px 7px;border-radius:8px;
+  border:1px solid var(--ck-line);color:var(--ck-dim);
+}
+#chefRoot .tp-filters #tpErr[aria-pressed="true"]{color:var(--ck-bad);border-color:rgba(255,143,112,.5);background:rgba(255,143,112,.1)}
+#chefRoot .tp-filters #tpTaskFilter{
+  font-size:10.5px;font-family:var(--ck-mono);padding:4px 7px;border-radius:8px;
+  border:1px solid rgba(var(--ck-acc-rgb),.5);color:var(--ck-acc);background:rgba(var(--ck-acc-rgb),.1);
+}
+#chefRoot .tp-tl{
+  display:flex;flex-direction:column;gap:8px;max-height:min(52vh,460px);overflow-y:auto;
+  padding:2px 0 6px;overscroll-behavior:contain;
+}
+#chefRoot .tp-msg{padding:8px 10px;border-radius:11px;border:1px solid var(--ck-line);background:rgba(255,255,255,.028)}
+#chefRoot .tp-msg[data-kind="user"]{border-color:rgba(var(--ck-acc-rgb),.34);background:rgba(var(--ck-acc-rgb),.08)}
+#chefRoot .tp-msg[data-kind="approval"]{border-color:rgba(167,139,250,.34);background:rgba(167,139,250,.07)}
+#chefRoot .tp-msg[data-kind="media"]{border-color:rgba(56,189,248,.3)}
+#chefRoot .tp-msg .tp-meta{display:flex;align-items:center;gap:6px;margin-bottom:3px}
+#chefRoot .tp-msg .tp-meta strong{font-size:11px;font-weight:800}
+#chefRoot .tp-msg .tp-meta time{font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint);margin-left:auto}
+#chefRoot .tp-msg .tp-summary{font-size:12px;line-height:1.5;color:var(--ck-ss);overflow-wrap:anywhere;white-space:pre-wrap}
+#chefRoot .tp-msg details{margin-top:4px}
+#chefRoot .tp-msg details summary{font-size:10px;font-family:var(--ck-mono);color:var(--ck-faint);cursor:pointer}
+#chefRoot .tp-msg pre{
+  margin:4px 0 0;max-height:150px;overflow:auto;padding:6px 7px;border-radius:7px;
+  background:rgba(0,0,0,.4);font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-dim);
+  white-space:pre-wrap;overflow-wrap:anywhere;
+}
+#chefRoot .tp-media{margin-top:6px}
+#chefRoot .tp-media img,#chefRoot .tp-media video{
+  display:block;max-width:100%;border-radius:9px;border:1px solid var(--ck-line);
+}
+#chefRoot .tp-media-missing{
+  display:block;font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-faint);
+  padding:8px 9px;border-radius:9px;border:1px dashed var(--ck-line2);line-height:1.4;
+}
+#chefRoot .tp-read{font-size:9.5px;font-family:var(--ck-mono);color:var(--ck-faint);text-align:center}
+#chefRoot .tp-notice{font-size:11px;color:var(--ck-faint);text-align:center;padding:8px 0;line-height:1.5}
+#chefRoot .tp-empty{font-size:12px;color:var(--ck-faint);line-height:1.55;padding:6px 2px}
+
+#chefRoot .tp-compose{
+  position:relative;z-index:15;display:flex;flex-direction:column;gap:6px;
+  padding:8px;border-radius:14px;border:1px solid var(--ck-line);
+  background:rgba(10,13,20,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+}
+#chefRoot .tp-strip{display:flex;gap:6px;flex-wrap:wrap}
+#chefRoot .tp-strip[hidden]{display:none}
+#chefRoot .tp-att{position:relative;width:46px;height:46px;border-radius:9px;overflow:hidden;border:1px solid var(--ck-line2);flex:0 0 auto}
+#chefRoot .tp-att img{width:100%;height:100%;object-fit:cover}
+#chefRoot .tp-att button{
+  position:absolute;top:0;right:0;width:17px;height:17px;border-radius:0 0 0 7px;
+  background:rgba(0,0,0,.7);color:#fff;font-size:11px;line-height:1;display:grid;place-items:center;
+}
+#chefRoot .tp-row{display:flex;align-items:flex-end;gap:6px}
+#chefRoot .tp-row .ic{
+  flex:0 0 auto;width:40px;height:40px;border-radius:11px;border:1px solid var(--ck-line2);
+  display:grid;place-items:center;font-size:16px;background:rgba(255,255,255,.04);
+}
+#chefRoot .tp-row textarea{
+  flex:1 1 auto;min-height:40px;max-height:120px;resize:none;padding:9px 10px;border-radius:11px;
+  border:1px solid var(--ck-line);background:rgba(255,255,255,.05);color:var(--ck-ink);
+  font-size:13px;line-height:1.4;font-family:inherit;
+}
+#chefRoot .tp-row textarea:focus{outline:2px solid rgba(var(--ck-acc-rgb),.5);outline-offset:0}
+#chefRoot .tp-row .send{
+  flex:0 0 auto;padding:0 13px;height:40px;border-radius:11px;font-size:12.5px;font-weight:800;
+  background:linear-gradient(170deg,rgba(var(--ck-acc-rgb),.34),rgba(var(--ck-acc-rgb),.16));
+  border:1px solid rgba(var(--ck-acc-rgb),.55);color:var(--ck-ink);
+}
+#chefRoot .tp-row .send:disabled{opacity:.5}
+#chefRoot .tp-foot{display:flex;align-items:center;gap:6px;font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint)}
+#chefRoot .tp-foot #tpIntent[data-error="true"]{color:var(--ck-bad)}
+#chefRoot .tp-ment{
+  position:absolute;left:8px;right:8px;bottom:100%;margin-bottom:6px;z-index:20;
+  display:flex;flex-direction:column;gap:2px;padding:5px;border-radius:11px;
+  border:1px solid var(--ck-line2);background:#0C1017;box-shadow:0 12px 30px -12px #000;
+}
+#chefRoot .tp-ment button{
+  padding:8px 10px;border-radius:8px;text-align:left;font-size:12px;color:var(--ck-ss);
+}
+#chefRoot .tp-ment button[aria-selected="true"]{background:rgba(var(--ck-acc-rgb),.2);color:var(--ck-ink)}
+#chefRoot .tp-wrap{position:relative}
+
+/* ---------- ⚡ 빠른 전략 ---------- */
+#chefRoot .qp{display:flex;flex-direction:column;gap:8px}
+#chefRoot .qp label{font-size:11px;font-family:var(--ck-mono);color:var(--ck-dim);letter-spacing:.02em}
+#chefRoot .qp textarea{
+  width:100%;padding:11px;border-radius:12px;border:1px solid var(--ck-line);
+  background:rgba(255,255,255,.05);color:var(--ck-ink);font-size:13px;line-height:1.5;
+  resize:vertical;min-height:92px;font-family:inherit;
+}
+#chefRoot .qp textarea:focus{outline:2px solid rgba(var(--ck-acc-rgb),.5)}
+#chefRoot .qp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#chefRoot .qp-row .pri{
+  padding:11px 16px;border-radius:12px;font-size:13.5px;font-weight:800;
+  background:linear-gradient(170deg,rgba(var(--ck-acc-rgb),.38),rgba(var(--ck-acc-rgb),.14));
+  border:1px solid rgba(var(--ck-acc-rgb),.6);color:var(--ck-ink);
+  box-shadow:0 6px 22px -12px rgba(var(--ck-acc-rgb),.9);
+}
+#chefRoot .qp-row .pri:disabled{opacity:.55}
+#chefRoot .qp-hint{font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-faint)}
+#chefRoot .qp-sec{
+  display:flex;align-items:center;gap:8px;font-size:11.5px;font-family:var(--ck-mono);color:var(--ck-acc);
+  padding:8px 10px;border-radius:10px;border:1px dashed rgba(var(--ck-acc-rgb),.45);background:rgba(var(--ck-acc-rgb),.07);
+}
+#chefRoot .qp-sec b{font-size:12px}
+#chefRoot .qp-sec button{margin-left:auto;font-size:11px;text-decoration:underline;color:var(--ck-dim)}
+#chefRoot .qp-card{
+  display:flex;flex-direction:column;gap:8px;padding:11px;border-radius:14px;
+  border:1px solid rgba(var(--ck-acc-rgb),.4);
+  background:linear-gradient(170deg,rgba(var(--ck-acc-rgb),.1),rgba(255,255,255,.012));
+}
+#chefRoot .qp-head{display:flex;align-items:center;gap:7px}
+#chefRoot .qp-head b{font-size:13px;font-weight:800}
+#chefRoot .qp-head small{font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-dim);margin-left:auto}
+#chefRoot .qp-method{font-size:12.5px;line-height:1.5;color:var(--ck-ink);font-weight:600;overflow-wrap:anywhere}
+#chefRoot .qp-rows{display:flex;flex-direction:column;gap:3px}
+#chefRoot .qp-rows li{display:flex;gap:8px;font-size:11.5px;line-height:1.45}
+#chefRoot .qp-rows span{flex:0 0 48px;font-family:var(--ck-mono);font-size:9.5px;color:var(--ck-faint);padding-top:2px}
+#chefRoot .qp-rows b{flex:1 1 auto;font-weight:600;color:var(--ck-ss);overflow-wrap:anywhere}
+#chefRoot .qp-degraded{font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-bad)}
+#chefRoot .qp-plabel{font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-dim)}
+#chefRoot .qp-plabel small{color:var(--ck-faint)}
+#chefRoot .qp-acts{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:6px}
+#chefRoot .qp-acts button{padding:10px 5px;min-height:44px;border-radius:11px;font-size:11.5px;font-weight:800;line-height:1.25;border:1px solid var(--ck-line2);color:var(--ck-ss)}
+#chefRoot .qp-acts .go{
+  border-color:rgba(var(--ck-acc-rgb),.65);color:var(--ck-ink);
+  background:linear-gradient(170deg,rgba(var(--ck-acc-rgb),.4),rgba(var(--ck-acc-rgb),.14));
+}
+#chefRoot .qp-acts button:disabled{opacity:.55}
+#chefRoot .qp-foot{grid-column:1/-1;font-size:10.5px;font-family:var(--ck-mono);color:var(--ck-dim);text-align:center;min-height:0}
+#chefRoot .qp-foot[data-error="true"]{color:var(--ck-bad)}
+
+/* ---------- 토스트 ---------- */
+#chefRoot .toast{
+  position:fixed;left:50%;bottom:calc(78px + var(--safe,0px));transform:translateX(-50%);
+  z-index:90;max-width:min(420px,calc(100vw - 28px));
+  padding:9px 13px;border-radius:11px;border:1px solid var(--ck-line2);
+  background:rgba(12,16,23,.97);color:var(--ck-ink);font-size:12px;line-height:1.4;
+  box-shadow:0 14px 34px -14px #000;text-align:center;
+}
+
+/* ---------- 넓은 화면 ---------- */
+@media (min-width:720px){
+  #chefRoot .stations{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #chefRoot .ck-job b{flex:1 1 auto}
+  #chefRoot .ck-job select{flex:0 1 240px}
+}
+@media (min-width:980px){
+  #chefRoot .ctabs{position:static}
+  #chefRoot .two{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:12px;align-items:start}
+  #chefRoot .tp-tl{max-height:calc(100vh - 420px)}
+  #chefRoot .appr{left:auto;right:24px;width:min(520px,calc(100vw - 48px))}
+  #chefRoot .qp textarea{min-height:110px}
+}
+@media (prefers-reduced-motion:reduce){
+  #chefRoot *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}
+}
+#chefRoot[data-motion="off"] *{animation:none!important;transition:none!important}

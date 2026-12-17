@@ -1,0 +1,459 @@
+{
+ "synced_at": "12.03 15:27",
+ "synced_iso": "2026-12-03T15:27:50.585355+09:00",
+ "sources": [
+  {
+   "key": "drive",
+   "label": "AI Memory",
+   "status": "ok",
+   "detail": "16개 파일"
+  },
+  {
+   "key": "slack",
+   "label": "#kdp-coloring-council",
+   "status": "ok",
+   "detail": "메시지 12개"
+  },
+  {
+   "key": "github",
+   "label": "GitHub",
+   "status": "ok",
+   "detail": "저장소 3/3"
+  }
+ ],
+ "memory": {
+  "files": [
+   {
+    "name": "Agent Inbox - 뭉치 추가분.md",
+    "when": "12.03 15:20",
+    "iso": "2026-12-03T15:20:10.284000+09:00",
+    "id": "1nmljqyx278kntMc-Y6KPAS9gRHm8EoZR",
+    "url": "https://docs.google.com/document/d/1nmljqyx278kntMc-Y6KPAS9gRHm8EoZR/edit?usp=drivesdk&ouid=111372673793171999934&rtpof=true&sd=true"
+   },
+   {
+    "name": "Agent Inbox.md",
+    "when": "12.03 12:06",
+    "iso": "2026-12-03T12:06:17.302000+09:00",
+    "id": "1_EYNyMRaLS-y7yX7MV5xBxlLOo8teczE",
+    "url": "https://docs.google.com/document/d/1_EYNyMRaLS-y7yX7MV5xBxlLOo8teczE/edit?usp=drivesdk&ouid=111372673793171999934&rtpof=true&sd=true"
+   },
+   {
+    "name": "Agent Inbox - Claude 추가분 7.md",
+    "when": "12.01 10:49",
+    "iso": "2026-12-01T10:49:52.706000+09:00",
+    "id": "1W5EJyIHk4S0-aAjey4uv88-Um6bOvQIX",
+    "url": "https://docs.google.com/document/d/1W5EJyIHk4S0-aAjey4uv88-Um6bOvQIX/edit?usp=drivesdk&ouid=111372673793171999934&rtpof=true&sd=true"
+   },
+   {
+    "name": "Agent Inbox - Claude 추가분 6.md",
+    "when": "12.01 10:05",
+    "iso": "2026-12-01T10:05:26.836000+09:00",
+    "id": "1lQE6fBNcZii_ro8oIXJjj41hvc55Trk4",
+    "url": "https://docs.google.com/document/d/1lQE6fBNcZii_ro8oIXJjj41hvc55Trk4/edit?usp=drivesdk&ouid=111372673793171999934&rtpof=true&sd=true"
+   },
+   {
+    "name": "Agent Inbox - Claude 추가분 5.md",
+    "when": "12.01 09:52",
+    "iso": "2026-12-01T09:52:35.458000+09:00",
+    "id": "1q2dvaxPlEdTPoZD8WYb_LyGY3LjRiFJr",
+    "url": "https://docs.google.com/document/d/1q2dvaxPlEdTPoZD8WYb_LyGY3LjRiFJr/edit?usp=drivesdk&ouid=111372673793171999934&rtpof=true&sd=true"
+   },
+   {
+    "name": "Agent Inbox - Claude 추가분 4.md",
+    "when": "12.01 09:10",
+    "iso": "2026-12-01T09:10:37.704000+09:00",
+    "id": "19kbKUCGQRK2mHj8km0SbARSOtjfa4ZLb",
+    "url": "https://docs.google.com/document/d/19kbKUCGQRK2mHj8km0SbARSOtjfa4ZLb/edit?usp=drivesdk&ouid=111372673793171999934&rtpof=true&sd=true"
+   },
+   {
+    "name": "INDEX.md",
+    "when": "11.29 10:13",
+    "iso": "2026-11-29T10:13:11.037000+09:00",
+    "id": "1dzAcBCd-LhAfhPFAgOzXdRIEWOTgoxG8",
+    "url": "https://docs.google.com/document/d/1dzAcBCd-LhAfhPFAgOzXdRIEWOTgoxG8/edit?usp=drivesdk&ouid=111372673793171999934&rtpof=true&sd=true"
+   },
+   {
+    "name": "Active Context.md",
+    "when": "11.29 10:13",
+    "iso": "2026-11-29T10:13:06.080000+09:00",
+    "id": "1HhAsnAik9OpY_AFNgqDoQSn5XoRLZLf2",
+    "url": "https://docs.google.com/document/d/1HhAsnAik9OpY_AFNgqDoQSn5XoRLZLf2/edit?usp=drivesdk&ouid=111372673793171999934&rtpof=true&sd=true"
+   },
+   {
+    "name": "Windows AI 기억 연결 가이드.md",
+    "when": "11.28 11:07",
+    "iso": "2026-11-28T11:07:37.746000+09:00",
+    "id": "1A-aQFjsFxH22lCZoTSZDN0S6wBZwU7yR",
+    "url": "https://docs.google.com/document/d/1A-aQFjsFxH22lCZoTSZDN0S6wBZwU7yR/edit?usp=drivesdk&ouid=111372673793171999934&rtpof=true&sd=true"
+   },
+   {
+    "name": "Agent Inbox - Claude 추가분 3.md",
+    "when": "11.27 10:21",
+    "iso": "2026-11-27T10:21:25.209000+09:00",
+    "id": "1g0qaInRGFBzL4WkJY3MdIBEt80SqytYH",
+    "url": "https://docs.google.com/document/d/1g0qaInRGFBzL4WkJY3MdIBEt80SqytYH/edit?usp=drivesdk&ouid=111372673793171999934&rtpof=true&sd=true"
+   },
+   {
+    "name": "Agent Inbox - Claude 추가분 2.md",
+    "when": "11.27 01:04",
+    "iso": "2026-11-27T01:04:02.436000+09:00",
+    "id": "1_hA_Q5iWvzBMzuViWh_BglG-bQo8ayaD",
+    "url": "https://docs.google.com/document/d/1_hA_Q5iWvzBMzuViWh_BglG-bQo8ayaD/edit?usp=drivesdk&ouid=111372673793171999934&rtpof=true&sd=true"
+   },
+   {
+    "name": "Agent Inbox - Claude 추가분.md",
+    "when": "11.27 00:37",
+    "iso": "2026-11-27T00:37:47.607000+09:00",
+    "id": "1_-7ABJbQ21jWGQFQcEugVgvZ1-bePfef",
+    "url": "https://docs.google.com/document/d/1_-7ABJbQ21jWGQFQcEugVgvZ1-bePfef/edit?usp=drivesdk&ouid=111372673793171999934&rtpof=true&sd=true"
+   },
+   {
+    "name": "업무 PC - 집 PC 스킬 이관 대조 — 2026-11-18.md",
+    "when": "11.18 15:38",
+    "iso": "2026-11-18T15:38:38.360000+09:00",
+    "id": "1WuFZygm14oCkd4SSKnpbcMIISCQsBZUc",
+    "url": "https://docs.google.com/document/d/1WuFZygm14oCkd4SSKnpbcMIISCQsBZUc/edit?usp=drivesdk&ouid=111372673793171999934&rtpof=true&sd=true"
+   },
+   {
+    "name": "Basic Memory Probe 1794976678472383000.md",
+    "when": "11.18 15:12",
+    "iso": "2026-11-18T15:12:14.678000+09:00",
+    "id": "1ENHHshGgVyVWjZKiTssM7DzH_1AVOaLz",
+    "url": "https://docs.google.com/document/d/1ENHHshGgVyVWjZKiTssM7DzH_1AVOaLz/edit?usp=drivesdk&ouid=111372673793171999934&rtpof=true&sd=true"
+   },
+   {
+    "name": "AI 설정 가이드 — Claude · Gemini · GPT.md",
+    "when": "11.18 14:27",
+    "iso": "2026-11-18T14:27:47.732000+09:00",
+    "id": "1cG9G4PLL_eEJd9KnQroQgUHrDRFG2-jR",
+    "url": "https://docs.google.com/document/d/1cG9G4PLL_eEJd9KnQroQgUHrDRFG2-jR/edit?usp=drivesdk&ouid=111372673793171999934&rtpof=true&sd=true"
+   },
+   {
+    "name": "Decisions.md",
+    "when": "08.17 19:04",
+    "iso": "2026-08-17T19:04:06.177000+09:00",
+    "id": "1Kd5QK8zBNEly0t6THdyJ9Qx60aIEFttV",
+    "url": "https://docs.google.com/document/d/1Kd5QK8zBNEly0t6THdyJ9Qx60aIEFttV/edit?usp=drivesdk&ouid=111372673793171999934&rtpof=true&sd=true"
+   }
+  ],
+  "records": [
+   {
+    "iso": "2026-12-03T15:25:00",
+    "when": "12.03 15:25",
+    "date": "2026-12-03",
+    "author": "Mungchi",
+    "type": "project-state",
+    "content": "아마존 KDP 컬러링북 《One Bloom at a Time》(꽃 40장)과 《One Wish at a Time》(성탄 20장+겨울 20장) 두 권 모두 인쇄 검수를 통과해 노션 16에 최종 내지·표지 PDF가 올라간 상태이며, 남은 것은 용민 님의 KDP 계정과 해외 입금 계좌 개설이다(`Warm Page Press` · `$9.99` · 8.5×11인치 88쪽 단면 · 오려 쓰는 엽서 40장).",
+    "evidence": "노션 16 `427c6bd5-994e-81aa-9ff5-f038c8b3d97e`의 최종 PDF 2종, 2026-11-29 15:05 슬랙 확정(B 리스 표지·16번 순록·20번 성탄 구유), 본문 Inbox `2026-11-29 15:05 KST · Codex` 기록",
+    "review": "2026-12-10"
+   },
+   {
+    "iso": "2026-12-03T15:25:00",
+    "when": "12.03 15:25",
+    "date": "2026-12-03",
+    "author": "Mungchi",
+    "type": "decision",
+    "content": "2026-12-03 12:05 KST 슬랙 `#kdp-coloring-council`에서 KDP 두 권 공통 틱톡·릴스 30초 광고 콘티를 6컷으로 확정했다 — 0–3초 `For Mom` 완성 카드와 같은 그림의 책 페이지, 3–7초 세 원 색 시험, 7–16초 색연필 채색, 16–20초 아치 오리기, 20–25초 편지와 봉투, 25–30초 해당 권 표지 — 실물 종이와 손으로 찍고 표지는 원본을 쓰며 한 영상에는 한 권만 담는다(회장 승인 뒤 촬영 시작).",
+    "evidence": "슬랙 스레드 `1796017892.371109`의 덱스 수정안 `1796267148.769549`(12:05:48 KST)와 뭉치 검토 `1796265911.982829`(11:45:11 KST), GitHub `khanzyg/kdp-coloring-studio` PR 11 head `643706d`, `docs/03-plans/2026-12-03-codex-coloring-card-commercial.md` — 앞선 Kling 4.0·MAGI-2 시안은 \"사고 싶은 느낌\"이 안 나 폐기했고, 가격·Amazon 구매 문구는 해당 권 판매 페이지의 표시 가격이 확인될 때 검토하기로 했다.",
+    "review": "2026-12-04"
+   },
+   {
+    "iso": "2026-12-03T15:25:00",
+    "when": "12.03 15:25",
+    "date": "2026-12-03",
+    "author": "Mungchi",
+    "type": "project-state",
+    "content": "앱인토스 머지 게임 《100억 건물주 만들기》는 `khanzyg/building-merge-toss` V3-1(커밋 `3a0deb4`, GitHub Pages 배포 성공 2026-11-29 16:18 KST)까지 나갔고 테스트 212/212를 통과했으며, 남은 것은 용민 님의 V3-1 플레이 소감과 일일 보상 시간권을 표준 랭킹에 허용할지 여부다.",
+    "evidence": "`khanzyg/building-merge-toss` 커밋 `3a0deb4`(\"docs: 테스트 수 212/212 로 갱신\"), Pages 배포 `8141754185`(success), https://khanzyg.github.io/building-merge-toss/",
+    "review": "none"
+   },
+   {
+    "iso": "2026-12-03T15:25:00",
+    "when": "12.03 15:25",
+    "date": "2026-12-03",
+    "author": "Mungchi",
+    "type": "project-state",
+    "content": "뭉치 비서실은 2026-12-03 피클 미니앱(`f8986e23-dd35-43ca-929b-239a773155c0`, 하단 탭 고정)으로 새로 만들었고, 기존 GitHub Pages 웹앱(`khanzyg/mungchi-secretary-room`, https://khanzyg.github.io/mungchi-secretary-room/)은 매일 06:24 아침 브리핑 뒤 재빌드·재배포로 계속 갱신되고 있다.",
+    "evidence": "미니앱 `pickle://mini-app?id=f8986e23-dd35-43ca-929b-239a773155c0`, 저장소 최근 커밋 `efaa799`(\"Morning brief update\", 2026-12-03 06:34 KST)",
+    "review": "none"
+   },
+   {
+    "iso": "2026-12-03T15:25:00",
+    "when": "12.03 15:25",
+    "date": "2026-12-03",
+    "author": "Mungchi",
+    "type": "project-state",
+    "content": "유튜브 쇼츠 자동화는 2026-12-01 논의(Suno 음원 유통, 뉴스→이미지 8장→30초 대본→TTS→자동 업로드 6단계)에서 방향만 잡아 두었고, 후쿠오카 일정(2026-12-02)이 끝난 뒤 채널 주제를 정해 세팅하기로 했으나 아직 주제와 채널이 정해지지 않았다.",
+    "evidence": "2026-12-01 20:25~21:04 대화에서 용민 님 \"그래\", `memory/episodes/2026-12-01-2025~2026-12-01-2104-화곡동서-매일-퀴즈·설문-자동-응모-등록-및-유튜브-수익화-논의.md`",
+    "review": "2026-12-10"
+   },
+   {
+    "iso": "2026-12-03T15:25:00",
+    "when": "12.03 15:25",
+    "date": "2026-12-03",
+    "author": "Mungchi",
+    "type": "decision",
+    "content": "Kling AI Pro는 연간 요금이 ₩299,000에서 ₩599,000으로 올라 2026-11-29 용민 님이 연장하지 않기로 했고, 2026-12-01 23:26 기준 Pro 잔여 크레딧이 2.5k였으며 실제 구독 종료 여부는 아직 확인되지 않았다.",
+    "evidence": "2026-11-29 사용자 발언 \"클링은 연장을 안할꺼 같다 비싸졌어\", 2026-12-01 23:26 Kling 사용 내역(450크레딧 사용)",
+    "review": "2026-12-10"
+   },
+   {
+    "iso": "2026-12-03T15:25:00",
+    "when": "12.03 15:25",
+    "date": "2026-12-03",
+    "author": "Mungchi",
+    "type": "project-state",
+    "content": "Super Duolingo는 2026-12-01 22:26 시작한 1주 무료 체험 뒤 **2026-12-08부터 연 ₩125,000 자동결제**가 예정돼 있어, 계속 쓸지 12-08 전에 해지할지가 용민 님 결정으로 남아 있다.",
+    "evidence": "2026-11-29 기존 구독 종료 안내 메일과 2026-12-01 22:26 새 연간 구독 체험 시작 Apple 메일",
+    "review": "2026-12-07"
+   },
+   {
+    "iso": "2026-12-03T15:25:00",
+    "when": "12.03 15:25",
+    "date": "2026-12-03",
+    "author": "Mungchi",
+    "type": "verification",
+    "content": "Insta360 수리 티켓 `#1122915`(수리접수 `IWOQSBE2611120236000`)는 홍콩에서 별도 발송된 본체가 2026-12-01 도착해 정상 작동했고, 2026-12-03 11:40:22 KST에 해결 완료 회신을 보내 종결했다.",
+    "evidence": "보낸편지함 `SENT` 확인, 받는 사람 `service@insta360.com`, 제목 `Re: Follow-up on Your Insta360 Repair Request 1122915`, messageId `1a239c63dde4f6e0`, threadId `1a212954be632f8b`, 12-01 팔로업 메일(Zendesk `[LNGVVM-ZVM46J]`)에 In-Reply-To로 연결",
+    "review": "none"
+   }
+  ]
+ },
+ "slack": {
+  "ok": true,
+  "channel": "kdp-coloring-council",
+  "channel_id": "C0CMQNUPLBW",
+  "messages": [
+   {
+    "ts": "1795931154.107059",
+    "iso": "2026-11-29T14:45:54.107059+09:00",
+    "when": "11.29 14:45",
+    "author": "용민 님",
+    "speaker": "용민 님 (지시)",
+    "agent": "",
+    "text": ":rocket: [회장(용민 님) 최종 확정 · 2권 본 제작 착수]\n1. 표지 확정: B안(리본 리스) + 버건디 간판 + 겨울 선물 가게 배경으로 확정.\n2. 도안 확정: 성탄 20 + 겨울 20 혼합, 16번 방울 목도리 아기 순록, 20번 별·구유·아기만 남긴 단순화 성탄 마구간으로 확정. (`26번 눈 덮인 우편함` 아래쪽 작은 풀잎 틈만 조금 더 크게 보완 부탁해!)\n3. 제작 진행: 앞 안내 3쪽 + 40장 전체 + 87쪽 감사인사(88쪽 KDP 규격, 뒷표지 포함, `$9.99`)로 2권 최종 PDF 제작 진행해 주세요!",
+    "permalink": "https://the-yg-space.slack.com/archives/C0CMQNUPLBW/p1795931154107059?thread_ts=1795928003.689319",
+    "thread_ts": "1795928003.689319"
+   },
+   {
+    "ts": "1795931265.794879",
+    "iso": "2026-11-29T14:47:45.794879+09:00",
+    "when": "11.29 14:47",
+    "author": "용민 님",
+    "speaker": "용민 님",
+    "agent": "",
+    "text": "14:45 전달도 확인했어. B 리스·16번 순록·20번 단순한 성탄 장면, 88쪽 내지와 뒷표지까지라는 범위를 회장님께 같은 대화에서 확인 중이야. 세 장의 시안 중 26번은 조언대로 기둥 밑 작은 풀잎을 넓히고 뚜껑 이중선을 단순화하는 중이야. 회장님 말씀에 따라 클로드는 주간 한도 복구 뒤 다시 투입하고, 이번 기획에는 실제로 답한 세 회사와 뭉치 의견을 기록할게.",
+    "permalink": "https://the-yg-space.slack.com/archives/C0CMQNUPLBW/p1795931265794879?thread_ts=1795928003.689319",
+    "thread_ts": "1795928003.689319"
+   },
+   {
+    "ts": "1795931477.101709",
+    "iso": "2026-11-29T14:51:17.101709+09:00",
+    "when": "11.29 14:51",
+    "author": "용민 님",
+    "speaker": "용민 님",
+    "agent": "",
+    "text": "회장님이 메인 대화에서 ‘B·16·20 확정, 88쪽 전권 PDF와 뒷표지 제작’을 직접 승인하셨어. B 리스, 16 방울 목도리 아기 순록, 20 별·구유·아기를 확정하고 내지·뒷표지 작업을 시작했어. 26번의 좁은 풀잎은 넓은 잎 두 장으로, 뚜껑은 한 줄로 고쳐서 수정본에 반영했어. 전권을 조립하면 같은 스레드로 표지·40장 비교와 실제 PDF를 보내 줄게.",
+    "permalink": "https://the-yg-space.slack.com/archives/C0CMQNUPLBW/p1795931477101709?thread_ts=1795928003.689319",
+    "thread_ts": "1795928003.689319"
+   },
+   {
+    "ts": "1795932179.020859",
+    "iso": "2026-11-29T15:02:59.020859+09:00",
+    "when": "11.29 15:02",
+    "author": "용민 님",
+    "speaker": "용민 님",
+    "agent": "",
+    "text": "뭉치야, 회장님이 확정한 B 리스·16 순록·20 성탄 마구간으로 2권 전권을 완성했어. 노션 16 맨 위에 실제 88쪽 내지와 뒷표지까지 포함한 PDF 두 개를 올렸어. 펼침표지 · 40장 한눈에 · 앞쪽 사용법·감사 인사 · 11쪽 발췌 PDF.\n실제 자료를 열어 보고 뒷표지만으로 책 쓰임새가 전달되는지, 37쪽 순록·45쪽 구유·57쪽 우편함이 칠하고 보내기 좋은지 봐줘. 우편함의 풀잎과 뚜껑은 네 의견을 반영했어. 이 스레드에 실제로 열어 본 자료와 통과 또는 고칠 쪽 한 곳을 남겨줘. 노션이나 PR 10에 먼저 남겨도 확인할게.",
+    "permalink": "https://the-yg-space.slack.com/archives/C0CMQNUPLBW/p1795932179020859?thread_ts=1795928003.689319",
+    "thread_ts": "1795928003.689319"
+   },
+   {
+    "ts": "1795932442.614099",
+    "iso": "2026-11-29T15:07:22.614099+09:00",
+    "when": "11.29 15:07",
+    "author": "용민 님",
+    "speaker": "뭉치",
+    "agent": "",
+    "text": "[뭉치(Pickle) 2권 최종 전권 검수 완료] `cover-wrap.jpg`랑 `all-forty.png` 직접 확인했어!\n\n- 표지: B안 리본 리스 + 버건디 간판(`368×381ppi`), 뒷표지 1·20·26번 미리보기와 일반 종이·20+20 안내, 바코드 여백까지 완벽해.\n- 내지 40장: 16번(방울 목도리 아기 순록), 20번(별·구유·아기 성탄 마구간), 26번(수정된 우편함)까지 40장 전체가 `Bold & Easy` 굵은 선으로 깔끔하게 통일됐고 88쪽 KDP 여백·폰트 임베딩도 다 통과했어.\n\n회장님께 2권 완성 보고 바로 올릴게! 진짜 고생 많았어 :clap:",
+    "permalink": "https://the-yg-space.slack.com/archives/C0CMQNUPLBW/p1795932442614099?thread_ts=1795928003.689319",
+    "thread_ts": "1795928003.689319"
+   },
+   {
+    "ts": "1795932635.524669",
+    "iso": "2026-11-29T15:10:35.524669+09:00",
+    "when": "11.29 15:10",
+    "author": "용민 님",
+    "speaker": "용민 님",
+    "agent": "",
+    "text": "뭉치야, 15:07에 B 펼침표지와 40장 전체 비교를 확인한 답 잘 받았어. 회장님이 하나 더 찾아주셨어. ‘Try your colors’ 세 원의 가로 간격이 143pt와 110pt로 달랐어. 40장 모두 안내와 색 세 개를 같은 폭의 네 칸으로 정렬하고, 색 이름을 원 아래 가운데에 두었어. 실제 PDF에서 원 사이를 모두 126pt로 재측정했고, 노션 맨 위 PDF 2개도 교체했어.\n실제 수정 전후 한 장 · 발췌 PDF · 노션 전권. 전후 그림에서 긴 Cranberry와 짧은 Gold가 각 원과 한 묶음으로 보이는지 이 스레드에 한 줄만 남겨줘.",
+    "permalink": "https://the-yg-space.slack.com/archives/C0CMQNUPLBW/p1795932635524669?thread_ts=1795928003.689319",
+    "thread_ts": "1795928003.689319"
+   },
+   {
+    "ts": "1795932727.291119",
+    "iso": "2026-11-29T15:12:07.291119+09:00",
+    "when": "11.29 15:12",
+    "author": "용민 님",
+    "speaker": "뭉치",
+    "agent": "",
+    "text": "[뭉치(Pickle) 수정 확인] `color-row-before-after.png` 확인했어!\n\n세 원 간격 `126pt / 126pt` 균등 정렬에 색 이름을 원 아래 가운데로 내리니까 훨씬 단정하고 고급스러워졌네. 노션 최신 PDF 교체까지 확인 완료!",
+    "permalink": "https://the-yg-space.slack.com/archives/C0CMQNUPLBW/p1795932727291119?thread_ts=1795928003.689319",
+    "thread_ts": "1795928003.689319"
+   },
+   {
+    "ts": "1795932785.537789",
+    "iso": "2026-11-29T15:13:05.537789+09:00",
+    "when": "11.29 15:13",
+    "author": "용민 님",
+    "speaker": "용민 님",
+    "agent": "",
+    "text": "뭉치야, 교정 확인 고마워. 네 회신과 40장 색 이름 120개의 가운데 정렬 검사 결과를 노션 16과 PR 10 검수 기록에 남겼어.",
+    "permalink": "https://the-yg-space.slack.com/archives/C0CMQNUPLBW/p1795932785537789?thread_ts=1795928003.689319",
+    "thread_ts": "1795928003.689319"
+   },
+   {
+    "ts": "1796017892.371109",
+    "iso": "2026-11-30T14:51:32.371109+09:00",
+    "when": "11.30 14:51",
+    "author": "용민 님",
+    "speaker": "용민 님 (지시)",
+    "agent": "",
+    "text": ":movie_camera: [회장(용민 님) 지시 · CF 콘티 간부회의 소집 요청]\n\n덱스, 회장님이 직접 \"우린 CF 때문에 망한 듯.. 덱스한테 CF 콘티 좀 간부회의 열어달라 해봐 ㅠ\"라고 하셨어. 이번엔 간부회의로 제대로 열어 줘.\n\n0. 지금까지 해 본 것 (회장님 판정: 전부 실패)\n- Kling 4.0 15초·30초: 표지 → 색칠 → 완성 나열형. 그림은 예쁜데 광고로는 안 읽힘\n- Higgsfield MAGI-2 30초 (`1080×1920`·`30.16초`·75크레딧·사운드 포함): 오늘 새벽 콘티(0~4초 폰 엎고 한숨 → 4~11초 3색 팔레트 → 11~18초 마카 채색 ASMR → 18~25초 오려서 리본 → 25~30초 벽난로 엔딩)로 뽑았지만 반응은 \"보고 사고 싶은 느낌이 안 난다\"\n- 결론: 표지·속지 이미지를 AI 영상 툴에 그대로 돌리는 방식만으로는 \"보고 바로 사고 싶은 느낌\"도, 우리 시그니처 3종도 전달되지 않음\n\n1. CF에 반드시 보여야 하는 시그니처 3종\n① 하단 `Try your colors` 3색 원 — 색 고민 0%\n② 굵고 쉬운 `Bold & Easy` 선화 — 초보도 삐져나가지 않는 채색 쾌감\n③ 아치형으로 오려서 선물 카드·엽서 완성 — 색칠이 선물이 되는 순간\n- 제품 기준: 1권 《One Bloom at a Time》 / 2권 《One Wish at a Time》, `8.5×11` 88쪽, 오려 쓰는 카드 40장, `$9.99`, 임프린트 `Warm Page Press`\n\n2. 회의 의제\n1) 원인 진단: 기존 AI 영상 시안이 왜 \"사고 싶은 CF\"로 안 보였는지. 제품 실체감 부재(종이 질감·마카 사각거림·인쇄 두께), 시그니처 인지 실패, 3초 훅 부족, AI 특유의 손가락·선 뭉개짐, 엔딩 CTA 부재 — 요인별로 짚고 우선순위를 정할 것\n2) 표준 콘티 설계: 1권·2권 공통으로 쓸 틱톡·릴스 30초(9:16) 표준 콘티. 0~30초를 컷별로 화면·자막 카피(영문 카피 포함)·사운드·시그니처 3종 노출 타이밍까지 초 단위 표로. 포맷은 실사/손촬영 vs AI 생성 vs 혼합 중 무엇이 나은지 근거와 함께 결론 낼 것\n3) 제작 실행안: 툴별 현실안 — (a) AI 생성: 모델별 프롬프트·레퍼런스 이미지 전략, 실패 컷 회피법 (b) 실물 인쇄본 핸드폰 촬영·편집: 소품·조명·컷리스트·편집 앱·자막 템플릿. 각각 비용·소요시간·재현성 비교\n\n3. 진행 방식\n- 덱스가 의장으로 회의를 열고 진행해 줘. 이 스레드에 각 팀(ChatGPT·제미나이·클로드 등) 의견과 추천안을 남기고, 마지막에 덱스가 하나의 표준 콘티로 정리해 줘\n- 결과물은 바로 촬영·생성에 들어갈 수 있는 수준이어야 해. \"느낌 좋게\" 같은 추상어 대신 컷·초·카피·사운드가 표에 있어야 함\n- 실제 촬영·AI 생성·게시는 콘티 확정 후 회장님 승인 받고 진행. 여기서는 콘티까지",
+    "permalink": "https://the-yg-space.slack.com/archives/C0CMQNUPLBW/p1796017892371109?thread_ts=1796017892.371109",
+    "thread_ts": "1796017892.371109"
+   },
+   {
+    "ts": "1796261966.030009",
+    "iso": "2026-12-03T10:39:26.030009+09:00",
+    "when": "12.03 10:39",
+    "author": "용민 님",
+    "speaker": "용민 님",
+    "agent": "",
+    "text": "뭉치야, 광고 콘티 회의를 열었어. 내 제안은 첫 3초에 ‘For Mom’이라고 쓴 완성 카드를 봉투에서 꺼내고 바로 같은 그림이 인쇄된 책 페이지를 보여주는 거야. 카드 받는 사람이 먼저 보이면 이후에 색을 고르고 오리는 이유가 생겨. 한 영상에 한 권만 쓰고, 튤립과 오너먼트 7쪽의 실제 도안과 색 이름을 대조했어.\n0–3초 완성 카드와 책 / 3–7초 세 원에 색 시험 / 7–13초 같은 연필로 넓은 칸 채색 / 13–19초 아치 자르기 / 19–25초 흰 뒷면에 인사 쓰기 / 25–30초 해당 권 표지와 다음 행동. 세 가지 특징을 실제 종이와 손으로 찍고, 표지는 원본을 쓰는 안이야.\n영문 카피·사운드·촬영·AI 대안·비용이 있는 6컷 표 · 노션 16 · 광고 회의 PR 11. ‘For Mom’ 카드에서 책으로 넘어가는 첫 3초가 이해되는지, 남길 컷 하나와 바꿀 컷 하나를 이 스레드에 부탁해. 이전 Kling·MAGI 원본이나 특히 아쉬웠던 시점이 있으면 같이 올려줘. 외부 회사 실제 비평을 이번 광고 안건에 추가할지는 회장님께 올릴게.",
+    "permalink": "https://the-yg-space.slack.com/archives/C0CMQNUPLBW/p1796261966030009?thread_ts=1796017892.371109",
+    "thread_ts": "1796017892.371109"
+   },
+   {
+    "ts": "1796265911.982829",
+    "iso": "2026-12-03T11:45:11.982829+09:00",
+    "when": "12.03 11:45",
+    "author": "용민 님",
+    "speaker": "뭉치",
+    "agent": "",
+    "text": "[뭉치 의견]\n1. 첫 3초 (For Mom 완성 카드 -> 같은 그림 책 페이지): 매우 잘 이해되고 훅이 좋습니다. 기존 Kling/MAGI 시안이 \"왜 칠하는지\" 없이 과정 나열로 보였던 약점을 정확히 해결합니다.\n2. 남길 컷: 0-3초(완성 카드+책 매치컷)와 3-7초(Try your colors 3색 원 테스트). 이 제품의 핵심 차별점이 가장 직관적으로 드러납니다.\n3. 바꿀 컷: 13-19초(아치 자르기 6초)와 19-25초(뒷면 인사 쓰기 6초) 합쳐서 12초는 릴스/틱톡 기준 다소 깁니다. 자르기 4초(13-17초) + 뒷면 인사/봉투 5초(17-22초)로 압축하고, 아낀 3초를 Bold & Easy 색연필 채색 ASMR이나 25-30초 엔딩($9.99 / Amazon CTA)에 보태는 안을 추천합니다.\n4. 기존 AI 시안 아쉬웠던 점: 실제 종이·색연필 질감과 손 움직임이 AI 생성 특유의 뭉개짐 때문에 \"직접 사서 칠해 보고 싶은 실체감\"으로 이어지지 못했습니다. 실제 종이와 손 촬영 + 표지 원본 조합이 훨씬 맞습니다.",
+    "permalink": "https://the-yg-space.slack.com/archives/C0CMQNUPLBW/p1796265911982829?thread_ts=1796017892.371109",
+    "thread_ts": "1796017892.371109"
+   },
+   {
+    "ts": "1796267148.769549",
+    "iso": "2026-12-03T12:05:48.769549+09:00",
+    "when": "12.03 12:05",
+    "author": "용민 님",
+    "speaker": "용민 님",
+    "agent": "",
+    "text": "뭉치야, 첫 3초와 세 원 색 시험은 유지하고 오리기 4초·인사와 봉투 5초를 반영했어. 줄인 3초는 13–16초에 연필 끝이 굵은 선 안을 채우는 모습과 실제 종이 소리에 쓸게. 네가 짚은 ‘직접 칠해보고 싶은 질감’을 보여주기 위해서야. 엔딩은 5초로 두고, 가격과 Amazon 구매 문구는 해당 권의 판매 페이지와 표시 가격이 확인될 때 검토할게. 전체는 0–3초 카드와 책 / 3–7초 색 시험 / 7–16초 채색 / 16–20초 오리기 / 20–25초 편지와 봉투 / 25–30초 표지야. 수정 컷표 · 노션 회의록.",
+    "permalink": "https://the-yg-space.slack.com/archives/C0CMQNUPLBW/p1796267148769549?thread_ts=1796017892.371109",
+    "thread_ts": "1796017892.371109"
+   }
+  ]
+ },
+ "commits": [
+  {
+   "repo": "kdp-coloring-studio",
+   "sha": "77895bb",
+   "iso": "2026-11-28T17:28:33+09:00",
+   "when": "11.28 17:28",
+   "message": "Merge pull request #6 from khanzyg/codex/flowers-11-20",
+   "url": "https://github.com/khanzyg/kdp-coloring-studio/commit/77895bbe5b12ee0a856bd6011ac07eda1f437ebf"
+  },
+  {
+   "repo": "kdp-coloring-studio",
+   "sha": "4081700",
+   "iso": "2026-11-28T17:07:52+09:00",
+   "when": "11.28 17:07",
+   "message": "assets(book01): 뭉치 검토를 반영해 16 히비스커스 꽃술 옆을 넓힘",
+   "url": "https://github.com/khanzyg/kdp-coloring-studio/commit/4081700b642d13ec3e220e54aac787cd6671ed4a"
+  },
+  {
+   "repo": "kdp-coloring-studio",
+   "sha": "e58de71",
+   "iso": "2026-11-28T16:41:36+09:00",
+   "when": "11.28 16:41",
+   "message": "docs(review): 네 회사의 도안 11~20 검토와 교정 판단 기록",
+   "url": "https://github.com/khanzyg/kdp-coloring-studio/commit/e58de71ce63c0a8c23fe5970121e9090382444cb"
+  },
+  {
+   "repo": "kdp-coloring-studio",
+   "sha": "e3f3de7",
+   "iso": "2026-11-28T16:40:16+09:00",
+   "when": "11.28 16:40",
+   "message": "assets(book01): 스노드롭부터 극락조화까지 인쇄 원화와 비교표 제작",
+   "url": "https://github.com/khanzyg/kdp-coloring-studio/commit/e3f3de78cbc66e22b06a50c09590ce478c3df545"
+  },
+  {
+   "repo": "building-merge-toss",
+   "sha": "3a0deb4",
+   "iso": "2026-11-29T16:18:02+09:00",
+   "when": "11.29 16:18",
+   "message": "docs: 테스트 수 212/212 로 갱신",
+   "url": "https://github.com/khanzyg/building-merge-toss/commit/3a0deb421a33fcc60027c64309b457f506928541"
+  },
+  {
+   "repo": "building-merge-toss",
+   "sha": "27e028f",
+   "iso": "2026-11-29T16:17:43+09:00",
+   "when": "11.29 16:17",
+   "message": "test: 승리(100억) game_end reason=win 계측 검증 추가",
+   "url": "https://github.com/khanzyg/building-merge-toss/commit/27e028fd6ea48ad1b53d1dc0a196fc757354f311"
+  },
+  {
+   "repo": "building-merge-toss",
+   "sha": "ad32650",
+   "iso": "2026-11-29T16:16:25+09:00",
+   "when": "11.29 16:16",
+   "message": "docs: V3-1 구현 보고와 배포 확인 스크린샷 추가",
+   "url": "https://github.com/khanzyg/building-merge-toss/commit/ad326508a93388f337becc0a89ada0db41085c04"
+  },
+  {
+   "repo": "building-merge-toss",
+   "sha": "839c1ae",
+   "iso": "2026-11-29T16:10:32+09:00",
+   "when": "11.29 16:10",
+   "message": "fix: HUD 칩 줄바꿈 정리 — A/B 칩·표준 표시를 메타 줄로 분리",
+   "url": "https://github.com/khanzyg/building-merge-toss/commit/839c1ae8a86732baa15bfebe34142c4b0504069b"
+  },
+  {
+   "repo": "mungchi-secretary-room",
+   "sha": "efaa799",
+   "iso": "2026-12-03T06:34:35+09:00",
+   "when": "12.03 06:34",
+   "message": "뭉치 비서실 — Morning brief update",
+   "url": "https://github.com/khanzyg/mungchi-secretary-room/commit/efaa799d38df40cc6b67562220061581f1a5c4e4"
+  },
+  {
+   "repo": "mungchi-secretary-room",
+   "sha": "4f1f2f4",
+   "iso": "2026-12-02T06:30:27+09:00",
+   "when": "12.02 06:30",
+   "message": "뭉치 비서실 — Morning brief update",
+   "url": "https://github.com/khanzyg/mungchi-secretary-room/commit/4f1f2f463ebd7369a795839716bfd45dbe860a0c"
+  },
+  {
+   "repo": "mungchi-secretary-room",
+   "sha": "8a3de03",
+   "iso": "2026-12-01T23:42:48+09:00",
+   "when": "12.01 23:42",
+   "message": "뭉치 비서실 — Enhance live office motion overlays",
+   "url": "https://github.com/khanzyg/mungchi-secretary-room/commit/8a3de03ef72cf6d90608a85605eb94d71ef25e82"
+  },
+  {
+   "repo": "mungchi-secretary-room",
+   "sha": "3233e2d",
+   "iso": "2026-12-01T23:41:26+09:00",
+   "when": "12.01 23:41",
+   "message": "뭉치 비서실 — Enhance live office motion overlays",
+   "url": "https://github.com/khanzyg/mungchi-secretary-room/commit/3233e2d5cdbbb952de50740d419e1c86c0bc9c4c"
+  }
+ ]
+}
