@@ -17,7 +17,8 @@ class ApprovalTests(unittest.TestCase):
 
     def setUp(self):
         """격리한 작업과 승인 저장소를 만든다."""
-        self.cfg = ChefConfig.load(self.enterContext(tempfile.TemporaryDirectory()))
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        self.cfg = ChefConfig.load(root, state_dir="state")
         self.store = ChefStore(self.cfg.state_root())
         self.events = EventLog(self.store.root)
         self.now = 100
@@ -88,3 +89,7 @@ class ApprovalTests(unittest.TestCase):
                 self.assertTrue(skill_write_requires_approval(path, mode))
         self.assertEqual([role_of(s) for s in ("assemble", "judge", "final_review")],
                          ["worker", "chef", "external_ai"])
+
+
+if __name__ == "__main__":
+    unittest.main()

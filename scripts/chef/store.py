@@ -69,8 +69,8 @@ class ChefStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         write_private_atomic(path, text)
 
-    def create_job(self, title, goal, meta=None) -> dict:
-        """제출 시각을 보존하고 새 작업을 대기열에 넣는다."""
+    def create_job(self, title, goal, meta=None, *, save=True) -> dict:
+        """식별자와 폴더를 한 번 만든다. 엔진은 첫 저장에도 같은 재시도 정책을 적용한다."""
         with self._lock:
             job_id = "job_" + secrets.token_hex(6)
             folder = self._dir(job_id)
@@ -80,7 +80,8 @@ class ChefStore:
             job = dict(job_id=job_id, title=title, goal=goal, meta=meta or {}, status="queued",
                        created_at=datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="microseconds"),
                        plan={})
-            self.save_job(job)
+            if save:
+                self.save_job(job)
             return job
 
     def save_job(self, job: dict):
@@ -220,7 +221,7 @@ class ChefStore:
             for job in self.list_jobs():
                 if job["status"] == "queued":
                     result["queued"].append(job)
-                elif job["status"] in ("running", "resuming"):
+                elif job["status"] in ("running", "assembling", "reviewing", "resuming"):
                     try:
                         self._resume(job)
                     except (ChefError, OSError, ValueError):

@@ -47,6 +47,26 @@ class DagTests(unittest.TestCase):
         self.assertEqual(plan.owner_of(r"DOCS\a\result.md"), "a")
         self.assertIsNone(plan.owner_of("docs/aa/result.md"))
 
+    def test_phase_gates_and_backward_dependencies(self):
+        data = spec(task("r") | {"phase": "review"}, task("a") | {"phase": "assemble"},
+                    task("w"), task("x") | {"phase": "work"})
+        plan = validate_plan(data)
+        self.assertEqual(plan.topo_order(), ["w", "x", "a", "r"])
+        self.assertEqual(plan.ready_tasks([]), ["w", "x"])
+        self.assertEqual(plan.ready_tasks(["x"]), ["w"])
+        self.assertEqual(plan.ready_tasks(["w", "x"]), ["a"])
+        self.assertEqual(plan.ready_tasks(["w", "x", "a"]), ["r"])
+        self.assertNotIn("phase", data["tasks"][2])
+        data["tasks"][2]["depends_on"] = ["a"]
+        self.check_error(data, "bad_task")
+        self.check_error(spec(task("a") | {"phase": "other"}), "bad_task")
+        self.check_error(spec(task("a")) | {"risk": ""}, "bad_task")
+
+    def test_scope_violations(self):
+        plan = validate_plan(spec(task("a"), task("b")))
+        unsafe = ["docs/b/out", "../docs/a", "docs/away", "/docs/a", "other"]
+        self.assertEqual(plan.violations("a", [r"DOCS\a\file", "docs/a", *unsafe]), unsafe)
+
     def test_invalid_structure(self):
         """버전, 빈 필수 필드, 불리언을 정수로 넘기는 실수를 구별한다."""
         for version in (True, 2, "1"):

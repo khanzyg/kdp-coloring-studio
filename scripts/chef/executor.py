@@ -1,6 +1,7 @@
 """셰프의 단일 시도를 기존 사무실 CLI 또는 시험 대역으로 실행한다."""
 
 from dataclasses import dataclass, field, replace
+import json
 import math
 import os
 from pathlib import Path, PureWindowsPath
@@ -15,7 +16,7 @@ import local_council as council
 import office_loop
 from office_permissions import restrict_to_owner
 
-from . import ChefError, new_attempt_id
+from . import ChefError, worktree
 from .config import ChefConfig
 from .redact import mask_payload
 
@@ -35,6 +36,7 @@ class AttemptRequest:
     write: bool = False
     env: dict[str, str] = field(default_factory=dict)
     cancel_event: Event = field(default_factory=Event, repr=False, compare=False)
+    engine_tracks_changes: bool = False
 
 
 @dataclass
@@ -82,18 +84,6 @@ def _spec(request: AttemptRequest, config=None) -> dict:
                                               spec.get("model_after", ""))
         spec["model_id"] = model
     return spec
-
-
-def _git_status(cwd, timeout) -> dict | None:
-    """추적 여부와 무관하게 변경된 경로를 저장소 기준으로 수집한다."""
-    try:
-        raw = subprocess.check_output(
-            ["git", "--no-optional-locks", "status", "--porcelain=v1", "-z",
-             "--no-renames", "--untracked-files=all", "--", "."],
-            cwd=cwd, stderr=subprocess.DEVNULL, timeout=timeout)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return {os.fsdecode(row[3:]): row[:2] for row in raw.split(b"\0") if row}
 
 
 def _capture(proc, prompt, timeout, log, on_activity, stop_timeout, cancel_event):
@@ -148,11 +138,49 @@ def _capture(proc, prompt, timeout, log, on_activity, stop_timeout, cancel_event
     return tuple(data.decode("utf-8", errors="replace").strip() for data in streams)
 
 
+_QUOTA = re.compile(
+    r"(?<![a-z0-9])(?:(?:usage|rate)[ _-]*limits?|quota|credits?|402|429|"
+    r"limit[ _-]+reached|too many requests|payment required)(?![a-z0-9])|한도", re.I)
+# 정상 답변에 한도 관련 주제가 나와도 승계하지 않는다. 성공 코드라면 명백한 거절만 인정한다.
+_QUOTA_REFUSAL = re.compile(
+    r"^(?:(?:api )?error\s*[:\-]\s*|HTTP(?:/\S+)?\s+)?"
+    r"(?:(?:402|429)(?:\s|$)|(?:usage limit|rate limit|quota|한도)\s*(?:exceeded|reached|초과|소진)"
+    r"|(?:insufficient|out of) credits?\b|(?:you(?:'ve| have) )?hit your (?:usage )?limit\b)", re.I)
+
+
+def _quota(code, failed, output, *errors):
+    """실패 메시지와 종료 코드만 검사하고 명령 기록이나 중간 출력은 제외한다."""
+    if code in (402, 429):
+        return True
+    if failed:
+        return any(_QUOTA.search(text) for text in (*errors, output) if text)
+    return bool(_QUOTA_REFUSAL.match(output.strip()))
+
+
+def _quota_event(raw):
+    """텍스트 변환에서 빠진 공급자 오류 코드만 확인하고 도구 기록은 제외한다."""
+    for line in raw.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        kind = event.get("type") or event.get("event")
+        if kind not in (None, "error", "turn.failed", "result"):
+            continue
+        payload = event.get("result") if isinstance(event.get("result"), dict) else event
+        failure = payload.get("error") or payload.get("code") or payload.get("status")
+        if failure and _QUOTA.search(str(failure)):
+            return str(failure)
+    return ""
+
+
 def _finish(result, agent, spec, code, output, error):
     """도구 호출 기록과 최종 답변을 구분하고 불확실한 실패를 한도로 단정하지 않는다."""
-    detail = ""
+    detail = status = ""
+    raw = output
     if spec.get("output_format") == council.STREAM_JSON:
-        raw = output
         output, status, final = council.parse_stream_json(raw, allow_plain=False)
         detail = council.stream_result_error(raw)
         if not final or status.lower() in council._BAD_STATUS:
@@ -160,7 +188,16 @@ def _finish(result, agent, spec, code, output, error):
     elif agent in ("codex", "claude") and ("--json" in spec["cmd"] or "stream-json" in spec["cmd"]):
         output, detail = council._assistant_result(output, agent)
     result.output = output
-    if code or detail or not output:
+    failed = bool(code or detail or not output)
+    quota = _quota(code, failed, output, detail, error, status)
+    if failed and not quota and raw != output:
+        quota = _quota_event(raw)
+        if quota:
+            detail = quota[:1000]
+    if quota:
+        result.status = "quota"
+        result.error = detail or error[-1000:] or output[-1000:] or f"종료 코드 {code}"
+    elif failed:
         result.error = detail or error[-1000:] or (f"종료 코드 {code}" if code else "응답이 비었습니다.")
     else:
         result.status = "done"
@@ -196,8 +233,9 @@ class SubprocessExecutor:
             with path.open("xb", buffering=0) as log:
                 restrict_to_owner(path)
                 result.log_path = str(path)
-                if request.write:
-                    before = _git_status(request.cwd, git_timeout)
+                if request.write and not request.engine_tracks_changes:
+                    options = dict(timeout=git_timeout, exclude=self.logs.parent)
+                    before = worktree.snapshot(request.cwd, **options)
                 if request.cancel_event.is_set():
                     return AttemptResult("canceled")
                 if spec.get("protocol") == council.ACP_STDIO:
@@ -221,9 +259,11 @@ class SubprocessExecutor:
             result.error = str(exc)
         finally:
             result.ended_at = council.now_kst().isoformat()
-            if before is not None and (after := _git_status(request.cwd, git_timeout)) is not None:
-                result.changed_files = sorted(k for k in before.keys() | after.keys()
-                                              if before.get(k) != after.get(k))
+            if before is not None:
+                try:
+                    result.changed_files = worktree.changed_since(request.cwd, before, **options)
+                except ChefError as exc:
+                    result.status, result.error = "failed", str(exc)
         if request.cancel_event.is_set():
             result.status = "canceled"
         result.error = mask_payload(result.error)
@@ -248,6 +288,11 @@ class SubprocessExecutor:
         result.status = {"ok": "done", "canceled": "canceled",
                          "timeout": "timeout"}.get(reply["status"], "failed")
         result.output, result.error = reply["output"], reply["error"]
+        if (result.status in ("done", "failed") and
+                _quota(reply.get("returncode"), result.status == "failed",
+                       result.output, result.error, reply["status"])):
+            result.status = "quota"
+            result.error = result.error or result.output[-1000:]
         if result.error:
             log.write(result.error.encode("utf-8"))
 

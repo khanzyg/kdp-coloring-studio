@@ -96,3 +96,7 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(packet, dict(reason="quota", decisions=["유지"], forbidden=["발행"],
                                       changed_files=["out/a"], remaining=["시험"],
                                       last_checkpoint={"step": 2}))
+
+
+if __name__ == "__main__":
+    unittest.main()

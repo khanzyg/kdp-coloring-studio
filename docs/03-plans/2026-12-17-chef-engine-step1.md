@@ -26,7 +26,7 @@ PC·폰 클라이언트 → 브리지 인증·등급 검사 → /api/chef → ap
 | `store.py` | 작업·계획·시도·체크포인트를 저장하고 복원한다. |
 | `executor.py` | 지정한 CLI를 실행하고 취소 신호, 출력 및 종료 결과를 처리한다. |
 | `watchdog.py` | 무진척 시간과 시도 상한을 판정하고 인계 자료를 만든다. |
-| `worktree.py` | 과제별 Git 작업 트리를 생성·재사용하고 변경 파일을 조회한다. |
+| `worktree.py` | 작업별 공유 Git 트리와 `chef/{job_id}` 브랜치를 재사용하고 시도 전후의 변경 파일을 비교한다. |
 | `projects.py` | 허용한 루트 아래 프로젝트를 조회하고 설명을 캐시한다. |
 | `talkroom.py` | 이벤트를 대화로 구성하고 지시와 미디어 정보를 등록한다. |
 | `redact.py` | 기록·응답에 포함되는 민감한 값을 가린다. |
@@ -39,8 +39,8 @@ GET에는 본문을 보내지 않는다. POST는 `Content-Type: application/json
 
 | 방식 | 경로 | 쿼리 또는 본문 | 성공 결과 |
 | --- | --- | --- | --- |
-| GET | `/health` | 없음 | `enabled, boot_id, restored.{jobs,queue}, subscribers, queue` |
-| GET | `/state` | `job_id` | `job, tasks, approvals, queue, phone_ai, media` |
+| GET | `/health` | 없음 | `enabled, boot_id, restored.{jobs,queue}, subscribers, queue`. 상태 폴더 잠금 경합 시 `enabled=false, reason=instance_locked` |
+| GET | `/state` | `job_id` | `job, tasks, approvals, queue, phone_ai, media, unreviewed` |
 | GET | `/jobs` | `limit?` 기본 50 | `jobs` |
 | GET | `/events` | `job_id?, after?, limit?` 기본 1,000 | `events, last_event_id` |
 | GET | `/stream` | `job_id?, last_event_id?` 또는 `Last-Event-ID` 헤더 우선 | SSE 스냅샷과 후속 이벤트 |
@@ -50,7 +50,7 @@ GET에는 본문을 보내지 않는다. POST는 `Content-Type: application/json
 | GET | `/projects` | `refresh?` | `projects` 최근 커밋순 |
 | POST | `/jobs` | `title, goal, phone_ai, project_id?, idempotency_key?` | `job` |
 | POST | `/jobs/{id}/plan` | 버전 1 명세 객체 | `plan.{tasks,order}, approval` |
-| POST | `/jobs/{id}/approve` | `channel, actor?, approval_id?, idempotency_key?` | `approval_id, status, replayed` 등 |
+| POST | `/jobs/{id}/approve` | `approval_id?, idempotency_key?` | `approval_id, status, replayed` 등 |
 | POST | `/jobs/{id}/reject` | 승인과 같은 필드 및 `reason?` | `approval_id, status, replayed` 등 |
 | POST | `/jobs/{id}/stop` | `reason?` | `job` |
 | POST | `/jobs/{id}/phone-ai` | `{"joined":true}` 또는 `decision`에 `wait`나 `start_without` | `phone_ai` |
@@ -58,8 +58,8 @@ GET에는 본문을 보내지 않는다. POST는 `Content-Type: application/json
 | POST | `/media` | `job_id, path, kind, caption?` | `media` |
 
 - `title`과 `goal` 중 하나를 생략하면 다른 값을 쓴다. `phone_ai` 기본값은 `none`이다. `project_id`는 메타데이터로 보관하며 실행 저장소를 전환하지 않는다.
-- 명세에 `version=1, goal, chef.{primary,backups}, acceptance, tasks`를 담는다. 과제별로 `task_id, title, assignee.{agent,model}, input.{spec,refs}, depends_on, write_scope, outputs, done_criteria, timeout_s, max_attempts, phone_ai`가 필요하다.
-- `channel`은 `pc` 또는 `phone`이다. 최초 결정이 유효하며 같은 결정과 같은 키를 재전송하면 `replayed=true`다. 거절의 `reason`은 승인 기록에 저장하지 않는다.
+- 명세에 `version=1, goal, chef.{primary,backups}, acceptance, tasks`를 담는다. 과제별로 `task_id, title, assignee.{agent,model}, input.{spec,refs}, depends_on, write_scope, outputs, done_criteria, timeout_s, max_attempts, phone_ai`가 필요하다. 선택 항목 `phase`는 `work`가 기본이며 `assemble`, `review`도 허용한다.
+- 서버가 로컬 연결은 `pc`, 나머지는 `phone`으로 분류한다. 결정자는 인증된 호출자 ID 또는 `local-pc`다. 본문에 보낸 `channel`과 `actor`는 무시한다. 최초 결정이 유효하며 같은 결정과 같은 키를 재전송하면 `replayed=true`다. 거절의 `reason`은 승인 기록에 저장하지 않는다.
 - 오류 형식은 `{"ok":false,"code":"bad_request","message":"…"}`다. 입력 400, 인증 401, 권한 403, 대상 없음 404, 결정 충돌·만료 409, 대기열 포화 429, 내부 오류 500, 비활성·초기화 실패 503(`chef_disabled`)을 구분한다.
 
 ## 이벤트와 상태 전이
@@ -69,15 +69,16 @@ GET에는 본문을 보내지 않는다. POST는 `Content-Type: application/json
 | 이벤트 타입 | 의미와 확인할 값 |
 | --- | --- |
 | `snapshot` | SSE 첫 프레임. 전체 작업 목록 또는 선택한 작업의 현재 상태다. |
-| `job.created`, `plan.received` | 명세의 `spec_sha256`을 로컬 `approvals/{approval_id}.json`의 `detail`과 대조한다. API 응답에서는 승인 상세가 가려진다. |
+| `job.created`, `plan.received` | 명세의 `spec_sha256`을 승인 요청의 해시와 대조한다. 명세 등록 응답의 `approval`과 `/state`의 `approvals`에는 `summary, tasks, spec_sha256, risk`가 있다. |
 | `phone_ai.invited`, `phone_ai.joined`, `phone_ai.timeout`, `phone_ai.decision` | 초대, 입장, 기한 경과, 연장 또는 단독 진행을 기록한다. |
 | `approval.pending`, `approval.granted`, `approval.rejected`, `approval.expired` | `approval_id`별 요청과 최초 결정 또는 만료를 기록한다. |
 | `job.queued`, `queue.position`, `job.started` | 대기 위치 변경과 실행 시작을 알린다. |
 | `task.started`, `task.progress`, `task.done`, `task.failed` | 담당자와 시도별 시작·진척·결과를 알린다. |
 | `task.notice`, `task.stalled` | 활동 부재와 정체 경고를 구분한다. |
 | `task.checkpoint`, `task.retry`, `task.handed_off`, `attempt.stale` | 인계 저장, 재시도, 담당 변경, 이전 시도 결과 제외를 기록한다. |
-| `job.assembling`, `job.reviewing`, `job.done` | 과제 완료 후 엔진의 합치기·검토·종료 단계다. |
-| `job.stopped`, `job.failed`, `job.needs_human` | 중단·실패·사람 확인 사유를 기록한다. |
+| `job.assembling`, `job.reviewing`, `job.done` | 이전 단계의 모든 과제가 끝나야 다음 단계가 시작된다. 검토 과제가 없으면 종료 이벤트와 상태에 `unreviewed=true`를 표시한다. |
+| `job.stopped`, `job.failed`, `job.needs_human` | 중단·실패·사람 확인 사유를 기록한다. 범위 이탈은 `write_scope_violation`과 위반 경로를 확인한다. |
+| `system.watchdog_error`, `system.save_failed` | 감시 예외를 기록한 뒤 다음 주기에 계속한다. 작업 저장은 최대 세 번 재시도하며 계속 실패하면 `needs_human`으로 보류한다. |
 | `chat.user`, `media.registered` | 사용자 발화와 미디어 등록 자료를 보관한다. |
 
 | 대상 | 정상 경로 | 분기 |
@@ -95,7 +96,7 @@ GET에는 본문을 보내지 않는다. POST는 `Content-Type: application/json
 | 키 | 기본값 | 의미 |
 | --- | --- | --- |
 | `enabled` | true | 앱 활성화. false이면 인증 뒤 전 경로에서 503을 반환한다. |
-| `state_dir` | `_work/chef` | 저장소 기준 상태·로그 위치 |
+| `state_dir` | `_work/chef` | 상태·로그 위치. `CHEF_STATE_DIR`보다 앱 생성 시 명시한 `state_dir` 인자가 우선한다. |
 | `projects_roots`, `hidden_projects` | `[".."]`, `[]` | 프로젝트를 찾을 상위 폴더와 숨길 폴더 이름 |
 | `default_agent_order` | codex, claude, gemini, grok | 예비 담당 기본 순서. 명세의 예비 목록이 우선한다. |
 | `agents` | `{}` | 담당별 `model`, `exec_permissions` 재정의. 쓰기 금지는 명시적으로 false를 지정한다. |
@@ -112,7 +113,7 @@ GET에는 본문을 보내지 않는다. POST는 `Content-Type: application/json
 | `media.max_inline_bytes`, `media.thumb_px` | 4096000, 320 | 인라인 표시용 설정값과 썸네일 최대 변 길이. 원본 전송은 미구현이다. |
 | `media.max_upload_bytes` | 67108864 | 등록할 로컬 파일의 최대 바이트 수 |
 | `media.allowed_mime` | image/png, image/jpeg, image/webp, image/gif, video/mp4, video/webm | 파일 헤더에서 확인할 형식 |
-| `worktree_isolation` | true | 과제별 작업 트리를 사용한다. 해제하면 원본 저장소에서 실행한다. |
+| `worktree_isolation` | true | 작업 하나의 과제들이 같은 트리에서 순서대로 실행된다. 해제하면 원본 저장소에서 실행한다. |
 | `events_fsync` | false | 각 이벤트 기록 뒤 디스크 동기화를 강제할지 정한다. |
 
 ## 다른 PC에 설치하는 세 단계
@@ -131,13 +132,13 @@ Invoke-RestMethod -Headers $chefHeaders -Uri "$chefBase/health"
 
 | 시점 | 확인 순서 |
 | --- | --- |
-| 시작·종료 | 같은 상태 폴더에 서버 하나만 사용한다. 초기화가 실패하면 콘솔 경고와 503을 확인하고 설정을 점검한다. 종료 시 구독과 엔진을 닫는다. |
+| 시작·종료 | 서버가 상태 폴더의 `instance.lock`을 점유한다. 경합 시 뒤에 시작한 브리지에서 셰프만 비활성화되고 `/health`에 `instance_locked`가 표시된다. 종료 시 구독·엔진·잠금을 닫는다. |
 | 재시작 복원 | 이전 `boot_id`와 마지막 이벤트 ID를 기록한다. 재시작 후 `/health`에서 새 `boot_id`, 부팅 때 읽은 `restored.jobs`와 당시 대기 수 `restored.queue`, 현재 `queue`를 비교한다. |
 | 복원 검증 | `/state?job_id={id}`에서 완료 과제 보존, 진행 중이던 과제의 새 `attempt_id`, 대기 순서를 확인한다. 복원한 과제를 먼저 배정하고 대기 순서를 복구한다. `needs_human`이면 원본과 체크포인트를 보존하고 사유부터 확인한다. |
 | 정체(Stall) | `/events?job_id={id}`에서 마지막 출력·파일 활동 이후 120초에 `task.notice`, 180초에 `task.stalled`, 그 뒤 45초간 진척이 없을 때 재시도 여부를 본다. 검사 주기만큼 늦어질 수 있다. |
-| 승계 | 첫 정체는 재시도, 다시 정체되거나 사용 한도에 걸리면 예비 담당으로 넘긴다. `task.checkpoint → task.handed_off → task.started`에서 이전 담당, 새 담당, 시도 ID를 대조한다. 이전 시도의 늦은 응답은 `attempt.stale`로 제외한다. |
+| 승계 | 첫 정체에는 재시도한다. 다시 정체되거나 CLI에서 `quota` 오류가 나면 즉시 예비 담당으로 넘기고, 예비 담당이 없으면 `needs_human`으로 보류한다. `task.checkpoint → task.handed_off → task.started`에서 담당과 시도 ID를 대조한다. 늦은 응답은 `attempt.stale`로 제외한다. |
 | 실행 기록 | `state_dir` 아래 `events.jsonl`, `events.meta.json`, `approvals/{approval_id}.json`, `logs/{job_id}/{task_id}/{attempt_id}.log`를 대조한다. 원문 로그를 외부에 보내지 않는다. |
-| 복구 자료 | `jobs/{job_id}/` 안의 `job.json`, `plan.json`, `attempts/{task_id}/`, `checkpoints/{task_id}/`, `worktrees/{task_id}/`를 확인한다. |
+| 복구 자료 | `jobs/{job_id}/` 안의 `job.json`, `plan.json`, `attempts/{task_id}/`, `checkpoints/{task_id}/`, `worktrees/shared/`를 확인한다. |
 
 ## 톡방·미디어 전달 계약
 
@@ -154,10 +155,11 @@ Invoke-RestMethod -Headers $chefHeaders -Uri "$chefBase/health"
 | 항목 | 승인 기준 |
 | --- | --- |
 | 작업 실행 | 명세 해시와 연결한 `step1_spec` 승인이 필요하다. 승인 시 배정과 CLI 실행이 시작될 수 있다. |
-| 범위 내 읽기·초안·로컬 쓰기 | 정책 함수의 자동 허용 목록은 `read, draft, local_write`다. 승인받은 작업과 쓰기 범위를 지킨다. |
+| 범위 내 읽기·초안·로컬 쓰기 | 정책 함수의 자동 허용 목록은 `read, draft, local_write`다. 시도별 변경이 `write_scope`를 벗어나면 파일을 보존하고 `task.failed → job.needs_human`으로 보류한다. `work`가 `outputs`를 선언했는데 성공 후 변경 파일이 없으면 `outputs_missing`으로 보류한다. |
+| 변경 감지 한계 | Git 작업 트리(worktree) 밖의 변경은 감지할 수 없다. |
 | 게시·발송·결제·삭제·계정 변경·외부 공유·유료 AI | 각각 별도 승인이 필요하다. 목록 밖의 행위도 보류한다. 정책 함수만으로 자식 CLI의 모든 행동을 통제하지는 않는다. |
 | 공용 스킬 | `.agents/skills` 아래 새 파일 생성만 자동 허용 대상으로 분류한다. 기존 파일 수정·교체는 승인 대상이다. |
-| 판정과 검토 | 직원이 조립하고 셰프가 판정하며 다른 AI가 최종 검토한다. 엔진의 `assembling → reviewing → done` 전이는 실제 병합·독립 검토·배포의 증거가 아니다. |
+| 판정과 검토 | `work → assemble → review` 순서로 선언한 과제를 수행한다. 빈 단계는 건너뛴다. 실제 병합·독립 검토·배포 여부는 산출물과 검토 기록으로 확인한다. |
 | 화면·운영 반영 | STEP 1은 엔진과 HTTP 연동 범위다. STEP 2 화면 작업과 운영 반영은 별도 승인 후 진행한다. |
 
 SSE는 로컬 연결을 우선한다. 마지막 이벤트 이후 연결이 조용하면 15초 간격으로 생존 신호를 보낸다. 재연결 때 스냅샷 뒤에 누락 이벤트가 올 수 있으므로 `event_id`로 중복을 걸러낸다.

@@ -1,14 +1,16 @@
 """작업별 브랜치에 연결한 Git 작업 트리만 재사용하거나 정리한다."""
 
+import hashlib
+import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 
 from . import ChefError
 from .config import ChefConfig
-from .executor import _git_status
 
-_BRANCH = re.compile(r"chef/[\w-]+/[\w-]+")
+_BRANCH = re.compile(r"chef/[\w-]+(?:/[\w-]+)?")
 
 
 def _error():
@@ -16,13 +18,13 @@ def _error():
     return ChefError("worktree_failed", "작업 트리 경로와 브랜치, 변경 파일을 확인하세요.")
 
 
-def _git(root, *args):
+def _git(root, *args, timeout=30):
     """대화형 입력 없이 제한 시간 안에 한 Git 명령을 실행한다."""
     try:
         return subprocess.check_output(
             ["git", "-c", "core.quotepath=false", *args], cwd=root,
-            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30,
-        ).decode("utf-8", errors="replace")
+            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout,
+        ).decode("utf-8", errors="surrogateescape")
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise _error() from exc
 
@@ -77,9 +79,63 @@ def remove(repo_root, dest):
     _git(root, "worktree", "remove", str(path))
 
 
+def _status(dest, timeout, include_ignored, paths=(".",)):
+    """폴더를 파일별로 펼치고 이름 변경은 삭제와 생성 두 경로로 검사한다."""
+    options = ["--ignored=traditional"] if include_ignored else []
+    raw = _git(dest, "--no-optional-locks", "status", "--porcelain=v1", "-z",
+               "--no-renames", "--untracked-files=all", *options, "--", *paths, timeout=timeout)
+    return {row[3:]: row[:2] for row in raw.split("\0") if row}
+
+
 def changed_files(dest) -> list[str]:
-    """실행기와 같은 기준으로 미추적 파일을 포함한 변경 경로를 돌려준다."""
-    changes = _git_status(dest, ChefConfig.load().get("executor.git_timeout_s"))
-    if changes is None:
-        raise _error()
-    return sorted(changes)
+    """기존 조회는 Git이 표시하는 추적·미추적 변경 경로만 반환한다."""
+    return sorted(_status(dest, ChefConfig.load().get("executor.git_timeout_s"), False))
+
+
+def _fingerprint(path):
+    """링크를 따라가지 않고 같은 Git 상태의 재수정과 삭제를 구별한다."""
+    try:
+        if path.parent.resolve() != path.parent:
+            raise _error()
+        info = path.lstat()
+        mode = info.st_mode
+        if stat.S_ISLNK(mode) or (os.name == "nt" and info.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT):
+            return mode, os.readlink(path)
+        if stat.S_ISREG(mode):
+            with path.open("rb") as stream:
+                return mode, hashlib.file_digest(stream, "sha256").digest()
+        return mode, None
+    except FileNotFoundError:
+        return None
+    except (OSError, RuntimeError) as exc:
+        raise _error() from exc
+
+
+def snapshot(dest, *, timeout=None, include_ignored=True, exclude=None) -> dict:
+    """인덱스의 파일별 객체 ID와 변경·신규 파일의 실제 내용을 함께 기록한다."""
+    root = Path(dest).resolve()
+    if timeout is None:
+        timeout = ChefConfig.load().get("executor.git_timeout_s")
+    paths = ["."]
+    if exclude is not None:
+        state = Path(exclude).resolve()
+        if state == root:
+            raise _error()
+        if state.is_relative_to(root):
+            paths.append(":(exclude,literal)" + state.relative_to(root).as_posix())
+    index = _git(root, "ls-files", "--stage", "-z", "--", *paths, timeout=timeout)
+    files = {}
+    for row in index.split("\0"):
+        if row:
+            entry, name = row.split("\t", 1)
+            files[name] = entry
+    for name, status in _status(root, timeout, include_ignored, paths).items():
+        files[name] = (files.get(name), status, _fingerprint(root / name))
+    return files
+
+
+def changed_since(dest, before, **options) -> list[str]:
+    """같은 작업 트리에서 이번 시도 동안 바뀐 파일만 정렬해 반환한다."""
+    after = snapshot(dest, **options)
+    return sorted(name for name in before.keys() | after.keys()
+                  if before.get(name) != after.get(name))

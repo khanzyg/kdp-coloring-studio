@@ -35,7 +35,7 @@ class ProjectsTests(unittest.TestCase):
         self.config = self.root / "chef.local.json"
         self.config.write_text(json.dumps(dict(projects_roots=["repos"], hidden_projects=["secret"],
                                                projects=dict(max_readme_chars=12))), encoding="utf-8")
-        self.cfg = ChefConfig.load(self.root)
+        self.cfg = ChefConfig.load(self.root, state_dir=self.root / "state")
 
     def repo(self, name, date="2026-01-01T00:00:00+00:00"):
         """파일 하나를 커밋한 임시 저장소를 준비한다."""
@@ -144,3 +144,7 @@ class ProjectsTests(unittest.TestCase):
         self.assertTrue((dest / "first").exists())
         self.config.write_text('{"worktree_isolation":false}', encoding="utf-8")
         self.assertEqual(worktree.ensure(root, dest, branch, cfg=ChefConfig.load(self.root)), root)
+
+
+if __name__ == "__main__":
+    unittest.main()

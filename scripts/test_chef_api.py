@@ -6,6 +6,8 @@ import http.client
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -13,7 +15,7 @@ import unittest
 from unittest.mock import patch
 
 import pc_office_server as office
-from chef import api
+from chef import ChefError, api, dag
 from chef.config import ChefConfig
 from chef.executor import FakeExecutor
 from office_test_support import use_fixture_commands
@@ -28,10 +30,63 @@ PNG = bytes.fromhex(
 )
 
 
+class InstanceLockTests(unittest.TestCase):
+    """복구 전 배타 잠금과 종료·초기화 실패 뒤 재획득을 확인한다."""
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.state = self.root / "state"
+        self.enterContext(patch.dict(os.environ, CHEF_ENABLED="true"))
+        self.lock = self.state / "instance.lock"
+
+    def build(self):
+        app = api.build_chef_app(self.root, executor=FakeExecutor([]), state_dir=self.state)
+        self.addCleanup(app.close)
+        return app
+
+    def test_lock_metadata_contention_and_restart(self):
+        owner = self.build()
+        previous = self.lock.read_bytes()
+        meta = json.loads(previous)
+        self.assertEqual(meta["pid"], os.getpid())
+        self.assertEqual(meta["boot_id"], owner.engine.events.boot_id)
+        self.assertTrue(meta["started_at"])
+        with patch.object(api, "EventLog") as events, self.assertRaises(ChefError) as caught:
+            self.build()
+        self.assertEqual(caught.exception.code, "instance_locked")
+        events.assert_not_called()
+        child = """from chef.instance import acquire_instance
+from chef import ChefError
+from pathlib import Path
+import sys
+try:
+    lock, _ = acquire_instance(Path(sys.argv[1]))
+except ChefError as exc:
+    print(exc.code)
+else:
+    lock.close()
+    print('unexpectedly acquired')
+"""
+        result = subprocess.run([sys.executable, "-B", "-X", "utf8", "-c", child, str(self.state)],
+                                cwd=Path(__file__).parent, capture_output=True, timeout=10, check=True)
+        self.assertEqual(result.stdout.strip(), b"instance_locked")
+        self.assertEqual(self.lock.read_bytes(), previous)
+        owner.close()
+        owner.close()
+        restarted = self.build()
+        self.assertNotEqual(restarted.engine.events.boot_id, meta["boot_id"])
+        self.assertEqual(json.loads(self.lock.read_bytes())["boot_id"], restarted.engine.events.boot_id)
+
+    def test_startup_failure_releases_lock(self):
+        with patch.object(api.ChefEngine, "resume_on_boot", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            self.build()
+        self.assertTrue(self.build().enabled)
+
+
 class ChefHTTPTests(unittest.TestCase):
     """실제 브리지 경로, 인증, 직렬화, 엔진, 파일 저장과 연결 정리를 함께 확인한다."""
 
-    def start(self, *, enabled=True, attempts=()):
+    def start(self, *, enabled=True, attempts=(), locked=False):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(patch.dict(os.environ))
         for name in list(os.environ):
@@ -44,21 +99,26 @@ class ChefHTTPTests(unittest.TestCase):
                       media=dict(max_upload_bytes=len(PNG), allowed_mime=["image/png"]))
         (self.root / "chef.config.json").write_text(json.dumps(config), encoding="utf-8")
         # EventLog도 인수 없이 설정을 읽으므로 테스트 루트로 한정한다.
-        self.enterContext(patch.object(ChefConfig, "load", return_value=ChefConfig.load(self.root)))
+        load = ChefConfig.load
+        self.enterContext(patch.object(ChefConfig, "load", side_effect=lambda repo_root=None, **kwargs:
+                                       load(repo_root or self.root, **kwargs)))
         self.enterContext(patch.object(office, "REPO_ROOT", self.root))
         self.enterContext(patch.object(office.BridgeHandler, "log_message", lambda *args: None))
         self.enterContext(patch.object(api, "HEARTBEAT_SECONDS", 0.1))
-        build = api.build_chef_app
-
-        def fixture(root):
-            self.assertEqual(Path(root).resolve(), self.root)
-            return build(self.root, executor=FakeExecutor(attempts))
-
-        self.enterContext(patch.object(api, "build_chef_app", side_effect=fixture))
+        self.enterContext(patch.object(api, "SubprocessExecutor", return_value=FakeExecutor(attempts)))
+        if locked:
+            os.environ["CHEF_STATE_DIR"] = str(self.root / "shared")
+            self.owner = api.build_chef_app(self.root)
+            self.addCleanup(self.owner.close)
+        callers = self.root / "callers.json"
+        entries = [dict(id="agent-" + role, role=role,
+                        token_sha256=office.office_callers.hash_token("test-" + role))
+                   for role in ("read", "exec")]
+        callers.write_text(json.dumps({"callers": entries}), encoding="utf-8")
         server = office.OfficeBridgeServer(
             ("127.0.0.1", 0), office.BridgeHandler, token="test-only", presets={},
             token_file=None, tunnel_file=None, state_file=None, save_minutes_enabled=False,
-            inbox_dir=self.root / "inbox", projects=office.ProjectRegistry(None, self.root))
+            inbox_dir=self.root / "inbox", projects=office.ProjectRegistry(None, self.root), callers_file=callers)
         self.server = server
         self.address = server.server_address
         thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
@@ -80,7 +140,7 @@ class ChefHTTPTests(unittest.TestCase):
         try:
             fields = dict(headers or {})
             if auth:
-                fields["Authorization"] = "Bearer test-only"
+                fields.setdefault("Authorization", "Bearer test-only")
             if payload is not None:
                 fields["Content-Type"] = "application/json"
                 if not isinstance(payload, bytes):
@@ -91,8 +151,8 @@ class ChefHTTPTests(unittest.TestCase):
         finally:
             conn.close()
 
-    def request(self, path, payload=None, *, status=200, code=None, auth=True, prefix=PREFIX):
-        with self.response(prefix + path, payload, auth=auth) as response:
+    def request(self, path, payload=None, *, status=200, code=None, auth=True, prefix=PREFIX, headers=None):
+        with self.response(prefix + path, payload, auth=auth, headers=headers) as response:
             self.assertEqual(response.headers.get_content_type(), "application/json", response.status)
             result = json.loads(response.read())
             self.assertEqual(response.status, status, result)
@@ -126,10 +186,13 @@ class ChefHTTPTests(unittest.TestCase):
         self.assertEqual(state["job"]["status"], "approval_pending")
         self.assertEqual([task["status"] for task in state["tasks"]], ["pending", "pending"])
         self.assertEqual(self.request("/api/live", prefix="")["jobs"], [])
-        decision = dict(channel="phone", approval_id=approval["approval_id"], idempotency_key="phone-once")
-        granted = self.request(path + "/approve", decision)
-        self.assertEqual((granted["status"], granted["channel"]), ("granted", "phone"))
-        self.assertTrue(self.request(path + "/approve", decision)["replayed"])
+        remote = {"X-Forwarded-For": "192.0.2.1"}
+        decision = dict(channel="pc", actor="local-pc", approval_id=approval["approval_id"],
+                        idempotency_key="phone-once")
+        granted = self.request(path + "/approve", decision, headers=remote)
+        self.assertEqual((granted["status"], granted["channel"], granted["decided_by"]),
+                         ("granted", "phone", "mungchi"))
+        self.assertTrue(self.request(path + "/approve", decision, headers=remote)["replayed"])
         self.request(path + "/reject", dict(channel="pc"), status=409, code="already_decided")
         state = self.wait_for(f"/state?job_id={key}", lambda s: s["job"]["status"] == "done")
         self.assertEqual(state["job"]["progress"], 100)
@@ -161,7 +224,59 @@ class ChefHTTPTests(unittest.TestCase):
                      status=404, code="not_found")
         for key in (first, second):
             self.assertEqual(self.request(f"/state?job_id={key}")["approvals"][0]["status"], "pending")
-        self.assertEqual(self.request(f"/jobs/{first}/reject", dict(channel="pc"))["status"], "rejected")
+        rejected = self.request(f"/jobs/{first}/reject", dict(channel="phone", actor="someone-else"))
+        self.assertEqual((rejected["status"], rejected["channel"], rejected["decided_by"]),
+                         ("rejected", "pc", "pc"))
+
+    def test_authenticated_exec_and_approval_summary(self):
+        self.start(attempts=[dict(status="done")])
+        key = self.create()
+        spec = plan()
+        spec.update(goal="다른 이름의 명세 목표", risk="high", actor="proposer", channel="saved")
+        task = spec["tasks"][0]
+        task["write_scope"] = ["drafts"]
+        task["assignee"]["extra"] = "private-value"
+        task["input"]["spec"] = "private-instruction"
+        path = f"/jobs/{key}"
+        pending = self.request(path + "/plan", spec)["approval"]
+        spoof = dict(actor="local-pc", channel="pc", role="exec", caller_id="pc")
+        self.request(path + "/approve", spoof, status=403, code="forbidden_role",
+                     headers={"Authorization": "Bearer test-read"})
+        state = self.request(f"/state?job_id={key}")
+        self.assertEqual(state["approvals"], [pending])
+        remote = {"Authorization": "Bearer test-exec", "X-Forwarded-For": "192.0.2.1"}
+        decision = self.request(path + "/approve", spoof, headers=remote)
+        self.assertEqual((decision["decided_by"], decision["channel"]), ("agent-exec", "phone"))
+        self.assertEqual(dict(ok=True, **self.request(f"/state?job_id={key}")["approvals"][0]), decision)
+        for row in (pending, decision):
+            self.assertEqual(row["summary"], spec["goal"])
+            self.assertEqual(row["risk"], "high")
+            self.assertEqual(row["tasks"], [dict(task_id="first", title="초안", write_scope=["drafts"],
+                                                assignee=dict(agent="codex", model="test"))])
+            self.assertEqual(row["spec_sha256"], dag.validate_plan(spec).spec_hash())
+            self.assertNotIn("private-", str(row))
+            self.assertNotIn("payload", row)
+            self.assertNotIn("idempotency_key", row)
+        audit = [event["payload"] for event in self.request(f"/events?job_id={key}")["events"]
+                 if event["event_type"] == "approval.granted"]
+        self.assertEqual([(row["decided_by"], row["channel"]) for row in audit], [("agent-exec", "phone")])
+
+    def test_ephemeral_bridge_owns_temporary_state(self):
+        self.start()
+        root = self.server.chef.cfg.state_root()
+        self.assertFalse((self.root / "_work/chef").exists())
+        self.assertTrue((root / "instance.lock").is_file())
+        self.shutdown()
+        self.assertFalse(root.exists())
+
+    def test_instance_locked_only_disables_chef(self):
+        self.start(locked=True)
+        self.request("/health", auth=False, status=401)
+        self.assertEqual(self.request("/health"), dict(ok=True, enabled=False, reason="instance_locked"))
+        self.request("/jobs", status=503, code="chef_disabled")
+        self.assertEqual(self.request("/health", auth=False, prefix="")["service"], office.SERVICE_NAME)
+        self.assertEqual(self.request("/api/live", prefix="")["jobs"], [])
+        self.assertEqual(self.owner.engine.list_jobs(), [])
 
     def test_phone_join_and_stop(self):
         self.start()

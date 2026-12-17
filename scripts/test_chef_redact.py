@@ -20,6 +20,12 @@ class RedactTests(unittest.TestCase):
                 self.assertIn("[가림]", mask_payload(sample))
         self.assertEqual(mask_payload("task-alpha disk-name"), "task-alpha disk-name")
 
+    def test_only_named_spec_digest_survives(self):
+        digest = "abcdef01" * 8
+        masked = mask_payload(dict(detail=digest, spec_sha256=digest, access_token=digest))
+        self.assertEqual(masked, dict(detail="[가림]", spec_sha256=digest, access_token="[가림]"))
+        self.assertEqual(mask_payload(dict(spec_sha256="token=secret"))["spec_sha256"], "[가림]")
+
     def test_nested_and_file(self):
         """가려진 사본만 파일과 실시간 이벤트에 보존한다."""
         data = {"children": [{"apiKey": ["raw"], "userPassword": "raw", "AccessToken": "raw",
@@ -32,3 +38,7 @@ class RedactTests(unittest.TestCase):
             self.assertEqual(set(message["payload"]["children"][0].values()), {"[가림]"})
             self.assertEqual(data["children"][0]["apiKey"], ["raw"])
             self.assertEqual(events.since()[0], message)
+
+
+if __name__ == "__main__":
+    unittest.main()

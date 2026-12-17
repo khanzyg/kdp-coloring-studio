@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from chef import ChefError
+from chef import ChefError, dag
 from chef.approvals import ApprovalGate
 from chef.config import ChefConfig
 from chef.engine import ChefEngine
@@ -57,6 +57,7 @@ class EngineTests(unittest.TestCase):
         for name in list(os.environ):
             if name.startswith("CHEF_"):
                 del os.environ[name]
+        os.environ["CHEF_STATE_DIR"] = str(self.root / "state")
         (self.root / "chef.config.json").write_text(json.dumps({
             "worktree_isolation": False, "queue_max": 2, "max_parallel": 2,
             "watchdog": {"poll_seconds": 3600},
@@ -111,12 +112,130 @@ class EngineTests(unittest.TestCase):
         self.assertEqual([task["status"] for task in state["tasks"]], ["done", "done"])
         events = self.types(key)
         self.assertEqual(events[-3:], ["job.assembling", "job.reviewing", "job.done"])
+        self.assertTrue(state["job"]["unreviewed"])
+        self.assertTrue(self.events.since(job_id=key)[-1]["payload"]["unreviewed"])
         self.assertLess(events.index("task.done"), len(events) - 1 - events[::-1].index("task.started"))
         self.assertIn("task.progress", events)
         self.engine.close()
         self.boot(self.fake)
         self.assertEqual(self.engine.create_job(payload, "once")["job_id"], key)
         self.assertEqual(len(self.store.list_jobs()), 1)
+
+    def test_approval_scope_before_and_after_rejection(self):
+        data = plan() | {"risk": "high"}
+        work = data["tasks"][0]
+        work.update(write_scope=["out"], outputs=["out/result"])
+        key = self.engine.create_job(dict(goal="처음 요청"))["job_id"]
+        aid = self.engine.attach_plan(key, data)["approval_id"]
+        pending, = self.engine.state(key)["approvals"]
+        approval = self.engine.decide_approval(aid, "reject", "user", "pc")
+        for row in (pending, approval):
+            self.assertEqual(row["summary"], data["goal"])
+            self.assertEqual(row["risk"], "high")
+            self.assertEqual(row["spec_sha256"], dag.validate_plan(data).spec_hash())
+            self.assertEqual(row["tasks"][0]["title"], work["title"])
+            self.assertEqual(row["tasks"][0]["assignee"], work["assignee"])
+            self.assertEqual(row["tasks"][0]["write_scope"], work["write_scope"])
+        self.assertFalse(self.fake.calls)
+
+    def test_review_restart(self):
+        data = plan()
+        data["tasks"][0].update(phase="review", write_scope=["review.txt"])
+        key = self.engine.create_job(dict(goal=data["goal"]))["job_id"]
+        aid = self.engine.attach_plan(key, data)["approval_id"]
+        self.engine.decide_approval(aid, "approve", "user", "pc")
+        self.wait_for(lambda: self.fake.calls)
+        self.assertEqual(self.engine.state(key)["job"]["status"], "reviewing")
+        self.engine.close()
+
+        class Review:
+            def run(self, request, on_activity):
+                (request.cwd / "review.txt").write_text("ok", encoding="utf-8")
+                return AttemptResult("done", changed_files=["review.txt"])
+
+        self.boot(Review())
+        self.engine.resume_on_boot()
+        self.wait_for(lambda: "job.done" in self.types(key))
+        self.assertEqual((self.root / "review.txt").read_text(encoding="utf-8"), "ok")
+        for name in ("job.started", "job.assembling", "job.reviewing", "job.done"):
+            self.assertEqual(self.types(key).count(name), 1)
+        self.assertEqual(self.types(key).count("task.started"), 2)
+
+    def test_watchdog_survives_tick_and_poll_exceptions(self):
+        with self.assertLogs("chef.engine", level="WARNING") as logged:
+            with patch.object(self.engine, "_pump", side_effect=RuntimeError("token=hidden\\nprivate")):
+                self.engine.tick()
+            # 실제 _poll 루프가 예외 다음 주기에도 tick을 다시 호출하는지 확인한다.
+            self.engine.close()
+            self.cfg._data["watchdog"]["poll_seconds"] = 0.02
+            ran_again = threading.Event()
+
+            calls = 0
+
+            def fault_once():
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    raise RuntimeError("token=hidden")
+                ran_again.set()
+
+            with patch.object(ChefEngine, "tick", side_effect=fault_once):
+                self.boot(self.fake)
+                self.assertTrue(ran_again.wait(timeout=3))
+                self.assertTrue(self.engine._timer.is_alive())
+        self.assertEqual(len(logged.output), 2)
+        self.assertNotIn("hidden", str(logged.output))
+        self.assertEqual([row["event_type"] for row in self.events.tail(2)], ["system.watchdog_error"] * 2)
+
+    def test_save_retries_then_recovers(self):
+        key = self.submit()
+        self.wait_for(lambda: self.fake.calls)
+        original = self.store.save_job
+        glitches = [3]
+
+        def transient(job):
+            if glitches[0]:
+                glitches[0] -= 1
+                raise PermissionError()
+            return original(job)
+
+        with patch.object(self.store, "save_job", side_effect=transient) as save:
+            self.now = 120
+            self.engine.tick()
+            self.assertEqual(save.call_count, 4)
+        self.assertIn("task.notice", self.types(key))
+        self.assertNotIn("system.save_failed", self.types(key))
+
+    def test_save_exhaustion_stops_and_survives_restart(self):
+        key = self.submit()
+        self.wait_for(lambda: self.fake.calls)
+        with self.assertLogs("chef.engine", level="WARNING"):
+            with patch.object(self.store, "save_job", side_effect=OSError("token=hidden")) as save:
+                self.now = 120
+                self.engine.tick()
+                self.assertEqual(save.call_count, 4)
+        self.assertEqual(self.types(key).count("system.save_failed"), 1)
+        self.assertTrue(self.fake.calls[0].cancel_event.is_set())
+        self.assertEqual(self.engine.state(key)["tasks"][0]["status"], "failed")
+        self.assertEqual(self.engine.list_jobs()[0]["status"], "needs_human")
+        self.assertFalse(self.engine._active)
+        self.engine.close()
+        self.boot(Blocking())
+        self.engine.resume_on_boot()
+        self.assertEqual(self.engine.state(key)["job"]["status"], "needs_human")
+        self.assertFalse(self.engine._active)
+
+    def test_result_save_failure_does_not_leave_task_running(self):
+        key = self.submit()
+        self.wait_for(lambda: self.fake.calls)
+        with self.assertLogs("chef.engine", level="WARNING"):
+            with patch.object(self.store, "save_attempt", side_effect=OSError()) as save:
+                self.fake.release.set()
+                self.wait_for(lambda: "system.save_failed" in self.types(key))
+                self.assertEqual(save.call_count, 4)
+        self.assertEqual(self.engine.state(key)["job"]["reason"], "save_failed")
+        self.assertEqual(self.store.load_job(key)["tasks"]["first"]["status"], "failed")
+        self.assertFalse(self.engine._active)
 
     def test_queue_and_stop(self):
         first, second, third = self.submit(), self.submit(), self.submit()

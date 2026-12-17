@@ -9,6 +9,8 @@ from pathlib import PureWindowsPath
 
 from . import ChefError
 
+PHASES = ("work", "assemble", "review")
+
 
 def _text(value):
     """비어 있지 않은 문자열인지 판별한다."""
@@ -40,7 +42,7 @@ def _task_id(task) -> str:
     source = task.get("input")
     if not (
         _text(key) and re.fullmatch(r"[\w-]+", key) and not PureWindowsPath(key).is_reserved()
-        and _text(task.get("title"))
+        and _text(task.get("title")) and task.get("phase", "work") in PHASES
         and isinstance(assignee, dict) and _text(assignee.get("agent")) and _text(assignee.get("model"))
         and isinstance(source, dict) and _text(source.get("spec")) and isinstance(source.get("refs"), list)
         and _strings(task.get("depends_on"))
@@ -91,16 +93,36 @@ class Plan:
         """선행 작업부터 정렬한 작업 ID를 반환한다."""
         return list(self._order)
 
+    def phase_of(self, key):
+        """명세 원문과 해시를 바꾸지 않고 생략한 단계를 적용한다."""
+        return self.tasks[key].get("phase", "work")
+
     def ready_tasks(self, done_ids) -> list[str]:
-        """선행 작업이 모두 끝난 미완료 작업의 ID를 반환한다."""
+        """앞 단계 전체와 같은 단계의 선행 과제를 마친 과제만 반환한다."""
         done = set(done_ids)
-        return [key for key in self._order
-                if key not in done and done.issuperset(self.tasks[key]["depends_on"])]
+        pending = [key for key in self._order if key not in done]
+        if not pending:
+            return []
+        phase = self.phase_of(pending[0])
+        return [key for key in pending if self.phase_of(key) == phase
+                and done.issuperset(self.tasks[key]["depends_on"])]
 
     def owner_of(self, path) -> str | None:
         """주어진 경로를 쓸 수 있는 작업 ID를 찾고 없으면 None을 돌려준다."""
         target = _path(path)
         return next((key for scope, key in self._owners.items() if target.is_relative_to(scope)), None)
+
+    def violations(self, task_id, paths):
+        """경로의 소유자가 없거나 다르거나 경로 자체가 잘못되면 중단한다."""
+        violations = []
+        for path in paths:
+            try:
+                if self.owner_of(path) == task_id:
+                    continue
+            except ChefError:
+                pass
+            violations.append(str(path))
+        return violations
 
     def spec_hash(self) -> str:
         """검증 시점의 명세 전체를 정규화한 JSON의 SHA-256을 반환한다."""
@@ -113,7 +135,8 @@ def validate_plan(data) -> Plan:
         raise ChefError("bad_version", "분배명세 버전 1이 필요합니다.")
     chef = data.get("chef")
     if not (
-        _text(data.get("goal")) and isinstance(chef, dict) and _text(chef.get("primary"))
+        _text(data.get("goal")) and _text(data.get("risk", "normal"))
+        and isinstance(chef, dict) and _text(chef.get("primary"))
         and _strings(chef.get("backups")) and _strings(data.get("acceptance")) and data["acceptance"]
         and isinstance(data.get("tasks"), list) and data["tasks"]
     ):
@@ -126,6 +149,9 @@ def validate_plan(data) -> Plan:
             raise ChefError("dup_task_id", f"작업 ID가 중복됩니다 ({key})")
         seen.add(key.casefold())
         tasks[key] = task
+    def phase_index(key):
+        return PHASES.index(tasks[key].get("phase", "work"))
+
     graph = TopologicalSorter()
     for key, task in tasks.items():
         deps = task["depends_on"]
@@ -133,9 +159,11 @@ def validate_plan(data) -> Plan:
             raise ChefError("self_dependency", f"{key}는 자기 자신을 기다릴 수 없습니다.")
         if set(deps).difference(tasks):
             raise ChefError("unknown_dependency", f"{key}의 선행 작업을 찾을 수 없습니다.")
+        if any(phase_index(dep) > phase_index(key) for dep in deps):
+            raise ChefError("bad_task", f"{key}는 뒤 단계의 작업을 기다릴 수 없습니다.")
         graph.add(key, *deps)
     try:
-        order = list(graph.static_order())
+        order = sorted(graph.static_order(), key=phase_index)
     except CycleError as exc:
         raise ChefError("cycle", "작업 의존성이 순환합니다.") from exc
     owners = _ownership(tasks)

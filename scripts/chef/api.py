@@ -4,6 +4,7 @@ import json
 import re
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path, PureWindowsPath
 
 from . import ChefError, dag, projects, talkroom
@@ -12,12 +13,14 @@ from .config import ChefConfig
 from .engine import ChefEngine
 from .events import EventLog
 from .executor import SubprocessExecutor
+from .instance import acquire_instance
 from .store import ChefStore
 
 HEARTBEAT_SECONDS = 15
 _PREFIX = "/api/chef/"
 _ERRORS = {
     "bad_request": (400, "요청 내용을 확인하세요."),
+    "forbidden_role": (403, "실행 권한이 필요합니다."),
     "not_found": (404, "요청한 항목을 찾을 수 없습니다."),
     "already_decided": (409, "이미 처리된 요청입니다."),
     "queue_full": (429, "대기열에 빈 자리가 없습니다."),
@@ -25,7 +28,7 @@ _ERRORS = {
     "internal_error": (500, "셰프 요청을 처리하지 못했습니다."),
 }
 _INPUT_ERRORS = {
-    "bad_job", "bad_phone_ai", "bad_decision", "bad_state", "bad_version", "bad_task",
+    "bad_approval", "bad_job", "bad_phone_ai", "bad_decision", "bad_state", "bad_version", "bad_task",
     "bad_path", "invalid_id", "invalid_path", "invalid_event_id", "invalid_message",
     "dup_task_id", "self_dependency", "unknown_dependency", "cycle", "dup_output",
     "output_outside_scope", "write_scope_conflict", "plan_required", "approval_required",
@@ -59,41 +62,62 @@ class ChefAPI:
         self.cfg, self.engine = cfg, engine
         self.enabled = cfg.get("enabled")
         self.closed = threading.Event()
-        self.lock = threading.Lock()
+        self.instance_lock = None
+        self.lock = threading.Condition()
+        self.requests = 0
         self.subscribers = 0
         self.restored = dict(jobs=0, queue=0)
 
+    @contextmanager
+    def request(self):
+        """종료 시 진행 중인 요청이 상태 기록을 마칠 때까지 잠금을 유지한다."""
+        with self.lock:
+            _require(self.enabled and not self.closed.is_set(), "chef_disabled")
+            self.requests += 1
+        try:
+            yield
+        finally:
+            with self.lock:
+                self.requests -= 1
+                self.lock.notify_all()
+
     def close(self):
-        """스트림을 끝내고 배정 엔진의 주기 검사를 중단한다."""
+        """새 요청을 막고 진행 중인 기록과 엔진을 종료한 뒤 파일 잠금을 푼다."""
         with self.lock:
             if self.closed.is_set():
                 return
             self.closed.set()
-        if self.engine:
-            self.engine.close()
+            self.lock.wait_for(lambda: not self.requests)
+        try:
+            if self.engine:
+                self.engine.close()
+        finally:
+            if self.instance_lock:
+                self.instance_lock.close()
 
 
 def _queued(jobs):
     return sum(job["status"] == "queued" for job in jobs)
 
 
-def build_chef_app(repo_root, *, executor=None, clock=None):
-    """비활성화한 저장소에는 상태 파일이나 감시 스레드를 만들지 않는다."""
-    cfg = ChefConfig.load(repo_root)
-    if not cfg.get("enabled"):
-        return ChefAPI(cfg)
+def build_chef_app(repo_root, *, state_dir=None, executor=None, clock=None):
+    """이벤트와 작업 복구 전에 같은 상태 디렉터리의 중복 실행을 차단한다."""
+    cfg = ChefConfig.load(repo_root, state_dir=state_dir)
+    api = ChefAPI(cfg)
+    if not api.enabled:
+        return api
     root = cfg.state_root()
-    events, store = EventLog(root), ChefStore(root)
-    gate = ApprovalGate(store, events, cfg, clock)
-    if executor is None:
-        executor = SubprocessExecutor(root)
-    engine = ChefEngine(cfg, events, store, gate, executor, clock or time.time)
-    api = ChefAPI(cfg, engine)
+    api.instance_lock, boot_id = acquire_instance(root)
     try:
-        jobs = engine.resume_on_boot()
+        events, store = EventLog(root, boot_id=boot_id), ChefStore(root)
+        gate = ApprovalGate(store, events, cfg, clock)
+        if executor is None:
+            executor = SubprocessExecutor(root)
+        api.engine = ChefEngine(cfg, events, store, gate, executor, clock or time.time)
+        jobs = api.engine.resume_on_boot()
         api.restored = dict(jobs=len(jobs), queue=_queued(jobs))
         return api
-    except Exception:
+    except BaseException:
         api.close()
         raise
 
@@ -197,7 +221,7 @@ def _get(api, route, params):
     return dict(messages=messages)
 
 
-def _post(api, route, body):
+def _post(api, route, body, *, actor, channel):
     _require(isinstance(body, dict))
     engine, root = api.engine, api.cfg.repo_root
     key = _text(body, "idempotency_key")
@@ -241,28 +265,28 @@ def _post(api, route, body):
     reason = _text(body, "reason", "")
     if action == "stop":
         return dict(job=engine.stop(job_id, reason))
-    channel = _text(body, "channel")
-    _require(channel in ("pc", "phone"))
     approval_id = engine.state(job_id)["job"].get("approval_id")
     _require(approval_id)
     _require(_text(body, "approval_id", approval_id) == approval_id, "not_found")
-    result = engine.decide_approval(approval_id, action, _text(body, "actor", "user"), channel, key)
+    result = engine.decide_approval(approval_id, action, actor, channel, key)
     return _public_approval(result)
 
 
-def dispatch(api, method, path, query, body):
-    """인증을 마친 요청을 상태 코드와 JSON 응답으로 변환한다."""
+def dispatch(api, method, path, query, body, *, caller_id=None, caller_role=None, loopback=False):
+    """인증된 서버 정보로만 결정자와 채널을 만들고 본문에서 받은 값은 무시한다."""
     try:
-        _require(api.enabled and not api.closed.is_set(), "chef_disabled")
-        _require(path.startswith(_PREFIX), "not_found")
-        route = path[len(_PREFIX):]
-        if method == "GET":
-            result = _get(api, route, _query(query))
-        elif method == "POST":
-            result = _post(api, route, body)
-        else:
-            return _error("not_found")
-        return 200, dict(ok=True, **result)
+        with api.request():
+            _require(path.startswith(_PREFIX), "not_found")
+            route = path[len(_PREFIX):]
+            if method == "GET":
+                result = _get(api, route, _query(query))
+            elif method == "POST":
+                _require(caller_role == "exec" and (caller_id or loopback), "forbidden_role")
+                actor = caller_id or "local-pc"
+                result = _post(api, route, body, actor=actor, channel="pc" if loopback else "phone")
+            else:
+                return _error("not_found")
+            return 200, dict(ok=True, **result)
     except ChefError as exc:
         return _error(exc.code)
     except FileNotFoundError:
@@ -317,12 +341,12 @@ def serve_stream(api, handler, query):
     """응답을 시작하기 전에 커서와 작업을 확인하고 연결이 끝나면 구독을 정리한다."""
     handler.close_connection = True
     try:
-        _require(api.enabled and not api.closed.is_set(), "chef_disabled")
         params = _query(query)
         job_id = _job_id(params) if "job_id" in params else None
         cursor = _cursor(handler.headers.get("Last-Event-ID") or params.get("last_event_id"))
         frames = _frames(api, job_id, cursor)
-        first = next(frames)
+        with api.request():
+            first = next(frames)
     except ChefError as exc:
         return handler._send_json(*_error(exc.code))
     except Exception:

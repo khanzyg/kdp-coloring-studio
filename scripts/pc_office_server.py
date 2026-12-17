@@ -2463,7 +2463,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                  inbox_dir: Optional[Path] = None,
                  allowed_origins: Optional[List[str]] = None,
                  callers_file: Optional[Path] = None,
-                 board_file: Optional[Path] = None) -> None:
+                 board_file: Optional[Path] = None,
+                 chef_state_dir: Optional[Path] = None) -> None:
         super().__init__(address, handler)
         self.token = token
         self.presets = {k: presets[k] for k in local_council.enabled_agents(presets)}
@@ -2526,16 +2527,27 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         self._auth_fail: Dict[str, List[float]] = {}
         self._load_state()
         self.chef = None
+        self.chef_disabled_reason = ""
+        self._chef_temp = None
         try:
-            self.chef = chef_api.build_chef_app(REPO_ROOT)
+            # 임시 포트의 브리지가 실제 작업을 복구하지 않도록 상태를 서버 수명에 한정한다.
+            if address[1] == 0 and chef_state_dir is None and "CHEF_STATE_DIR" not in os.environ:
+                self._chef_temp = tempfile.TemporaryDirectory(prefix="office-chef-")
+                chef_state_dir = Path(self._chef_temp.name)
+            self.chef = chef_api.build_chef_app(REPO_ROOT, state_dir=chef_state_dir)
         except Exception as exc:
-            emit(f"[warn] 셰프 초기화 실패 ({type(exc).__name__}). 브리지는 계속 실행합니다.")
+            if isinstance(exc, chef_api.ChefError) and exc.code == "instance_locked":
+                self.chef_disabled_reason = exc.code
+            reason = self.chef_disabled_reason or type(exc).__name__
+            emit(f"[warn] 셰프 초기화 실패 ({reason}). 브리지는 계속 실행합니다.")
 
     def server_close(self) -> None:
         # 바인딩 중 실패하면 __init__이 끝나기 전에도 호출된다.
         try:
             if getattr(self, "chef", None) is not None:
                 self.chef.close()
+            if getattr(self, "_chef_temp", None) is not None:
+                self._chef_temp.cleanup()
         finally:
             super().server_close()
 
@@ -3449,6 +3461,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
         api = self.server.chef
         if api is None or not api.enabled:
             self.close_connection = True
+            if self.command == "GET" and suffix == "/health" and self.server.chef_disabled_reason:
+                self._send_json(HTTPStatus.OK, {
+                    "ok": True, "enabled": False, "reason": self.server.chef_disabled_reason})
+                return
             self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
                 "ok": False, "code": "chef_disabled", "message": "셰프가 꺼져 있습니다."})
             return
@@ -3471,7 +3487,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     "ok": False, "code": "bad_request",
                     "message": "64 KiB 이하의 UTF-8 JSON 객체를 보내 주세요."})
                 return
-        self._send_json(*chef_api.dispatch(api, self.command, "/api/chef" + suffix, query, body))
+        self._send_json(*chef_api.dispatch(
+            api, self.command, "/api/chef" + suffix, query, body,
+            caller_id=self._caller.get("id"), caller_role=self._caller.get("role"),
+            loopback=self._is_local_request() and self._loopback_origin()))
 
     def _read_chef_body(self) -> Dict[str, Any]:
         # 기존 _read_body는 한도 초과 시 413을 직접 보내므로 셰프의 400 규약과 다르다.

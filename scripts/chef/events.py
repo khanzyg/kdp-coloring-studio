@@ -50,6 +50,7 @@ class EventLog:
         self._recent = deque(maxlen=config.get("queue_max", 50))
         self._warned = False
         self._sequence = 0
+        self._failed_saves = set()
         if self.meta.exists():
             try:
                 last = json.loads(self.meta.read_bytes())["last_sequence"]
@@ -62,6 +63,13 @@ class EventLog:
         restrict_to_owner(self.path)
         for event in self._records():
             self._sequence = max(self._sequence, event["sequence"])
+            if event["event_type"] == "system.save_failed":
+                self._failed_saves.add(event["job_id"])
+
+    def save_failed(self, job_id):
+        """상태 파일이 갱신되지 않은 경우에도 실패한 실행의 자동 재개를 막는다."""
+        with self._changed:
+            return job_id in self._failed_saves
 
     def _records(self):
         """손상된 줄만 건너뛰되 같은 로그의 경고는 한 번으로 제한한다."""
@@ -115,6 +123,8 @@ class EventLog:
                 if self._fsync:
                     os.fsync(handle.fileno())
             self._sequence = seq
+            if event_type == "system.save_failed":
+                self._failed_saves.add(job_id)
             self._recent.append((seq, job_id, _frame(row["event_id"], event_type, row)))
             self._changed.notify_all()
             write_private_atomic(self.meta, _json({"last_sequence": seq}))

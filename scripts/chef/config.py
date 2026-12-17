@@ -135,8 +135,8 @@ class ChefConfig:
         self._data = data
 
     @classmethod
-    def load(cls, repo_root=None):
-        """코드 기본값, 배포본, 저장소, 로컬, 환경변수 순으로 읽는다."""
+    def load(cls, repo_root=None, *, state_dir=None):
+        """기본값, 배포본, 저장소, 로컬, 환경변수, 명시한 상태 경로 순으로 읽는다."""
         root = Path(repo_root).resolve() if repo_root is not None else Path(__file__).resolve().parents[2]
         data = deepcopy(_DEFAULTS)
         for path in (root / "scripts/chef.config.json", root / "chef.config.json", root / "chef.local.json"):
@@ -148,6 +148,8 @@ class ChefConfig:
                 raise _bad(path.name) from exc
             _merge(data, layer, _DEFAULTS)
         _environment(data)
+        if state_dir is not None:
+            _merge(data, {"state_dir": os.fspath(state_dir)}, _DEFAULTS)
         return cls(root, data)
 
     def get(self, key, default=None):

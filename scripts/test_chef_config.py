@@ -67,6 +67,16 @@ class ConfigTests(unittest.TestCase):
         self.assertIsNone(cfg.get("token"))
         self.assertNotIn("private", json.dumps(cfg.to_public()))
 
+    def test_state_dir_precedence(self):
+        self.write("chef.local.json", {"state_dir": "local"})
+        os.environ["CHEF_STATE_DIR"] = "env"
+        self.assertEqual(ChefConfig.load(self.root).state_root(), self.root / "env")
+        selected = self.root / "selected"
+        self.assertEqual(ChefConfig.load(self.root, state_dir=selected).state_root(), selected)
+        self.assertEqual(ChefConfig.load(self.root).state_root(), self.root / "env")
+        with self.assertRaises(ChefError):
+            ChefConfig.load(self.root, state_dir=" ")
+
     def test_invalid_config(self):
         """잘못된 자료형과 값, 파일 구문 오류, 환경변수 오류를 거부한다."""
         for data in ([], {"enabled": "false"}, {"queue_max": True}, {"watchdog": {"stall_after_s": 0}},

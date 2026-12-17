@@ -79,6 +79,15 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(restored["queued"], queued)
         self.assertEqual(restored["resuming"], [])
 
+    def test_resume_assembly_and_review(self):
+        for phase in ("assembling", "reviewing"):
+            with self.subTest(phase=phase):
+                self.job.update(status=phase, tasks={"first": {"status": "done"}, "second": {"status": "running"}})
+                self.store.save_job(self.job)
+                resumed, = self.store.restore()["resuming"]
+                self.assertEqual(resumed["resume_tasks"], ["second"])
+                self.assertEqual(resumed["status"], "resuming")
+
     def test_corrupt_state(self):
         """손상된 상태나 시도 하나 때문에 정상 작업의 복구가 중단되지 않는다."""
         good = self.store.create_job("유지", "대기")

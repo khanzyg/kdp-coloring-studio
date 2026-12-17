@@ -19,7 +19,7 @@ class TalkroomTests(unittest.TestCase):
     def setUp(self):
         """임시 저장소에 두 개의 업무를 배정한다."""
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.cfg = ChefConfig.load(self.root)
+        self.cfg = ChefConfig.load(self.root, state_dir=self.root / "state")
         self.events = EventLog(self.cfg.state_root())
         self.store = ChefStore(self.cfg.state_root())
         job = self.store.create_job("시험", "기록")
@@ -118,3 +118,7 @@ class TalkroomTests(unittest.TestCase):
             thumb.assert_not_called()
             digest.assert_not_called()
         self.assertEqual(self.events.since(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
