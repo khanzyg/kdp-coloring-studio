@@ -147,13 +147,15 @@
     if(session!==chefSession || request!==session.projects) return;
     track.removeAttribute('aria-busy');
     hideChefProject();
-    chef.projects=result.ok?result.projects:[];
+    const ok=result.ok && Array.isArray(result.projects);
+    chef.projects=ok?result.projects:[];
     track.innerHTML=chef.projects.map((p,i)=>
       '<div class="pw-item" role="listitem"><button type="button" class="pw-chip pw-proj-chip" data-index="'+i+
       '" aria-label="'+esc(p.name)+(p.dirty?', 변경 있음':'')+'">'+esc(p.name)+
       (p.dirty?'<span class="pw-dirty" aria-hidden="true">●</span>':'')+'</button></div>'
-    ).join('') || '<span class="pw-empty">'+(result.ok?'프로젝트 없음':'프로젝트 조회 실패')+'</span>';
-    if(!result.ok) toast(result.message);
+    ).join('') || '<div class="pw-empty" role="listitem">'+(ok?
+      '이 PC에서 Git 프로젝트를 찾지 못했습니다 · chef.config.json 의 projects_roots 확인':'프로젝트 조회 실패')+'</div>';
+    if(!ok) toast(result.message || '프로젝트 목록을 읽지 못했습니다.');
   }
 
   /* 모드 수명과 작업별 구독 수명을 따로 둔다. 늦게 끝난 이전 요청은 적용하지 않는다. */

@@ -182,9 +182,8 @@
   .ck-station[data-state=idle]{min-height:134px}
   .ck-station[data-state=idle] .ck-current{font-weight:500;color:var(--ck-slate)}
   .ck-station[data-state=idle]::after{
-    content:"";position:absolute;z-index:-1;right:5%;bottom:6%;width:min(45%,108px);aspect-ratio:1;
-    background:radial-gradient(circle,#0f2b300a 19%,transparent 20% 39%,#0f2b3012 40% 41%,
-      transparent 42% 49%,#0f2b3012 50% 51%,transparent 52% 66%,#0f2b3012 67% 68%,transparent 69%)}
+    content:"";position:absolute;z-index:-1;right:12px;bottom:12px;width:12px;aspect-ratio:1;
+    border-radius:50%;pointer-events:none;background:#ffe0a8;box-shadow:0 0 10px #cb873a85}
   .chef-stage .ck-meta[data-stale=true]{color:#922e1c;font-weight:700}
   .ck-meta[data-stale=true]::before{content:"⚠ " / ""}
   .ck-station .ck-crew{margin-top:6px;gap:5px}
@@ -285,9 +284,6 @@
     .ck-steps small{flex-basis:100%;text-align:center}
   }
   @container kitchen (max-width:560px){
-    .ck-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .ck-steps li:nth-child(3){border-inline-start:0}
-    .ck-steps li:nth-child(n+3){border-top:var(--ck-rule)}
     .ck-job{padding:9px 10px;gap:6px}
     #ck-job-title{flex-basis:100%;font-size:15px}
     .ck-live{margin-inline-start:auto}
@@ -326,4 +322,27 @@
     .ck-station .ck-chip{padding:2px 5px}
     .ck-badge{width:42px;height:42px;font-size:23px}
     .ck-feed summary{min-height:44px}
+  }
+
+  @media (max-width:560px){
+    #app[data-chef="on"] .chef-stage{overflow:visible}
+    #app[data-chef="on"] .ck-topbar{display:contents}
+    #app[data-chef="on"] .ck-kitchen{scroll-margin-block-start:76px}
+    #app .ck-job{flex:none;background:var(--chef-deep);border:var(--ck-rule);border-radius:12px}
+    #app .ck-steps{
+      position:sticky;top:0;z-index:4;flex:none;display:grid;
+      grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(82px,1fr);
+      gap:4px;padding:4px;background:var(--chef-deep);border:var(--ck-rule);border-radius:12px;
+      overflow-x:auto;scroll-snap-type:x proximity;scroll-padding-inline:4px
+    }
+    #app .ck-steps li{
+      display:grid;grid-template-columns:18px max-content;justify-content:center;align-items:center;
+      gap:2px 4px;padding:5px 3px;border:var(--ck-rule);border-radius:8px;
+      scroll-snap-align:start;font-size:12px
+    }
+    #app .ck-steps li i{width:18px;height:18px;font-size:11px}
+    #app .ck-steps li b{white-space:nowrap;font-size:12px}
+    #app .ck-steps li small{
+      grid-column:1 / -1;min-width:0;contain:inline-size;text-align:center;font-size:11px;line-height:1.3
+    }
   }

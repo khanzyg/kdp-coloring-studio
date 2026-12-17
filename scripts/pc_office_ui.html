@@ -848,6 +848,10 @@
   #pitwall .pw-ticker{flex:1 1 auto;min-width:216px}
   .pw-track{flex:1;min-width:0;overflow-x:auto;scroll-snap-type:x proximity;padding:3px;scrollbar-width:none}
   .pw-item{scroll-snap-align:start;scroll-margin:3px}
+  .pw-ticker:has(.pw-empty) .pw-nav{display:none}
+  .pw-ticker:has(.pw-empty) .pw-track{padding-block:1px}
+  .pw-empty{min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;
+    font-size:12px;line-height:1.15}
   #app #pitwall .pw-proj-chip{max-width:180px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;
     border-radius:16px;padding-inline:10px}
   .pw-dirty{float:right;margin-left:6px;color:var(--chef-warn)}
@@ -890,13 +894,15 @@
   .tp-agents{width:100%;gap:4px}
   #app #chef-panel .tp-agents button{flex:1;padding-inline:3px}
   #tp-kind,.tp-modes button{flex:1}
+  #app #chef-panel #tp-kind{background:var(--chef-ink);color:var(--chef-paper);
+    border-color:var(--chef-steel);color-scheme:dark}
   .tp-msg{border:1px solid var(--chef-line);border-radius:12px;margin-bottom:8px;
     background:var(--chef-ink);padding:10px 12px}
   .tp-msg[data-kind=user]{border-left:3px solid var(--chef-copper)}
   .tp-msg[data-kind=approval]{border-left:3px solid var(--chef-warn)}
   .tp-msg .tp-summary{margin:6px 0;font-size:14px}
   .tp-raw summary{cursor:pointer;min-height:26px;align-content:center;width:fit-content}
-  .tp-raw pre,.qp-prompt{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+  .tp-raw pre{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
   .tp-media :is(img,video){display:block;max-width:100%;max-height:260px;border-radius:8px;margin-block:8px}
   .tp-media-missing,#tp-intent[data-error=true],.tp-busy{color:var(--chef-warn)}
   .tp-more{text-align:center;padding-bottom:8px}
@@ -918,12 +924,6 @@
   .tp-attachment :is(img,video){display:block;width:100%;height:54px;object-fit:cover;border-radius:8px}
   .tp-attachment button{position:absolute;top:0;right:0;min-width:32px}
   .tp-attachment span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .qp-card{background:var(--chef-deep);border:1px solid var(--chef-copper);border-radius:10px;padding:10px;
-    max-height:20dvh;overflow-y:auto;overscroll-behavior:contain;margin-top:8px}
-  .qp-method{font-weight:700;color:var(--chef-warn)}
-  .qp-row,.qp-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding-top:6px}
-  .qp-prompt{border-block:1px solid var(--chef-line);padding-block:8px}
-  .qp-actions{justify-content:flex-end}
 
   @media(max-width:1360px){
     #app[data-chef="on"] #brand-sub,#app[data-chef="on"] #snapshot-status{display:none}
@@ -1001,19 +1001,32 @@
   }
 
   /* ==== quick strategy ==== */
+  #tp-proposal{position:relative;height:1px}
   #app #chef-panel .qp-card{
-    background:#ffffff;color:#132629;border:1.5px solid var(--chef-copper);
-    color-scheme:light;border-radius:12px;padding:12px;margin-top:8px;
-    max-height:min(56dvh,520px);overflow-y:auto;overscroll-behavior:contain;
-    opacity:1;transform:translateY(0);
-    transition:transform 180ms cubic-bezier(0.23,1,0.32,1),opacity 180ms cubic-bezier(0.23,1,0.32,1);
+    position:absolute;left:0;right:0;bottom:0;z-index:20;display:flex;flex-direction:column;
+    box-sizing:border-box;max-height:min(72vh,560px);
+    max-height:min(72vh,560px,calc(100dvh - var(--chef-top) - 120px));
+    background:#fff;color:#132629;border:1.5px solid var(--chef-copper);
+    color-scheme:light;border-radius:12px;box-shadow:0 12px 32px #0005;
   }
-  @starting-style{
-    #app #chef-panel .qp-card{opacity:0;transform:translateY(12px)}
+  #app #chef-panel .qp-scroll{
+    min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 12px 10px;
   }
-  #app #chef-panel .qp-card[data-qp-open="false"]{opacity:0;transform:translateY(12px)}
+  @media (prefers-reduced-motion:no-preference){
+    #app[data-motion="full"] #chef-panel .qp-card{
+      transition:transform 180ms cubic-bezier(.23,1,.32,1),opacity 180ms cubic-bezier(.23,1,.32,1)
+    }
+    @starting-style{
+      #app[data-motion="full"] #chef-panel .qp-card{opacity:0;transform:translateY(8px)}
+    }
+  }
   #app #chef-panel .qp-card :focus-visible{outline:2px solid #a45622;outline-offset:2px}
-  #app #chef-panel .qp-card .qp-head{display:flex;align-items:center;gap:8px}
+  #app #chef-panel .qp-card .qp-head,.qp-card .qp-actions{
+    position:sticky;flex:none;background:#fff
+  }
+  #app #chef-panel .qp-card .qp-head{
+    display:flex;align-items:center;gap:8px;top:0;padding:10px 12px 8px;border-radius:12px 12px 0 0
+  }
   #app #chef-panel .qp-card .qp-head b{font-size:14px;color:#132629}
   #app #chef-panel .qp-card .qp-head .qp-loading{margin-right:auto;font-size:14px;font-weight:700;color:#132629}
   #app #chef-panel .qp-card .qp-head .qp-sec{font-variant-numeric:tabular-nums}
@@ -1029,13 +1042,13 @@
   }
   #app #chef-panel .qp-card .qp-rows{
     list-style:none;margin:0 0 10px;padding:0;
-    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;
+    display:grid;grid-template-columns:minmax(0,1fr);gap:6px;
   }
   #app #chef-panel .qp-card .qp-rows li{
     display:flex;gap:6px;align-items:baseline;min-width:0;
     padding:5px 8px;border-radius:8px;background:#f8f5ef;
   }
-  #app #chef-panel .qp-card .qp-rows span{flex:none;color:#4b5d60;font-size:12px}
+  #app #chef-panel .qp-card .qp-rows span{flex:0 0 64px;color:#4b5d60;font-size:12px}
   #app #chef-panel .qp-card .qp-rows b{min-width:0;font-weight:600;color:#132629;overflow-wrap:anywhere}
   #app #chef-panel .qp-card .qp-plabel{
     display:flex;align-items:baseline;gap:6px;font-size:12px;font-weight:700;color:#132629;margin:0 0 4px;
@@ -1044,10 +1057,11 @@
   #app #chef-panel .qp-card .qp-prompt{
     width:100%;box-sizing:border-box;background:#faf8f4;color:#132629;
     border:1px solid #d5cfc4;border-radius:8px;padding:8px 10px;line-height:1.45;
-    resize:vertical;min-height:112px;margin:0;
+    resize:vertical;max-height:30vh;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;
   }
   #app #chef-panel .qp-card .qp-actions{
-    display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;padding-top:0;justify-content:flex-start;
+    display:flex;flex-wrap:wrap;gap:8px;bottom:0;padding:10px 12px;
+    border-top:1px solid #d5cfc4;border-radius:0 0 12px 12px;justify-content:flex-start;
   }
   #app #chef-panel .qp-card .qp-actions button{min-height:40px}
   #app #chef-panel .qp-card .qp-go{
@@ -1058,7 +1072,7 @@
     background:#f5f1ea;color:#132629;border-color:#d5cfc4;font-weight:600;
   }
   #app #chef-panel .qp-card .qp-foot{
-    margin-top:6px;font-size:12px;color:#4b5d60;min-height:0;overflow-wrap:anywhere;
+    flex-basis:100%;grid-column:1 / -1;font-size:12px;color:#4b5d60;overflow-wrap:anywhere;
   }
   #app #chef-panel .qp-card .qp-foot[data-error="true"]{color:#b42318;font-weight:650}
   @media (hover:hover) and (pointer:fine){
@@ -1070,19 +1084,9 @@
   @media (prefers-reduced-motion:no-preference){
     #app[data-motion="full"] #chef-panel .qp-card .qp-go:enabled:active:not(:focus-visible){transform:scale(0.97)}
   }
-  @media (prefers-reduced-motion:reduce){
-    #app #chef-panel .qp-card,
-    #app #chef-panel .qp-card[data-qp-open="false"]{transition:none;transform:none;opacity:1}
-  }
-  #app[data-motion="off"] #chef-panel .qp-card,
-  #app[data-motion="low"] #chef-panel .qp-card,
-  #app[data-motion="off"] #chef-panel .qp-card[data-qp-open="false"],
-  #app[data-motion="low"] #chef-panel .qp-card[data-qp-open="false"]{transition:none;transform:none;opacity:1}
-  @media (max-width:420px){
-    #app #chef-panel .qp-card .qp-rows{grid-template-columns:minmax(0,1fr)}
-    #app #chef-panel .qp-card .qp-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-    #app #chef-panel .qp-card .qp-actions .qp-go,
-    #app #chef-panel .qp-card .qp-actions .qp-abort{grid-column:1 / -1}
+  #app #chef-panel .qp-card .qp-foot:empty{display:none}
+  @media (max-width:640px){
+    #app #chef-panel .qp-card .qp-prompt{font-size:16px}
   }
   /* 오픈키친. 기존 사무실 테마와 관제바의 색상 토큰은 유지한다.
      톡방 너비를 먼저 빼고, 실제 무대에 남은 폭을 기준으로 열을 늘린다. */
@@ -1268,9 +1272,8 @@
   .ck-station[data-state=idle]{min-height:134px}
   .ck-station[data-state=idle] .ck-current{font-weight:500;color:var(--ck-slate)}
   .ck-station[data-state=idle]::after{
-    content:"";position:absolute;z-index:-1;right:5%;bottom:6%;width:min(45%,108px);aspect-ratio:1;
-    background:radial-gradient(circle,#0f2b300a 19%,transparent 20% 39%,#0f2b3012 40% 41%,
-      transparent 42% 49%,#0f2b3012 50% 51%,transparent 52% 66%,#0f2b3012 67% 68%,transparent 69%)}
+    content:"";position:absolute;z-index:-1;right:12px;bottom:12px;width:12px;aspect-ratio:1;
+    border-radius:50%;pointer-events:none;background:#ffe0a8;box-shadow:0 0 10px #cb873a85}
   .chef-stage .ck-meta[data-stale=true]{color:#922e1c;font-weight:700}
   .ck-meta[data-stale=true]::before{content:"⚠ " / ""}
   .ck-station .ck-crew{margin-top:6px;gap:5px}
@@ -1371,9 +1374,6 @@
     .ck-steps small{flex-basis:100%;text-align:center}
   }
   @container kitchen (max-width:560px){
-    .ck-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .ck-steps li:nth-child(3){border-inline-start:0}
-    .ck-steps li:nth-child(n+3){border-top:var(--ck-rule)}
     .ck-job{padding:9px 10px;gap:6px}
     #ck-job-title{flex-basis:100%;font-size:15px}
     .ck-live{margin-inline-start:auto}
@@ -1412,6 +1412,29 @@
     .ck-station .ck-chip{padding:2px 5px}
     .ck-badge{width:42px;height:42px;font-size:23px}
     .ck-feed summary{min-height:44px}
+  }
+
+  @media (max-width:560px){
+    #app[data-chef="on"] .chef-stage{overflow:visible}
+    #app[data-chef="on"] .ck-topbar{display:contents}
+    #app[data-chef="on"] .ck-kitchen{scroll-margin-block-start:76px}
+    #app .ck-job{flex:none;background:var(--chef-deep);border:var(--ck-rule);border-radius:12px}
+    #app .ck-steps{
+      position:sticky;top:0;z-index:4;flex:none;display:grid;
+      grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(82px,1fr);
+      gap:4px;padding:4px;background:var(--chef-deep);border:var(--ck-rule);border-radius:12px;
+      overflow-x:auto;scroll-snap-type:x proximity;scroll-padding-inline:4px
+    }
+    #app .ck-steps li{
+      display:grid;grid-template-columns:18px max-content;justify-content:center;align-items:center;
+      gap:2px 4px;padding:5px 3px;border:var(--ck-rule);border-radius:8px;
+      scroll-snap-align:start;font-size:12px
+    }
+    #app .ck-steps li i{width:18px;height:18px;font-size:11px}
+    #app .ck-steps li b{white-space:nowrap;font-size:12px}
+    #app .ck-steps li small{
+      grid-column:1 / -1;min-width:0;contain:inline-size;text-align:center;font-size:11px;line-height:1.3
+    }
   }
   /* ===================================================================
      V2 2단계 · 야간 방송국 (NIGHT STUDIO)
@@ -7658,7 +7681,7 @@ body:has(#app[data-office-theme="silk-loom"]) #guest-dock {
           <button type="button" data-tp-mode="chat" aria-pressed="true">💬 지시</button>
           <button type="button" data-tp-mode="quick" aria-pressed="false">⚡ 빠른 전략</button>
         </div>
-        <div id="tp-proposal" class="qp-card" hidden></div>
+        <div id="tp-proposal"><div class="qp-card" hidden></div></div>
         <div class="tp-strip" id="tp-attach-strip"></div>
         <div class="tp-inputrow">
           <button type="button" class="icon-btn" id="tp-attach-btn"
@@ -9644,13 +9667,15 @@ function ogxTickTicker(){
     if(session!==chefSession || request!==session.projects) return;
     track.removeAttribute('aria-busy');
     hideChefProject();
-    chef.projects=result.ok?result.projects:[];
+    const ok=result.ok && Array.isArray(result.projects);
+    chef.projects=ok?result.projects:[];
     track.innerHTML=chef.projects.map((p,i)=>
       '<div class="pw-item" role="listitem"><button type="button" class="pw-chip pw-proj-chip" data-index="'+i+
       '" aria-label="'+esc(p.name)+(p.dirty?', 변경 있음':'')+'">'+esc(p.name)+
       (p.dirty?'<span class="pw-dirty" aria-hidden="true">●</span>':'')+'</button></div>'
-    ).join('') || '<span class="pw-empty">'+(result.ok?'프로젝트 없음':'프로젝트 조회 실패')+'</span>';
-    if(!result.ok) toast(result.message);
+    ).join('') || '<div class="pw-empty" role="listitem">'+(ok?
+      '이 PC에서 Git 프로젝트를 찾지 못했습니다 · chef.config.json 의 projects_roots 확인':'프로젝트 조회 실패')+'</div>';
+    if(!ok) toast(result.message || '프로젝트 목록을 읽지 못했습니다.');
   }
 
   /* 모드 수명과 작업별 구독 수명을 따로 둔다. 늦게 끝난 이전 요청은 적용하지 않는다. */
@@ -10131,7 +10156,7 @@ function ogxTickTicker(){
       'task.done':'완료 · 결과 전달','task.delivered':'결과 전달','task.rejected':'반려',
       'task.handed_off':'승계','review.rejected':'검수 반려','review.passed':'검수 통과',
       'attempt.stale':'이전 시도 응답 제외','approval.pending':'승인 요청','approval.granted':'승인됨',
-      'approval.auto_granted':'자동 승인됨','approval.rejected':'승인 거절','approval.expired':'승인 만료',
+      'approval.auto_granted':'자동 승인됨','approval.rejected':'거절됨','approval.expired':'승인 만료',
       'phone_ai.invited':'폰 AI 초대','phone_ai.joined':'폰 AI 입장','phone_ai.timeout':'폰 AI 대기 만료',
       'chat.user':'사용자 지시','chat.agent':'담당자 답변',
       'chat.instruction.queued':'다음 시도에 전달할 지시 접수','media.registered':'미디어 등록'
@@ -10168,7 +10193,7 @@ function ogxTickTicker(){
           added=true;
         }
         put(li.firstChild,row.summary?'최근 상태':row.at?clock.format(row.at):'—');
-        put(li.lastChild,row.label);
+        put(li.lastChild,row.count>1?row.label+' ×'+row.count:row.label);
       }
       if(!rows.length && empty){
         if(!list.firstChild) list.append(node('li','ck-empty',empty));
@@ -10179,26 +10204,35 @@ function ogxTickTicker(){
     function renderEvents(snapshot,tasks){
       const rows=array(snapshot?.events).slice(-300)
         .filter(e=>e && view.id && (!e.job_id || e.job_id===view.id) && (e.event_type || e.type)!=='chat.read').map(eventRow);
-      const lastProgress=new Map(), unique=new Map(), handoffs=[];
+      const unique=new Map(), handoffs=[];
       view.lastByTask=new Map();
       view.latest=rows.at(-1);
       view.start=new Map();
       for(const row of rows){
         if(unique.has(row.key)) continue;
-        if(row.type==='task.progress'){
-          unique.delete(lastProgress.get(row.id));
-          lastProgress.set(row.id,row.key);
-        }
         if(row.type==='task.handed_off') handoffs.push(row);
         if(row.type==='task.started') view.start.set(row.id,row);
         if(row.id) view.lastByTask.set(row.id,row);
         unique.set(row.key,row);
       }
-      let feed=[...unique.values()].slice(-40);
-      view.newEvents=new Set(feed.filter(e=>view.eventKeys && !view.eventKeys.has(e.key)).map(e=>e.key));
-      view.rejected=new Set(feed.filter(e=>view.newEvents.has(e.key) && (e.type==='task.rejected' ||
+      const events=[...unique.values()];
+      const recent=events.slice(-40);
+      view.newEvents=new Set(recent.filter(e=>view.eventKeys && !view.eventKeys.has(e.key)).map(e=>e.key));
+      view.rejected=new Set(recent.filter(e=>view.newEvents.has(e.key) && (e.type==='task.rejected' ||
         (e.type==='task.failed' && e.reason==='review_rejected'))).map(e=>e.id));
       view.eventKeys=new Set(unique.keys());
+      const grouped=[];
+      for(const row of events){
+        const previous=grouped.at(-1);
+        if(previous?.label===row.label && previous.at!=null && row.at!=null &&
+           row.at>=previous.at && row.at-previous.at<=3000){
+          previous.count++;
+          previous.at=row.at;
+        }else{
+          grouped.push({...row,count:1});
+        }
+      }
+      let feed=grouped.slice(-40);
       // STEP 1 /state에는 이벤트 배열이 없다. 과제별 상태는 시각 없는 요약으로만 표시한다.
       if(!rows.length){
         feed=tasks.filter(t=>typeof t.last_event==='string' && t.last_event).slice(-40).map(t=>{
@@ -11087,32 +11121,22 @@ function ogxTickTicker(){
     return info ? info.name+' · '+info.model : (agent==null ? '' : String(agent).trim());
   }
   function openQuickCard(){
-    const box=$('#tp-proposal');
+    const box=$('#tp-proposal .qp-card');
     if(!box) return null;
     qp.open=true;
-    const wasHidden=box.hidden;
     box.hidden=false;
-    if(wasHidden && typeof requestAnimationFrame==='function'){
-      box.dataset.qpOpen='false';
-      requestAnimationFrame(()=>{
-        if(qp.open && !box.hidden) box.dataset.qpOpen='true';
-      });
-    }else{
-      box.dataset.qpOpen='true';
-    }
     return box;
   }
   function closeQuickCard(returnFocus=false){
-    const box=$('#tp-proposal');
+    const box=$('#tp-proposal .qp-card');
     if(box){
       box.hidden=true;
-      box.dataset.qpOpen='false';
       box.replaceChildren();
     }
     qp.open=false;
     qp.proposal=null;
     qp.dispatching=false;
-    if(returnFocus) $('#tp-input')?.focus();
+    if(returnFocus) $('#tp-input')?.focus({preventScroll:true});
   }
   function abortChefQuick(reason='user'){
     clearInterval(qp.tick); qp.tick=null;
@@ -11121,6 +11145,7 @@ function ogxTickTicker(){
       qp.abortReason=reason;
       qp.ctrl.abort();
     }
+    if(reason==='user') closeQuickCard();
     if(reason==='session'){
       qp.reqId++;
       qp.ctrl=null;
@@ -11137,11 +11162,10 @@ function ogxTickTicker(){
     qp.proposal=null;
     qp.dispatching=false;
     box.hidden=false;
-    box.dataset.qpOpen='true';
     const text=(code ? esc(code)+' · ' : '')+esc(message);
     box.innerHTML=
       '<div class="qp-head"><b>⚡ 전략 제안 오류</b><button class="qp-x" type="button" aria-label="닫기">✕</button></div>'+
-      '<div class="qp-foot" data-error="true" role="alert">'+text+'</div>'+
+      '<div class="qp-scroll"><div class="qp-foot" data-error="true" role="alert">'+text+'</div></div>'+
       '<div class="qp-actions"><button class="qp-cancel" type="button">닫기</button></div>';
     const onClose=()=>closeQuickCard(true);
     $('.qp-x', box)?.addEventListener('click', onClose);
@@ -11149,7 +11173,7 @@ function ogxTickTicker(){
   }
   function wireChefQuick(){
     const tabs=$$('[data-tp-mode]');
-    const box=$('#tp-proposal');
+    const box=$('#tp-proposal .qp-card');
     function switchMode(mode){
       state.chef.tpMode=mode;
       tabs.forEach(tab=>tab.setAttribute('aria-pressed',String(tab.dataset.tpMode===mode)));
@@ -11254,7 +11278,6 @@ function ogxTickTicker(){
     qp.proposal=proposal;
     if(!box) return;
     box.hidden=false;
-    box.dataset.qpOpen='true';
     const srcText=res.source!=null && String(res.source).trim()
       ? String(res.source).trim().replace(/^agent:/, '')
       : (proposal.agent ? String(proposal.agent).trim() : '');
@@ -11266,7 +11289,7 @@ function ogxTickTicker(){
     box.innerHTML=
       '<div class="qp-head"><b>⚡ 전략 제안</b><small>'+esc(headMeta)+'</small>'+
       '<button class="qp-x" type="button" aria-label="닫기">✕</button></div>'+
-      degradedHtml+
+      '<div class="qp-scroll">'+degradedHtml+
       '<p class="qp-method">'+qpVal(proposal.method)+'</p>'+
       '<ul class="qp-rows">'+
         '<li><span>이유</span><b>'+qpVal(proposal.reason)+'</b></li>'+
@@ -11278,13 +11301,13 @@ function ogxTickTicker(){
         '<li><span>추천 스킬</span><b>'+qpVal(proposal.skill)+'</b></li>'+
       '</ul>'+
       '<label class="qp-plabel" for="qp-prompt-input">완성 프롬프트 <small>고쳐서 보낼 수 있어요</small></label>'+
-      '<textarea id="qp-prompt-input" class="qp-prompt" rows="6"></textarea>'+
+      '<textarea id="qp-prompt-input" class="qp-prompt" rows="4"></textarea></div>'+
       '<div class="qp-actions">'+
         '<button class="qp-go" type="button">🚀 바로 시키기</button>'+
         '<button class="qp-copy" type="button">📋 복사</button>'+
         '<button class="qp-cancel" type="button">닫기</button>'+
-      '</div>'+
-      '<div class="qp-foot" aria-live="polite"></div>';
+        '<div class="qp-foot" aria-live="polite"></div>'+
+      '</div>';
     const ta=$('#qp-prompt-input', box);
     const goBtn=$('.qp-go', box);
     const copyBtn=$('.qp-copy', box);

@@ -20,32 +20,22 @@
     return info ? info.name+' · '+info.model : (agent==null ? '' : String(agent).trim());
   }
   function openQuickCard(){
-    const box=$('#tp-proposal');
+    const box=$('#tp-proposal .qp-card');
     if(!box) return null;
     qp.open=true;
-    const wasHidden=box.hidden;
     box.hidden=false;
-    if(wasHidden && typeof requestAnimationFrame==='function'){
-      box.dataset.qpOpen='false';
-      requestAnimationFrame(()=>{
-        if(qp.open && !box.hidden) box.dataset.qpOpen='true';
-      });
-    }else{
-      box.dataset.qpOpen='true';
-    }
     return box;
   }
   function closeQuickCard(returnFocus=false){
-    const box=$('#tp-proposal');
+    const box=$('#tp-proposal .qp-card');
     if(box){
       box.hidden=true;
-      box.dataset.qpOpen='false';
       box.replaceChildren();
     }
     qp.open=false;
     qp.proposal=null;
     qp.dispatching=false;
-    if(returnFocus) $('#tp-input')?.focus();
+    if(returnFocus) $('#tp-input')?.focus({preventScroll:true});
   }
   function abortChefQuick(reason='user'){
     clearInterval(qp.tick); qp.tick=null;
@@ -54,6 +44,7 @@
       qp.abortReason=reason;
       qp.ctrl.abort();
     }
+    if(reason==='user') closeQuickCard();
     if(reason==='session'){
       qp.reqId++;
       qp.ctrl=null;
@@ -70,11 +61,10 @@
     qp.proposal=null;
     qp.dispatching=false;
     box.hidden=false;
-    box.dataset.qpOpen='true';
     const text=(code ? esc(code)+' · ' : '')+esc(message);
     box.innerHTML=
       '<div class="qp-head"><b>⚡ 전략 제안 오류</b><button class="qp-x" type="button" aria-label="닫기">✕</button></div>'+
-      '<div class="qp-foot" data-error="true" role="alert">'+text+'</div>'+
+      '<div class="qp-scroll"><div class="qp-foot" data-error="true" role="alert">'+text+'</div></div>'+
       '<div class="qp-actions"><button class="qp-cancel" type="button">닫기</button></div>';
     const onClose=()=>closeQuickCard(true);
     $('.qp-x', box)?.addEventListener('click', onClose);
@@ -82,7 +72,7 @@
   }
   function wireChefQuick(){
     const tabs=$$('[data-tp-mode]');
-    const box=$('#tp-proposal');
+    const box=$('#tp-proposal .qp-card');
     function switchMode(mode){
       state.chef.tpMode=mode;
       tabs.forEach(tab=>tab.setAttribute('aria-pressed',String(tab.dataset.tpMode===mode)));
@@ -187,7 +177,6 @@
     qp.proposal=proposal;
     if(!box) return;
     box.hidden=false;
-    box.dataset.qpOpen='true';
     const srcText=res.source!=null && String(res.source).trim()
       ? String(res.source).trim().replace(/^agent:/, '')
       : (proposal.agent ? String(proposal.agent).trim() : '');
@@ -199,7 +188,7 @@
     box.innerHTML=
       '<div class="qp-head"><b>⚡ 전략 제안</b><small>'+esc(headMeta)+'</small>'+
       '<button class="qp-x" type="button" aria-label="닫기">✕</button></div>'+
-      degradedHtml+
+      '<div class="qp-scroll">'+degradedHtml+
       '<p class="qp-method">'+qpVal(proposal.method)+'</p>'+
       '<ul class="qp-rows">'+
         '<li><span>이유</span><b>'+qpVal(proposal.reason)+'</b></li>'+
@@ -211,13 +200,13 @@
         '<li><span>추천 스킬</span><b>'+qpVal(proposal.skill)+'</b></li>'+
       '</ul>'+
       '<label class="qp-plabel" for="qp-prompt-input">완성 프롬프트 <small>고쳐서 보낼 수 있어요</small></label>'+
-      '<textarea id="qp-prompt-input" class="qp-prompt" rows="6"></textarea>'+
+      '<textarea id="qp-prompt-input" class="qp-prompt" rows="4"></textarea></div>'+
       '<div class="qp-actions">'+
         '<button class="qp-go" type="button">🚀 바로 시키기</button>'+
         '<button class="qp-copy" type="button">📋 복사</button>'+
         '<button class="qp-cancel" type="button">닫기</button>'+
-      '</div>'+
-      '<div class="qp-foot" aria-live="polite"></div>';
+        '<div class="qp-foot" aria-live="polite"></div>'+
+      '</div>';
     const ta=$('#qp-prompt-input', box);
     const goBtn=$('.qp-go', box);
     const copyBtn=$('.qp-copy', box);

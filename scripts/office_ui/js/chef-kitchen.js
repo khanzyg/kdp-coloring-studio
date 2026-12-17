@@ -201,7 +201,7 @@
       'task.done':'완료 · 결과 전달','task.delivered':'결과 전달','task.rejected':'반려',
       'task.handed_off':'승계','review.rejected':'검수 반려','review.passed':'검수 통과',
       'attempt.stale':'이전 시도 응답 제외','approval.pending':'승인 요청','approval.granted':'승인됨',
-      'approval.auto_granted':'자동 승인됨','approval.rejected':'승인 거절','approval.expired':'승인 만료',
+      'approval.auto_granted':'자동 승인됨','approval.rejected':'거절됨','approval.expired':'승인 만료',
       'phone_ai.invited':'폰 AI 초대','phone_ai.joined':'폰 AI 입장','phone_ai.timeout':'폰 AI 대기 만료',
       'chat.user':'사용자 지시','chat.agent':'담당자 답변',
       'chat.instruction.queued':'다음 시도에 전달할 지시 접수','media.registered':'미디어 등록'
@@ -238,7 +238,7 @@
           added=true;
         }
         put(li.firstChild,row.summary?'최근 상태':row.at?clock.format(row.at):'—');
-        put(li.lastChild,row.label);
+        put(li.lastChild,row.count>1?row.label+' ×'+row.count:row.label);
       }
       if(!rows.length && empty){
         if(!list.firstChild) list.append(node('li','ck-empty',empty));
@@ -249,26 +249,35 @@
     function renderEvents(snapshot,tasks){
       const rows=array(snapshot?.events).slice(-300)
         .filter(e=>e && view.id && (!e.job_id || e.job_id===view.id) && (e.event_type || e.type)!=='chat.read').map(eventRow);
-      const lastProgress=new Map(), unique=new Map(), handoffs=[];
+      const unique=new Map(), handoffs=[];
       view.lastByTask=new Map();
       view.latest=rows.at(-1);
       view.start=new Map();
       for(const row of rows){
         if(unique.has(row.key)) continue;
-        if(row.type==='task.progress'){
-          unique.delete(lastProgress.get(row.id));
-          lastProgress.set(row.id,row.key);
-        }
         if(row.type==='task.handed_off') handoffs.push(row);
         if(row.type==='task.started') view.start.set(row.id,row);
         if(row.id) view.lastByTask.set(row.id,row);
         unique.set(row.key,row);
       }
-      let feed=[...unique.values()].slice(-40);
-      view.newEvents=new Set(feed.filter(e=>view.eventKeys && !view.eventKeys.has(e.key)).map(e=>e.key));
-      view.rejected=new Set(feed.filter(e=>view.newEvents.has(e.key) && (e.type==='task.rejected' ||
+      const events=[...unique.values()];
+      const recent=events.slice(-40);
+      view.newEvents=new Set(recent.filter(e=>view.eventKeys && !view.eventKeys.has(e.key)).map(e=>e.key));
+      view.rejected=new Set(recent.filter(e=>view.newEvents.has(e.key) && (e.type==='task.rejected' ||
         (e.type==='task.failed' && e.reason==='review_rejected'))).map(e=>e.id));
       view.eventKeys=new Set(unique.keys());
+      const grouped=[];
+      for(const row of events){
+        const previous=grouped.at(-1);
+        if(previous?.label===row.label && previous.at!=null && row.at!=null &&
+           row.at>=previous.at && row.at-previous.at<=3000){
+          previous.count++;
+          previous.at=row.at;
+        }else{
+          grouped.push({...row,count:1});
+        }
+      }
+      let feed=grouped.slice(-40);
       // STEP 1 /state에는 이벤트 배열이 없다. 과제별 상태는 시각 없는 요약으로만 표시한다.
       if(!rows.length){
         feed=tasks.filter(t=>typeof t.last_event==='string' && t.last_event).slice(-40).map(t=>{
