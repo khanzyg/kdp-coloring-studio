@@ -951,6 +951,37 @@ class ChefHTTPTests(unittest.TestCase):
         folder = self.server.chef.engine.store._dir(key) / "instructions"
         self.assertFalse(folder.exists() and any(folder.iterdir()))
 
+    def test_ui_token_only_for_loopback_page(self):
+        """토큰은 이 PC 에서 연 화면에만 — 허용 출처(원격) 페이지가 루프백 HTML 을 읽어도 없다."""
+        self.start()
+        with self.response("/") as page:
+            self.assertEqual(page.status, 200)
+            local_html = page.read().decode("utf-8")
+        self.assertIn('"token": "test-only"', local_html)
+        self.assertIn('"local": true', local_html)
+        with self.response("/", headers={"Origin": "https://khanzyg.github.io"}) as page:
+            self.assertEqual(page.status, 200)
+            remote_html = page.read().decode("utf-8")
+        self.assertNotIn("test-only", remote_html)
+        self.assertIn('"local": false', remote_html)
+
+    def test_local_cli_token_cannot_self_approve(self):
+        """토큰만 물려받은 같은 PC 의 CLI(브라우저 신호 없음)는 사람 결정을 못 한다."""
+        self.start(attempts=[dict(status="done")])
+        key = self.create()
+        approval = self.request(f"/jobs/{key}/plan", plan())["approval"]
+        conn = http.client.HTTPConnection(*self.address, timeout=8)
+        try:
+            body = json.dumps({"approval_id": approval["approval_id"]}).encode()
+            conn.request("POST", PREFIX + f"/jobs/{key}/approve", body=body,
+                         headers={"Authorization": "Bearer test-only", "Content-Type": "application/json"})
+            with conn.getresponse() as response:
+                status, data = response.status, json.loads(response.read())
+        finally:
+            conn.close()
+        self.assertEqual((status, data["code"]), (403, "human_required"))
+        self.assertEqual(self.request(f"/state?job_id={key}")["approvals"][0]["status"], "pending")
+
     def test_talk_read_clears_unread(self):
         self.start()
         key = self.create()

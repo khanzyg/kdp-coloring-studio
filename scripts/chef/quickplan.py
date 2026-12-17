@@ -158,7 +158,13 @@ def start(cfg, text, agent=None, timeout_s=75.0) -> str:
             entry.pop("cancel", None)
             _PROPOSAL_SLOTS.release()
 
-    threading.Thread(target=work, daemon=True).start()
+    try:
+        threading.Thread(target=work, daemon=True).start()
+    except Exception:  # noqa: BLE001 - 스레드를 못 열면 슬롯을 즉시 돌려준다
+        with _TICKET_LOCK:
+            _TICKETS.pop(ticket, None)
+        _PROPOSAL_SLOTS.release()
+        raise ChefError("internal_error", "전략 제안을 시작하지 못했습니다.") from None
     return ticket
 
 
