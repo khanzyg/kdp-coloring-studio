@@ -9,6 +9,7 @@ import threading
 import time
 from contextlib import contextmanager
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PureWindowsPath
 
 import local_council
@@ -289,9 +290,25 @@ def _public_approval(record):
     return public
 
 
+def _clock_fields() -> dict:
+    """폰·PC 시계가 달라도 같은 기준을 쓰도록 서버 시각을 함께보낸다."""
+    now = time.time()
+    return dict(server_now=round(now, 3),
+                server_time=datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="seconds"))
+
+
 def _state(engine, job_id):
     state = engine.state(job_id)
-    state["approvals"] = [_public_approval(row) for row in state["approvals"]]
+    now = time.time()
+    approvals = []
+    for row in state["approvals"]:
+        public = _public_approval(row)
+        expires = row.get("expires_at")
+        if isinstance(expires, (int, float)):
+            public["remaining_s"] = max(0, round(expires - now, 1))
+        approvals.append(public)
+    state["approvals"] = approvals
+    state.update(_clock_fields())
     return state
 
 
@@ -560,7 +577,7 @@ def _post(api, route, body, *, actor, channel, human):
                     engine.attach_plan(job_id, plan_data)
                     pending.unlink(missing_ok=True)
                 job = engine._public(engine._get(job_id))
-            return dict(phone_ai=job["phone_ai"], status=job.get("status", ""))
+            return dict(phone_ai=job["phone_ai"], status=job.get("status", ""), **_clock_fields())
     if action == "resume":
         return dict(job=engine.resume(job_id))
     reason = _text(body, "reason", "")

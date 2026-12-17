@@ -354,13 +354,17 @@ class ChefHTTPTests(unittest.TestCase):
         self.request(path + "/approve", spoof, status=403, code="forbidden_role",
                      headers={"Authorization": "Bearer test-read"})
         state = self.request(f"/state?job_id={key}")
-        self.assertEqual(state["approvals"], [pending])
+        strip = lambda row: {k: v for k, v in row.items() if k != "remaining_s"}
+        self.assertEqual([strip(row) for row in state["approvals"]], [strip(pending)])
+        self.assertGreater(state["approvals"][0]["remaining_s"], 0)
+        self.assertTrue(state["server_time"] and state["server_now"])
         remote = {"X-Forwarded-For": "192.0.2.1"}
         self.request(path + "/approve", spoof, status=403, code="human_required",
                      headers={**remote, "Authorization": "Bearer test-exec"})
         decision = self.request(path + "/approve", spoof, headers=remote)
         self.assertEqual((decision["decided_by"], decision["channel"]), ("mungchi", "phone"))
-        self.assertEqual(dict(ok=True, **self.request(f"/state?job_id={key}")["approvals"][0]), decision)
+        after = strip(self.request(f"/state?job_id={key}")["approvals"][0])
+        self.assertEqual(dict(ok=True, **after), {k: v for k, v in decision.items() if k != "remaining_s"})
         for row in (pending, decision):
             self.assertEqual(row["summary"], spec["goal"])
             self.assertEqual(row["risk"], "high")
@@ -991,6 +995,34 @@ class ChefHTTPTests(unittest.TestCase):
         self.assertEqual(replay["status"], "approval_pending")
         state = self.request(f"/state?job_id={job}")
         self.assertEqual([a["status"] for a in state["approvals"] if a["kind"] == "step1_spec"], ["pending"])
+
+    def test_state_and_phone_ai_carry_server_clock(self):
+        """폰·PC 시계 차이 대신 서버 기준 남은 시간을 쓸 수 있게 서버 시각을 함께 보낸다."""
+        self.start(attempts=[dict(status="done")])
+        key = self.request("/dispatch", dict(prompt="시계 시험", agent="codex", phone_ai="mungchi",
+                                            idempotency_key="clock-1"))["job_id"]
+        state = self.request(f"/state?job_id={key}")
+        self.assertTrue(state["server_time"])
+        self.assertGreater(state["server_now"], 0)
+        self.assertGreater(state["phone_ai"]["remaining_s"], 0)
+        joined = self.request(f"/jobs/{key}/phone-ai", dict(joined=True))
+        self.assertTrue(joined["server_time"])
+        self.assertGreater(joined["server_now"], 0)
+        self.assertEqual(joined["status"], "approval_pending")
+        approval = self.request(f"/state?job_id={key}")["approvals"][0]
+        self.assertGreater(approval["remaining_s"], 0)
+
+    def test_same_decision_with_new_key_reports_current(self):
+        """같은 결정을 다른 멱등키로 다시 보내면 409 에 상태·결정자·채널이 실린다."""
+        self.start(attempts=[dict(status="done")])
+        key = self.create()
+        approval = self.request(f"/jobs/{key}/plan", plan())["approval"]
+        grant = dict(approval_id=approval["approval_id"], idempotency_key="first")
+        self.request(f"/jobs/{key}/approve", grant)
+        conflict = self.request(f"/jobs/{key}/approve", {**grant, "idempotency_key": "second"},
+                                status=409, code="already_decided")
+        self.assertEqual((conflict["current"]["status"], conflict["current"]["decided_by"],
+                          conflict["current"]["channel"]), ("granted", "pc", "pc"))
 
     def test_ui_token_only_for_loopback_page(self):
         """토큰은 이 PC 에서 연 화면에만 — 허용 출처(원격) 페이지가 루프백 HTML 을 읽어도 없다."""

@@ -216,6 +216,14 @@ class ChefEngine:
         return dict(primary=primary or current, current=current, model=model,
                     observed=observed[:5], backups=list(dict.fromkeys(backups))[:3])
 
+    def _phone_view(self, job):
+        """폰·PC 시계 차이에 기대지 않게 남은 초를 서버 기준으로 붙인다."""
+        phone = dict(job.get("phone_ai") or {})
+        deadline = phone.get("deadline")
+        if isinstance(deadline, (int, float)) and deadline > 0:
+            phone["remaining_s"] = max(0, round(deadline - self.clock(), 1))
+        return phone
+
     def _public(self, job):
         tasks = job.get("tasks", {})
         if not isinstance(tasks, dict):
@@ -227,7 +235,9 @@ class ChefEngine:
                                    "committed_sha", "auto_approve", "auto_approve_steps") if k in job}
         if job["status"] == "approval_pending" and job.get("action_approval"):
             data["approval_id"] = job["action_approval"]["approval_id"]
-        data.update(progress=100 * done // max(1, len(tasks)), phone_ai=job.get("phone_ai", {}),
+        # 폰·PC 시계 차이에 기대지 않게 서버 기준 남은 시간을 함께 보낸다.
+        phone = self._phone_view(job)
+        data.update(progress=100 * done // max(1, len(tasks)), phone_ai=phone,
                     chef=self._chef_view(job, tasks))
         return mask_payload(data)
 
@@ -271,7 +281,7 @@ class ChefEngine:
                                      unreviewed=job.get("unreviewed", True),
                                      queue=dict(queue_position=job.get("queue_position", 0),
                                                 reason=job.get("reason", ""), length=len(self._queue)),
-                                     phone_ai=job.get("phone_ai", {}), media=talkroom.media_index(self.events, job_id)))
+                                     phone_ai=self._phone_view(job), media=talkroom.media_index(self.events, job_id)))
 
     def create_job(self, payload, idempotency_key=None):
         """같은 키의 작업은 재부팅 뒤에도 최초 접수 결과를 돌려준다."""

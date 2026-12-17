@@ -556,8 +556,20 @@
       phonePanel.hidden=!waiting;
       if(!waiting) return;
       const option=phone.option || 'none';
+      // 폰·PC 시계 차이를 피하려고 서버가 준 남은 초로 기준을 잡고 1초씩 줄인다.
       const deadline=stamp(phone.deadline);
-      const left=deadline?Math.max(0,Math.ceil((deadline-Date.now())/1000)):null;
+      const skew=Number.isFinite(view.snapshot?.server_now)?view.snapshot.server_now*1000-Date.now():0;
+      let left=null;
+      if(Number.isFinite(phone.remaining_s)){
+        if(view.phoneBase!==phone.remaining_s || view.phoneJob!==job?.job_id){
+          view.phoneBase=phone.remaining_s;
+          view.phoneAt=Date.now();
+          view.phoneJob=job?.job_id;
+        }
+        left=Math.max(0,Math.ceil(view.phoneBase-(Date.now()-view.phoneAt)/1000));
+      }else if(deadline){
+        left=Math.max(0,Math.ceil((deadline-(Date.now()+skew))/1000));
+      }
       const timedOut=Boolean(phone.timed_out) || left===0;
       const joinedBy=array(phone.joined_by);
       put(byId('ck-phone-clock'),left==null?'—':timedOut?'시간 지남':left+'초');
