@@ -351,6 +351,7 @@ class TunnelOnlyModeTests(TempDirTest):
         self.assertFalse(launch_office.parse_args(["8765"]).tunnel_only)
         self.assertEqual(Path(args.tunnel_file).name, ".office_bridge.tunnel")
 
+    @unittest.skipIf(os.name == "nt", "fixture is an executable POSIX shebang script")
     def test_opens_fixed_domain_then_cleans_up_when_parent_closes_stdin(self) -> None:
         exe = self.fake_exe("ngrok", [
             'lvl=info msg="started tunnel" url=https://judo-schilling-carport.ngrok-free.dev',
@@ -365,6 +366,7 @@ class TunnelOnlyModeTests(TempDirTest):
         self.assertFalse(self.tunnel_file.exists(),
                          "앱이 끝났는데 터널 파일이 남으면 뭉치가 죽은 주소를 본다")
 
+    @unittest.skipIf(os.name == "nt", "fixture is an executable POSIX shebang script")
     def test_tunnel_file_stays_while_running_then_is_removed(self) -> None:
         # stdin(부모 앱)이 살아 있는 동안에는 주소 파일이 남아 있어야 뭉치·피클 데스크가 읽는다.
         exe = self.fake_exe("ngrok", [

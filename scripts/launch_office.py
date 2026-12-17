@@ -188,9 +188,10 @@ def show_file(path: Path, tail_lines: int = 40) -> None:
 # --------------------------------------------------------------------- 준비
 
 
-def cleanup_previous() -> None:
+def cleanup_previous(*, preserve_tunnel: bool = False) -> None:
     """이전 실행에서 남은 토큰·터널 파일과 터널 로그를 지운다."""
-    for path in (TOKEN_FILE, TUNNEL_FILE, TUNNEL_LOG):
+    paths = (TOKEN_FILE, TUNNEL_LOG) if preserve_tunnel else (TOKEN_FILE, TUNNEL_FILE, TUNNEL_LOG)
+    for path in paths:
         try:
             path.unlink()
         except FileNotFoundError:
@@ -973,6 +974,23 @@ def run_tunnel_only(port: int, tunnel_file: Optional[Path] = None,
     tunnel_file = Path(tunnel_file or TUNNEL_FILE)
     log_path = Path(log_path or TUNNEL_LOG)
     emit(f"[tunnel-only] 127.0.0.1:{port} 로 터널을 엽니다.")
+    from office_tunnel_failover import Manager, NGROK, STATE_FILE, health
+    if (port == DEFAULT_PORT and tunnel_file.resolve() == TUNNEL_FILE.resolve()
+            and (REPO_ROOT / STATE_FILE).is_file()):
+        # This helper attaches to the watchdog-owned route without taking ownership.
+        try:
+            active = Manager().url_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            active = ""
+        if active and health(active) == "ok":
+            method = "ngrok" if active == NGROK else "cloudflared"
+            emit(f"TUNNEL_OK {active} {method}")
+            stream = stdin if stdin is not None else sys.stdin
+            if stream is not None:
+                _watch_stream_close(stream, threading.Event())
+            return 0
+        emit("TUNNEL_FAILED watchdog-managed route unavailable")
+        return 1
     result = open_tunnel(port, config=config, log_path=log_path, tunnel_file=tunnel_file)
     proc = result.get("proc")
     url = result.get("url") or ""
@@ -1072,7 +1090,11 @@ def _run_office(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool
         return 1
 
     emit("[1/4] Python 확인 OK")
-    cleanup_previous()
+    from office_tunnel_failover import STATE_FILE as FAILOVER_STATE_FILE
+    managed = port == DEFAULT_PORT and (REPO_ROOT / FAILOVER_STATE_FILE).is_file()
+    if managed:
+        use_tunnel = False
+    cleanup_previous(preserve_tunnel=managed)
     auto_update(auto_update_enabled)
 
     # ---- 서버 ----

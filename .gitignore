@@ -52,3 +52,11 @@ secrets*
 # Chef
 chef.local.json
 _work/chef/
+
+# Office tunnel failover runtime files
+.office_bridge.failover.json
+.office_bridge.failover.json.*.tmp
+.office_bridge.tunnel.*.tmp
+_work/bridge-cloudflared.*
+_work/bridge-cf-*.log
+_work/bridge-failover-ngrok.log

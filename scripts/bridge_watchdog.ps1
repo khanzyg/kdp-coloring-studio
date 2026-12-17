@@ -386,7 +386,21 @@ try {
     if ($probeCount -ge $ProbeStrikesToRestart) { $reason = 'listening but probe failed repeatedly' }
   } else {
     $probeCount = 0
-    if (-not $h) {
+    $failoverState = Join-Path $repo '.office_bridge.failover.json'
+    $failoverScript = Join-Path $repo 'scripts\office_tunnel_failover.py'
+    if (-not $DeployCommit -and (Test-Path -LiteralPath $failoverState)) {
+      $publicCount = 0
+      $action = 'managed public tunnels: check only'
+      # Provider failures must never add local restart strikes.
+      if (-not $CheckOnly -and $haveMutex) {
+        $python = Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($python -and (Test-Path -LiteralPath $failoverScript)) {
+          $stateLine = & $python.Source -B $failoverScript 2>$null
+          if ($LASTEXITCODE -eq 0) { $action = 'managed public tunnels: ' + ($stateLine -join ' ') }
+          else { $action = 'managed public tunnels: reconcile failed; retry next tick' }
+        } else { $action = 'managed public tunnels: Python or script unavailable' }
+      }
+    } elseif (-not $h) {
       $action = 'bridge alive, tunnel diagnostics unavailable'
     } elseif ($tunnelState -eq 'ok') {
       $publicCount = 0
