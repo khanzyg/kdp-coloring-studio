@@ -166,6 +166,7 @@
     feed.ctrl.abort();
     feed.stream?.abort();
     clearTimeout(feed.retry);
+    clearInterval(feed.pollTimer);
     clearTimeout(feed.refresh);
     chef.sse.ok=false;
     chef.sse.poll=false;
@@ -277,11 +278,10 @@
       restartChef();
       return false;
     }
-    if(health.ok){
-      chef.health=health;
-      // 조회 도중 더 새 스냅샷이 들어오지 않았을 때만 전체 대기 수를 갱신한다.
-      if(before===chef.lastState) renderChefQueue(health.queue);
-    }
+    if(!health.ok) return false;
+    chef.health=health;
+    // 조회 도중 더 새 스냅샷이 들어오지 않았을 때만 전체 대기 수를 갱신한다.
+    if(before===chef.lastState) renderChefQueue(health.queue);
     return true;
   }
   function acceptChefEvent(id){
@@ -298,7 +298,7 @@
     }
     return true;
   }
-  async function loadChefEvents(feed){
+  async function loadChefEvents(feed,pollTimer){
     // /events와 SSE는 모두 event_id 오름차순이다. 같은 커서로 중복을 제거한다.
     const limit=1000;
     while(feed===chefFeed){
@@ -307,6 +307,7 @@
         'after='+encodeURIComponent(after)+'&limit='+limit;
       const result=await chefGet(path,feed.ctrl.signal);
       if(feed!==chefFeed || !result.ok || !Array.isArray(result.events)) return false;
+      if(pollTimer!=null && feed.pollTimer!==pollTimer) return false;
       for(const row of result.events) appendChefEvent(feed,row);
       if(result.events.length<limit || chef.sse.lastEventId===after) return true;
     }
@@ -325,7 +326,12 @@
     if(!row && !raw.startsWith(':')) return;
     const s=chef.sse;
     if(row?.boot_id && row.boot_id!==s.boot){ restartChef(); return; }
+    // HTTP 응답만으로는 복구로 판단하지 않는다. 첫 정상 프레임에서 폴링을 끝낸다.
+    clearInterval(feed.pollTimer);
+    feed.pollTimer=null;
+    feed.failures=0;
     s.ok=true;
+    s.failed=false;
     s.received=Date.now();
     s.poll=false;
     renderChefSignal();
@@ -339,8 +345,6 @@
       }else applyChefState(row);
       return;
     }
-    // 반복해서 열렸다 바로 닫히는 HTTP 200도 연속 실패로 센다.
-    feed.failures=0;
     if(!row || !appendChefEvent(feed,row,id || row.event_id)) return;
     if(feed.refresh) return;
     feed.refresh=setTimeout(()=>{
@@ -349,7 +353,8 @@
     },80);
   }
   async function connectChefStream(feed){
-    if(feed.failures && !await checkChefBoot(feed)) return;
+    if(feed!==chefFeed) return;
+    if(feed.failures && !await checkChefBoot(feed)) return retryChefStream(feed);
     const stream=feed.stream=new AbortController();
     const headers=authHeaders();
     if(feed.jobId || chef.sse.lastEventId) headers['Last-Event-ID']=chef.sse.lastEventId || 'evt-0000000000';
@@ -383,16 +388,32 @@
       clearTimeout(deadline);
       stream.abort();
     }
+    retryChefStream(feed);
+  }
+  function retryChefStream(feed){
     if(feed!==chefFeed) return;
     const fallback=++feed.failures>=3;
     Object.assign(chef.sse,{ok:false,failed:true,poll:fallback});
     renderChefSignal();
-    feed.retry=setTimeout(()=>fallback?pollChefEvents(feed):connectChefStream(feed),fallback?5000:1500);
+    // 재연결이 오래 걸려도 폴링은 독립적으로 계속한다.
+    if(fallback && feed.pollTimer==null){
+      feed.pollTimer=setInterval(()=>pollChefEvents(feed),5000);
+    }
+    const delay=Math.min(30000,5000*2**(feed.failures-1));
+    feed.retry=setTimeout(()=>connectChefStream(feed),delay);
   }
   async function pollChefEvents(feed){
-    if(!await checkChefBoot(feed)) return;
-    if(await loadChefEvents(feed) && feed===chefFeed) await refreshChefState();
-    if(feed===chefFeed) feed.retry=setTimeout(()=>pollChefEvents(feed),5000);
+    const timer=feed.pollTimer;
+    if(feed!==chefFeed || timer==null || feed.pollBusy) return;
+    feed.pollBusy=true;
+    try{
+      if(!await checkChefBoot(feed) || feed.pollTimer!==timer) return;
+      if(await loadChefEvents(feed,timer) && feed===chefFeed && feed.pollTimer===timer){
+        await refreshChefState();
+      }
+    }finally{
+      feed.pollBusy=false;
+    }
   }
 
   function wireChef(){

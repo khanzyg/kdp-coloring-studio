@@ -1,7 +1,7 @@
   /* ---------- 빠른 전략 모듈 ---------- */
   const qp={
     ctrl:null, timer:null, tick:null, reqId:0, abortReason:'',
-    open:false, dispatching:false, proposal:null
+    open:false, dispatching:false, proposal:null, idemKey:null
   };
   let qpLocked=false;
   const QP_AGENTS={
@@ -34,6 +34,7 @@
     }
     qp.open=false;
     qp.proposal=null;
+    qp.idemKey=null;
     qp.dispatching=false;
     if(returnFocus) $('#tp-input')?.focus({preventScroll:true});
   }
@@ -59,6 +60,7 @@
     if(!box) return;
     qp.open=true;
     qp.proposal=null;
+    qp.idemKey=null;
     qp.dispatching=false;
     box.hidden=false;
     const text=(code ? esc(code)+' · ' : '')+esc(message);
@@ -100,12 +102,14 @@
     const trimmed=String(text ?? '').trim();
     if(!trimmed){ tpResult('내용을 입력해 주세요.', true); return; }
     if(Array.from(trimmed).length>4000){ tpResult('전략 요청은 4,000자까지 입력하세요.', true); return; }
+    if(qp.dispatching) return;
     if(qp.ctrl) abortChefQuick('superseded');
     const reqId=++qp.reqId;
     const ctrl=new AbortController();
     qp.ctrl=ctrl;
     qp.abortReason='';
     qp.proposal=null;
+    qp.idemKey=null;
     qp.dispatching=false;
     const lockedHere=!tp.busy;
     if(lockedHere){
@@ -214,6 +218,20 @@
     const xBtn=$('.qp-x', box);
     const foot=$('.qp-foot', box);
     ta.value=proposal.prompt==null ? '' : String(proposal.prompt);
+    // 실제로 전송할 값이 같으면 응답 유실 뒤에도 같은 요청을 재시도한다.
+    let previousPayload;
+    function dispatchPayload(){
+      const prompt=ta.value.trim();
+      const agent=AGENT_KEYS.includes(proposal.agent) ? proposal.agent : 'codex';
+      const phone_ai=state.chef.phoneAi || 'none';
+      const signature=JSON.stringify([prompt,agent,phone_ai]);
+      if(signature!==previousPayload){
+        qp.idemKey='prop-'+tpUuid();
+        previousPayload=signature;
+      }
+      return {prompt,agent,phone_ai,idempotency_key:qp.idemKey};
+    }
+    dispatchPayload();
     tpResult('빠른 전략 · 제안 도착');
     const closeIfIdle=()=>{ if(!qp.dispatching) closeQuickCard(true); };
     xBtn.addEventListener('click', closeIfIdle);
@@ -224,7 +242,7 @@
       foot.textContent='프롬프트를 복사했습니다.';
     });
     goBtn.addEventListener('click', async ()=>{
-      if(qp.dispatching) return;
+      if(qp.dispatching || reqId!==qp.reqId || qp.proposal!==proposal) return;
       const promptVal=ta.value.trim();
       if(!promptVal){
         foot.dataset.error='true';
@@ -244,18 +262,23 @@
       xBtn.disabled=true;
       foot.dataset.error='false';
       foot.textContent='';
-      const idemKey='prop-'+(typeof crypto!=='undefined' && typeof crypto.randomUUID==='function' ? crypto.randomUUID() : tpUuid());
+      const payload=dispatchPayload();
       const title=Array.from(tpLine(proposal.method || promptVal)).slice(0, 60).join('');
-      const agent=AGENT_KEYS.includes(proposal.agent) ? proposal.agent : 'codex';
-      const phone_ai=state.chef.phoneAi || 'none';
       let dRes=null;
       try{
         dRes=await chefRequest('/api/chef/dispatch', {
           method:'POST',
-          body:{ prompt: promptVal, agent, title, phone_ai, idempotency_key: idemKey }
+          body:{...payload,title}
         });
       }catch(err){
         dRes={ ok:false, code:err?.code || 'network_error', message:err?.message || '출동 요청에 실패했습니다.' };
+      }finally{
+        if(reqId===qp.reqId) qp.dispatching=false;
+        goBtn.disabled=false;
+        goBtn.textContent='🚀 바로 시키기';
+        ta.readOnly=false;
+        cancelBtn.disabled=false;
+        xBtn.disabled=false;
       }
       if(reqId!==qp.reqId) return;
       if(!dRes || !dRes.ok || !dRes.job_id){
@@ -264,12 +287,6 @@
         foot.dataset.error='true';
         foot.innerHTML=(dCode ? esc(dCode)+' · ' : '')+esc(dMsg);
         tpResult((dCode ? dCode+' · ' : '')+dMsg, true);
-        qp.dispatching=false;
-        goBtn.disabled=false;
-        goBtn.textContent='🚀 바로 시키기';
-        ta.readOnly=false;
-        cancelBtn.disabled=false;
-        xBtn.disabled=false;
         return;
       }
       closeQuickCard(false);
@@ -282,16 +299,17 @@
       if(!tp.view || !tpCurrent(tp.view)) renderTalkroom(state.chef.lastState);
       await openThread(dRes.job_id);
       if(reqId!==qp.reqId) return;
-      if(dRes.awaiting_phone){
-        toast('출동 완료 · '+dRes.job_id+' · 폰 AI 투입 대기 — 뭉치/몰캉이가 들어오면 시작합니다');
-        tpResult('폰 AI 투입 대기 — 뭉치/몰캉이가 들어오면 시작합니다');
+      const receipt=dRes.replayed ? '이미 접수된 작업' : '작업 접수 완료';
+      let detail='';
+      if(dRes.awaiting_phone || dRes.status==='phone_ai_wait'){
+        detail='폰 AI 입장 후 승인하면 시작합니다';
+      }else if(dRes.status==='approval_pending' || dRes.approval_pending){
+        detail='승인 대기 중 — 승인하면 시작합니다';
       }else if(dRes.queued){
-        const qLabel=dRes.queue_position ? '대기열 '+dRes.queue_position+'번' : '대기열 등록';
-        toast('출동 완료 · '+dRes.job_id+' · '+qLabel);
-        tpResult('출동 완료 · '+dRes.job_id+' · '+qLabel);
-      }else{
-        toast('출동 완료 · '+dRes.job_id);
-        tpResult('출동 완료 · '+dRes.job_id);
+        detail=dRes.queue_position ? '대기열 '+dRes.queue_position+'번' : '대기열 등록';
       }
+      const message=[receipt,dRes.job_id,detail].filter(Boolean).join(' · ');
+      toast(message);
+      tpResult(message);
     });
   };

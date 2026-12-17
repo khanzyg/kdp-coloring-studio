@@ -1,6 +1,7 @@
 """단일 요청에 대한 4대장 전략 제안과 실행 프롬프트를 생성한다."""
 
 import json
+import threading
 import time
 import uuid
 
@@ -9,6 +10,7 @@ from .executor import AttemptRequest, SubprocessExecutor
 
 
 AGENTS = ("codex", "claude", "gemini", "grok")
+_PROPOSAL_SLOTS = threading.BoundedSemaphore(2)
 _FIELDS = ("method", "reason", "alternative", "risk", "cost", "time", "agent", "skill", "prompt")
 _SCHEMA = (
     '{"method":"","reason":"1줄","alternative":"","risk":"","cost":"",'
@@ -78,6 +80,15 @@ def _parse_proposal(raw: str, text: str, agent: str) -> dict:
 
 def propose(cfg, text, agent=None, timeout_s=75.0) -> dict:
     """지정 에이전트 1회 읽기 전용 호출로 전략 제안을 생성한다."""
+    if not _PROPOSAL_SLOTS.acquire(blocking=False):
+        raise ChefError("busy", "전략 제안 두 건이 진행 중입니다. 잠시 후 다시 시도해 주세요.")
+    try:
+        return _propose(cfg, text, agent, timeout_s)
+    finally:
+        _PROPOSAL_SLOTS.release()
+
+
+def _propose(cfg, text, agent, timeout_s) -> dict:
     if agent is None:
         order = cfg.get("default_agent_order") or []
         agent = order[0] if order else "codex"

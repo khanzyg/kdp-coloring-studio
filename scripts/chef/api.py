@@ -42,6 +42,7 @@ _ERRORS = {
     "media_missing": (404, "미디어를 찾지 못했습니다."),
     "already_decided": (409, "이미 처리된 요청입니다."),
     "queue_full": (429, "대기열에 빈 자리가 없습니다."),
+    "busy": (429, "전략 제안 요청이 많습니다. 잠시 후 다시 시도하세요."),
     "quota": (429, "모델 사용 한도에 도달했습니다."),
     "agent_failed": (502, "에이전트 실행에 실패했습니다."),
     "chef_disabled": (503, "셰프 기능이 꺼져 있습니다."),
@@ -372,26 +373,27 @@ def _post(api, route, body, *, actor, channel, human):
                 "phone_ai": False,
             }],
         }
-        if phone_ai != "none":
-            with engine._lock:
-                state = engine.state(job_id)
-                pending_path = engine.store._safe(engine.store._dir(job_id) / "pending_plan.json")
-                if not replayed and state["job"]["status"] == "phone_ai_wait":
-                    office_permissions.write_private_atomic(
-                        pending_path, json.dumps(plan, ensure_ascii=False))
-            return dict(job_id=job_id, status=state["job"]["status"],
-                        awaiting_phone=state["job"]["status"] == "phone_ai_wait", replayed=replayed)
         with engine._lock:
             state = engine.state(job_id)
-            if not replayed or (not state["job"].get("approval_id")
-                                and state["job"]["status"] == "approval_pending"):
+            if state["job"]["status"] == "phone_ai_wait":
+                pending_path = engine.store._safe(engine.store._dir(job_id) / "pending_plan.json")
+                if not pending_path.is_file():
+                    office_permissions.write_private_atomic(
+                        pending_path, json.dumps(plan, ensure_ascii=False))
+            elif state["job"]["status"] == "approval_pending" and not state["job"].get("approval_id"):
                 engine.attach_plan(job_id, plan)
                 state = engine.state(job_id)
+            if state["job"]["status"] == "approval_pending":
                 approval_id = state["job"].get("approval_id")
-                engine.decide_approval(approval_id, "approve", actor, channel, key)
-                state = engine.state(job_id)
+                # 재전송으로 별도 행위 승인이나 다른 명세를 승인하지 않는다.
+                approval = next((a for a in state["approvals"] if a["approval_id"] == approval_id), None)
+                if (approval and approval["kind"] == "step1_spec"
+                        and approval["spec_sha256"] == dag.validate_plan(plan).spec_hash()):
+                    engine.decide_approval(approval_id, "approve", actor, channel, key)
+                    state = engine.state(job_id)
         return dict(job_id=job_id, approval_id=state["job"].get("approval_id", ""),
                     status=state["job"]["status"],
+                    awaiting_phone=state["job"]["status"] == "phone_ai_wait",
                     queued=bool(state["queue"]["queue_position"] > 0),
                     queue_position=state["queue"]["queue_position"], replayed=replayed)
     if route == "talk/read":
@@ -668,7 +670,13 @@ def serve_media(api, handler, query):
                 raise ChefError("media_missing", _ERRORS["media_missing"][1]) from None
             with handle:
                 size = os.fstat(handle.fileno()).st_size
+                connection = handler.connection
                 try:
+                    previous_timeout = connection.gettimeout()
+                except (OSError, ValueError):
+                    return
+                try:
+                    connection.settimeout(10)
                     handler.send_response(200)
                     handler.send_header("Content-Type", content_type)
                     handler.send_header("Content-Length", str(size))
@@ -682,6 +690,11 @@ def serve_media(api, handler, query):
                     handler.wfile.flush()
                 except (OSError, ValueError):
                     return
+                finally:
+                    try:
+                        connection.settimeout(previous_timeout)
+                    except (OSError, ValueError):
+                        pass
     except ChefError as exc:
         handler._send_json(*_error(exc.code))
     except Exception:

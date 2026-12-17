@@ -1,8 +1,10 @@
 """전략 제안 모듈 quickplan의 요청 구성, 파싱, 오류 처리를 가짜 실행기로 검증한다."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -140,6 +142,37 @@ class QuickplanTests(unittest.TestCase):
                 self.assertEqual(prop["agent"], "grok")
                 self.assertEqual(prop["skill"], "")
                 self.assertEqual(prop["prompt"], long_text)
+
+    def test_process_limit_rejects_third_and_restores_both_slots(self):
+        # 정상 종료와 시간 초과 뒤에도 두 자리를 모두 다시 쓸 수 있어야 한다.
+        for round_no in range(2):
+            entered = threading.Barrier(3, timeout=5)
+            release = threading.Event()
+
+            def run(request, on_activity):
+                entered.wait()
+                self.assertTrue(release.wait(timeout=5))
+                if request.agent == "claude":
+                    return AttemptResult("timeout")
+                return AttemptResult("done", output="{}")
+
+            with self.subTest(round_no=round_no), patch.object(quickplan, "SubprocessExecutor") as executor:
+                executor.return_value.run.side_effect = run
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    first = pool.submit(quickplan.propose, self._cfg(), "첫째", "codex")
+                    second = pool.submit(quickplan.propose, self._cfg(), "둘째", "claude")
+                    try:
+                        entered.wait()
+                        with self.assertRaises(ChefError) as busy:
+                            quickplan.propose(self._cfg(), "셋째", "gemini")
+                        self.assertEqual(busy.exception.code, "busy")
+                        self.assertEqual(executor.call_count, 2)
+                    finally:
+                        release.set()
+                    self.assertEqual(first.result()["source"], "agent:codex")
+                    with self.assertRaises(ChefError) as timed_out:
+                        second.result()
+                    self.assertEqual(timed_out.exception.code, "timeout")
 
     def test_executor_error_statuses_raise_chef_error(self):
         cfg = self._cfg()

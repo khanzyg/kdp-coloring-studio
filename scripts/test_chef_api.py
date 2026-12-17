@@ -13,7 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 import pc_office_server as office
 from chef import ChefError, api, dag
@@ -695,7 +695,7 @@ class ChefHTTPTests(unittest.TestCase):
             self.request("/quick-plan", dict(text="비사람 호출"),
                          headers={"Authorization": "Bearer test-exec"},
                          status=403, code="human_required")
-        for err_code, http_status in (("bad_agent", 400), ("quota", 429),
+        for err_code, http_status in (("bad_agent", 400), ("quota", 429), ("busy", 429),
                                       ("agent_failed", 502), ("timeout", 504)):
             with self.subTest(err_code=err_code):
                 with patch.object(api.quickplan, "propose", side_effect=ChefError(err_code, "오류")):
@@ -724,21 +724,61 @@ class ChefHTTPTests(unittest.TestCase):
         self.assertEqual(state["job"]["progress"], 100)
         self.assertEqual([t["task_id"] for t in state["tasks"]], ["t1"])
 
-    def test_dispatch_with_phone_ai_attaches_pending_plan_on_join(self):
+    def test_dispatch_replay_retries_pending_approval_after_queue_full(self):
+        self.start(attempts=[dict(status="done")])
+        payload = dict(prompt="포화 후 재시도", agent="codex", idempotency_key="disp-full")
+        engine = self.server.chef.engine
+        with patch.object(engine, "_check_capacity", side_effect=ChefError("queue_full", "포화")):
+            for _ in range(2):
+                self.request("/dispatch", payload, status=429, code="queue_full")
+        pending, = self.request("/jobs")["jobs"]
+        self.assertEqual(pending["status"], "approval_pending")
+        result = self.request("/dispatch", payload)
+        self.assertTrue(result["replayed"])
+        self.assertEqual(result["job_id"], pending["job_id"])
+        self.assertEqual(result["approval_id"], pending["approval_id"])
+        self.assertNotEqual(result["status"], "approval_pending")
+        self.assertEqual(result["queue_position"], 0)
+        state = self.wait_for(f"/state?job_id={pending['job_id']}", lambda s: s["job"]["status"] == "done")
+        self.assertEqual([a["status"] for a in state["approvals"]], ["granted"])
+
+    def test_dispatch_replay_leaves_task_action_pending(self):
         self.start()
-        res = self.request("/dispatch", dict(
+        payload = dict(prompt="별도 승인", agent="codex", idempotency_key="disp-action")
+        with patch("chef.engine.action_requires_approval", return_value=True):
+            first = self.request("/dispatch", payload)
+            result = self.request("/dispatch", payload)
+        self.assertTrue(result["replayed"])
+        self.assertEqual(result["status"], "approval_pending")
+        state = self.request(f"/state?job_id={first['job_id']}")
+        action, = [a for a in state["approvals"] if a["kind"] == "task_action"]
+        self.assertEqual((result["approval_id"], action["status"]), (action["approval_id"], "pending"))
+
+    def test_dispatch_with_phone_ai_attaches_pending_plan_on_join(self):
+        self.start(attempts=[dict(status="done")])
+        payload = dict(
             prompt="폰 AI 합류 후 진행할 작업",
             title="합류 시험",
             agent="claude",
             phone_ai="mungchi",
             idempotency_key="disp-phone-1",
-        ))
+        )
+        res = self.request("/dispatch", payload)
         job_id = res["job_id"]
         self.assertEqual(res["status"], "phone_ai_wait")
         self.assertTrue(res["awaiting_phone"])
         self.assertFalse(res["replayed"])
         pending_path = self.server.chef.engine.store._dir(job_id) / "pending_plan.json"
         self.assertTrue(pending_path.is_file())
+        original = pending_path.read_bytes()
+        pending_path.unlink()
+        replay = self.request("/dispatch", payload)
+        self.assertEqual(replay, dict(res, replayed=True))
+        self.assertEqual(replay["queue_position"], 0)
+        self.assertEqual(pending_path.read_bytes(), original)
+        with patch.object(api.office_permissions, "write_private_atomic") as write:
+            self.assertEqual(self.request("/dispatch", payload), replay)
+            write.assert_not_called()
         self.request(f"/jobs/{job_id}/phone-ai", dict(joined=True))
         self.assertFalse(pending_path.exists())
         state = self.request(f"/state?job_id={job_id}")
@@ -747,6 +787,12 @@ class ChefHTTPTests(unittest.TestCase):
         self.assertEqual([t["task_id"] for t in state["tasks"]], ["t1"])
         stored = self.server.chef.engine.store.load_job(job_id)
         self.assertEqual(stored["plan"]["chef"]["primary"], "claude")
+        resumed = self.request("/dispatch", payload)
+        self.assertTrue(resumed["replayed"])
+        self.assertFalse(resumed["awaiting_phone"])
+        self.assertEqual(resumed["approval_id"], state["job"]["approval_id"])
+        self.assertNotEqual(resumed["status"], "approval_pending")
+        self.wait_for(f"/state?job_id={job_id}", lambda s: s["job"]["status"] == "done")
 
     def test_media_upload_and_serve_file(self):
         self.start()
@@ -792,6 +838,23 @@ class ChefHTTPTests(unittest.TestCase):
         self.request(f"/media/file?id={'0' * 64}&variant=view", status=404, code="media_missing")
         self.request("/media/file?id=bad-id&variant=view", status=400, code="bad_request")
         self.request(f"/media/file?id={digest}&variant=raw", status=400, code="bad_request")
+
+    def test_media_timeout_restored_on_success_and_disconnect(self):
+        self.start()
+        media = self.request("/media/upload", dict(
+            job_id=self.create(), name="sample.png", mime="image/png",
+            data=base64.b64encode(PNG).decode("ascii"),
+        ))["media"]
+        for error, timeout in ((None, None), (TimeoutError(), 3), (BrokenPipeError(), 7)):
+            with self.subTest(error=error):
+                handler = Mock()
+                handler.connection.gettimeout.return_value = timeout
+                handler.wfile.write.side_effect = error
+                api.serve_media(self.server.chef, handler, {"id": [media["sha256"]]})
+                handler.wfile.write.assert_called_once_with(PNG)
+                self.assertEqual(handler.connection.settimeout.call_args_list, [call(10), call(timeout)])
+                handler._send_json.assert_not_called()
+                self.assertEqual(self.server.chef.requests, 0)
 
     def test_talk_read_clears_unread(self):
         self.start()

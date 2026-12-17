@@ -11,9 +11,9 @@
   #app[data-chef="on"] #stage > :not([data-chef-stage]),
   #app[data-chef="off"] #pitwall,
   #pitwall[hidden],#chef-panel[hidden],#pitwall [hidden],#chef-panel [hidden]{display:none!important}
-  #topbar #snapshot-status{min-width:0;font-size:12px;line-height:1.4;font-variant-numeric:tabular-nums}
-  #topbar .brand{min-width:210px}
-  #topbar #proj-name{max-width:145px}
+  #app[data-chef="on"] #topbar #snapshot-status{min-width:0;font-size:12px;line-height:1.4;font-variant-numeric:tabular-nums}
+  #app[data-chef="on"] .brand{min-width:210px}
+  #app[data-chef="on"] #topbar #proj-name{max-width:145px}
   #chef-mode-btn{display:flex;align-items:center;gap:6px;flex:none;padding:7px 12px;white-space:nowrap;
     font:inherit;font-weight:700;font-size:13px;border-radius:99px;cursor:pointer;
     background:var(--chef-deep);color:var(--chef-paper);border:1px solid var(--chef-copper)}
