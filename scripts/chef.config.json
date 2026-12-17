@@ -37,7 +37,9 @@
   },
   "approval": {
     "ttl_s": 86400,
-    "idempotency_keep": 500
+    "idempotency_keep": 500,
+    "manual_only": ["payment", "delete", "account_change", "external_share", "publish", "send", "paid_ai"],
+    "delegable": ["step1_spec", "local_write", "draft", "read"]
   },
   "projects": {
     "cache_ttl_s": 60,

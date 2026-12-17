@@ -7,7 +7,9 @@ import time
 from contextlib import contextmanager
 from pathlib import Path, PureWindowsPath
 
-from . import ChefError, dag, projects, talkroom
+import office_callers
+
+from . import ChefError, approvals, dag, projects, talkroom
 from .approvals import ApprovalGate
 from .config import ChefConfig
 from .engine import ChefEngine
@@ -22,10 +24,12 @@ _PREFIX = "/api/chef/"
 _ERRORS = {
     "bad_request": (400, "요청 내용을 확인하세요."),
     "bad_action_type": (400, "과제의 행동 종류를 확인하세요."),
+    "bad_auto_approve": (400, "자동 승인 설정과 위임할 단계를 확인하세요."),
     "bad_state": (400, "현재 상태에서는 작업을 재개할 수 없습니다."),
     "unsupported_project": (400, "현재 셰프 실행 저장소를 선택하세요."),
     "instruction_too_long": (400, "지시가 너무 깁니다."),
     "forbidden_role": (403, "실행 권한이 필요합니다."),
+    "human_required": (403, "승인·거절과 자동 승인 위임은 PC 사무실이나 뭉치에서만 가능합니다."),
     "not_found": (404, "요청한 항목을 찾을 수 없습니다."),
     "already_decided": (409, "이미 처리된 요청입니다."),
     "queue_full": (429, "대기열에 빈 자리가 없습니다."),
@@ -183,10 +187,12 @@ def _check_path(root, value):
 
 def _public_approval(record):
     public = {k: v for k, v in record.items() if k not in ("idempotency_key", "payload")}
-    if record["kind"] == "task_action":
-        payload = record.get("payload", {})
-        public["payload"] = {key: payload[key] for key in ("task_id", "action_type", "write_scope")
-                             if key in payload}
+    payload = record.get("payload", {})
+    fields = ("task_id", "action_type", "write_scope") if record["kind"] == "task_action" else ()
+    if record.get("channel") == "auto":
+        fields += ("delegated_by", "delegated_steps")
+    if fields:
+        public["payload"] = {key: payload[key] for key in fields if key in payload}
     return public
 
 
@@ -229,7 +235,7 @@ def _get(api, route, params):
     return dict(messages=messages)
 
 
-def _post(api, route, body, *, actor, channel):
+def _post(api, route, body, *, actor, channel, human):
     _require(isinstance(body, dict))
     engine, root = api.engine, api.cfg.repo_root
     key = _text(body, "idempotency_key")
@@ -238,6 +244,9 @@ def _post(api, route, body, *, actor, channel):
         if "project_id" in body:
             _require(body["project_id"] == root.name, "unsupported_project")
             payload["meta"] = dict(project_id=root.name)
+        payload.update({k: body[k] for k in ("auto_approve", "auto_approve_steps") if k in body})
+        if approvals.delegated_steps(payload, api.cfg):
+            _require(human, "human_required")
         return dict(job=engine.create_job(payload, key))
     if route in ("talk", "media"):
         job_id = _job_id(body)
@@ -254,16 +263,18 @@ def _post(api, route, body, *, actor, channel):
 
     match = re.fullmatch(r"jobs/([^/]+)/(plan|approve|reject|stop|resume|phone-ai)", route)
     _require(match, "not_found")
-    job_id = _job_id({"job_id": match[1]})
     action = match[2]
+    if action in ("approve", "reject"):
+        _require(human, "human_required")
+    job_id = _job_id({"job_id": match[1]})
     if action == "plan":
         plan = dag.validate_plan(body)
         for task in plan.tasks.values():
             for path in (*task["input"]["refs"], *task["write_scope"], *task["outputs"]):
                 _check_path(root, path)
-        job = engine.attach_plan(job_id, body)
+        engine.attach_plan(job_id, body)
         state = _state(engine, job_id)
-        approval = next(a for a in state["approvals"] if a["approval_id"] == job["approval_id"])
+        approval = next(a for a in state["approvals"] if a["kind"] == "step1_spec")
         return dict(plan=dict(tasks=state["tasks"], order=plan.topo_order()), approval=approval)
     if action == "phone-ai":
         joined = set(body) == {"joined"} and body["joined"] is True
@@ -286,7 +297,8 @@ def _post(api, route, body, *, actor, channel):
     return _public_approval(result)
 
 
-def dispatch(api, method, path, query, body, *, caller_id=None, caller_role=None, loopback=False):
+def dispatch(api, method, path, query, body, *, caller_id=None, caller_role=None,
+             caller_kind="custom", loopback=False):
     """인증된 서버 정보로만 결정자와 채널을 만들고 본문에서 받은 값은 무시한다."""
     try:
         with api.request():
@@ -297,7 +309,10 @@ def dispatch(api, method, path, query, body, *, caller_id=None, caller_role=None
             elif method == "POST":
                 _require(caller_role == "exec" and (caller_id or loopback), "forbidden_role")
                 actor = caller_id or "local-pc"
-                result = _post(api, route, body, actor=actor, channel="pc" if loopback else "phone")
+                human = ((caller_kind == "local" and loopback)
+                         or (caller_kind == "legacy" and caller_id == office_callers.LEGACY_CALLER_ID))
+                result = _post(api, route, body, actor=actor, channel="pc" if loopback else "phone",
+                               human=human)
             else:
                 return _error("not_found")
             return 200, dict(ok=True, **result)

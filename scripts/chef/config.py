@@ -9,6 +9,10 @@ from pathlib import Path
 from . import ChefError
 
 
+# 로컬 설정으로도 이 일곱 행위를 위임하거나 새 위임 대상을 추가할 수 없다.
+MANUAL_ONLY = ("payment", "delete", "account_change", "external_share", "publish", "send", "paid_ai")
+DELEGABLE = ("step1_spec", "local_write", "draft", "read")
+
 _DEFAULTS = {
     "enabled": True,
     "state_dir": "_work/chef",
@@ -29,7 +33,10 @@ _DEFAULTS = {
         "max_attempts_per_task": 3,
     },
     "phone_ai": {"invite_timeout_s": 90, "options": ["none", "mungchi", "molkang", "both"]},
-    "approval": {"ttl_s": 86400, "idempotency_keep": 500},
+    "approval": {
+        "ttl_s": 86400, "idempotency_keep": 500,
+        "manual_only": list(MANUAL_ONLY), "delegable": list(DELEGABLE),
+    },
     "projects": {"cache_ttl_s": 60, "max_readme_chars": 240},
     "media": {
         "max_inline_bytes": 4096000, "thumb_px": 320,
@@ -79,7 +86,8 @@ def _merge(target, data, schema, prefix=""):
         if (expected is int and value < 1) or (expected is str and not _text(value)):
             raise _bad(name)
         if expected is list:
-            if not all(map(_text, value)) or (not value and key != "hidden_projects"):
+            empty_ok = name in ("hidden_projects", "approval.manual_only", "approval.delegable")
+            if not all(map(_text, value)) or (not value and not empty_ok):
                 raise _bad(name)
             if name == "phone_ai.options" and not set(value) <= set(schema[key]):
                 raise _bad(name)
@@ -148,6 +156,10 @@ class ChefConfig:
                 raise _bad(path.name) from exc
             _merge(data, layer, _DEFAULTS)
         _environment(data)
+        approval = data["approval"]
+        approval["manual_only"] = list(dict.fromkeys((*MANUAL_ONLY, *approval["manual_only"])))
+        approval["delegable"] = [step for step in DELEGABLE
+                                 if step in approval["delegable"] and step not in approval["manual_only"]]
         if state_dir is not None:
             _merge(data, {"state_dir": os.fspath(state_dir)}, _DEFAULTS)
         return cls(root, data)

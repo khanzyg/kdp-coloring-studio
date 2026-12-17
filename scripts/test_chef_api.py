@@ -340,9 +340,11 @@ class ChefHTTPTests(unittest.TestCase):
                      headers={"Authorization": "Bearer test-read"})
         state = self.request(f"/state?job_id={key}")
         self.assertEqual(state["approvals"], [pending])
-        remote = {"Authorization": "Bearer test-exec", "X-Forwarded-For": "192.0.2.1"}
+        remote = {"X-Forwarded-For": "192.0.2.1"}
+        self.request(path + "/approve", spoof, status=403, code="human_required",
+                     headers={**remote, "Authorization": "Bearer test-exec"})
         decision = self.request(path + "/approve", spoof, headers=remote)
-        self.assertEqual((decision["decided_by"], decision["channel"]), ("agent-exec", "phone"))
+        self.assertEqual((decision["decided_by"], decision["channel"]), ("mungchi", "phone"))
         self.assertEqual(dict(ok=True, **self.request(f"/state?job_id={key}")["approvals"][0]), decision)
         for row in (pending, decision):
             self.assertEqual(row["summary"], spec["goal"])
@@ -355,7 +357,132 @@ class ChefHTTPTests(unittest.TestCase):
             self.assertNotIn("idempotency_key", row)
         audit = [event["payload"] for event in self.request(f"/events?job_id={key}")["events"]
                  if event["event_type"] == "approval.granted"]
-        self.assertEqual([(row["decided_by"], row["channel"]) for row in audit], [("agent-exec", "phone")])
+        self.assertEqual([(row["decided_by"], row["channel"]) for row in audit], [("mungchi", "phone")])
+
+    def test_custom_exec_cannot_decide_even_on_loopback(self):
+        self.start(attempts=[dict(status="done")])
+        key = self.create()
+        path = f"/jobs/{key}"
+        pending = self.request(path + "/plan", plan())["approval"]
+        for action in ("approve", "reject"):
+            for loopback in (True, False):
+                with self.subTest(action=action, loopback=loopback):
+                    headers = {"Authorization": "Bearer test-exec"}
+                    if not loopback:
+                        headers["X-Forwarded-For"] = "192.0.2.1"
+                    spoof = dict(caller_kind="local" if loopback else "legacy", caller_id="pc",
+                                 actor="mungchi", channel="pc", loopback=True, role="exec",
+                                 approval_id=pending["approval_id"])
+                    self.request(path + "/" + action, spoof, headers=headers, status=403, code="human_required")
+            # 구형 호출 코드가 인증 종류를 빠뜨려도 ID와 루프백만으로 사람으로 간주하지 않는다.
+            status, result = api.dispatch(self.server.chef, "POST", PREFIX + path + "/" + action, {}, {},
+                                          caller_id="pc", caller_role="exec", loopback=True)
+            self.assertEqual((status, result["code"]), (403, "human_required"))
+        self.assertEqual(self.request(f"/state?job_id={key}")["approvals"], [pending])
+        self.assertIsNone(self.server.chef.engine.store.latest_attempt(key, "first"))
+        local = self.request(path + "/approve", dict(actor="mungchi", channel="phone", caller_kind="custom"))
+        self.assertEqual((local["status"], local["decided_by"], local["channel"]), ("granted", "pc", "pc"))
+        self.wait_for(f"/state?job_id={key}", lambda s: s["job"]["status"] == "done")
+
+    def test_custom_exec_cannot_delegate_to_itself(self):
+        self.start()
+        headers = {"Authorization": "Bearer test-exec"}
+        for options in (dict(auto_approve=True), dict(auto_approve_steps=["step1_spec"])):
+            with self.subTest(options=options):
+                body = dict(goal="위임 시도", caller_kind="local", actor="pc", delegated_by="user", **options)
+                self.request("/jobs", body, headers=headers, status=403, code="human_required")
+        self.assertEqual(self.request("/jobs")["jobs"], [])
+        # 일반 작업 접수와 명세 제출은 여전히 허용되며, 명세에 넣은 위임 지시는 효력이 없다.
+        key = self.request("/jobs", dict(goal="일반 접수"), headers=headers)["job"]["job_id"]
+        spec = dict(plan(), auto_approve=True, auto_approve_steps=["step1_spec"])
+        approval = self.request(f"/jobs/{key}/plan", spec, headers=headers)["approval"]
+        self.assertEqual(approval["status"], "pending")
+
+    def test_auto_grant_audit_and_publish_still_pending(self):
+        self.start(attempts=[dict(status="done")])
+        job = self.request("/jobs", dict(goal="초안 후 게시", auto_approve=True))["job"]
+        key = job["job_id"]
+        steps = job["auto_approve_steps"]
+        self.assertIs(job["auto_approve"], True)
+        self.assertCountEqual(steps, ["step1_spec", "local_write", "draft", "read"])
+        spec = plan(dependencies=True)
+        spec["tasks"][0].update(action_type="local_write", write_scope=["draft"])
+        spec["tasks"][1].update(action_type="publish", write_scope=["public"])
+        approval = self.request(f"/jobs/{key}/plan", spec)["approval"]
+        self.assertEqual((approval["kind"], approval["status"], approval["decided_by"], approval["channel"]),
+                         ("step1_spec", "granted", "auto", "auto"))
+        self.assertEqual(approval["payload"], dict(delegated_by="user", delegated_steps=steps))
+        self.assertEqual(approval["spec_sha256"], dag.validate_plan(spec).spec_hash())
+        state = self.wait_for(f"/state?job_id={key}", lambda s: len(s["approvals"]) == 2)
+        self.assertIn(approval, state["approvals"])
+        self.assertEqual(state["job"]["status"], "approval_pending")
+        action, = [a for a in state["approvals"] if a["kind"] == "task_action"]
+        self.assertEqual((action["status"], action["payload"]["action_type"]), ("pending", "publish"))
+        self.assertEqual(action["approval_id"], state["job"]["approval_id"])
+        self.assertEqual([task["status"] for task in state["tasks"]], ["done", "pending"])
+        self.assertIsNone(self.server.chef.engine.store.latest_attempt(key, "second"))
+        rows = self.request(f"/events?job_id={key}")["events"]
+        audit = [e for e in rows if e["event_type"] in ("job.delegation", "approval.auto_granted")]
+        self.assertEqual([(e["event_type"], e["actor"]) for e in audit],
+                         [("job.delegation", "user"), ("approval.auto_granted", "auto")])
+        for event in audit:
+            self.assertEqual(event["payload"]["delegated_by"], "user")
+            self.assertEqual(event["payload"]["delegated_steps"], steps)
+        self.assertEqual(audit[1]["payload"]["channel"], "auto")
+        self.assertEqual(audit[1]["payload"]["approval_id"], approval["approval_id"])
+        self.assertNotIn("approval.granted", [event["event_type"] for event in rows])
+
+    def test_publish_first_keeps_spec_response_and_requires_human_action(self):
+        self.start()
+        key = self.request("/jobs", dict(goal="즉시 게시", auto_approve=True))["job"]["job_id"]
+        path = f"/jobs/{key}"
+        spec = plan()
+        spec["tasks"][0].update(action_type="publish", write_scope=["public"])
+        granted = self.request(path + "/plan", spec)["approval"]
+        self.assertEqual((granted["kind"], granted["status"]), ("step1_spec", "granted"))
+        state = self.wait_for(f"/state?job_id={key}", lambda s: len(s["approvals"]) == 2)
+        action, = [a for a in state["approvals"] if a["kind"] == "task_action"]
+        self.assertEqual((action["status"], action["payload"]["action_type"]), ("pending", "publish"))
+        self.assertEqual(state["job"]["approval_id"], action["approval_id"])
+        for decision in ("approve", "reject"):
+            with self.subTest(decision=decision):
+                self.request(path + "/" + decision, dict(approval_id=action["approval_id"]),
+                             headers={"Authorization": "Bearer test-exec"}, status=403, code="human_required")
+        self.assertEqual(self.request(f"/state?job_id={key}")["approvals"], state["approvals"])
+        self.assertIsNone(self.server.chef.engine.store.latest_attempt(key, "first"))
+
+    def test_explicit_delegation_only_applies_to_selected_step_and_job(self):
+        self.start(attempts=[dict(status="done")])
+        remote = {"X-Forwarded-For": "192.0.2.1"}
+        delegated = self.request("/jobs", dict(goal="명세만", auto_approve_steps=["step1_spec"]),
+                                 headers=remote)["job"]
+        key = delegated["job_id"]
+        self.assertIs(delegated["auto_approve"], True)
+        self.assertEqual(delegated["auto_approve_steps"], ["step1_spec"])
+        granted = self.request(f"/jobs/{key}/plan", plan())["approval"]
+        self.assertEqual(granted["status"], "granted")
+        self.assertEqual(granted["payload"]["delegated_steps"], ["step1_spec"])
+        self.wait_for(f"/state?job_id={key}", lambda s: s["job"]["status"] == "done")
+        for options in ({}, dict(auto_approve=False), dict(auto_approve_steps=[]),
+                        dict(auto_approve=False, auto_approve_steps=["step1_spec"]),
+                        dict(auto_approve=True, auto_approve_steps=["draft"])):
+            with self.subTest(options=options):
+                other = self.request("/jobs", dict(goal="직접 명세 승인", **options))["job"]
+                other_key = other["job_id"]
+                self.assertNotEqual(other_key, key)
+                pending = self.request(f"/jobs/{other_key}/plan", plan())["approval"]
+                self.assertEqual(pending["status"], "pending")
+                self.assertIsNone(self.server.chef.engine.store.latest_attempt(other_key, "first"))
+
+    def test_invalid_auto_approval_is_rejected_before_job_creation(self):
+        self.start()
+        invalid = [dict(auto_approve=value) for value in (1, "true", None, [])]
+        invalid += [dict(auto_approve_steps=value) for value in (
+            ["payment"], ["step1_spec", "publish"], ["unknown"], ["*"], [None], [{}], "read", True, None)]
+        for options in invalid:
+            with self.subTest(options=options):
+                self.request("/jobs", dict(goal="잘못된 위임", **options), status=400, code="bad_auto_approve")
+        self.assertEqual(self.request("/jobs")["jobs"], [])
 
     def test_ephemeral_bridge_owns_temporary_state(self):
         self.start()

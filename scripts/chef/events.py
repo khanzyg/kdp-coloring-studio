@@ -18,7 +18,7 @@ from . import ChefError
 from .config import ChefConfig
 
 _KST = timezone(timedelta(hours=9))
-_ACTORS = {"system", "chef", "worker", "user", "phone-ai"}
+_ACTORS = {"system", "chef", "worker", "user", "phone-ai", "auto"}
 
 
 def _json(value) -> str:

@@ -3487,9 +3487,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     "ok": False, "code": "bad_request",
                     "message": "64 KiB 이하의 UTF-8 JSON 객체를 보내 주세요."})
                 return
+        kind = self._caller.get("kind")
         self._send_json(*chef_api.dispatch(
             api, self.command, "/api/chef" + suffix, query, body,
             caller_id=self._caller.get("id"), caller_role=self._caller.get("role"),
+            caller_kind=kind if kind in ("local", "legacy") else "custom",
             loopback=self._is_local_request() and self._loopback_origin()))
 
     def _read_chef_body(self) -> Dict[str, Any]:
@@ -3751,7 +3753,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         기존 단일 토큰과 PC 화면은 지금까지처럼 전부 통과한다. 명부에 등록된 외부 AI 만
         자기 등급보다 높은 주소에서 403(forbidden_role)을 받는다.
         """
-        caller = self._bearer_caller() or dict(office_callers.LOCAL_CALLER)
+        caller = self._caller or self._bearer_caller() or dict(office_callers.LOCAL_CALLER)
         if (caller.get("kind") == "legacy" and self._is_local_request()
                 and self._loopback_origin()):
             # PC 에서 연 화면도 기존 토큰을 달고 온다 — 뭉치가 아니라 'PC 사무실'로 적는다.
@@ -3779,7 +3781,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
         return (self.headers.get(LOCAL_CLIENT_HEADER) or "").strip() == LOCAL_CLIENT_VALUE
 
     def _require_token(self, *, bearer_only: bool = False) -> bool:
-        if self._bearer_ok():
+        caller = self._bearer_caller()
+        if caller is not None:
+            if bearer_only:
+                # 셰프는 명부가 갱신돼도 같은 요청의 인증 결과를 로컬로 바꾸지 않는다.
+                self._caller = caller
             return True
         if not bearer_only and self._is_local_request() and self._loopback_origin():
             # 로컬에서 연 화면만 토큰을 면제한다(원격 출처 페이지의 127.0.0.1 호출은 막힘).

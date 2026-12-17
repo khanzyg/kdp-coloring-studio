@@ -48,8 +48,8 @@ GET에는 본문을 보내지 않는다. POST는 `Content-Type: application/json
 | GET | `/talk/threads` | `limit?` 기본 50 | `threads` 최근 활동순 |
 | GET | `/media` | `job_id` | `items` 등록순 |
 | GET | `/projects` | `refresh?` | `projects` 최근 커밋순 |
-| POST | `/jobs` | `title, goal, phone_ai, project_id?, idempotency_key?` | `job` |
-| POST | `/jobs/{id}/plan` | 버전 1 명세 객체 | `plan.{tasks,order}, approval` |
+| POST | `/jobs` | `title, goal, phone_ai, project_id?, idempotency_key?, auto_approve?, auto_approve_steps?` | `job`에 실제 위임 여부와 단계 목록을 포함한다. |
+| POST | `/jobs/{id}/plan` | 버전 1 명세 객체 | `plan.{tasks,order}, approval`은 명세 승인 결과다. 후속 행동의 승인 대기는 `/state`에서 확인한다. |
 | POST | `/jobs/{id}/approve` | `approval_id?, idempotency_key?` (과제 행동 승인은 `approval_id` 필수) | `approval_id, status, replayed` 등 |
 | POST | `/jobs/{id}/reject` | 승인과 같은 필드 및 `reason?` | `approval_id, status, replayed` 등 |
 | POST | `/jobs/{id}/stop` | `reason?` | `job` |
@@ -60,7 +60,7 @@ GET에는 본문을 보내지 않는다. POST는 `Content-Type: application/json
 
 - `title`과 `goal` 중 하나를 생략하면 다른 값을 쓴다. `phone_ai` 기본값은 `none`이다. `project_id`를 생략하면 현재 실행 저장소를 쓴다. 명시하는 경우 현재 저장소 폴더 이름만 허용하며 다른 값에는 HTTP 400 `unsupported_project`를 반환한다.
 - 명세에 `version=1, goal, chef.{primary,backups}, acceptance, tasks`를 담는다. 과제별로 `task_id, title, assignee.{agent,model}, input.{spec,refs}, depends_on, write_scope, outputs, done_criteria, timeout_s, max_attempts, phone_ai`가 필요하다. 선택 항목 `phase`는 `work`가 기본이며 `assemble`, `review`도 허용한다. 선택 항목 `action_type`은 `local_write`가 기본이며 `read`, `draft`, `publish`, `send`, `payment`, `delete`, `account_change`, `external_share`, `paid_ai`도 허용한다. 미지원 값에는 HTTP 400 `bad_action_type`을 반환한다.
-- 서버가 로컬 연결은 `pc`, 나머지는 `phone`으로 분류한다. 결정자는 인증된 호출자 ID 또는 `local-pc`다. 본문에 보낸 `channel`과 `actor`는 무시한다. 최초 결정이 유효하며 같은 결정과 같은 키를 재전송하면 `replayed=true`다. 거절의 `reason`은 승인 기록에 저장하지 않는다.
+- 승인·거절과 작업 생성 시 위임은 아래 승인 기준을 따른다. 서버는 인증한 호출자를 기준으로 결정자와 채널을 기록한다. 본문의 `caller_kind, caller_id, actor, channel`은 무시한다. 최초 결정이 유효하며 같은 결정과 같은 키를 재전송하면 `replayed=true`다. 거절의 `reason`은 승인 기록에 저장하지 않는다.
 - 오류 형식은 `{"ok":false,"code":"bad_request","message":"…"}`다. 입력 400, 인증 401, 권한 403, 대상 없음 404, 결정 충돌·만료 409, 대기열 포화 429, 내부 오류 500, 비활성·초기화 실패 503(`chef_disabled`)을 구분한다.
 
 ## 이벤트와 상태 전이
@@ -72,7 +72,9 @@ GET에는 본문을 보내지 않는다. POST는 `Content-Type: application/json
 | `snapshot` | SSE 첫 프레임. 전체 작업 목록 또는 선택한 작업의 현재 상태다. |
 | `job.created`, `plan.received` | 명세의 `spec_sha256`을 승인 요청의 해시와 대조한다. 명세 등록 응답의 `approval`과 `/state`의 `approvals`에는 `summary, tasks, spec_sha256, risk`가 있다. |
 | `phone_ai.invited`, `phone_ai.joined`, `phone_ai.timeout`, `phone_ai.decision` | 초대, 입장, 기한 경과, 연장 또는 단독 진행을 기록한다. |
-| `approval.pending`, `approval.granted`, `approval.rejected`, `approval.expired` | `approval_id`별 요청과 최초 결정 또는 만료를 기록한다. |
+| `approval.pending`, `approval.granted`, `approval.rejected`, `approval.expired` | `approval_id`별 수동 승인 요청과 최초 결정 또는 만료를 기록한다. |
+| `job.delegation` | 위임한 작업을 생성할 때 `actor=user`, `payload.delegated_by=user`와 `payload.delegated_steps`를 기록한다. |
+| `approval.auto_granted` | 자동 승인마다 `actor=auto`로 기록한다. `payload`에는 같은 위임 정보와 `approval_id, kind, summary, status=granted, channel=auto, decided_by=auto`가 있다. |
 | `job.queued`, `queue.position`, `job.started` | 대기 위치 변경과 실행 시작을 알린다. |
 | `task.started`, `task.progress`, `task.done`, `task.failed` | 담당자와 시도별 시작·진척·결과를 알린다. |
 | `task.notice`, `task.stalled` | 활동 부재와 정체 경고를 구분한다. |
@@ -86,7 +88,7 @@ GET에는 본문을 보내지 않는다. POST는 `Content-Type: application/json
 | --- | --- | --- |
 | 작업 | `draft → approval_pending → ready → running → assembling → reviewing → done` | 초대 시 `phone_ai_wait`, 자리가 없으면 `queued`, 재시작 시 `resuming`을 거친다. |
 | 폰 AI | 기한 안에 입장하면 명세 접수를 기다린다. | 기한 경과 후 `wait`는 재초대, `start_without`은 단독 진행이다. 자동으로 진행하지 않는다. |
-| 승인 | `pending → granted`에서만 실행하며 명세 해시를 재확인한다. | `rejected` 또는 `expired`면 작업이 `stopped`로 바뀐다. |
+| 승인 | 수동으로 `pending → granted`가 되거나 위임 범위에서 즉시 `granted`로 기록한다. 실행 전에 명세 해시를 재확인한다. | 거절 또는 만료 시 명세는 `stopped`, 과제 행동은 `needs_human`으로 바뀐다. |
 | 과제 | `pending → running → done` | 재배정 시 `pending`으로 돌아간다. 실패·중단은 `failed`·`stopped`로 구분한다. |
 | 예외 | 실행 오류는 `failed`, 사용자 중단은 `stopped`다. | 시도·예비 인력 소진, 복원 불일치 등은 `needs_human`에서 사유를 확인한다. |
 
@@ -109,6 +111,8 @@ GET에는 본문을 보내지 않는다. POST는 `Content-Type: application/json
 | `watchdog.max_attempts_per_task` | 3 | 명세의 `max_attempts`와 비교해 작은 값을 적용한다. |
 | `phone_ai.invite_timeout_s`, `phone_ai.options` | 90, none·mungchi·molkang·both | 입장 기한(초)과 초대 선택지 |
 | `approval.ttl_s`, `approval.idempotency_keep` | 86400, 500 | 승인 유효 시간(초)과 작업·승인별 중복 요청 보관 건수 |
+| `approval.delegable` | `step1_spec, local_write, draft, read` | 위임 가능한 최대 범위다. 설정으로 범위를 좁힐 수 있다. |
+| `approval.manual_only` | `payment, delete, account_change, external_share, publish, send, paid_ai` | 이 일곱 항목은 항상 사람 승인이 필요하다. 두 설정이 겹치면 위임에서 제외한다. |
 | `talkroom.idempotency_keep` | 500 | 대화 중복 요청 보관 건수 |
 | `projects.cache_ttl_s`, `projects.max_readme_chars` | 60, 240 | 설명 캐시 시간(초)과 요약 글자 수 |
 | `media.max_inline_bytes`, `media.thumb_px` | 4096000, 320 | 인라인 표시용 설정값과 썸네일 최대 변 길이. 원본 전송은 미구현이다. |
@@ -156,10 +160,15 @@ Invoke-RestMethod -Headers $chefHeaders -Uri "$chefBase/health"
 
 | 항목 | 승인 기준 |
 | --- | --- |
-| 작업 실행 | 명세 해시와 연결한 `step1_spec` 승인이 필요하다. 승인 시 배정과 CLI 실행이 시작될 수 있다. |
+| 사람 채널 | `/approve`, `/reject`와 유효한 위임은 인증한 PC 사무실(`local`, 로컬 요청과 로컬 출처 모두 충족) 또는 뭉치(`legacy`, `mungchi`)만 허용한다. 수동 결정자는 각각 `pc`와 `mungchi`, 채널은 `pc`와 `phone`이다. |
+| 외부 호출자 | 개별 `exec` 토큰은 같은 PC에서도 위 세 동작에 HTTP 403 `human_required`를 받는다. 위임 없는 일반 작업 접수와 명세 제출은 가능하다. |
+| 작업별 위임 | `POST /jobs`에서만 지정한다. 불리언 `auto_approve`의 기본값은 `false`다. `true`만 주면 `approval.delegable`의 전체 단계(기본 `step1_spec, local_write, draft, read`)를 위임한다. 문자열 배열 `auto_approve_steps`만 주거나 `true`와 함께 주면 해당 단계만 위임한다. 명시한 `false` 또는 빈 배열은 위임을 끈다. |
+| 입력 검증 | 허용 범위 밖의 항목이나 잘못된 자료형은 위임 허가 여부를 판단하기 전에 HTTP 400 `bad_auto_approve`로 거절한다. |
+| 작업 실행 | 명세 해시와 연결한 `step1_spec`을 위임하면 명세 접수 시 자동 승인하고 배정을 시작할 수 있다. 그 외에는 직접 승인할 때까지 기다린다. |
+| 감사 기록 | 위임은 `job.delegation`, 자동 승인은 `approval.auto_granted`로 기록한다. 두 이벤트와 자동 승인 객체의 `payload`에는 `delegated_by=user`와 `delegated_steps`가 있다. 자동 결정의 `decided_by`와 `channel`은 `auto`다. |
 | 범위 내 읽기·초안·로컬 쓰기 | 정책 함수의 자동 허용 목록은 `read, draft, local_write`다. 시도별 변경이 `write_scope`를 벗어나면 파일을 보존하고 `task.failed → job.needs_human`으로 보류한다. 모든 단계의 선언 산출물을 확인한다. `assemble`과 `review`에는 선언 산출물이 필요하다. `assemble` 산출물이 누락되면 `assembly_missing`, 다른 단계의 산출물이 누락되면 `outputs_missing`으로 보류한다. |
 | 변경 감지 한계 | Git 작업 트리(worktree) 밖의 변경은 감지할 수 없다. |
-| 게시·발송·결제·삭제·계정 변경·외부 공유·유료 AI | 각각 별도 승인이 필요하다. 목록 밖의 행위도 보류한다. 정책 함수만으로 자식 CLI의 모든 행동을 통제하지는 않는다. |
+| 게시·발송·결제·삭제·계정 변경·외부 공유·유료 AI | 명세를 자동 승인해도 `approval.manual_only`의 `publish, send, payment, delete, account_change, external_share, paid_ai`에는 각각 사람의 별도 승인이 필요하다. `/state`의 현재 `job.approval_id`를 지정한다. 목록 밖의 행위도 보류한다. 정책 함수만으로 자식 CLI의 모든 행동을 통제하지는 않는다. |
 | 공용 스킬 | `.agents/skills` 아래 새 파일 생성만 자동 허용 대상으로 분류한다. 기존 파일 수정·교체는 승인 대상이다. |
 | 판정과 검토 | `work → assemble → review` 순서로 선언한 과제를 수행한다. 빈 단계는 건너뛴다. 검토 결과가 `fail`이면 `review_rejected`로 처리한다. 검토 없는 `work` 산출물은 격리 트리에 커밋하고 상태에 `committed_sha`를 기록한다. 자동 커밋에 실패하거나 작업 트리가 비격리 상태면 원본 보호를 위해 `commit_failed`로 보류한다. |
 | 화면·운영 반영 | STEP 1은 엔진과 HTTP 연동 범위다. STEP 2 화면 작업과 운영 반영은 별도 승인 후 진행한다. |

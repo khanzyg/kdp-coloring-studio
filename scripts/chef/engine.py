@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from . import ChefError, dag, new_attempt_id, talkroom, watchdog, worktree
-from .approvals import Idempotency, action_requires_approval
+from .approvals import Idempotency, action_requires_approval, delegated_steps, job_delegation
 from .executor import AttemptRequest, AttemptResult
 from .redact import mask_payload
 
@@ -195,7 +195,7 @@ class ChefEngine:
         data = {k: job[k] for k in ("job_id", "title", "goal", "created_at", "status",
                                    "approval_id", "queue_position", "reason", "phase",
                                    "unreviewed", "violations", "unread_instructions",
-                                   "committed_sha") if k in job}
+                                   "committed_sha", "auto_approve", "auto_approve_steps") if k in job}
         if job["status"] == "approval_pending" and job.get("action_approval"):
             data["approval_id"] = job["action_approval"]["approval_id"]
         data.update(progress=100 * done // max(1, len(tasks)), phone_ai=job.get("phone_ai", {}))
@@ -239,6 +239,7 @@ class ChefEngine:
         """같은 키의 작업은 재부팅 뒤에도 최초 접수 결과를 돌려준다."""
         if not isinstance(payload, dict):
             raise ChefError("bad_job", "작업 요청은 객체여야 합니다.")
+        steps = delegated_steps(payload, self.cfg)
         option = payload.get("phone_ai", "none")
         goal = payload.get("goal") or payload.get("title")
         title = payload.get("title") or goal
@@ -250,8 +251,11 @@ class ChefEngine:
         def create():
             job = self.store.create_job(title, goal, mask_payload(payload.get("meta", {})), save=False)
             self._jobs[job["job_id"]] = job
-            job.update(status="draft", tasks={}, phone_ai=dict(option=option, joined=False))
+            job.update(status="draft", tasks={}, phone_ai=dict(option=option, joined=False),
+                       auto_approve=bool(steps), auto_approve_steps=steps)
             self._emit(job, "job.created")
+            if steps:
+                self._emit(job, "job.delegation", actor="user", delegated_by="user", delegated_steps=steps)
             if option == "none":
                 job["status"] = "approval_pending"
                 self._save(job)
@@ -320,6 +324,9 @@ class ChefEngine:
                 raise ChefError("bad_state", "지금은 명세를 등록할 수 없습니다.")
             plan = dag.validate_plan(plan_data)
             tasks = {key: self._task(plan.tasks[key], plan_data) for key in plan.topo_order()}
+            if "step1_spec" in job_delegation(job, self.cfg):
+                # 포화 시 명세·승인 번호가 남지 않아 같은 작업에 다시 제출할 수 있다.
+                self._check_capacity(dict(job, tasks=tasks), plan)
             job.update(plan=deepcopy(plan_data), tasks=tasks,
                        unreviewed=not any(plan.phase_of(tid) == "review" for tid in tasks))
             self._emit(job, "plan.received", spec_sha256=plan.spec_hash())
@@ -327,6 +334,10 @@ class ChefEngine:
                                          tasks=list(plan.tasks.values()), risk=plan_data.get("risk", "normal"))
             job["approval_id"] = approval.approval_id
             self._save(job)
+            if approval.status == "granted":
+                self._plan(job)
+                self._apply_decision(job, approval.status)
+                return self.dispatch(job_id)
             return self._public(job)
 
     def _plan(self, job, granted=True):
@@ -427,10 +438,8 @@ class ChefEngine:
             if approval.status == "pending":
                 if job["status"] != "approval_pending":
                     raise ChefError("bad_state", "승인 대기 상태가 아닙니다.")
-                if (decision in ("approve", "granted", "grant")
-                        and len(self._queue) >= self.cfg.get("queue_max")
-                        and not self._available(job, plan)):
-                    raise ChefError("queue_full", "대기열에 빈 자리가 없습니다.")
+                if decision in ("approve", "granted", "grant"):
+                    self._check_capacity(job, plan)
             if approval.status == "expired" and job["status"] == "approval_pending":
                 self._apply_decision(job, "expired")
             result = self.gate.decide(approval_id, decision, actor, channel, idempotency_key)
@@ -439,6 +448,10 @@ class ChefEngine:
                 if result["status"] == "granted":
                     self.dispatch(job["job_id"])
             return result
+
+    def _check_capacity(self, job, plan):
+        if len(self._queue) >= self.cfg.get("queue_max") and not self._available(job, plan):
+            raise ChefError("queue_full", "대기열에 빈 자리가 없습니다.")
 
     def _available(self, job, plan):
         tasks = job["tasks"]

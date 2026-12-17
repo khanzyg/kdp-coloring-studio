@@ -10,16 +10,44 @@ from dataclasses import asdict, dataclass, field
 from pathlib import PureWindowsPath
 
 from . import ChefError
+from .config import DELEGABLE, MANUAL_ONLY
 from .redact import mask_payload
 from .store import _check_id, _json, _read
 
 AUTO_ACTIONS = {"read", "draft", "local_write"}
-APPROVE_ACTIONS = {"publish", "send", "payment", "delete", "account_change", "external_share", "paid_ai"}
+APPROVE_ACTIONS = frozenset(MANUAL_ONLY)
 _ROLES = {"assemble": "worker", "judge": "chef", "final_review": "external_ai"}
 _DECISIONS = {"grant": "granted", "granted": "granted", "approve": "granted",
               "reject": "rejected", "rejected": "rejected"}
 # 같은 서버에서 서로 다른 게이트와 톡방 인스턴스도 읽기·판정·저장을 직렬화한다.
 _LOCK = threading.RLock()
+
+
+def _allowed_steps(cfg):
+    """설정이 바뀌더라도 고정 허용 범위를 넓히지 않는다."""
+    configured = cfg.get("approval.delegable", DELEGABLE)
+    manual = cfg.get("approval.manual_only", MANUAL_ONLY)
+    return [step for step in DELEGABLE if step in configured and step not in manual]
+
+
+def delegated_steps(payload, cfg):
+    """작업 생성 때만 전체 위임 기본값을 적용한다. 명시한 빈 목록은 위임하지 않는다."""
+    enabled = payload.get("auto_approve", "auto_approve_steps" in payload)
+    allowed = _allowed_steps(cfg)
+    steps = payload.get("auto_approve_steps", allowed)
+    if (type(enabled) is not bool or not isinstance(steps, list)
+            or any(not isinstance(step, str) or step not in allowed for step in steps)):
+        raise ChefError("bad_auto_approve", "자동 승인 여부와 위임 가능한 단계 목록을 확인하세요.")
+    return list(dict.fromkeys(steps)) if enabled else []
+
+
+def job_delegation(job, cfg):
+    """기존 작업은 명시적으로 저장한 범위와 현재 정책이 모두 허용해야 한다."""
+    steps = job.get("auto_approve_steps")
+    if job.get("auto_approve") is not True or not isinstance(steps, list):
+        return []
+    allowed = _allowed_steps(cfg)
+    return [step for step in steps if step in allowed]
 
 
 def action_requires_approval(action_type):
@@ -126,8 +154,11 @@ class ApprovalGate:
     def _save(self, record):
         """승인 본문과 요청 키는 이벤트에 복제하지 않는다."""
         self.store._write(self._path(record.approval_id), _json(asdict(record)))
-        self.events.append("approval." + record.status, job_id=record.job_id,
-                           actor="user" if record.decided_by else "system",
+        auto = record.channel == "auto"
+        event = "approval.auto_granted" if auto else "approval." + record.status
+        actor = "auto" if auto else ("user" if record.decided_by else "system")
+        delegation = {key: record.payload[key] for key in ("delegated_by", "delegated_steps")} if auto else {}
+        self.events.append(event, job_id=record.job_id, actor=actor, **delegation,
                            approval_id=record.approval_id, status=record.status,
                            kind=record.kind, summary=record.summary[:250],
                            channel=record.channel, decided_by=record.decided_by)
@@ -141,7 +172,8 @@ class ApprovalGate:
         if type(ttl) not in (int, float) or not math.isfinite(ttl) or ttl < 0:
             raise ChefError("bad_approval", "승인 유효 시간을 확인하세요.")
 
-        if payload is not None and (not isinstance(payload, dict) or "decision_key" in payload):
+        reserved = {"decision_key", "delegated_by", "delegated_steps"}
+        if payload is not None and (not isinstance(payload, dict) or reserved.intersection(payload)):
             raise ChefError("bad_approval", "승인 요청의 상세 내용을 확인하세요.")
         shown = _task_summary(tasks) if tasks is not None else []
         digest = detail if kind == "step1_spec" and re.fullmatch("[0-9a-f]{64}", detail) else ""
@@ -152,6 +184,14 @@ class ApprovalGate:
                               detail, mask_payload(risk), now, now + ttl, idempotency_key,
                               payload=mask_payload(payload) if payload is not None else {},
                               tasks=shown, spec_sha256=digest)
+            # 요청 본문이 위임 권한을 부여할 수 없도록 해당 작업의 저장 기록만 읽는다.
+            step = record.payload.get("action_type") if kind == "task_action" else kind
+            if step in DELEGABLE and ttl > 0:
+                steps = job_delegation(self.store.load_job(job_id), self.cfg)
+                if step in steps:
+                    record.status, record.decided_at = "granted", now
+                    record.decided_by = record.channel = "auto"
+                    record.payload.update(delegated_by="user", delegated_steps=steps)
             self._save(record)
             return {"approval_id": record.approval_id}
 
