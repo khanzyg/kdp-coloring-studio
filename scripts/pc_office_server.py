@@ -122,6 +122,7 @@ KST = timezone(timedelta(hours=9))
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import chef.api as chef_api  # noqa: E402
 import office_routes  # noqa: E402  (경로표 — if/elif 대신)
 import desk_proxy_worker  # noqa: E402  (피클 데스크 대리 초안 — 릴레이 설정 공용)
 import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
@@ -2524,6 +2525,19 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         self._live_revs: Dict[Tuple[Optional[str], Optional[str]], Tuple[str, int]] = {}
         self._auth_fail: Dict[str, List[float]] = {}
         self._load_state()
+        self.chef = None
+        try:
+            self.chef = chef_api.build_chef_app(REPO_ROOT)
+        except Exception as exc:
+            emit(f"[warn] 셰프 초기화 실패 ({type(exc).__name__}). 브리지는 계속 실행합니다.")
+
+    def server_close(self) -> None:
+        # 바인딩 중 실패하면 __init__이 끝나기 전에도 호출된다.
+        try:
+            if getattr(self, "chef", None) is not None:
+                self.chef.close()
+        finally:
+            super().server_close()
 
     # -- 대기열 실행 -----------------------------------------------------
     def spawn_job_worker(self, job: Dict[str, Any], *, via: str = "external") -> bool:
@@ -3388,7 +3402,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self._not_found()
                 return
             if not route.public:
-                if not self._require_token() or not self._require_role(method, path):
+                if not self._require_token(bearer_only=route.group == "chef") or not self._require_role(method, path):
                     return
             if route.with_query:
                 args.append(query)
@@ -3430,6 +3444,61 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"ok": True, "callers": self.server.callers.roster()})
             return True
         return False
+
+    def _handle_chef(self, suffix: str, query: Dict[str, List[str]]) -> None:
+        api = self.server.chef
+        if api is None or not api.enabled:
+            self.close_connection = True
+            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
+                "ok": False, "code": "chef_disabled", "message": "셰프가 꺼져 있습니다."})
+            return
+        if self.command == "GET" and ("Transfer-Encoding" in self.headers
+                                      or self.headers.get_all("Content-Length", []) not in ([], ["0"])):
+            self.close_connection = True
+            self._send_json(HTTPStatus.BAD_REQUEST, {
+                "ok": False, "code": "bad_request", "message": "GET 요청은 본문 없이 보내 주세요."})
+            return
+        if self.command == "GET" and suffix == "/stream":
+            chef_api.serve_stream(api, self, query)
+            return
+        body = {}
+        if self.command == "POST":
+            try:
+                body = self._read_chef_body()
+            except (ValueError, OSError, RecursionError):
+                self.close_connection = True
+                self._send_json(HTTPStatus.BAD_REQUEST, {
+                    "ok": False, "code": "bad_request",
+                    "message": "64 KiB 이하의 UTF-8 JSON 객체를 보내 주세요."})
+                return
+        self._send_json(*chef_api.dispatch(api, self.command, "/api/chef" + suffix, query, body))
+
+    def _read_chef_body(self) -> Dict[str, Any]:
+        # 기존 _read_body는 한도 초과 시 413을 직접 보내므로 셰프의 400 규약과 다르다.
+        lengths = self.headers.get_all("Content-Length", [])
+        if ("Transfer-Encoding" in self.headers or len(lengths) != 1
+                or not re.fullmatch(r"[0-9]+", lengths[0])
+                or self.headers.get_content_type() != "application/json"):
+            raise ValueError
+        size = int(lengths[0])
+        if not 0 < size <= 64 * 1024:
+            raise ValueError
+        timeout = self.connection.gettimeout()
+        try:
+            self.connection.settimeout(10)
+            raw = self.rfile.read(size)
+        finally:
+            self.connection.settimeout(timeout)
+        self._body_read = True
+        if len(raw) != size:
+            raise ValueError
+
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError
+        # 이스케이프된 단독 서로게이트와 비유한 수를 저장 전에 거른다.
+        json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        return data
 
     def _handle_callers_manage(self) -> None:
         """POST /api/callers — 외부 AI 등록·토큰 재발급·삭제. PC 에서 연 화면에서만 된다.
@@ -3576,6 +3645,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
     def _send_json(self, code: int, payload: Dict[str, Any],
                    extra: Optional[Dict[str, str]] = None) -> None:
+        if code >= 400 and "error" in payload and urlparse(self.path).path.startswith("/api/chef"):
+            # 공통 출처·인증·권한 검사 등의 오류도 셰프 응답 형식으로 맞춘다.
+            payload = {"ok": False, "code": payload["error"], "message": payload["detail"]}
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(int(code))
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -3687,10 +3759,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
         """로컬 UI 가 보내는 커스텀 헤더 — 브라우저 드라이브바이 POST 를 막는 최소 장치."""
         return (self.headers.get(LOCAL_CLIENT_HEADER) or "").strip() == LOCAL_CLIENT_VALUE
 
-    def _require_token(self) -> bool:
+    def _require_token(self, *, bearer_only: bool = False) -> bool:
         if self._bearer_ok():
             return True
-        if self._is_local_request() and self._loopback_origin():
+        if not bearer_only and self._is_local_request() and self._loopback_origin():
             # 로컬에서 연 화면만 토큰을 면제한다(원격 출처 페이지의 127.0.0.1 호출은 막힘).
             if (self.command != "POST" or not REQUIRE_LOCAL_CLIENT_HEADER
                     or self._local_client_ok()):
