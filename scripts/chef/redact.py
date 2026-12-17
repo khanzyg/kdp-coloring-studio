@@ -23,6 +23,8 @@ def mask_payload(value):
                 result[key] = item
             elif _KEY.search(str(key)):
                 result[key] = _MASK
+            elif key == "committed_sha" and isinstance(item, str) and re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", item):
+                result[key] = item
             elif key in ("sha256", "spec_sha256") and isinstance(item, str) and re.fullmatch("[0-9a-f]{64}", item):
                 result[key] = item
             else:

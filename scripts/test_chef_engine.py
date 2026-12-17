@@ -141,7 +141,7 @@ class EngineTests(unittest.TestCase):
 
     def test_review_restart(self):
         data = plan()
-        data["tasks"][0].update(phase="review", write_scope=["review.txt"])
+        data["tasks"][0].update(phase="review", write_scope=["review.txt"], outputs=["review.txt"])
         key = self.engine.create_job(dict(goal=data["goal"]))["job_id"]
         aid = self.engine.attach_plan(key, data)["approval_id"]
         self.engine.decide_approval(aid, "approve", "user", "pc")
@@ -161,6 +161,84 @@ class EngineTests(unittest.TestCase):
         for name in ("job.started", "job.assembling", "job.reviewing", "job.done"):
             self.assertEqual(self.types(key).count(name), 1)
         self.assertEqual(self.types(key).count("task.started"), 2)
+
+    def failed_job(self, reason, *, changed=False, approve=True):
+        """이전 버전에서 시도 실패 사유를 작업에 저장한 경우를 재현한다."""
+        self.engine.executor = FakeExecutor([dict(status="failed")])
+        key = self.submit(approve=approve)
+        if approve:
+            self.wait_for(lambda: "job.failed" in self.types(key))
+        job = self.store.load_job(key)
+        job.update(status="failed", reason=reason)
+        if changed:
+            job["plan"]["tasks"][0]["write_scope"] = ["extra"]
+        self.store.save_job(job)
+        self.engine.resume_on_boot()
+        return key
+
+    def test_resume_failed_quota_or_timeout_preserves_approval_and_hash(self):
+        for reason in ("quota", "timeout"):
+            with self.subTest(reason=reason):
+                key = self.failed_job(reason)
+                before = self.store.load_job(key)
+                approval = self.engine.gate.get(before["approval_id"])
+                self.assertEqual(approval.status, "granted")
+                self.assertEqual(approval.detail, dag.validate_plan(before["plan"]).spec_hash())
+                self.engine.executor = FakeExecutor([dict(status="done")])
+                self.engine.resume(key)
+                self.wait_for(lambda: "job.done" in self.types(key))
+                after = self.store.load_job(key)
+                self.assertEqual(after["approval_id"], before["approval_id"])
+                self.assertEqual(self.engine.gate.list_for_job(key), [approval])
+                self.assertEqual(dag.validate_plan(after["plan"]).spec_hash(), approval.detail)
+                self.assertEqual(self.types(key).count("job.resumed"), 1)
+                self.assertEqual(self.types(key).count("task.started"), 2)
+
+    def test_resume_failed_rejects_other_reasons_or_invalid_approval(self):
+        for reason, kwargs in (("failed", {}), ("review_rejected", {}), ("outputs_missing", {}),
+                               ("quota", {"changed": True}), ("timeout", {"approve": False})):
+            with self.subTest(reason=reason, kwargs=kwargs):
+                key = self.failed_job(reason, **kwargs)
+                self.engine.executor = self.fake
+                with self.assertRaises(ChefError) as raised:
+                    self.engine.resume(key)
+                self.assertEqual(raised.exception.code, "approval_required" if kwargs else "bad_state")
+                self.assertEqual(self.engine.state(key)["job"]["status"], "failed")
+                self.assertNotIn("job.resumed", self.types(key))
+                self.assertFalse(self.fake.calls)
+
+    def test_tick_isolates_job_and_attempt_faults_per_target(self):
+        def phone():
+            return self.engine.create_job(dict(goal="폰", phone_ai="mungchi"))["job_id"]
+
+        bad_phone, good_phone = phone(), phone()
+        bad, good = self.submit(), self.submit("claude")
+        self.wait_for(lambda: len(self.fake.calls) == 2)
+        aid = next(req.attempt_id for req in self.fake.calls if req.job_id == bad)
+        timeout, progress = self.engine._timeout, self.engine._progress
+
+        def fail_phone(job):
+            if job["job_id"] == bad_phone:
+                raise RuntimeError("token=private")
+            return timeout(job)
+
+        def fail_attempt(job, task, active, now):
+            if job["job_id"] == bad:
+                raise RuntimeError("token=private")
+            return progress(job, task, active, now)
+
+        with (patch.object(self.engine, "_timeout", side_effect=fail_phone),
+              patch.object(self.engine, "_progress", side_effect=fail_attempt),
+              self.assertLogs("chef.engine", level="WARNING") as logs):
+            for self.now, count in ((120, 1), (121, 1), (179, 1), (180, 2)):
+                self.engine.tick()
+                self.assertIn("phone_ai.timeout", self.types(good_phone))
+                self.assertIn("task.notice", self.types(good))
+                for target, attempt in ((bad_phone, ""), (bad, aid)):
+                    errors = [e for e in self.events.since(job_id=target) if e["event_type"] == "system.tick_error"]
+                    self.assertEqual([e["attempt_id"] for e in errors], [attempt] * count)
+        self.assertNotIn("private", str(logs.output))
+        self.assertNotIn("private", self.events.path.read_text(encoding="utf-8"))
 
     def test_watchdog_survives_tick_and_poll_exceptions(self):
         with self.assertLogs("chef.engine", level="WARNING") as logged:

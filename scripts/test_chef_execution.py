@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 import local_council
-from chef import watchdog, worktree
+from chef import ChefError, watchdog, worktree
 from chef.approvals import ApprovalGate
 from chef.config import ChefConfig
 from chef.engine import ChefEngine
@@ -45,8 +45,8 @@ class QuotaTests(unittest.TestCase):
         for code, stdout, stderr in [
             (1, "usage limit reached", ""), (1, "", "Rate limit exceeded"),
             (1, "", "insufficient_quota"), (1, "", "insufficient credits"),
-            (1, "HTTP 429", ""), (1, "", "402 Payment Required"),
-            (1, "", "LIMIT REACHED"), (1, "", "사용 한도 초과"), (402, "", ""), (429, "", ""),
+            (1, "HTTP 429 too many requests", ""), (1, "", "402 Payment Required"),
+            (1, "", "LIMIT REACHED"), (1, "", "사용 한도 초과"),
             (0, "Quota exceeded", ""),
         ]:
             with self.subTest(code=code, stdout=stdout, stderr=stderr):
@@ -55,6 +55,8 @@ class QuotaTests(unittest.TestCase):
                 self.assertEqual(result.status, "quota")
         for code, stdout, stderr, expected in [
             (0, "quota 및 한도 검사 완료", "usage limit: 72%", "done"),
+            (1, "HTTP 429", "", "failed"), (1, "", "HTTP 402", "failed"),
+            (402, "", "", "failed"), (429, "", "", "failed"),
             (1, "", "connection failed at line 1429", "failed"),
         ]:
             result = AttemptResult("failed")
@@ -66,7 +68,7 @@ class QuotaTests(unittest.TestCase):
             ("codex", {"cmd": ["--json"]}, {"type": "turn.failed", "error": {"message": "quota"}}, "quota"),
             ("codex", {"cmd": ["--json"]}, {"type": "error", "error": {"code": "insufficient_quota"}}, "quota"),
             ("gemini", {"output_format": local_council.STREAM_JSON},
-             {"event": "result", "result": {"status": "ERROR", "error": {"code": 429}}}, "quota"),
+             {"event": "result", "result": {"status": "ERROR", "error": {"code": 429}}}, "failed"),
             ("claude", {"cmd": ["stream-json"]},
              {"type": "result", "is_error": True, "result": "rate limit"}, "quota"),
             ("gemini", {"output_format": local_council.STREAM_JSON},
@@ -93,6 +95,8 @@ class ExecutionTests(unittest.TestCase):
         self.root = tmp / "repo"
         self.root.mkdir()
         _git(self.root, "init", "-b", "main")
+        _git(self.root, "config", "--local", "user.name", "Test")
+        _git(self.root, "config", "--local", "user.email", "test@example.invalid")
         (self.root / "source").write_bytes(b"abc")
         (self.root / ".gitignore").write_bytes(b"ignored/\n")
         _git(self.root, "add", ".")
@@ -133,7 +137,7 @@ class ExecutionTests(unittest.TestCase):
     def test_quota_immediate_succession(self):
         tick = self.enterContext(patch.object(watchdog, "tick", wraps=watchdog.tick))
         job = self.submit([_task("draft", "page")], {
-            ("draft", "codex"): "Path('page').write_bytes(b'one')\nsys.exit('usage limit reached')",
+            ("draft", "codex"): "Path('page').write_bytes(b'one')\nsys.exit(\"You've hit your limit\")",
             ("draft", "claude"): "assert Path('page').read_bytes()==b'one'\nPath('page').write_bytes(b'two')",
         }, ["claude"])
         self.assertEqual(job["status"], "done", self.rows)
@@ -151,7 +155,7 @@ class ExecutionTests(unittest.TestCase):
 
     def test_quota_without_backup(self):
         job = self.submit([_task("draft", "page")], {
-            ("draft", "codex"): "Path('page').write_bytes(b'a')\nprint('HTTP 429')\nsys.exit(1)"
+            ("draft", "codex"): "Path('page').write_bytes(b'a')\nprint('HTTP 429 too many requests')\nsys.exit(1)"
         })
         self.assertEqual(job["status"], "needs_human", self.rows)
         self.assertEqual(len(self.calls), 1)
@@ -171,11 +175,12 @@ class ExecutionTests(unittest.TestCase):
 
     def test_one_tree_and_phase_gates(self):
         # 역순 명세, 명시 의존성 없음. 단계 자체가 후행 읽기를 보장해야 한다.
-        job = self.submit([_task("check", phase="review"), _task("merge", "book", phase="assemble"),
+        job = self.submit([_task("check", "review.json", phase="review"), _task("merge", "book", phase="assemble"),
                            _task("draft", "page")], {
             ("draft", "codex"): "Path('page').write_bytes(b'a')",
             ("merge", "codex"): "Path('book').write_bytes(Path('page').read_bytes()+b'b')",
-            ("check", "codex"): "assert Path('book').read_bytes()==b'ab'",
+            ("check", "codex"): ("assert Path('book').read_bytes()==b'ab'\n"
+                                 """Path('review.json').write_text('{"verdict":"pass"}', encoding='utf-8')"""),
         })
         self.assertEqual(job["status"], "done", self.rows)
         self.assertEqual(self.phases, ["running", "assembling", "reviewing"])
@@ -185,8 +190,140 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(_git(self.root, "status", "--porcelain"), "")
         self.assertIs(job["unreviewed"], False)
         self.assertIs(self.rows[-1]["payload"]["unreviewed"], False)
-        for key, paths in [("draft", ["page"]), ("merge", ["book"]), ("check", [])]:
+        self.assertNotIn("job.unverified", self.types)
+        for key, paths in [("draft", ["page"]), ("merge", ["book"]), ("check", ["review.json"])]:
             self.assertEqual(self.store.latest_attempt(self.key, key)["changed_files"], paths)
+
+    def test_review_rejected_preserves_bounded_reason(self):
+        body = json.dumps({"verdict": "fail", "reason": "검수 거부 token=private " + "수정" * 150},
+                          ensure_ascii=False)
+        job = self.submit([_task("check", "review.json", phase="review")], {
+            ("check", "codex"): f"Path('review.json').write_text({body!r}, encoding='utf-8')",
+        })
+        self.assertEqual((job["status"], job["reason"]), ("needs_human", "review_rejected"))
+        self.assertEqual(self.types[-1], "job.needs_human")
+        verdict = self.rows[-1]["payload"]["verdict"]
+        self.assertIn("검수 거부", verdict)
+        self.assertLessEqual(len(verdict), 200)
+        self.assertNotIn("private", str(self.rows))
+        self.assertNotIn("job.done", self.types)
+        self.assertFalse(job.get("committed_sha"))
+        with self.assertRaises(ChefError):
+            self.engine.resume(self.key)
+
+    def test_review_rejected_by_json_line_in_stdout_only(self):
+        job = self.submit([_task("check", "review.txt", phase="review")], {
+            ("check", "codex"): (
+                "Path('review.txt').write_text('점검 기록', encoding='utf-8')\n"
+                "print('검토 결과')\n"
+                """print('{"verdict":"fail","reason":"필수 항목 누락"}')"""
+            ),
+        })
+        self.assertEqual((job["status"], job["reason"]), ("needs_human", "review_rejected"))
+        self.assertIn("필수 항목 누락", self.rows[-1]["payload"]["verdict"])
+        self.assertNotIn("job.done", self.types)
+
+    def test_review_without_verdict_stays_unverified(self):
+        job = self.submit([_task("check", "review.txt", phase="review")], {
+            ("check", "codex"): "Path('review.txt').write_text('검토 완료', encoding='utf-8')",
+        })
+        self.assertEqual(job["status"], "done", self.rows)
+        self.assertIs(job["unreviewed"], True)
+        self.assertIs(self.rows[-1]["payload"]["unreviewed"], True)
+        self.assertEqual(self.types.count("job.unverified"), 1)
+        self.assertLess(self.types.index("job.unverified"), self.types.index("job.done"))
+
+    def test_assembly_missing_stops_before_review(self):
+        job = self.submit([_task("draft", "page"), _task("merge", "book", phase="assemble"),
+                           _task("check", "review.json", phase="review")], {
+            ("draft", "codex"): "Path('page').write_bytes(b'draft')",
+            ("merge", "codex"): "assert Path('page').is_file()",
+        })
+        self.assertEqual((job["status"], job["reason"]), ("needs_human", "assembly_missing"))
+        self.assertEqual([r.task_id for r in self.calls], ["draft", "merge"])
+        self.assertNotIn("job.done", self.types)
+        self.assertFalse(job.get("committed_sha"))
+        with self.assertRaises(ChefError):
+            self.engine.resume(self.key)
+
+    def test_all_declared_outputs_must_exist_in_every_phase(self):
+        for phase, reason in (("work", "outputs_missing"), ("assemble", "assembly_missing"),
+                              ("review", "outputs_missing")):
+            with self.subTest(phase=phase):
+                spec = _task("partial", "out", phase=phase)
+                spec["outputs"] = ["out/first", "out/second"]
+                job = self.submit([spec], {
+                    ("partial", "codex"): "Path('out').mkdir()\nPath('out/first').write_bytes(b'one')",
+                })
+                self.assertEqual((job["status"], job["reason"]), ("needs_human", reason), self.rows)
+                self.assertNotIn("job.done", self.types)
+                self.assertFalse(job.get("committed_sha"))
+
+    def test_existing_unchanged_output_is_not_new_work(self):
+        for phase, reason in (("work", "outputs_missing"), ("assemble", "assembly_missing"),
+                              ("review", "outputs_missing")):
+            with self.subTest(phase=phase):
+                job = self.submit([_task("draft", "source", phase=phase)], {
+                    ("draft", "codex"): "assert Path('source').read_bytes() == b'abc'",
+                })
+                self.assertEqual((job["status"], job["reason"]), ("needs_human", reason))
+                self.assertNotIn("job.done", self.types)
+                with self.assertRaises(ChefError):
+                    self.engine.resume(self.key)
+
+    def test_work_only_never_commits_the_original_repository(self):
+        original = _git(self.root, "rev-parse", "HEAD")
+        self.cfg._data["worktree_isolation"] = False
+        job = self.submit([_task("draft", "page")], {
+            ("draft", "codex"): "Path('page').write_bytes(b'draft')",
+        })
+        self.assertEqual(self.calls[0].cwd, self.root)
+        self.assertEqual((job["status"], job["reason"]), ("needs_human", "commit_failed"))
+        self.assertNotIn("job.done", self.types)
+        self.assertEqual(_git(self.root, "rev-parse", "HEAD"), original)
+        self.assertEqual(_git(self.root, "status", "--porcelain"), "?? page")
+
+    def test_work_only_commits_the_isolated_result(self):
+        original = _git(self.root, "rev-parse", "HEAD")
+        job = self.submit([_task("draft", "page")], {
+            ("draft", "codex"): "Path('page').write_bytes(b'draft')",
+        })
+        self.assertEqual(job["status"], "done", self.rows)
+        tree = self.calls[0].cwd
+        sha = job["committed_sha"]
+        self.assertEqual(self.store.load_job(self.key)["committed_sha"], sha)
+        self.assertEqual(_git(tree, "rev-parse", "HEAD"), sha)
+        self.assertEqual(_git(tree, "cat-file", "-t", sha), "commit")
+        self.assertEqual(_git(tree, "log", "-1", "--format=%s"), f"chef({self.key}): 결과")
+        self.assertEqual(_git(tree, "show", sha + ":page"), "draft")
+        self.assertEqual(_git(tree, "status", "--porcelain"), "")
+        self.assertEqual(_git(self.root, "rev-parse", "HEAD"), original)
+        self.assertFalse((self.root / "page").exists())
+
+    def test_commit_failure_preserves_result_for_recovery(self):
+        # 커밋 명령만 실패시키고 준비·스테이징·복구 검사는 실제 Git으로 수행한다.
+        original = _git(self.root, "rev-parse", "HEAD")
+        git = worktree._git
+        rejected = []
+
+        def fail_commit(tree, *args, **options):
+            if args[0] == "commit":
+                rejected.append(tree)
+                raise ChefError("worktree_failed", "커밋 거부 시험")
+            return git(tree, *args, **options)
+
+        with patch.object(worktree, "_git", side_effect=fail_commit):
+            job = self.submit([_task("draft", "page")], {
+                ("draft", "codex"): "Path('page').write_bytes(b'draft')",
+            })
+        self.assertEqual(rejected, [self.calls[0].cwd])
+        self.assertEqual((job["status"], job["reason"]), ("needs_human", "commit_failed"))
+        self.assertNotIn("job.done", self.types)
+        self.assertFalse(job.get("committed_sha"))
+        self.assertEqual(_git(self.calls[0].cwd, "rev-parse", "HEAD"), original)
+        self.assertEqual((self.calls[0].cwd / "page").read_bytes(), b"draft")
+        with self.assertRaises(ChefError):
+            self.engine.resume(self.key)
 
     def test_predecessor_does_not_satisfy_empty_output(self):
         job = self.submit([_task("first", "page"), _task("second", "book", depends_on=["first"])], {

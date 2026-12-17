@@ -139,30 +139,36 @@ def _capture(proc, prompt, timeout, log, on_activity, stop_timeout, cancel_event
 
 
 _QUOTA = re.compile(
-    r"(?<![a-z0-9])(?:(?:usage|rate)[ _-]*limits?|quota|credits?|402|429|"
-    r"limit[ _-]+reached|too many requests|payment required)(?![a-z0-9])|한도", re.I)
-# 정상 답변에 한도 관련 주제가 나와도 승계하지 않는다. 성공 코드라면 명백한 거절만 인정한다.
-_QUOTA_REFUSAL = re.compile(
-    r"^(?:(?:api )?error\s*[:\-]\s*|HTTP(?:/\S+)?\s+)?"
-    r"(?:(?:402|429)(?:\s|$)|(?:usage limit|rate limit|quota|한도)\s*(?:exceeded|reached|초과|소진)"
-    r"|(?:insufficient|out of) credits?\b|(?:you(?:'ve| have) )?hit your (?:usage )?limit\b)", re.I)
+    r"(?<![a-z0-9])(?:hit your (?:usage )?limit|"
+    r"(?:session|usage|weekly|rate)[ _-]+limits?(?![a-z0-9])(?!\s*:?\s*\d+(?:\.\d+)?\s*%)|"
+    r"limit[ _-]+reached|resource[ _-]+exhausted|exhausted your capacity|"
+    r"quota[ _-]+exceeded|insufficient[ _-]+(?:quota|credits?)|out of credits?|"
+    r"credit balance|too many requests|payment required)(?![a-z0-9])|"
+    r"^(?:(?:api )?error\s*[:\-]\s*)?quota[.!]?$",
+    re.I,
+)
+_KOREAN_QUOTA = re.compile(r"(?<!\w)(?:한도|사용량)(?:(?:초과|도달|소진|제한)|[가이은는을를에도의만]?(?!\w))")
+_KOREAN_QUOTA_REPORT = re.compile(r"검사\s*완료|(?:한도|사용량)\s*[:：]?\s*\d+(?:\.\d+)?\s*%")
 
 
-def _quota(code, failed, output, *errors):
-    """실패 메시지와 종료 코드만 검사하고 명령 기록이나 중간 출력은 제외한다."""
-    if code in (402, 429):
-        return True
-    if failed:
-        return any(_QUOTA.search(text) for text in (*errors, output) if text)
-    return bool(_QUOTA_REFUSAL.match(output.strip()))
+def _quota(*messages):
+    """종료 코드와 관계없이 실제 한도 문구가 있는 줄을 돌려준다."""
+    for message in messages:
+        for line in (message or "").splitlines():
+            line = line.strip()
+            if _QUOTA.search(line) or (_KOREAN_QUOTA.search(line) and not _KOREAN_QUOTA_REPORT.search(line)):
+                return line
+    return ""
 
 
 def _quota_event(raw):
-    """텍스트 변환에서 빠진 공급자 오류 코드만 확인하고 도구 기록은 제외한다."""
+    """구조화된 오류와 일반 진단에서 한도를 확인하고 도구 기록은 제외한다."""
     for line in raw.splitlines():
         try:
             event = json.loads(line)
         except ValueError:
+            if evidence := _quota(line):
+                return evidence
             continue
         if not isinstance(event, dict):
             continue
@@ -170,9 +176,13 @@ def _quota_event(raw):
         if kind not in (None, "error", "turn.failed", "result"):
             continue
         payload = event.get("result") if isinstance(event.get("result"), dict) else event
-        failure = payload.get("error") or payload.get("code") or payload.get("status")
-        if failure and _QUOTA.search(str(failure)):
-            return str(failure)
+        fields = [payload.get(key) for key in ("error", "code", "status")]
+        if kind in ("error", "turn.failed"):
+            fields.append(event.get("message"))
+        elif kind == "result" and event.get("is_error"):
+            fields.append(event.get("result"))
+        if evidence := _quota(*(str(value) for value in fields if value)):
+            return evidence
     return ""
 
 
@@ -189,14 +199,12 @@ def _finish(result, agent, spec, code, output, error):
         output, detail = council._assistant_result(output, agent)
     result.output = output
     failed = bool(code or detail or not output)
-    quota = _quota(code, failed, output, detail, error, status)
-    if failed and not quota and raw != output:
+    quota = _quota(detail, error, status, output)
+    if not quota and raw != output:
         quota = _quota_event(raw)
-        if quota:
-            detail = quota[:1000]
     if quota:
         result.status = "quota"
-        result.error = detail or error[-1000:] or output[-1000:] or f"종료 코드 {code}"
+        result.error = quota[:1000]
     elif failed:
         result.error = detail or error[-1000:] or (f"종료 코드 {code}" if code else "응답이 비었습니다.")
     else:
@@ -288,11 +296,10 @@ class SubprocessExecutor:
         result.status = {"ok": "done", "canceled": "canceled",
                          "timeout": "timeout"}.get(reply["status"], "failed")
         result.output, result.error = reply["output"], reply["error"]
-        if (result.status in ("done", "failed") and
-                _quota(reply.get("returncode"), result.status == "failed",
-                       result.output, result.error, reply["status"])):
+        quota = _quota(result.error, reply["status"], result.output)
+        if result.status in ("done", "failed") and quota:
             result.status = "quota"
-            result.error = result.error or result.output[-1000:]
+            result.error = quota[:1000]
         if result.error:
             log.write(result.error.encode("utf-8"))
 

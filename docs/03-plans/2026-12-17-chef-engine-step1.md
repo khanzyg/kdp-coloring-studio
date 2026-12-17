@@ -77,9 +77,9 @@ GET에는 본문을 보내지 않는다. POST는 `Content-Type: application/json
 | `task.started`, `task.progress`, `task.done`, `task.failed` | 담당자와 시도별 시작·진척·결과를 알린다. |
 | `task.notice`, `task.stalled` | 활동 부재와 정체 경고를 구분한다. |
 | `task.checkpoint`, `task.retry`, `task.handed_off`, `attempt.stale` | 인계 저장, 재시도, 담당 변경, 이전 시도 결과 제외를 기록한다. |
-| `job.assembling`, `job.reviewing`, `job.done` | 이전 단계의 모든 과제가 끝나야 다음 단계가 시작된다. 검토 과제가 없으면 종료 이벤트와 상태에 `unreviewed=true`를 표시한다. |
+| `job.assembling`, `job.reviewing`, `job.done` | 이전 단계의 모든 과제가 끝나야 다음 단계가 시작된다. 검토 과제가 없으면 `unreviewed=true`로 표시한다. 검토 과제에 판정이 없으면 `done`으로 종료하고 `unreviewed=true`와 `job.unverified`를 기록한다. |
 | `job.stopped`, `job.failed`, `job.needs_human` | 중단·실패·사람 확인 사유를 기록한다. 범위 이탈은 `write_scope_violation`과 위반 경로를 확인한다. |
-| `system.watchdog_error`, `system.save_failed` | 감시 예외를 기록한 뒤 다음 주기에 계속한다. 작업 저장은 최대 세 번 재시도하며 계속 실패하면 `needs_human`으로 보류한다. |
+| `system.watchdog_error`, `system.tick_error`, `system.save_failed` | 감시 과제 하나의 tick 오류는 다른 과제의 감시를 막지 않는다. 개별 반복 오류는 `system.tick_error`로 60초에 한 번 기록한다. 작업 저장은 최대 세 번 재시도하며 계속 실패하면 `needs_human`으로 보류한다. |
 | `chat.user`, `media.registered` | 사용자 발화와 미디어 등록 자료를 보관한다. |
 
 | 대상 | 정상 경로 | 분기 |
@@ -135,9 +135,10 @@ Invoke-RestMethod -Headers $chefHeaders -Uri "$chefBase/health"
 | --- | --- |
 | 시작·종료 | 서버가 상태 폴더의 `instance.lock`을 점유한다. 경합 시 뒤에 시작한 브리지에서 셰프만 비활성화되고 `/health`에 `instance_locked`가 표시된다. 종료 시 구독·엔진·잠금을 닫는다. |
 | 재시작 복원 | 이전 `boot_id`와 마지막 이벤트 ID를 기록한다. 재시작 후 `/health`에서 새 `boot_id`, 부팅 때 읽은 `restored.jobs`와 당시 대기 수 `restored.queue`, 현재 `queue`를 비교한다. |
+| 수동 재개 | 기존 승인과 명세 해시가 일치해야 한다. `failed` 상태는 사유가 `quota` 또는 `timeout`인 경우 재개할 수 있다. 사용자 중단과 검증 실패는 재개를 거부한다. |
 | 복원 검증 | `/state?job_id={id}`에서 완료 과제 보존, 진행 중이던 과제의 새 `attempt_id`, 대기 순서를 확인한다. 복원한 과제를 먼저 배정하고 대기 순서를 복구한다. `needs_human`이면 원본과 체크포인트를 보존하고 사유부터 확인한다. |
 | 정체(Stall) | `/events?job_id={id}`에서 마지막 출력·파일 활동 이후 120초에 `task.notice`, 180초에 `task.stalled`, 그 뒤 45초간 진척이 없을 때 재시도 여부를 본다. 검사 주기만큼 늦어질 수 있다. |
-| 승계 | 첫 정체에는 재시도한다. 다시 정체되거나 CLI에서 `quota` 오류가 나면 즉시 예비 담당으로 넘기고, 예비 담당이 없으면 `needs_human`으로 보류한다. `task.checkpoint → task.handed_off → task.started`에서 담당과 시도 ID를 대조한다. 늦은 응답은 `attempt.stale`로 제외한다. |
+| 승계 | 첫 정체에는 재시도한다. CLI의 성공·실패는 한도 거절 문구로 동일하게 판정한다. 402·429처럼 숫자만 있으면 한도로 판정하지 않는다. 다시 정체되거나 CLI에서 `quota` 오류가 나면 즉시 예비 담당으로 넘기고, 예비 담당이 없으면 `needs_human`으로 보류한다. `task.checkpoint → task.handed_off → task.started`에서 담당과 시도 ID를 대조한다. 늦은 응답은 `attempt.stale`로 제외한다. |
 | 실행 기록 | `state_dir` 아래 `events.jsonl`, `events.meta.json`, `approvals/{approval_id}.json`, `logs/{job_id}/{task_id}/{attempt_id}.log`를 대조한다. 원문 로그를 외부에 보내지 않는다. |
 | 복구 자료 | `jobs/{job_id}/` 안의 `job.json`, `plan.json`, `attempts/{task_id}/`, `checkpoints/{task_id}/`, `worktrees/shared/`를 확인한다. |
 
@@ -156,11 +157,11 @@ Invoke-RestMethod -Headers $chefHeaders -Uri "$chefBase/health"
 | 항목 | 승인 기준 |
 | --- | --- |
 | 작업 실행 | 명세 해시와 연결한 `step1_spec` 승인이 필요하다. 승인 시 배정과 CLI 실행이 시작될 수 있다. |
-| 범위 내 읽기·초안·로컬 쓰기 | 정책 함수의 자동 허용 목록은 `read, draft, local_write`다. 시도별 변경이 `write_scope`를 벗어나면 파일을 보존하고 `task.failed → job.needs_human`으로 보류한다. `work`가 `outputs`를 선언했는데 성공 후 변경 파일이 없으면 `outputs_missing`으로 보류한다. |
+| 범위 내 읽기·초안·로컬 쓰기 | 정책 함수의 자동 허용 목록은 `read, draft, local_write`다. 시도별 변경이 `write_scope`를 벗어나면 파일을 보존하고 `task.failed → job.needs_human`으로 보류한다. 모든 단계의 선언 산출물을 확인한다. `assemble`과 `review`에는 선언 산출물이 필요하다. `assemble` 산출물이 누락되면 `assembly_missing`, 다른 단계의 산출물이 누락되면 `outputs_missing`으로 보류한다. |
 | 변경 감지 한계 | Git 작업 트리(worktree) 밖의 변경은 감지할 수 없다. |
 | 게시·발송·결제·삭제·계정 변경·외부 공유·유료 AI | 각각 별도 승인이 필요하다. 목록 밖의 행위도 보류한다. 정책 함수만으로 자식 CLI의 모든 행동을 통제하지는 않는다. |
 | 공용 스킬 | `.agents/skills` 아래 새 파일 생성만 자동 허용 대상으로 분류한다. 기존 파일 수정·교체는 승인 대상이다. |
-| 판정과 검토 | `work → assemble → review` 순서로 선언한 과제를 수행한다. 빈 단계는 건너뛴다. 실제 병합·독립 검토·배포 여부는 산출물과 검토 기록으로 확인한다. |
+| 판정과 검토 | `work → assemble → review` 순서로 선언한 과제를 수행한다. 빈 단계는 건너뛴다. 검토 결과가 `fail`이면 `review_rejected`로 처리한다. 검토 없는 `work` 산출물은 격리 트리에 커밋하고 상태에 `committed_sha`를 기록한다. 자동 커밋에 실패하거나 작업 트리가 비격리 상태면 원본 보호를 위해 `commit_failed`로 보류한다. |
 | 화면·운영 반영 | STEP 1은 엔진과 HTTP 연동 범위다. STEP 2 화면 작업과 운영 반영은 별도 승인 후 진행한다. |
 
 SSE는 로컬 연결을 우선한다. 마지막 이벤트 이후 연결이 조용하면 15초 간격으로 생존 신호를 보낸다. 재연결 때 스냅샷 뒤에 누락 이벤트가 올 수 있으므로 `event_id`로 중복을 걸러낸다.

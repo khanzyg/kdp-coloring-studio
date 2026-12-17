@@ -183,23 +183,28 @@ class ChefHTTPTests(unittest.TestCase):
         self.create()
         self.assertEqual(len(self.request("/jobs")["jobs"]), 2)
 
-    def held_job(self):
-        """완료한 첫 과제와 산출물 누락으로 보류된 두 번째 과제를 만든다."""
+    def held_job(self, *, quota=False):
+        """첫 과제 완료 후 두 번째 과제에서 한도 소진 또는 산출물 누락으로 보류한다."""
         key = self.create()
         spec = plan(dependencies=True)
-        spec["tasks"][1].update(write_scope=["out"], outputs=["out/result"])
+        if quota:
+            spec["tasks"][1].update(backups=[])
+        else:
+            spec["tasks"][1].update(write_scope=["out"], outputs=["out/result"])
         self.request(f"/jobs/{key}/plan", spec)
         self.request(f"/jobs/{key}/approve", {})
         state = self.wait_for(f"/state?job_id={key}", lambda s: s["job"]["status"] == "needs_human")
-        self.assertEqual(state["job"]["reason"], "outputs_missing")
+        if quota:
+            self.assertEqual(self.server.chef.engine.store.latest_attempt(key, "second")["status"], "quota")
+        else:
+            self.assertEqual(state["job"]["reason"], "outputs_missing")
         return key
 
     def test_resume_only_incomplete_tasks(self):
-        self.start(attempts=[dict(status="done"), dict(status="done"),
-                             dict(status="done", changed_files=["out/result"])] * 2)
+        self.start(attempts=[dict(status="done"), dict(status="quota"), dict(status="done")] * 2)
         for status in ("needs_human", "stopped"):
             with self.subTest(status=status):
-                key = self.held_job()
+                key = self.held_job(quota=True)
                 if status == "stopped":
                     # 승인 후 사용자의 중단 요청 없이 멈춘 저장 상태를 재현한다.
                     engine = self.server.chef.engine
