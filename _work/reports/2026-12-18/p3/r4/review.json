@@ -1,0 +1,39 @@
+{
+  "verdict": "pass",
+  "task": "r4",
+  "reviewer": {"agent": "claude", "model": "claude-fable-5-2"},
+  "target": {"author": "gemini", "files": ["ai-office-mini/room3d.js", "ai-office-mini/index.html"]},
+  "issues": [
+    {
+      "severity": "LOW",
+      "blocking": false,
+      "file": "ai-office-mini/room3d.js",
+      "line": "1418-1427",
+      "issue": ".catch 가 마지막 .then 앞에 있어 applyAtlasManifest 안에서 예외가 나면 unhandled rejection 이 된다(이전 코드는 끝에서 삼켰다). 현재 manifest·기본값 경로에서는 예외 조건을 찾지 못했다.",
+      "suggestion": "체인 끝에 .catch(function () {}) 한 줄 추가."
+    },
+    {
+      "severity": "LOW",
+      "blocking": false,
+      "file": "ai-office-mini/room3d.js",
+      "line": "1338-1341, 1354-1360",
+      "issue": "지시 범위(404 폴백) 밖의 파싱 확장(frame.cols/rows, characters[key])이 함께 들어갔다. 현재 manifest.json 기준 결과는 이전과 같다(cols 4·rows 2, atlas/<key>.webp → assets/room3d/atlas/<key>.webp).",
+      "suggestion": "조치 불필요. 기록만."
+    }
+  ],
+  "evidence": [
+    "404 폴백: room3d.js:1419 r.ok 거짓이면 null, 1420 네트워크·JSON 오류도 null → 1425 applyAtlasManifest(defaultManifest, gen, false). fetch 미지원도 1414-1417 에서 같은 호출.",
+    "기본값: room3d.js:1413 {poses: DEFAULT_POSES, cols: 4, rows: 2}, DEFAULT_POSES 는 room3d.js:53 의 8자세. atlases/characters/agents 가 없으므로 1349 의 기본 경로 assets/room3d/atlas/<key>.webp 가 그대로 loadImageTexture 로 간다(1377).",
+    "기본값과 배포 자산 일치: assets/room3d/manifest.json 의 poses 순서 = DEFAULT_POSES, frame.cols 4 · rows 2. assets/room3d/atlas/ 에 6장(claude, codex, gemini, grok, mungchi, muse) 존재.",
+    "manifest 존재 시 보존: 1422-1423 applyAtlasManifest(mf, gen, true), manifestInfo 는 이때만 설정(1337) → diagnostics().manifestLoaded(2365) 의미 유지. atlases/agents(배열·객체) 분기는 이전 코드와 같은 로직. 실제 manifest 의 characters[key].atlas = 'atlas/<key>.webp' 는 1359 에서 이전 기본 경로와 같은 값으로 해석된다.",
+    "단일 포즈 폴백 유지: 1396-1409 선로드 블록 미변경. 아틀라스 이미지 실패 시 img.onerror 무동작(1315)이라 rec.isAtlas=false 인 폴백 텍스처가 남고, 아틀라스가 먼저 끝나면 1399-1402 에서 폴백 텍스처를 폐기한다.",
+    "세대 가드: applyAtlasManifest 첫 줄(1335)과 loadImageTexture onload(1288)에 gen !== buildGen || !built 검사 유지.",
+    "index.html: git diff 변경 줄 2개(-1 +1), 5239 줄 room3d.js?v=1 → ?v=2 뿐.",
+    "node --check ai-office-mini/room3d.js 통과(검수자 직접 실행).",
+    "git status: 수정 2파일(index.html, room3d.js) + s10b 보고서 폴더 외 변경 없음."
+  ],
+  "unverified": [
+    "브라우저 실측(Playwright 케이스 A·B·A2·C)은 작성자 보고서 수치이며 검수자가 다시 돌리지 않았다.",
+    "실제 미니앱 배포 호스트에서의 404 응답 형태와 캐시 갱신, 실기기 화면."
+  ]
+}
