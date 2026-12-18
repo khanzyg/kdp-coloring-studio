@@ -15,11 +15,16 @@ from pathlib import Path
 KST = timezone(timedelta(hours=9))
 KEY = re.compile(r"[A-Za-z0-9_.:-]{1,120}")
 # 색상용 colorToken 등 일반 메타데이터는 유지하고 인증 필드나 자격 증명은 거절한다.
-CREDENTIAL = re.compile(
+_KEY_OR_SECRET = (
     r'(?i)"(?:(?:access|refresh|auth|api|bridge|office|id|client|private)[_-]?)?'
     r'(?:token|secret|password|api[_-]?key|authorization|cookie)"\s*:'
-    r'|\bbearer\s+\S+|\b(?:token|secret|password|api[_-]?key)\s*=\s*\S+|\bsk-[\w.-]{16,}'
+    r'|\bsk-[\w.-]{16,}'
 )
+# 우체통 캐시는 남이 쓴 글이라 'Bearer fetch' 같은 문장이 정상이다. JSON 직렬화본에서
+# 따옴표가 이스케이프되지 않는 것은 실제 키뿐이라, 키 이름과 비밀값 형태만 거절한다.
+MAILBOX_CREDENTIAL = re.compile(_KEY_OR_SECRET)
+CREDENTIAL = re.compile(
+    _KEY_OR_SECRET + r'|\bbearer\s+\S+|\b(?:token|secret|password|api[_-]?key)\s*=\s*\S+')
 
 
 class TalkError(Exception):
@@ -33,10 +38,10 @@ class TalkError(Exception):
         }.get(code, HTTPStatus.BAD_REQUEST)
 
 
-def _encode(value, error: str) -> bytes:
+def _encode(value, error: str, pattern: re.Pattern = CREDENTIAL) -> bytes:
     try:
         text = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-        if CREDENTIAL.search(text):
+        if pattern.search(text):
             raise TalkError(error)
         return text.encode("utf-8")
     except (TypeError, ValueError, RecursionError):
@@ -60,8 +65,8 @@ class TalkStore:
             raise TalkError("storage_failed")
         return data
 
-    def write(self, name, value):
-        raw = _encode(value, "storage_failed")
+    def write(self, name, value, pattern: re.Pattern = CREDENTIAL):
+        raw = _encode(value, "storage_failed", pattern)
         try:
             self.data_dir.mkdir(parents=True, exist_ok=True)
             tmp = tempfile.NamedTemporaryFile(dir=self.data_dir, delete=False)
@@ -107,11 +112,11 @@ def sync_mailbox(store: TalkStore, rows) -> dict:
                        for field in ("id", "source"))
                 or not isinstance(row.get("text"), str) or len(row["text"]) > 4000):
             raise TalkError("bad_rows")
-    if len(_encode(rows, "bad_rows")) > 400 * 1024:
+    if len(_encode(rows, "bad_rows", MAILBOX_CREDENTIAL)) > 400 * 1024:
         raise TalkError("bad_rows")
     with store.lock:
         now = time.time()
-        store.write("mailbox.json", {"rows": rows, "syncedAt": now})
+        store.write("mailbox.json", {"rows": rows, "syncedAt": now}, MAILBOX_CREDENTIAL)
         return {"ok": True, "count": len(rows), "syncedAt": now}
 
 
