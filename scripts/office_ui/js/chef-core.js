@@ -80,6 +80,7 @@
       if(idx<0) chef.jobs.unshift(job);
       else chef.jobs[idx]=job;
     }
+    if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs);
     renderPitwall();
     renderTalkroom(snapshot);
     renderKitchen(snapshot);
@@ -114,7 +115,8 @@
     $('#pw-chef').title=primary?'작업 총괄셰프':'총괄셰프 기본 설정';
     const backups=(Array.isArray(lead?.backups)&&lead.backups.length?lead.backups:[]).filter(a=>a!==primary);
     setText('#pw-reserve',backups.length?'예비 '+backups.map(a=>names[a]||a).join(' → '):'예비 —');
-    const pending=snap?.approvals?.filter(a=>a.status==='pending').length;
+    // 승계 완료 회차에 남은 옛 승인은 대기로 세지 않는다.
+    const pending=utIsSuperseded(job?.job_id)?0:snap?.approvals?.filter(a=>a.status==='pending').length;
     renderChefQueue(snap?.queue?.length ?? chef.health?.queue);
     setText('#pw-approvals',pending==null?'승인 —':'승인 대기 '+pending+'건');
     renderChefSignal();
@@ -181,6 +183,7 @@
     if(!chefSession) return;
     chef.health=null;
     suspendTalkroom();
+    if(typeof utStop==='function') utStop();
     if(typeof abortChefQuick==='function') abortChefQuick('session');
     closeChefFeed();
     chefSession.ctrl.abort();
@@ -216,7 +219,7 @@
     chef.sse.boot=health.boot_id;
     session.clock=setInterval(renderChefSignal,1000);
     loadChefProjects();
-    if(result.ok) chef.jobs=result.jobs;
+    if(result.ok){ chef.jobs=result.jobs; if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs); }
     else toast(result.message);
     if(!chefFeed){
       const previous=chef.jobs.find(job=>job.job_id===chef.jobId);
@@ -233,9 +236,11 @@
       session.listBusy=false;
       if(session!==chefSession || !current || !list.ok) return;
       chef.jobs=list.jobs;
+      if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs);
       if(!chef.jobId && chef.jobs.length) selectChefJob(chef.jobs[0].job_id);
       // 대화만 오면 jobs는 같아도 목록의 미리보기와 안 읽은 수가 달라진다.
-      else if(!chef.threadId) renderTalkroom(chef.lastState);
+      // 주방 뷰 등 패널이 숨겨진 상태에서는 기존 스레드 목록 요청을 중단하고 jobs·health 만 유지한다.
+      else if(!chef.threadId && (typeof tpPanelVisible!=='function' || tpPanelVisible())) renderTalkroom(chef.lastState);
     },15000);
   }
   function restartChef(){
@@ -247,6 +252,7 @@
     if(chefFeed && chef.jobId===jobId) return refreshChefState();
     closeChefFeed();
     chef.jobId=jobId;
+    if(typeof utJobChanged==='function') utJobChanged(jobId);
     chef.sse={ok:false,lastEventId:'',boot:chef.health.boot_id};
     const feed=chefFeed={ctrl:new AbortController(),failures:0,version:0,jobId,events:[]};
     // 첫 조회와 구독 사이에 생긴 이벤트는 같은 커서부터 SSE가 이어 받는다.
@@ -269,6 +275,7 @@
     }
     if(snapshot.jobs){
       chef.jobs=snapshot.jobs;
+      if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs);
       if(chef.jobs.length) return selectChefJob(chef.jobs[0].job_id);
     }
     applyChefState(snapshot.job?snapshot:null);
@@ -346,6 +353,7 @@
       acceptChefEvent(id);
       if(row.jobs){
         chef.jobs=row.jobs;
+        if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs);
         if(row.jobs.length) selectChefJob(row.jobs[0].job_id);
         else applyChefState(null);
       }else applyChefState(row);

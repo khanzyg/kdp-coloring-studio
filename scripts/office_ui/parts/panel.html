@@ -80,15 +80,46 @@
     </div>
     </div>
 
-    <section id="chef-panel" class="chef-panel" hidden aria-label="AI 톡방">
+    <section id="chef-panel" class="chef-panel" data-compose="unified" hidden aria-label="통합 톡방">
       <div class="tp-head">
-        <div class="tp-title">🧑‍🍳 AI 톡방 <small id="tp-sub">작업 스레드</small></div>
+        <div class="tp-title">💬 통합 톡방 <small id="tp-sub">작업 스레드</small></div>
         <div class="tp-headacts">
-          <button type="button" id="tp-back" hidden aria-label="스레드 목록으로">← 목록</button>
+          <span class="pill" id="ut-live" title="승계 완료 회차를 뺀 살아 있는 작업 스레드">작업 스레드 0개</span>
+          <span class="pill" id="ut-unread" hidden></span>
+          <span class="pill" id="ut-pending" data-count="0" title="승계 완료 회차를 뺀 대기 승인">승인대기 0</span>
+          <button type="button" id="tp-back" hidden aria-label="통합 톡방으로 돌아가기">← 통합 톡방</button>
           <span class="pill" id="tp-status">대기</span>
         </div>
       </div>
-      <div id="tp-threads" class="tp-threads" aria-label="작업 스레드 목록"></div>
+      <div class="ut-cols">
+      <aside class="ut-side" aria-label="작업 스레드">
+        <div id="ut-threads" class="ut-threads" aria-label="작업 스레드 목록"></div>
+        <div id="tp-threads" class="tp-threads" hidden></div>
+        <div id="tp-empty" class="tp-empty">아직 작업이 없습니다. 아래 ⚡ 빠른 전략으로 시작해 보세요.</div>
+      </aside>
+      <div class="ut-main">
+      <section id="ut-room" class="ut-room" aria-label="통합 톡방 대화">
+        <div class="ut-bar">
+          <div class="ut-tabs" id="ut-tabs" role="tablist" aria-label="대화 필터"></div>
+          <select id="ut-topic" aria-label="보드 안건"></select>
+        </div>
+        <div class="ut-notice" id="ut-notice" role="status" hidden></div>
+        <div class="ut-feed" id="ut-feed" role="tabpanel" tabindex="0" aria-label="대화"></div>
+        <div class="ut-compose">
+          <div class="ut-target">
+            <button type="button" id="ut-target" aria-expanded="false">받는 곳: 대상 선택 ▾</button>
+            <button type="button" id="ut-cancel" hidden>답장 취소</button>
+            <button type="button" id="ut-newjob" title="새 작업 지시 · 첨부 · ⚡ 빠른 전략">＋ 새 작업 · ⚡ 빠른 전략</button>
+          </div>
+          <div class="ut-choices" id="ut-choices" hidden></div>
+          <div class="ut-line">
+            <div class="ut-mentions" id="ut-mentions" role="listbox" aria-label="받는 곳 멘션"></div>
+            <textarea id="ut-input" rows="2" maxlength="8000" aria-label="메시지"
+              placeholder="메시지 입력 · @말랑 @4대장 @셰프 로 받는 곳 지정 · Enter 전송 · Shift+Enter 줄바꿈"></textarea>
+            <button type="button" id="ut-send">전송</button>
+          </div>
+        </div>
+      </section>
       <div id="tp-thread" hidden>
         <div class="tp-threadbar">
           <b id="tp-thread-title">—</b><span class="tp-step" id="tp-thread-step"></span>
@@ -111,9 +142,9 @@
         <div class="tp-timeline" id="tp-timeline" aria-live="polite"></div>
         <div class="tp-more"><button type="button" id="tp-more" hidden>더 보기</button></div>
       </div>
-      <div id="tp-empty" class="tp-empty">아직 작업이 없습니다. 아래 ⚡ 빠른 전략으로 시작해 보세요.</div>
       <div id="tp-composer" class="tp-composer">
         <div class="tp-modes" role="group" aria-label=" 입력 모드">
+          <button type="button" id="ut-unified" class="ut-return">← 통합 톡방 작성기</button>
           <button type="button" data-tp-mode="chat" aria-pressed="true">💬 지시</button>
           <button type="button" data-tp-mode="quick" aria-pressed="false">⚡ 빠른 전략</button>
         </div>
@@ -130,6 +161,8 @@
           <span id="tp-intent" class="tp-intent">지시로 판정될 예정</span>
           <span id="tp-busy" class="tp-busy" hidden>전송 중…</span>
         </div>
+      </div>
+      </div>
       </div>
     </section>
   </aside>

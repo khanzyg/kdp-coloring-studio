@@ -159,17 +159,19 @@
 
   // 목록·스레드·필터를 바꿀 때마다 새 보기로 교체해 늦게 온 응답을 버린다.
   function tpResetView(id, boundary=tpLastRead(id), markRead=false){
+    tp.view?.ctrl?.abort();
     tpReleaseMedia(tp.view);
     state.chef.threadId=id;
-    tp.view={id,boundary,markRead,seen:new Set(),after:'',divider:false,boot:state.chef.health?.boot_id};
+    tp.view={id,boundary,markRead,seen:new Set(),after:'',divider:false,boot:state.chef.health?.boot_id,ctrl:null};
     $('#tp-back').hidden=$('#tp-thread').hidden=!id;
-    $('#tp-threads').hidden=!!id;
+    $('#tp-threads').hidden=true;
     $('#tp-empty').hidden=$('#tp-more').hidden=true;
     $('#tp-task-filter').hidden=true;
     $('#tp-timeline').replaceChildren();
     $('#tp-threads').replaceChildren();
     $('#tp-sub').textContent=id?'작업 대화':'작업 스레드';
     $('#tp-status').textContent='조회 중';
+    if(typeof utSyncPane==='function') utSyncPane();
   }
   function tpChangeThread(id){
     if(tp.view){
@@ -214,7 +216,8 @@
     const filter=$('#tp-task-filter');
     filter.hidden=!view.taskId;
     if(view.taskId) filter.textContent='#'+view.taskId+' · 필터 해제';
-    $('#tp-status').textContent=tpLabel(job?.status);
+    const superseded=typeof utIsSuperseded==='function' && utIsSuperseded(view.id);
+    $('#tp-status').textContent=superseded?'승계 완료':tpLabel(job?.status);
     // 중단·재개 — 톡방에서 바로 engine.stop/resume 으로 이어지게 한다.
     const state=job?.status || '';
     const stopBtn=$('#tp-stop'), resumeBtn=$('#tp-resume');
@@ -232,6 +235,28 @@
     }
     view.filtered=!!view.taskId || params.has('agent') || params.has('kind') || params.has('errors');
     return '/api/chef/talk?'+params;
+  }
+  function tpPanelVisible(){
+    if(document.hidden || state.chef.mode!=='chef') return false;
+    const app=$('#app');
+    if(app?.dataset.chefView && app.dataset.chefView!=='talk') return false;
+    if(state.chef.view && state.chef.view!=='talk') return false;
+    const panel=$('#chef-panel');
+    if(!panel || panel.hidden) return false;
+    const rect=panel.getBoundingClientRect();
+    return rect.width>0 && rect.height>0;
+  }
+  function tpSyncVisibility(){
+    if(state.chef.mode!=='chef') return;
+    if(!tpPanelVisible()){
+      if(tp.view?.ctrl){ tp.view.ctrl.abort(); tp.view.ctrl=null; tp.view.loading=false; }
+      tp.stale=true;
+      return;
+    }
+    if(tp.stale && tp.view && tpCurrent(tp.view)){
+      tp.stale=false;
+      renderTalkroom(state.chef.lastState);
+    }
   }
   function tpCurrent(view){
     return tp.view===view && !view.suspended && state.chef.mode==='chef' &&
@@ -281,11 +306,13 @@
   }
   async function tpLoad(view){
     if(!tpCurrent(view)) return;
+    if(!tpPanelVisible()){ tp.stale=true; return; }
     if(view.loading){ view.again=true; return; }
     view.queried=view.loading=true;
+    const ctrl=view.ctrl=new AbortController();
     try{
-      const data=await chefGet(view.id?tpTimelineUrl(view):'/api/chef/talk/threads');
-      if(!tpCurrent(view)) return;
+      const data=await chefGet(view.id?tpTimelineUrl(view):'/api/chef/talk/threads',ctrl.signal);
+      if(!tpCurrent(view) || view.ctrl!==ctrl || !tpPanelVisible()) return;
       if(!data.ok){
         $('#tp-status').textContent='조회 실패';
         if(!view.id) tpEmpty(tpError(data));
@@ -303,25 +330,28 @@
       }
       else{
         const threads=data.threads || [];
-        $('#tp-status').textContent=threads.length+'개';
+        // 승계 완료 회차는 세지 않는다. 목록은 왼쪽 단(#ut-threads)이 그린다.
+        $('#tp-status').textContent=utSetThreads(threads)+'개';
         if(!threads.length) tpEmpty('아직 작업이 없습니다. 아래에 첫 지시를 입력해 주세요.');
         else{
-          $('#tp-empty').hidden=true; $('#tp-threads').hidden=false;
-          const signature=JSON.stringify(threads.map(t=>[t,tpJob(t.job_id)?.title,tpJob(t.job_id)?.status]));
-          if(signature!==view.signature){
-            $('#tp-threads').replaceChildren(...threads.map(tpCard));
-            view.signature=signature;
-          }
+          $('#tp-empty').hidden=true;
         }
       }
     }finally{
-      view.loading=false;
-      if(view.again && tpCurrent(view)){ view.again=false; tpLoad(view); }
+      if(view.ctrl===ctrl){
+        view.ctrl=null;
+        view.loading=false;
+        if(view.again && tpCurrent(view) && tpPanelVisible()){ view.again=false; tpLoad(view); }
+      }
     }
   }
   function suspendTalkroom(){
     if(!tp.view) return;
+    tp.view.ctrl?.abort();
+    tp.view.ctrl=null;
+    tp.view.loading=false;
     tp.view.suspended=true;
+    tp.stale=false;
     tpReleaseMedia(tp.view);
     tpCloseMentions();
     $('#tp-thread').hidden=$('#tp-back').hidden=true;
@@ -329,6 +359,7 @@
     $('#tp-timeline').replaceChildren();
     $('#tp-status').textContent='대기';
     tpEmpty('총괄셰프 연결을 확인하고 있습니다.');
+    if(typeof utSyncPane==='function') utSyncPane();
     tpLock(tp.busy);
   }
   function renderTalkroom(snapshot){
@@ -347,6 +378,8 @@
     tpLock(tp.busy);
     if(tp.view.id && chef.jobId && chef.jobId!==tp.view.id && !tp.busy) tpChangeThread(chef.jobId);
     if(tp.view.id) tpThreadHeader(tp.view,snapshot);
+    if(!tpPanelVisible()){ tp.stale=true; return; }
+    tp.stale=false;
     return tpLoad(tp.view);
   }
 
@@ -591,7 +624,8 @@
     $('#tp-kind').addEventListener('change',tpFilter);
     $('#tp-more').addEventListener('click',()=>tpLoad(tp.view));
     $('#tp-timeline').addEventListener('scroll',tpMarkRead);
-    document.addEventListener('visibilitychange',tpMarkRead);
+    document.addEventListener('visibilitychange',()=>{ tpMarkRead(); tpSyncVisibility(); });
+    window.addEventListener('chef:view',()=>setTimeout(tpSyncVisibility));
     input.addEventListener('input',()=>{ tpSuggest(); tpPreview(); });
     input.addEventListener('click',tpSuggest);
     input.addEventListener('keydown',tpKey);

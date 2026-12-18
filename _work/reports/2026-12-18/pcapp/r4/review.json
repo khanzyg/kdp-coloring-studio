@@ -1,0 +1,116 @@
+{
+  "verdict": "pass",
+  "issues": [
+    {
+      "id": "R4-N1",
+      "blocking": false,
+      "severity": "low",
+      "title": "톡방 복귀 시 스레드 목록 중복 조회",
+      "refs": [
+        "scripts/office_ui/js/chef-unified-talk.js:205-208",
+        "scripts/office_ui/js/chef-talkroom.js:249-259,314",
+        "scripts/chef/api.py:326-327"
+      ],
+      "evidence": "목록 상태에서 복귀할 때 limit=50과 기본값 50인 요청이 각 1회 발생한다. 주방 조회는 0회다.",
+      "recommendation": "복귀 시 동일한 목록 조회를 한 곳에서 처리하거나 진행 중인 요청을 공유한다."
+    },
+    {
+      "id": "R4-N2",
+      "blocking": false,
+      "severity": "medium",
+      "title": "기존 동시 쓰기 시험의 하위 스레드 예외가 unittest 결과에 반영되지 않음",
+      "refs": [
+        "scripts/test_office_hardening.py:66-82",
+        "scripts/pc_office_server.py:344"
+      ],
+      "evidence": "첫 실행 WinError 5 출력 6건. threading.excepthook으로 재확인한 실행에서 os.replace의 PermissionError 4건, 시험 16건 OK. 두 파일 모두 HEAD와 동일하고 r3에도 기록된 현상이다.",
+      "recommendation": "서버 별도 검토 시 하위 스레드 예외를 수집해 단언하고 Windows 동시 교체 동작을 확인한다."
+    }
+  ],
+  "evidence": [
+    {
+      "check": "기준과 범위",
+      "result": "HEAD 3e3da88. 이전 job_4aa8eb4e511a의 r3/review.json과 현재 f2/report.md 대조. 이전 작업트리 대비 UI 조각 변경은 chef-core.js, chef-talkroom.js, chef-unified-talk.js, office-talk-schema.js, office-talk-supersede.js 5개.",
+      "html_sha256": "C7A0626DC9569347EE9756FF88EF6EC23CA26BA173820DF84D5BB7BCF1ACD09F",
+      "test_talk_sha256": "4FE5F5F601118F944531DAA46492F446223BDD013232E71D59E986FAC81A39D6"
+    },
+    {
+      "check": "재현 방법",
+      "result": "Node v24.19.0 vm. 기존 시험의 makeEl 모의 DOM 요소를 재사용하고 별도 입력과 단언으로 실제 JS 조각을 실행. 통신, 저장소, 파일 읽기, 작업 선택 연결부를 모의 처리. 15초 주기는 실제 session.list 콜백을 직접 호출. 실서버 요청 없음."
+    },
+    {
+      "check": "R3-1",
+      "result": "pass",
+      "refs": [
+        "scripts/office_ui/js/chef-unified-talk.js:107-159,390-421"
+      ],
+      "observed": "같은 승인 ID의 pending·granted 이력과 중복 이벤트, pending 이력의 expired·rejected 최종 상태, 이력 없는 실제 pending을 혼합했다. 상태는 granted, expired, rejected, pending이다. 승인대기 1건, 최종 상태 3건만 남기면 0건."
+    },
+    {
+      "check": "R3-2",
+      "result": "pass",
+      "refs": [
+        "scripts/office_ui/js/chef-unified-talk.js:35-47,161-199,209-224,445-450,497-500",
+        "scripts/office_ui/js/chef-core.js:250-256"
+      ],
+      "observed": "9번의 talk, events, state를 보류하고 이전 답장을 선택한 채 8번을 열었다. 3개 요청 신호 모두 중단되고 답장이 해제됐다. 목록 복귀 후 중단을 무시한 9번 응답을 풀어도 8번 상세만 남았다. @셰프 POST /api/chef/talk의 job_id도 job_000000000008이다."
+    },
+    {
+      "check": "R3-3",
+      "result": "pass",
+      "refs": [
+        "scripts/office_ui/js/office-talk-schema.js:23-42",
+        "scripts/office_ui/js/chef-unified-talk.js:225-243"
+      ],
+      "observed": "전송 캐시와 보드 행을 비우고 author.id=pc 글을 다시 조회했다. role=user, 내 지시 1건, 본문 @4대장 PC확인. 별도 회귀 시험의 caller_trusted=false 위장은 agent."
+    },
+    {
+      "check": "R3-4",
+      "result": "pass",
+      "refs": [
+        "scripts/office_ui/js/office-talk-supersede.js:43-75",
+        "scripts/office_ui/js/chef-unified-talk.js:265-303,409-422"
+      ],
+      "observed": "r3 원본 9개 작업에 1번과 7번의 대기 승인 각 1건을 넣었다. 1·3·5번이 승계 완료로 접히고 탭 순서대로 7,7,0,0,1건. 스레드별 미독 1건 입력 시 작업 스레드 6개, 안읽음 6. 회귀 시험의 9개 작업과 보드 글 1건도 전체 7, 4대장 7."
+    },
+    {
+      "check": "R3-5",
+      "result": "pass",
+      "refs": [
+        "scripts/office_ui/js/chef-unified-talk.js:340-368,423-425,502-514,556-566"
+      ],
+      "observed": "both 전송 후 보드 m2 성공, 우체통 503. clientMessageId 없는 보드 재조회 후에도 우체통 전송 실패 표시와 다시 보내기 버튼 1개 유지. 클릭 후 보드 POST 총 1회, outbox POST 총 2회. 두 outbox 요청 본문 동일, 최초 보드 키 유지, origin_uid=board:m2. 큐와 버튼 모두 0."
+    },
+    {
+      "check": "R3-6",
+      "result": "pass",
+      "refs": [
+        "scripts/office_ui/js/chef-core.js:229-244",
+        "scripts/office_ui/js/chef-talkroom.js:239-260,307-316,627-628",
+        "scripts/office_ui/js/chef-unified-talk.js:54-60,606-622,688"
+      ],
+      "observed": "chef:view로 kitchen 전환 후 통합 채널 비활성. SSE 정상 조건에서 15초 목록 콜백 및 renderTalkroom 호출 시 threads 0회. jobs와 checkChefBoot 호출 유지. talk 복귀 즉시 threads 2회. 재전환에서도 동일."
+    },
+    {
+      "check": "단독 라우팅과 기존 기능",
+      "result": "pass",
+      "observed": "@말랑 단독은 /api/talk/outbox와 target=mailbox. @4대장 단독은 /api/board/topic/messages. 응답 유실 후 같은 clientMessageId 및 본문 재전송, 성공 후 큐 0. 8번 상세 타임라인과 목록 복귀, 새 작업 작성기, 모의 PNG 첨부 1개, 빠른 전략 전환과 지시 복귀 시 첨부 버튼 비활성 및 활성 확인."
+    },
+    {
+      "check": "회귀 및 위생",
+      "result": "python -B scripts/build_office_ui.py --check [같음]. scripts/office_ui 아래 JS 19개 node --check 통과. 조립 메인 스크립트 파싱 통과. python -B scripts/test_office_*.py 지정 5종 개별 실행 모두 종료 0. git diff --exit-code HEAD -- scripts/pc_office_server.py scripts/office_routes.py scripts/office_talk.py 종료 0. __pycache__ 0, *.pyc 0.",
+      "tests": {
+        "ui_talk": 9,
+        "ui_build": 4,
+        "panel_layout": 5,
+        "hardening": 16,
+        "routes": 6,
+        "total": 40
+      }
+    },
+    {
+      "check": "검증 한계",
+      "result": "실제 브라우저 화면·스크린샷, 한글 IME, 인증, 영속 저장, 첨부 업로드, 전략 실행, 실서버 송수신은 이번 재검수에서 확인하지 않았다. 8765·8770 재시작 또는 종료, git push, 추가 AI 호출 없음."
+    }
+  ]
+}
