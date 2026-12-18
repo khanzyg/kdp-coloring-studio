@@ -51,8 +51,13 @@ class TempDirTest(unittest.TestCase):
         self.procs: list = []
         self._env = mock.patch.dict(os.environ, {}, clear=False)
         self._env.start()
-        for key in ("NGROK_DOMAIN", "NGROK_AUTHTOKEN"):
+        for key in ("NGROK_DOMAIN", "NGROK_AUTHTOKEN", "TAILSCALE_FUNNEL_URL"):
             os.environ.pop(key, None)
+        # 이 PC 에 실제 Tailscale Funnel 이 켜져 있어도 테스트가 그 주소를 집지 않게 한다.
+        funnel = mock.patch.object(launch_office, "find_tailscale_funnel", return_value="")
+        self.find_funnel = funnel.start()
+        self.real_find_funnel = funnel.temp_original
+        self.addCleanup(funnel.stop)
 
     def tearDown(self) -> None:
         for proc in self.procs:
@@ -266,6 +271,40 @@ class OpenTunnelOrderTests(TempDirTest):
                          "https://mungchi.ngrok-free.app")
         auth.assert_called_once()
         ngrok.assert_called_once()
+
+    def test_tailscale_funnel_is_first_even_when_ngrok_is_configured(self) -> None:
+        funnel = "https://test-pc.tail0000.ts.net"
+        self.find_funnel.return_value = funnel
+        with mock.patch.object(launch_office, "find_ngrok",
+                               side_effect=AssertionError("Tailscale 이 닿으면 ngrok 을 찾지 않는다")), \
+             mock.patch.object(launch_office, "find_cloudflared",
+                               side_effect=AssertionError("Tailscale 이 닿으면 cloudflared 를 찾지 않는다")):
+            result = launch_office.open_tunnel(8765, config=self.config("mungchi.ngrok-free.app", "tok"),
+                                               log_path=self.log, tunnel_file=self.tunnel_file)
+        self.assertEqual((result["state"], result["method"], result["url"]), ("ok", "tailscale", funnel))
+        self.assertIsNone(result["proc"])
+        self.assertEqual(self.tunnel_file.read_text(encoding="utf-8").strip(), funnel)
+        self.assertIn("tailscale", launch_office.TUNNEL_METHOD_LABELS)
+
+    def test_tailscale_funnel_is_only_adopted_when_it_reaches_this_bridge(self) -> None:
+        import office_tunnel_failover as failover
+        funnel = "https://test-pc.tail0000.ts.net"
+        find = self.real_find_funnel
+        with mock.patch.object(failover, "tailscale_url", return_value=funnel), \
+             mock.patch.object(failover, "health", return_value="ok") as health:
+            self.assertEqual(find(8765), funnel)
+            self.assertEqual(find(18765), "")  # Funnel 은 기본 포트 전용
+            health.return_value = "down"
+            self.assertEqual(find(8765), "")
+        with mock.patch.object(failover, "tailscale_url", side_effect=OSError("no cli")):
+            self.assertEqual(find(8765), "")
+
+    def test_find_tailscale_delegates_to_shared_helper(self) -> None:
+        import office_tunnel_failover as failover
+        with mock.patch.object(failover, "find_tailscale", return_value=r"C:\Program Files\Tailscale\tailscale.exe"):
+            self.assertEqual(launch_office.find_tailscale(), r"C:\Program Files\Tailscale\tailscale.exe")
+        with mock.patch.object(failover, "find_tailscale", return_value=None):
+            self.assertIsNone(launch_office.find_tailscale())
 
     def test_ngrok_missing_falls_back_to_cloudflared(self) -> None:
         with mock.patch.object(launch_office, "find_ngrok", return_value=None), \

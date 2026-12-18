@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import urllib.request
@@ -75,6 +76,20 @@ def normalize_url(url: str) -> str:
     return text.strip("/ ")
 
 
+def provider_of(url: str) -> str:
+    """공개 주소의 호스트로 터널 제공자를 가른다(우선순위 1 tailscale → 2 ngrok → 3 cloudflared)."""
+    host = normalize_url(url).split("/")[0].split(":")[0]
+    if host.endswith(".ts.net"):
+        return "tailscale"
+    if re.search(r"\.ngrok(?:-free)?\.(?:app|dev|io)$", host):
+        return "ngrok"
+    if host.endswith(".trycloudflare.com"):
+        return "cloudflared"
+    if host.endswith(".lhr.life"):
+        return "ssh"
+    return ""
+
+
 def probe_ngrok(port: Optional[int] = None,
                 fetch: Optional[Callable[[str, float], Tuple[int, bytes]]] = None,
                 timeout: float = 1.5) -> Dict[str, Any]:
@@ -133,7 +148,7 @@ def judge(expected_url: str, probe: Dict[str, Any], port: Optional[int] = None) 
 
 def selfcheck(url: str, fetch: Optional[Callable[[str, float], Tuple[int, bytes]]] = None,
               timeout: float = 3.0) -> Dict[str, Any]:
-    """PC 에서 공개 URL 의 /health 를 직접 두드려 본다 — '에이전트는 살았는데 공개 경로가 죽은' 경우를 잡는다."""
+    """PC 에서 공개 URL 의 /health?lite=1 을 직접 두드려 본다 — '에이전트는 살았는데 공개 경로가 죽은' 경우를 잡는다."""
     call = fetch or _default_fetch
     target = str(url or "").strip().rstrip("/")
     if not target:
@@ -142,7 +157,7 @@ def selfcheck(url: str, fetch: Optional[Callable[[str, float], Tuple[int, bytes]
         target = "https://" + target
     started = time.monotonic()
     try:
-        status, body = call(target + "/health", timeout)
+        status, body = call(target + "/health?lite=1", timeout)
         ms = int((time.monotonic() - started) * 1000)
         served = False
         try:
@@ -221,7 +236,7 @@ class TunnelWatch:
             "state": STATE_UNKNOWN, "url": "", "checked_at": None, "reason": "아직 확인 전",
             "agent": {"agent_reachable": None, "public_url": "", "tunnels": 0},
             "selfcheck": {"ok": None, "status": None, "ms": None, "at": None, "error": ""},
-            "transitions": 0, "last_change_at": None,
+            "transitions": 0, "last_change_at": None, "match": None, "provider": "",
         }
         self._last_selfcheck_at = 0.0
 
@@ -259,17 +274,33 @@ class TunnelWatch:
     def tick(self, force_selfcheck: bool = False) -> Dict[str, Any]:
         """한 번 확인한다(테스트에서 직접 부른다)."""
         expected = self._expected_url() or ""
-        try:
-            probe = self._probe(self._port, self._fetch) if self._port is not None else self._probe()
-        except TypeError:
-            probe = self._probe()
-        verdict = judge(expected, probe, self._port)
+        provider = provider_of(expected)
+        tailscale = provider == "tailscale"
         now = self._clock()
         check: Dict[str, Any] = {"ok": None, "status": None, "ms": None, "at": None, "error": ""}
-        should_check = force_selfcheck or (now - self._last_selfcheck_at) >= self._selfcheck_interval
+        # Tailscale Funnel 은 ngrok 에이전트와 무관하다 — 판정 근거가 selfcheck 뿐이라 tick 마다 본다.
+        should_check = (force_selfcheck or tailscale
+                        or (now - self._last_selfcheck_at) >= self._selfcheck_interval)
         if expected and should_check:
             self._last_selfcheck_at = now
             check = selfcheck(expected, self._fetch)
+        if tailscale:
+            # ngrok(2순위)이 옆에서 자기 주소를 열고 있어도 주력 판정과 무관하다 — 4040 을 묻지 않는다.
+            probe: Dict[str, Any] = {"agent_reachable": None, "public_url": "", "tunnels": [],
+                                     "error": "tailscale"}
+            url = normalize_url(expected)
+            if check.get("ok"):
+                verdict = {"state": STATE_OK, "url": url, "match": True, "reason": ""}
+            else:
+                verdict = {"state": STATE_UNKNOWN, "url": url, "match": None,
+                           "reason": "Tailscale Funnel 공개 경로 응답 없음: "
+                                     + str(check.get("error") or check.get("status") or "?")}
+        else:
+            try:
+                probe = self._probe(self._port, self._fetch) if self._port is not None else self._probe()
+            except TypeError:
+                probe = self._probe()
+            verdict = judge(expected, probe, self._port)
         with self._lock:
             previous = dict(self._state)
             if not should_check:
@@ -279,6 +310,8 @@ class TunnelWatch:
                 "url": verdict["url"],
                 "checked_at": iso_kst(now),
                 "reason": verdict["reason"],
+                "match": verdict["match"],
+                "provider": provider,
                 "agent": {
                     "agent_reachable": probe.get("agent_reachable"),
                     "public_url": probe.get("public_url", ""),

@@ -25,6 +25,7 @@ def _probe(*tunnels, reachable=True, error=""):
 
 
 EXPECTED = "https://judo-schilling-carport.ngrok-free.dev"
+TAILSCALE = "https://yg-zephrus.tail55ce92.ts.net"
 
 
 class JudgeTests(unittest.TestCase):
@@ -53,10 +54,28 @@ class JudgeTests(unittest.TestCase):
 
 class SelfcheckTests(unittest.TestCase):
     def test_reports_ok_with_latency(self):
-        result = tunnel.selfcheck(EXPECTED, fetch=_fetch_ok)
+        seen = []
+
+        def fetch(url, timeout):
+            seen.append((url, timeout))
+            return _fetch_ok(url, timeout)
+
+        result = tunnel.selfcheck(EXPECTED + "/", fetch=fetch)
         self.assertTrue(result["ok"])
         self.assertEqual(result["status"], 200)
         self.assertIsInstance(result["ms"], int)
+        self.assertEqual(seen, [(EXPECTED + "/health?lite=1", 3.0)])
+
+    def test_requests_lite_health_for_bare_tailscale_host(self):
+        seen = []
+
+        def fetch(url, timeout):
+            seen.append(url)
+            return _fetch_ok(url, timeout)
+
+        result = tunnel.selfcheck("yg-zephrus.tail55ce92.ts.net", fetch=fetch)
+        self.assertTrue(result["ok"])
+        self.assertEqual(seen, ["https://yg-zephrus.tail55ce92.ts.net/health?lite=1"])
 
     def test_html_warning_page_is_not_ok(self):
         result = tunnel.selfcheck(EXPECTED, fetch=lambda url, timeout: (200, b"<html>ngrok</html>"))
@@ -160,6 +179,67 @@ class TunnelWatchTests(unittest.TestCase):
         watcher.tick()
         self.assertIsNotNone(watcher.snapshot()["selfcheck"]["at"])
         self.assertTrue(watcher.snapshot()["selfcheck"]["ok"])
+
+    def tailscale_watch(self, fetch):
+        probes = []
+
+        def probe():
+            probes.append(True)
+            return _probe({"public_url": EXPECTED, "forwarded_port": 8765})
+
+        changes = []
+        watcher = tunnel.TunnelWatch(lambda: TAILSCALE + "/", probe=probe, fetch=fetch,
+                                     on_change=lambda before, after: changes.append(after["state"]),
+                                     clock=lambda: 1000.0)
+        return watcher, changes, probes
+
+    def test_tailscale_primary_is_ok_even_when_ngrok_serves_its_own_address(self):
+        watcher, changes, probes = self.tailscale_watch(_fetch_ok)
+        watcher.tick()
+        snapshot = watcher.snapshot()
+        self.assertEqual((snapshot["state"], snapshot["match"], snapshot["provider"], snapshot["reason"]),
+                         (tunnel.STATE_OK, True, "tailscale", ""))
+        self.assertEqual(snapshot["url"], "yg-zephrus.tail55ce92.ts.net")
+        self.assertEqual(snapshot["agent"], {"agent_reachable": None, "public_url": "",
+                                              "tunnels": 0, "error": "tailscale"})
+        self.assertTrue(snapshot["selfcheck"]["ok"])
+        self.assertEqual(probes, [])  # ngrok 4040 은 묻지 않는다
+        self.assertEqual(changes, [tunnel.STATE_OK])
+        for key in ("state", "url", "checked_at", "reason", "agent", "selfcheck",
+                    "transitions", "last_change_at", "expected_url"):
+            self.assertIn(key, snapshot)
+
+    def test_tailscale_selfcheck_failure_is_unknown_never_mismatch(self):
+        results = [OSError("funnel down")]
+
+        def fetch(url, timeout):
+            if results:
+                raise results.pop(0)
+            return _fetch_ok(url, timeout)
+
+        watcher, changes, _probes = self.tailscale_watch(fetch)
+        first = watcher.tick()
+        self.assertEqual(first["state"], tunnel.STATE_UNKNOWN)
+        self.assertIsNone(first["match"])
+        self.assertIn("Tailscale Funnel 공개 경로 응답 없음", first["reason"])
+        self.assertNotIn("열린 터널 주소가 다름", first["reason"])
+        # 60초 스로틀과 무관하게 다음 tick 에서 바로 회복을 반영한다.
+        self.assertEqual(watcher.tick()["state"], tunnel.STATE_OK)
+        self.assertEqual(changes, [tunnel.STATE_OK])  # unknown→unknown 은 전환이 아니다
+
+    def test_provider_of(self):
+        for url, provider in ((TAILSCALE, "tailscale"), (EXPECTED, "ngrok"),
+                              ("https://a.ngrok-free.app/", "ngrok"),
+                              ("https://a-b.trycloudflare.com", "cloudflared"),
+                              ("abc.lhr.life", "ssh"), ("https://ts.net.example.com", ""), ("", "")):
+            with self.subTest(url=url):
+                self.assertEqual(tunnel.provider_of(url), provider)
+
+    def test_ngrok_expected_url_still_reports_mismatch_and_provider(self):
+        watcher, _changes, _clock = self.watch([_probe({"public_url": "https://other.ngrok-free.dev"})])
+        snapshot = watcher.tick()
+        self.assertEqual((snapshot["state"], snapshot["match"], snapshot["provider"]),
+                         (tunnel.STATE_MISMATCH, False, "ngrok"))
 
     def test_snapshot_carries_expected_url_and_reason(self):
         watcher, _changes, _clock = self.watch([_probe()])

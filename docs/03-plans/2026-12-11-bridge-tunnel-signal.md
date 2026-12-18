@@ -91,3 +91,19 @@ status: approved
 - ngrok 웹 인터페이스(:4040)가 꺼진 환경에서는 `tunnel.state` 가 `unknown` 으로 남는다. 이때도 `selfcheck`(공개 URL 직접 확인)와 `last_remote_ok_at` 은 유효하다.
 - cloudflared/ssh 터널처럼 로컬 API 가 없는 방식은 `unknown` 으로 표시되고, `selfcheck` 결과로 판단한다.
 - 터널이 끊긴 동안의 서버 상태는 원격이 직접 볼 수 없다 — 복구 후 `remote_gap_seconds` 로 사후 확인한다.
+
+## 2026-12-18 갱신 — 터널 우선순위 1→2→3 과 Tailscale 판정
+
+1. **1순위 Tailscale Funnel** — `https://yg-zephrus.tail55ce92.ts.net`
+2. **2순위 ngrok 고정 도메인** — `https://judo-schilling-carport.ngrok-free.dev`
+3. **3순위 Cloudflare trycloudflare** — 비상 백업(주소는 켤 때마다 바뀐다). 지우지 않는다.
+
+(그 뒤 최후 수단으로 `ssh -R` localhost.run 폴백이 남아 있다.)
+
+- 기대 주소(`expected_url`)가 `.ts.net`(Tailscale Funnel)이면 `TunnelWatch` 는 ngrok 로컬 API(:4040)를 묻지 않고 **공개 주소 selfcheck** 로만 판정한다(20초 tick 마다 1회).
+  - selfcheck 성공 → `state: "ok"`, `match: true`, `provider: "tailscale"`, `reason: ""`
+  - selfcheck 실패 → `state: "unknown"`, `reason: "Tailscale Funnel 공개 경로 응답 없음: …"` — `mismatch` 는 내지 않는다.
+- 이때 `agent` 블록은 `{"agent_reachable": null, "public_url": "", "tunnels": 0, "error": "tailscale"}` 이다.
+- 스냅샷에 `provider`(`tailscale`·`ngrok`·`cloudflared`·`ssh`·`""`)와 `match`(true·false·null)가 추가됐다. 기존 키는 그대로다.
+- 고친 현상: 주력이 Funnel 인데 ngrok(2순위)이 자기 주소를 열고 있다는 이유로 `mismatch`(`열린 터널 주소가 다름: judo-schilling-carport.ngrok-free.dev`)가 뜨던 것(2026-12-18 11:36 실측).
+- ngrok·cloudflared·ssh 가 기대 주소일 때의 5상태 판정(`judge()`)은 바뀌지 않았다.

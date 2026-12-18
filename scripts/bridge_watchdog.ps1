@@ -1,5 +1,6 @@
 ﻿# Mungchi bridge watchdog (2026-12-11)
-# Purpose: keep the PC office bridge (127.0.0.1:8765) and its ngrok tunnel alive.
+# Purpose: keep the PC office bridge (127.0.0.1:8765) and its public tunnel alive.
+# Tunnel priority: 1 Tailscale Funnel -> 2 ngrok fixed domain -> 3 Cloudflare quick tunnel (emergency).
 #   * /ping checks liveness. Older bridges use /health after a 404.
 #   * /health?lite=1 reports tunnel state without running CLI version probes.
 #   * A listening bridge needs consecutive probe failures before a restart.
@@ -184,7 +185,9 @@ function Invoke-TunnelPublish {
         $fixed = ConvertTo-TunnelPublishUrl $domain -FromConfig
       } catch { }
     }
-    if ($url -ceq $fixed -or $url -cmatch '\.ngrok(?:-free)?\.(?:app|dev)\z') { $provider = 'ngrok' }
+    # Priority: 1 tailscale (Funnel) -> 2 ngrok -> 3 cloudflared (emergency) -> ssh.
+    if ($url -cmatch '\.ts\.net\z') { $provider = 'tailscale' }
+    elseif ($url -ceq $fixed -or $url -cmatch '\.ngrok(?:-free)?\.(?:app|dev)\z') { $provider = 'ngrok' }
     elseif ($url -cmatch '\Ahttps://(?!api\.|www\.)[a-z0-9-]+\.trycloudflare\.com\z') { $provider = 'cloudflared' }
     elseif ($url -cmatch '\Ahttps://[a-z0-9-]+\.lhr\.life\z') { $provider = 'ssh' }
     else { return }
@@ -462,7 +465,9 @@ try {
       $action = 'bridge alive, tunnel diagnostics unavailable'
     } elseif ($tunnelState -eq 'ok') {
       $publicCount = 0
-    } elseif ($tunnelState -in 'lost','mismatch') {
+    } elseif (($tunnelState -in 'lost', 'mismatch') -and
+               (Get-ExpectedUrl) -notmatch '\.ts\.net/?$') {
+      # A Tailscale Funnel primary is judged by its public URL below, never by the ngrok agent.
       $action = 'reopen tunnel and recheck'
       $reopen = $true
     } else {

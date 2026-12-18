@@ -13,10 +13,13 @@
   3) scripts/pc_office_server.py --port <포트> 를 띄우고 토큰 파일을 최대 30초 기다림
      (실패하면 .office_bridge_server.log 를 보여 주고 Enter 대기 — 창이 바로 안 닫힘)
   4) 터널을 아래 순서로 시도한다(성공하면 거기서 끝):
-     a) ngrok 무료 고정 도메인 — `.office_ngrok.json` 또는 NGROK_DOMAIN 이 있을 때만.
+     0) Tailscale Funnel(1순위) — 이미 켜진 Funnel 이 이 브리지로 닿을 때 그 주소를 채택만 한다.
+        주소 후보: TAILSCALE_FUNNEL_URL > `.office_tailscale.json` 의 funnel_url > `tailscale status --json`.
+        런처는 funnel 을 켜거나 끄지 않는다(탐지·확인만).
+     a) ngrok 무료 고정 도메인(2순위) — `.office_ngrok.json` 또는 NGROK_DOMAIN 이 있을 때만.
         주소가 매번 바뀌지 않아 뭉치에게 한 번만 알려 주면 된다.
-     b) cloudflared quick tunnel — 없으면 윈도우에서 winget 자동 설치 시도
-     c) `ssh -R` 폴백(localhost.run) — cloudflared 가 `invalid UUID length: 0` 로 죽거나
+     b) cloudflared quick tunnel(3순위·비상) — 없으면 윈도우에서 winget 자동 설치 시도
+     c) `ssh -R` 폴백(최후)(localhost.run) — cloudflared 가 `invalid UUID length: 0` 로 죽거나
         15초 안에 주소를 못 주면 기본 ssh 로 넘어간다. 반드시 127.0.0.1:<포트> 로 전달한다
         (`localhost` 가 IPv6 ::1 로 풀려 502 가 나던 문제 회피).
   5) 터널 공개 주소를 `.office_bridge.tunnel` 에 저장
@@ -99,6 +102,7 @@ SSH_WAIT_SECONDS = 25.0
 POLL_SECONDS = 0.25
 # 실제 터널 주소에만 매칭한다 — 실패 로그의 api.trycloudflare.com 같은 호스트를 주소로 착각하지 않게
 TUNNEL_URL_RE = re.compile(r"https://(?!api\.|www\.)[a-z0-9-]+\.trycloudflare\.com")
+TAILSCALE_URL_RE = re.compile(r"https://[a-z0-9-]+(?:\.[a-z0-9-]+)*\.ts\.net")
 NGROK_URL_RE = re.compile(r"https://[a-z0-9.-]+\.ngrok(?:-free)?\.(?:app|dev)")
 SSH_FALLBACK_URL_RE = re.compile(r"https://[a-z0-9-]+\.lhr\.life")
 # 워커/설정이 만료돼 quick tunnel 이 죽을 때 나오는 문구(2026-12-04 실제 발생)
@@ -106,6 +110,7 @@ CLOUDFLARED_UUID_MARKER = "invalid UUID"
 # 호스트 이름만 허용(스킴·경로·포트는 normalize 단계에서 떼어 낸다)
 NGROK_DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
 TUNNEL_METHOD_LABELS = {
+    "tailscale": "Tailscale Funnel 고정 주소 — 1순위, 주소가 바뀌지 않습니다",
     "ngrok": "ngrok 고정 도메인 — 주소가 바뀌지 않습니다",
     "cloudflared": "cloudflare 임시 터널 — 다시 켜면 주소가 바뀝니다",
     "ssh": "localhost.run 폴백 — 다시 켜면 주소가 바뀝니다",
@@ -469,7 +474,9 @@ def _publish_tunnel(url: str, provider: str, ngrok_domain: Optional[str]) -> Non
             ngrok_domain = load_ngrok_config().get("domain", "")
         domain = normalize_ngrok_domain(ngrok_domain)
         ngrok_url = f"https://{domain}" if domain else ""
-        if (domain and url == ngrok_url) or NGROK_URL_RE.fullmatch(url):
+        if TAILSCALE_URL_RE.fullmatch(url):
+            expected = "tailscale"
+        elif (domain and url == ngrok_url) or NGROK_URL_RE.fullmatch(url):
             expected = "ngrok"
         elif TUNNEL_URL_RE.fullmatch(url):
             expected = "cloudflared"
@@ -607,12 +614,44 @@ def start_ssh_tunnel(port: int, ssh_path: Optional[str] = None, log_path: Option
     return proc, None, "timeout"
 
 
+def find_tailscale() -> Optional[str]:
+    """PATH 와 OS 기본 설치 경로에서 tailscale 실행 파일을 찾는다(공용 탐지 헬퍼 위임)."""
+    try:
+        if __package__:
+            from .office_tunnel_failover import find_tailscale as _find_tailscale
+        else:
+            from office_tunnel_failover import find_tailscale as _find_tailscale
+        return _find_tailscale()
+    except Exception:  # noqa: BLE001 - tailscale 탐지 실패가 런처를 막으면 안 된다
+        return None
+
+
+def find_tailscale_funnel(port: int) -> str:
+    """이미 켜져 있는 Tailscale Funnel 주소(이 브리지로 닿을 때만) 또는 "".
+
+    탐지·확인만 한다 — funnel 을 켜거나 끄지 않는다. Funnel 은 기본 포트로만 연결돼 있다.
+    """
+    if port != DEFAULT_PORT:
+        return ""
+    try:
+        if __package__:
+            from .office_tunnel_failover import health, tailscale_url
+        else:
+            from office_tunnel_failover import health, tailscale_url
+        url = tailscale_url()
+        return url if url and health(url) == "ok" else ""
+    except Exception:  # noqa: BLE001 - tailscale 이 없어도 런처는 다음 순위로 간다
+        return ""
+
+
 def open_tunnel(port: int, config: Optional[dict] = None, log_path: Optional[Path] = None,
                 tunnel_file: Optional[Path] = None) -> dict:
-    """터널을 ngrok(고정) → cloudflared → ssh(localhost.run) 순서로 시도한다.
+    """터널을 Tailscale Funnel → ngrok(고정) → cloudflared → ssh(localhost.run) 순서로 시도한다.
 
-    돌려주는 값: {"proc": Popen|None, "url": str|None, "method": "ngrok"|"cloudflared"|"ssh"|"",
+    돌려주는 값: {"proc": Popen|None, "url": str|None,
+                 "method": "tailscale"|"ngrok"|"cloudflared"|"ssh"|"",
                  "state": "ok"|"failed", "reason": str, "detail": str}
+    `tailscale` 은 이미 열려 있는 Funnel 을 채택만 한다(proc 없음).
     `ngrok` 은 고정 도메인이 설정돼 있을 때만, 그리고 설치돼 있을 때만 쓴다.
     """
     log_path = Path(log_path or TUNNEL_LOG)
@@ -626,7 +665,13 @@ def open_tunnel(port: int, config: Optional[dict] = None, log_path: Optional[Pat
         emit(f"      터널 OK - {url}")
         return {"proc": proc, "url": url, "method": method, "state": "ok", "reason": "", "detail": ""}
 
-    # 1) ngrok 무료 고정 도메인 (설정이 있을 때 최우선)
+    # 1) Tailscale Funnel (이미 열려 있고 이 브리지로 닿을 때)
+    funnel = find_tailscale_funnel(port)
+    if funnel:
+        emit("[3/4] Tailscale Funnel OK - 1순위 고정 주소를 씁니다.")
+        return done(None, funnel, "tailscale")
+
+    # 2) ngrok 무료 고정 도메인 (설정이 있을 때)
     if domain:
         ngrok = find_ngrok()
         if not ngrok:
@@ -648,7 +693,7 @@ def open_tunnel(port: int, config: Optional[dict] = None, log_path: Optional[Pat
     else:
         emit("[3/4] ngrok 고정 도메인 설정 없음(.office_ngrok.json / NGROK_DOMAIN)")
 
-    # 2) cloudflared quick tunnel
+    # 3) cloudflared quick tunnel (비상 백업)
     cloudflared = find_cloudflared()
     if cloudflared:
         emit("[3/4] cloudflared OK - 터널을 여는 중...")
@@ -669,7 +714,7 @@ def open_tunnel(port: int, config: Optional[dict] = None, log_path: Optional[Pat
         emit("[!] cloudflared 자동 설치가 안 됐습니다. 한 줄만 직접 실행해 주세요:")
         emit(f"      {cloudflared_hint()}")
 
-    # 3) ssh -R 폴백 (localhost.run)
+    # 4) ssh -R 폴백 (localhost.run)
     emit("[3/4] ssh -R 폴백을 시도합니다 (localhost.run)...")
     proc, url, reason = start_ssh_tunnel(port, log_path=log_path)
     if url:
@@ -924,7 +969,7 @@ def open_dashboard(port: int) -> None:
 
 def print_banner(port: int, tunnel_url: Optional[str], tunnel_state: str,
                  tunnel_method: str = "", proxy_state: str = "off") -> None:
-    """tunnel_state: ok / failed / off · tunnel_method: ngrok / cloudflared / ssh ·
+    """tunnel_state: ok / failed / off · tunnel_method: tailscale / ngrok / cloudflared / ssh ·
     proxy_state: on / off / unset"""
     emit()
     emit(LINE)
@@ -999,11 +1044,11 @@ def run_tunnel_only(port: int, tunnel_file: Optional[Path] = None,
                     stdin=None) -> int:
     """서버는 그대로 두고 **터널만** 연다 — Electron 셸이 브리지를 직접 띄웠을 때 쓴다.
 
-    터널을 여는 코드는 원클릭 런처와 같은 `open_tunnel()` 을 그대로 쓴다(ngrok 고정 도메인 →
-    cloudflared → ssh 폴백, authtoken 등록, `.office_bridge.tunnel` 기록까지 동일).
+    터널을 여는 코드는 원클릭 런처와 같은 `open_tunnel()` 을 그대로 쓴다(Tailscale Funnel →
+    ngrok 고정 도메인 → cloudflared → ssh 폴백, authtoken 등록, `.office_bridge.tunnel` 기록까지 동일).
 
     결과는 기계가 읽기 쉬운 한 줄로 알린다:
-      `TUNNEL_OK <주소> <ngrok|cloudflared|ssh>` · `TUNNEL_FAILED <사유>`
+      `TUNNEL_OK <주소> <tailscale|ngrok|cloudflared|ssh>` · `TUNNEL_FAILED <사유>`
     부모 앱이 종료되어 stdin 이 닫히면 터널 프로세스를 정리하고 끝난다(앱 종료 시 ngrok 잔존 방지).
 
     돌려주는 값: 0 = 터널을 열고 정상 종료 · 1 = 터널을 열지 못함
@@ -1011,7 +1056,7 @@ def run_tunnel_only(port: int, tunnel_file: Optional[Path] = None,
     tunnel_file = Path(tunnel_file or TUNNEL_FILE)
     log_path = Path(log_path or TUNNEL_LOG)
     emit(f"[tunnel-only] 127.0.0.1:{port} 로 터널을 엽니다.")
-    from office_tunnel_failover import Manager, NGROK, STATE_FILE, health
+    from office_tunnel_failover import Manager, NGROK, STATE_FILE, TS, health
     if (port == DEFAULT_PORT and tunnel_file.resolve() == TUNNEL_FILE.resolve()
             and (REPO_ROOT / STATE_FILE).is_file()):
         # This helper attaches to the watchdog-owned route without taking ownership.
@@ -1020,7 +1065,8 @@ def run_tunnel_only(port: int, tunnel_file: Optional[Path] = None,
         except OSError:
             active = ""
         if active and health(active) == "ok":
-            method = "ngrok" if active == NGROK else "cloudflared"
+            method = ("tailscale" if TS.fullmatch(active) else "ngrok" if active == NGROK
+                      else "cloudflared")
             emit(f"TUNNEL_OK {active} {method}")
             stream = stdin if stdin is not None else sys.stdin
             if stream is not None:
