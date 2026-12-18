@@ -1,8 +1,73 @@
   /* 오픈키친. 기존 사무실 테마와 관제바의 색상 토큰은 유지한다.
-     톡방 너비를 먼저 빼고, 실제 무대에 남은 폭을 기준으로 열을 늘린다. */
-  #app[data-chef="on"]{--ck-talk-width:clamp(320px,25vw,388px)}
-  #app[data-chef="on"] #panel:has(#chef-panel){width:var(--ck-talk-width)}
-  #app[data-chef="on"] #stage{right:calc(var(--ck-talk-width) + 12px)}
+     총괄셰프 모드는 상단 뷰 전환 탭(#chef-view-tabs)으로 오픈키친/통합 톡방을 전환한다. */
+  #app[data-chef="on"]{--ck-talk-width:clamp(320px,25vw,388px);--ck-view-gutter:12px}
+
+  /* 상단 뷰 전환 탭 — 총괄셰프 모드(#app[data-chef="on"])에서만 표시 */
+  #app:not([data-chef="on"]) #chef-view-tabs,
+  #chef-view-tabs[hidden]{display:none!important}
+  #app[data-chef="on"] #chef-view-tabs{
+    display:inline-flex;align-items:center;gap:2px;flex:none;padding:3px;
+    border-radius:999px;background:var(--chef-ink);border:1px solid var(--chef-line)}
+  #app[data-chef="on"] #chef-view-tabs [role="tab"]{
+    display:inline-flex;align-items:center;gap:5px;flex:none;min-height:30px;padding:4px 12px;
+    border:1px solid transparent;border-radius:999px;background:transparent;color:var(--chef-paper);
+    font:inherit;font-size:12.5px;font-weight:700;line-height:1.2;white-space:nowrap;
+    cursor:pointer;touch-action:manipulation;transform:none;transition:none;box-shadow:none}
+  #app[data-chef="on"] #chef-view-tabs [role="tab"][aria-selected="true"]{
+    background:var(--chef-copper);color:var(--chef-ink);border-color:transparent;font-weight:800}
+  #app[data-chef="on"] #chef-view-tabs [role="tab"]:focus-visible{
+    outline:2px solid var(--chef-paper);outline-offset:1px}
+  @media (hover:hover) and (pointer:fine){
+    #app[data-chef="on"] #chef-view-tabs [role="tab"][aria-selected="false"]:hover{
+      border-color:var(--chef-copper);background:var(--chef-deep);transform:none}
+  }
+
+  /* 뷰별 레이아웃: kitchen 은 오른쪽 #panel 접고 #stage 전폭(좌우 12px), talk 은 #stage 숨기고 #panel 전폭 */
+  #app[data-chef="on"]:not([data-chef-view="talk"]) #panel:has(#chef-panel){display:none}
+  #app[data-chef="on"]:not([data-chef-view="talk"]) #stage{
+    left:var(--ck-view-gutter);right:var(--ck-view-gutter)}
+  #app[data-chef="on"][data-chef-view="talk"] #stage{display:none}
+  #app[data-chef="on"][data-chef-view="talk"] #panel:has(#chef-panel){
+    display:flex;left:var(--ck-view-gutter);right:var(--ck-view-gutter);
+    top:calc(var(--chef-top) + var(--ck-view-gutter));bottom:var(--ck-view-gutter);
+    width:auto}
+
+  /* 외부 AI 손님석 — 총괄셰프 모드에서 .ck-topbar 아래 정상 흐름 배치 (출동 결과 겹침 방지) */
+  .ck-guests{order:-2;flex:none}
+  .ck-guests:empty,.ck-guests:has(> #guest-dock[hidden]){display:none}
+  #app[data-chef="on"] #ck-guests #guest-dock{
+    position:static;inset:auto;left:auto;top:auto;right:auto;bottom:auto;
+    transform:none;z-index:auto;max-width:none;max-height:none;
+    display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;
+    overflow:visible;padding:0;margin:0}
+  #app[data-chef="on"] #ck-guests #guest-dock[hidden]{display:none}
+  #app[data-chef="on"] #ck-guests #guest-dock .gd-title{
+    flex:none;font-size:12px;font-weight:650;line-height:1.3;padding:5px 10px;
+    border-radius:999px;background:var(--chef-deep);border:1px solid var(--chef-line);
+    color:var(--ck-muted);cursor:pointer;user-select:none;box-shadow:none;transform:none}
+  #app[data-chef="on"] #ck-guests #guest-dock .gd-seat{
+    flex:none;width:auto;display:flex;align-items:center;gap:6px;padding:4px 10px 4px 6px;
+    border-radius:999px;background:var(--chef-deep);border:1px solid var(--chef-line);
+    color:var(--chef-paper);box-shadow:none;position:relative;transform:none}
+  #app[data-chef="on"] #ck-guests #guest-dock.folded .gd-seat{display:none}
+  #app[data-chef="on"] #ck-guests #guest-dock :is(.gd-title,.gd-seat):hover{
+    transform:none;border-color:var(--chef-copper)}
+  #app[data-chef="on"] #ck-guests #guest-dock .gd-seat .av{
+    width:22px;height:22px;margin:0;font-size:13px;border-width:1.5px;
+    background:var(--chef-ink);box-shadow:none}
+  #app[data-chef="on"] #ck-guests #guest-dock .gd-seat .nm{
+    font-size:12px;font-weight:700;max-width:110px;color:var(--chef-paper)}
+  #app[data-chef="on"] #ck-guests #guest-dock .gd-seat .st{
+    font-size:11.5px;color:var(--ck-muted)}
+  #app[data-chef="on"] #ck-guests #guest-dock .gd-seat.online .av{border-color:var(--chef-ok)}
+  #app[data-chef="on"] #ck-guests #guest-dock .gd-seat.online .st{color:var(--ck-good)}
+  #app[data-chef="on"] #ck-guests #guest-dock .gd-seat.seen .av{border-color:var(--chef-copper)}
+  #app[data-chef="on"] #ck-guests #guest-dock .gd-seat.registered{opacity:.85}
+  #app[data-chef="on"] #ck-guests #guest-dock .gd-seat.disabled{opacity:.45}
+  #app[data-chef="on"] #ck-guests #guest-dock .gd-seat .bd{
+    position:static;min-width:18px;height:18px;padding:0 5px;border-radius:999px;
+    background:var(--chef-warn);color:var(--chef-ink);font-size:11px;font-weight:800;line-height:18px}
+
   #app[data-chef="on"] #stage > .chef-stage[data-chef-stage]:not([hidden]){
     display:flex;flex-direction:column}
   #app .chef-stage[hidden],#app .chef-stage [hidden]{display:none!important}
@@ -322,11 +387,14 @@
       scroll-padding-top:var(--chef-top);scrollbar-width:thin}
     #app[data-chef="on"] :is(#topbar,#pitwall){position:fixed}
     #app[data-chef="on"] #topbar:has(#chef-mode-btn){background:var(--chef-ink);backdrop-filter:none}
-    #app[data-chef="on"] #stage{position:relative;inset:auto;overflow:visible}
-    #app[data-chef="on"] #panel:has(#chef-panel){
-      position:relative;inset:auto;margin:0 8px calc(8px + env(safe-area-inset-bottom,0px));
+    #app[data-chef="on"]:not([data-chef-view="talk"]) #stage{position:relative;inset:auto;overflow:visible}
+    #app[data-chef="on"]:not([data-chef-view="talk"]) #panel:has(#chef-panel){display:none}
+    #app[data-chef="on"][data-chef-view="talk"] #stage{display:none}
+    #app[data-chef="on"][data-chef-view="talk"] #panel:has(#chef-panel){
+      position:relative;inset:auto;display:flex;margin:8px 8px calc(8px + env(safe-area-inset-bottom,0px));
       width:calc(100% - 16px);height:max(440px,calc(100dvh - var(--chef-top) - 16px));
       border:1px solid var(--chef-line);border-radius:12px;padding:0}
+    #app[data-chef="on"] #chef-view-tabs [role="tab"]{padding:4px 9px;font-size:12px}
     #app[data-chef="on"] :is(.tp-threads,.tp-timeline,.tp-empty){overscroll-behavior-y:auto}
     .chef-stage{--ck-gap:8px;padding-inline:max(8px,env(safe-area-inset-left,0px)) max(8px,env(safe-area-inset-right,0px))}
     .ck-dag .ck-dag-list{max-height:max(180px,34dvh)}

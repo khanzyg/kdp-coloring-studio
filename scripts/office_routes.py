@@ -85,6 +85,13 @@ ROUTES: Tuple[Route, ...] = (
     Route(("POST",), "exact", "/api/self-update", "_handle_self_update", "settings"),
     Route(("POST",), "exact", "/api/shutdown", "_handle_shutdown", "system"),
     Route(("POST",), "exact", "/api/tunnel/restart", "_handle_tunnel_restart", "system"),
+
+    # ── 통합 톡방 ───────────────────────────────────────────────
+    Route(("GET",), "exact", "/api/talk/mailbox", "route_talk_mailbox", "talk"),
+    Route(("POST",), "exact", "/api/talk/mailbox/sync", "route_talk_mailbox_sync", "talk"),
+    Route(("GET",), "exact", "/api/talk/outbox", "route_talk_outbox", "talk"),
+    Route(("POST",), "exact", "/api/talk/outbox", "route_talk_outbox_post", "talk"),
+    Route(("POST",), "exact", "/api/talk/outbox/done", "route_talk_outbox_done", "talk"),
 )
 
 

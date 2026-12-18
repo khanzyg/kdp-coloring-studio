@@ -1,0 +1,74 @@
+{
+  "verdict": "fail",
+  "reviewer": "gemini (gemini-4-neon)",
+  "scope": "S1 서버 API 독립 재검증 (S2 PC UI 는 본인 작성으로 검수 제외; 회귀 명령만 실행)",
+  "targets": [
+    "scripts/office_talk.py",
+    "scripts/office_routes.py",
+    "scripts/pc_office_server.py",
+    "scripts/test_office_talk.py"
+  ],
+  "issues": [
+    {
+      "id": "S1-B1",
+      "severity": "차단",
+      "file": "scripts/office_talk.py",
+      "lines": "143-150",
+      "title": "mark_outbox_done 가 완료 항목을 outbox.json 에 2벌씩 중복 저장하여 500건 멱등 보존 한도가 250건으로 반감됨",
+      "detail": "queued 리스트가 items 내부 dict 참조를 공유한다. 147행에서 item.update(status='delivered', ...) 로 먼저 상태를 바꾼 뒤 149행에서 delivered = [row for row in items if row['status'] == 'delivered'] 를 생성하므로 item 이 delivered 에 이미 포함되고, 150행에서 + [item] 을 한 번 더 붙여 매 완료마다 동일 항목이 2건씩 저장된다. 실측 결과 1건 완료 시 outbox.json 길이 2, 2건 완료 시 길이 4, 300건 완료 시 길이 500 중 고유 키가 250건뿐이며 300건 전 키(k0) 재전송 시 delivered 가 아닌 queued 로 중복 적재되었다. 기존 test_retention_by_delivery_order_preserves_queue 는 500건 앞에 item 을 두어 delivered[-499:] 슬라이스가 우연히 item 을 잘라내 버그를 놓쳤다.",
+      "fix": "149행 delivered 수집을 147행 item.update 이전으로 옮기거나, row is not item 조건을 추가하고 1~2건 완료 후 outbox.json 길이·고유 키 수를 검증하는 테스트를 추가한다."
+    },
+    {
+      "id": "S1-B2",
+      "severity": "차단",
+      "file": "scripts/test_office_routes.py",
+      "lines": "43-45",
+      "title": "기존 경로표 회귀 테스트 test_office_routes.py 실패 (EXIT=1)",
+      "detail": "scripts/office_routes.py:90-94 에 'talk' 그룹이 추가되었으나 scripts/test_office_routes.py:45 기대 집합에 'talk' 가 없어 python -B scripts/test_office_routes.py -v 실행 시 6개 중 1개 실패(AssertionError: Items in the first set but not the second: 'talk'). t1 보고서에 쓰기 범위 외로 보류된 사항으로 기록되어 있으나 현재 작업 트리에서 회귀 테스트가 깨진 상태다.",
+      "fix": "scripts/test_office_routes.py:45 기대 집합에 'talk' 를 추가하고 재실행한다."
+    },
+    {
+      "id": "S1-N1",
+      "severity": "비차단",
+      "file": "scripts/office_talk.py",
+      "lines": "59-61, 84, 117, 132, 143",
+      "title": "외부 타입만 맞는 손상 JSON({}, [{}]) 로드 시 507 대신 500 KeyError 발생",
+      "detail": "깨진 JSON 문법('{broken')과 잘못된 루트 타입('[]'/'{}')은 507 storage_failed 로 정상 처리되나, mailbox.json='{}' 또는 outbox.json='[{}]' 는 isinstance 검사를 통과한 뒤 KeyError('rows'/'status'/'idempotency_key')로 HTTP 500 을 반환한다. HTTP 500 응답 본문에 경로·토큰·비밀값 노출은 없음을 확인했으나, 507 storage_failed 로 일관 처리하는 편이 안전하다."
+    },
+    {
+      "id": "S1-N2",
+      "severity": "비차단",
+      "file": "scripts/office_talk.py",
+      "lines": "91-92",
+      "title": "sync_mailbox 가 row['id']·row['source'] 의 None 및 비문자열을 허용",
+      "detail": "'id' in row / 'source' in row 존재 여부만 확인해 {'id': None, 'source': None, 'text': 'hi'} 및 {'id': 123, 'source': [], 'text': 'hi'} 가 200 OK 로 저장된다. office.talk.v1 계약에 맞춰 비어 있지 않은 str 검증 강화를 권고한다."
+    },
+    {
+      "id": "S1-N3",
+      "severity": "비차단",
+      "file": "scripts/pc_office_server.py",
+      "lines": "243-247",
+      "title": "JSON_ONLY_PATHS 에 신규 talk POST 3개 경로 미포함",
+      "detail": "기본 설정에서는 X-Office-Client 헤더와 Origin 검증으로 로컬 POST CSRF 가 차단됨(local_no_header 3건 모두 403 실측). OFFICE_LOCAL_CLIENT_HEADER=off 환경까지 대비한 심층 방어로 /api/talk/mailbox/sync, /api/talk/outbox, /api/talk/outbox/done 추가를 권고한다."
+    },
+    {
+      "id": "S1-N4",
+      "severity": "비차단",
+      "file": "scripts/pc_office_server.py",
+      "lines": "344",
+      "title": "기존 write_private_text 동시 쓰기 테스트의 Windows WinError 5 stderr 출력(기존 베이스라인 이슈)",
+      "detail": "python -B scripts/test_office_hardening.py -v 는 종료 코드 0(16개 통과)이나 기존 write_private_text 동시 스레드에서 PermissionError [WinError 5] 트레이스백이 stderr 로 출력된다. S1(TalkStore)은 단일 lock 으로 보호되어 별도 2스레드 혼합 동시성 시험에서 오류 0건이었다."
+    }
+  ],
+  "evidence": [
+    "office_routes.resolve 5개 경로(GET/POST) exact·public=False·with_query=False·오메서드 None 및 HTTP 404 확인",
+    "임시 HTTP 브리지 권한 매트릭스 실측: 원격 무인증 5건 401, 로컬 헤더없음 POST 3건 403, 로컬 헤더포함 200/404, 외부 read·council POST 3건 403, 외부 exec 및 legacy 200/404",
+    "경계값 실측(tempfile): outbox text 0자·공백·8001자 400 / 8000자 200, key 120자 200 / 121자 400, None·int·bool·list 거절, unknown 필드 무시, 중복키 동일 본문 멱등 반환 / 상이 본문 409 idempotency_conflict",
+    "sync_mailbox 경계값 실측: 409600B exact 200 / 409601B 400, text 4000자 200 / 4001자 400, id=None/int 허용 확인(S1-N2)",
+    "mark_outbox_done 중복 저장 재현(S1-B1): 1건 완료 후 outbox.json 길이 2, 2건 후 길이 4, 300건 완료 후 길이 500 중 고유 키 250건, k0 재전송 시 status=queued",
+    "2스레드 혼합 동시성(sync/get/enqueue/list/done) 실측: 예외 0건, JSON 손상 0건, 잔여 임시파일 0건(단 delivered_entries=32 vs unique_delivered=16 으로 S1-B1 동시 재현)",
+    "HTTP 500 강제 예외(경로·토큰·비밀문자열 주입) 실측: 응답 본문 고정 메시지({'ok': false, 'error': 'server_error', 'detail': '서버 내부 오류가 났습니다. 콘솔 로그를 확인하세요.'})만 반환, 경로·토큰·비밀값 0건 노출",
+    "회귀 명령 실행 결과: build_office_ui.py --check EXIT=0, test_office_talk.py 19/19 OK EXIT=0, test_office_routes.py 5/6 FAIL(1) EXIT=1, test_office_hardening.py 16/16 OK EXIT=0, test_office_ui_build.py 4/4 OK EXIT=0, test_office_panel_layout.py 5/5 OK EXIT=0, node --check scripts/office_ui/js/chef-view.js EXIT=0",
+    "작업 트리 안전 확인: git status --short 내 __pycache__·*.pyc 0건, _work/office_talk 미생성(False), 산출물 코드 미수정, 8765·8770 무접촉"
+  ]
+}

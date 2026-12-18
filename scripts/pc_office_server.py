@@ -128,6 +128,7 @@ import desk_proxy_worker  # noqa: E402  (피클 데스크 대리 초안 — 릴�
 import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
 import office_job_policy  # noqa: E402
 import office_board  # noqa: E402  (공유 안건·메시지 보드)
+import office_talk  # noqa: E402  (통합 톡방 우체통·전송 대기열)
 import office_loop  # noqa: E402  (순차 회의 러너)
 import office_callers  # noqa: E402  (외부 AI 호출자 명부·권한 등급)
 import office_proc  # noqa: E402  (git 실행 — 매달리지 않는 실행기)
@@ -242,7 +243,7 @@ REQUIRE_LOCAL_CLIENT_HEADER = os.environ.get("OFFICE_LOCAL_CLIENT_HEADER", "on")
 JSON_ONLY_PATHS = frozenset({
     "/run", "/exec", "/api/loop", "/api/local-run", "/api/self-update", "/api/ngrok-config",
     "/api/desk-relay-config", "/api/projects", "/api/mungchi-reply", "/api/inbox/ack",
-    "/api/callers",
+    "/api/callers", "/api/talk/mailbox/sync", "/api/talk/outbox", "/api/talk/outbox/done",
 })
 
 
@@ -2494,6 +2495,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         # 외부 AI 명부(없으면 기존 단일 토큰만 통한다)와 공유 안건 보드.
         self.callers = office_callers.CallerRegistry(callers_file)
         self.board = office_board.BoardStore(board_file)
+        self.talk = office_talk.TalkStore(root=REPO_ROOT)
         # 원격/로컬 접점 시각 — "터널이 살아 있었다"는 마지막 증거(원격 구분 신호).
         self._contact_lock = threading.Lock()
         self._last_local_ok_at: Optional[float] = None
@@ -3568,6 +3570,43 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
     def route_favicon(self, query: Dict[str, List[str]]) -> None:
         self._send_empty(HTTPStatus.NO_CONTENT)
+
+    def _handle_talk(self, operation: Callable, *, post: bool = False) -> None:
+        try:
+            if post:
+                body = self._read_json()
+                if body is None:
+                    return
+                sync = operation is office_talk.sync_mailbox
+                payload = body.get("rows") if sync else body
+                # 인증값이 본문에도 붙어 온 경우 캐시나 대기열에 남기지 않는다.
+                auth = (self.headers.get("Authorization") or "").split(None, 1)
+                credentials = (self.server.token, auth[1].strip() if len(auth) == 2 else "")
+                raw = json.dumps(payload, ensure_ascii=False)
+                if any(value and value in raw for value in credentials):
+                    raise office_talk.TalkError("bad_rows" if sync else "bad_message")
+                result = operation(self.server.talk, payload)
+            else:
+                result = operation(self.server.talk)
+        except office_talk.TalkError as exc:
+            self._send_json(exc.status, {"ok": False, "error": exc.code})
+            return
+        self._send_json(HTTPStatus.OK, result)
+
+    def route_talk_mailbox(self) -> None:
+        self._handle_talk(office_talk.get_mailbox)
+
+    def route_talk_mailbox_sync(self) -> None:
+        self._handle_talk(office_talk.sync_mailbox, post=True)
+
+    def route_talk_outbox(self) -> None:
+        self._handle_talk(office_talk.list_outbox)
+
+    def route_talk_outbox_post(self) -> None:
+        self._handle_talk(office_talk.enqueue_outbox, post=True)
+
+    def route_talk_outbox_done(self) -> None:
+        self._handle_talk(office_talk.mark_outbox_done, post=True)
 
     def route_jobs_list(self, query: Dict[str, List[str]]) -> None:
         pid = (query.get("project_id") or [""])[0] or None
