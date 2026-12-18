@@ -1331,7 +1331,67 @@
     rec.tex.offset.set(col / cols, 1 - (row + 1) / rows);
   }
 
+  function applyAtlasManifest(mf, gen, fromManifest) {
+    if (gen !== buildGen || !built) return;
+    var cfg = (mf && typeof mf === "object") ? mf : { poses: DEFAULT_POSES, cols: 4, rows: 2 };
+    manifestInfo = fromManifest ? cfg : null;
+    var cols = Number(cfg.cols || (cfg.grid && cfg.grid.cols) || (cfg.frame && cfg.frame.cols) || 4);
+    var rows = Number(cfg.rows || (cfg.grid && cfg.grid.rows) || (cfg.frame && cfg.frame.rows) || 2);
+    if (!(cols > 0)) cols = 4;
+    if (!(rows > 0)) rows = 2;
+    var rawPoses = Array.isArray(cfg.poses) && cfg.poses.length ? cfg.poses : DEFAULT_POSES;
+    var poses = rawPoses.map(function (p) {
+      return typeof p === "string" ? p : String((p && (p.name || p.pose || p.id)) || "");
+    }).filter(Boolean);
+    if (!poses.length) poses = DEFAULT_POSES.slice();
+    agents.forEach(function (rec) {
+      var rel = "assets/room3d/atlas/" + rec.key + ".webp";
+      if (cfg.atlases && cfg.atlases[rec.key]) {
+        var entry = cfg.atlases[rec.key];
+        rel = typeof entry === "string" ? entry : (entry.file || entry.path || entry.atlas || rel);
+        if (rel.indexOf("/") === -1) rel = "assets/room3d/atlas/" + rel;
+        else if (rel.indexOf("assets/") !== 0) rel = "assets/room3d/" + rel.replace(/^\.?\//, "");
+      } else if (cfg.characters && typeof cfg.characters === "object" && cfg.characters[rec.key]) {
+        var chEntry = cfg.characters[rec.key];
+        var chPath = typeof chEntry === "string" ? chEntry : String(chEntry.atlas || chEntry.file || chEntry.path || "");
+        if (chPath) {
+          if (chPath.indexOf("/") === -1) rel = "assets/room3d/atlas/" + chPath;
+          else rel = chPath.indexOf("assets/") === 0 ? chPath : "assets/room3d/" + chPath.replace(/^\.?\//, "");
+        }
+      } else if (Array.isArray(cfg.agents)) {
+        for (var i = 0; i < cfg.agents.length; i++) {
+          if (cfg.agents[i] && cfg.agents[i].key === rec.key && (cfg.agents[i].atlas || cfg.agents[i].file)) {
+            var aPath = String(cfg.agents[i].atlas || cfg.agents[i].file);
+            rel = aPath.indexOf("assets/") === 0 ? aPath : "assets/room3d/" + aPath.replace(/^\.?\//, "");
+            break;
+          }
+        }
+      } else if (cfg.agents && typeof cfg.agents === "object" && cfg.agents[rec.key]) {
+        var agEntry = cfg.agents[rec.key];
+        var aPath2 = typeof agEntry === "string" ? agEntry : String(agEntry.atlas || agEntry.file || agEntry.path || "");
+        if (aPath2) {
+          if (aPath2.indexOf("/") === -1) rel = "assets/room3d/atlas/" + aPath2;
+          else rel = aPath2.indexOf("assets/") === 0 ? aPath2 : "assets/room3d/" + aPath2.replace(/^\.?\//, "");
+        }
+      }
+      loadImageTexture(rel, gen, true, function (tex) {
+        var old = rec.tex;
+        rec.tex = tex;
+        rec.isAtlas = true;
+        rec.atlasCols = cols;
+        rec.atlasRows = rows;
+        rec.atlasPoses = poses;
+        rec.atlasLoaded = true;
+        rec.bodyMat.map = tex;
+        applyPoseUV(rec, rec.pose);
+        rec.bodyMat.needsUpdate = true;
+        unregisterAndDisposeTex(old);
+      });
+    });
+  }
+
   function loadAvatarsAndAtlas(gen) {
+    manifestInfo = null;
     // 1. Load immediate single-pose WebP fallbacks (zero blank frame)
     agents.forEach(function (rec) {
       loadImageTexture(rec.seat.fallback, gen, false, function (tex) {
@@ -1349,59 +1409,22 @@
       });
     });
 
-    // 2. Check optional 8-pose atlas manifest (parallel t11 artifact)
-    if (typeof global.fetch !== "function") return;
+    // 2. Load 8-pose atlas manifest, falling back to default 4x2 atlas layout when manifest.json is absent
+    var defaultManifest = { poses: DEFAULT_POSES, cols: 4, rows: 2 };
+    if (typeof global.fetch !== "function") {
+      applyAtlasManifest(defaultManifest, gen, false);
+      return;
+    }
     global.fetch("assets/room3d/manifest.json", { cache: "default" })
       .then(function (r) { return r && r.ok ? r.json() : null; })
+      .catch(function () { return null; })
       .then(function (mf) {
-        if (!mf || gen !== buildGen || !built) return;
-        manifestInfo = mf;
-        var cols = Number(mf.cols || (mf.grid && mf.grid.cols) || 4);
-        var rows = Number(mf.rows || (mf.grid && mf.grid.rows) || 2);
-        var rawPoses = Array.isArray(mf.poses) && mf.poses.length ? mf.poses : DEFAULT_POSES;
-        var poses = rawPoses.map(function (p) {
-          return typeof p === "string" ? p : String((p && (p.name || p.pose || p.id)) || "");
-        }).filter(Boolean);
-        if (!poses.length) poses = DEFAULT_POSES.slice();
-        agents.forEach(function (rec) {
-          var rel = "assets/room3d/atlas/" + rec.key + ".webp";
-          if (mf.atlases && mf.atlases[rec.key]) {
-            var entry = mf.atlases[rec.key];
-            rel = typeof entry === "string" ? entry : (entry.file || entry.path || entry.atlas || rel);
-            if (rel.indexOf("/") === -1) rel = "assets/room3d/atlas/" + rel;
-            else if (rel.indexOf("assets/") !== 0) rel = "assets/room3d/" + rel.replace(/^\.?\//, "");
-          } else if (Array.isArray(mf.agents)) {
-            for (var i = 0; i < mf.agents.length; i++) {
-              if (mf.agents[i] && mf.agents[i].key === rec.key && (mf.agents[i].atlas || mf.agents[i].file)) {
-                var aPath = String(mf.agents[i].atlas || mf.agents[i].file);
-                rel = aPath.indexOf("assets/") === 0 ? aPath : "assets/room3d/" + aPath.replace(/^\.?\//, "");
-                break;
-              }
-            }
-          } else if (mf.agents && typeof mf.agents === "object" && mf.agents[rec.key]) {
-            var agEntry = mf.agents[rec.key];
-            var aPath2 = typeof agEntry === "string" ? agEntry : String(agEntry.atlas || agEntry.file || agEntry.path || "");
-            if (aPath2) {
-              if (aPath2.indexOf("/") === -1) rel = "assets/room3d/atlas/" + aPath2;
-              else rel = aPath2.indexOf("assets/") === 0 ? aPath2 : "assets/room3d/" + aPath2.replace(/^\.?\//, "");
-            }
-          }
-          loadImageTexture(rel, gen, true, function (tex) {
-            var old = rec.tex;
-            rec.tex = tex;
-            rec.isAtlas = true;
-            rec.atlasCols = cols;
-            rec.atlasRows = rows;
-            rec.atlasPoses = poses;
-            rec.atlasLoaded = true;
-            rec.bodyMat.map = tex;
-            applyPoseUV(rec, rec.pose);
-            rec.bodyMat.needsUpdate = true;
-            unregisterAndDisposeTex(old);
-          });
-        });
-      })
-      .catch(function () { /* fallback single-pose already active */ });
+        if (mf && typeof mf === "object") {
+          applyAtlasManifest(mf, gen, true);
+        } else {
+          applyAtlasManifest(defaultManifest, gen, false);
+        }
+      });
   }
 
   // ---- HTML Overlay (outside WebGL canvas, inside #holo) ----
