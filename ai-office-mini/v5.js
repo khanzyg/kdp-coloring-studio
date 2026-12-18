@@ -199,6 +199,9 @@
       b.setAttribute("aria-pressed", on ? "true" : "false");
     });
     if (persist !== false) saveSetting({ action: state.action });
+    if (state.ready && !state.fallback && window.Room3D && window.Room3D.setAction) {
+      window.Room3D.setAction(state.action);
+    }
   }
   function loadSettings() {
     return fetch("api/settings", { cache: "no-store" })
@@ -232,12 +235,28 @@
     return null;
   }
 
+  function cleanBubble(text) {
+    var s = text == null ? "" : String(text);
+    if (!s) return "";
+    if (window.OfficeBubble && typeof window.OfficeBubble.clean === "function") {
+      try { return String(window.OfficeBubble.clean(s) || ""); } catch (e) {}
+    }
+    return s;
+  }
+  function makeTalkId(rawTalkId, jobId) {
+    var tid = rawTalkId == null ? "" : String(rawTalkId).trim();
+    if (/^(board|chef|exec|mailbox):.+/.test(tid)) return tid;
+    var jid = jobId == null ? "" : String(jobId).trim();
+    if (!jid) return "";
+    return /^exec:/.test(jid) ? jid : "exec:" + jid;
+  }
+
   function compose() {
     var d = state.live;
     var views = ROSTER.map(function (a) {
       var v = { key: a.key, name: a.name, en: a.en, emoji: a.emoji, role: a.role,
                 hex: a.hex, cls: "idle", label: "대기", line: "STANDBY", now: "",
-                model: "", seconds: 0, bubble: "" };
+                model: "", seconds: 0, bubble: "", talkId: "" };
       if (!d || !d.online) {
         v.cls = "off"; v.label = "단독"; v.line = "PHONE ONLY";
         v.now = "PC가 꺼져 있어요 — 폰 단독 모드로 작전실을 돌립니다.";
@@ -253,6 +272,8 @@
         v.model = "MUNCHI · MC";
         v.seconds = run ? (Number(jb.elapsed) || 0) : 0;
         v.line = run ? "CONDUCTING" : "ON WATCH";
+        if (jb.bubble) v.bubble = cleanBubble(jb.bubble);
+        v.talkId = makeTalkId(jb.talk_id || jb.talkId, run ? (jb.job_id || jb.id) : jb.job_id);
         return v;
       }
       if (a.key === "muse") {
@@ -265,6 +286,8 @@
           v.now = act || (c.online ? "PC 방송국에 붙어 있어요." : "MUSE · 다음 컨페티를 기다려요.");
           v.model = "MUSE" + (c.role_label ? " · " + c.role_label : "");
           v.line = c.online ? "STUDIO LINK" : "STANDBY";
+          if (c.bubble) v.bubble = cleanBubble(c.bubble);
+          v.talkId = makeTalkId(c.talk_id || c.talkId, c.job_id || c.jobId);
         } else {
           v.cls = "idle"; v.label = "대기"; v.line = "CONFETTI";
           v.now = "방송국 연출 · 다음 컨페티를 기다려요.";
@@ -285,20 +308,22 @@
       var jobRun = /running|queued/.test(jb2.status || "");
       var sec = Number(ag.seconds) || (jobRun ? Number(jb2.elapsed) || 0 : 0);
       v.seconds = sec;
+      var cleanedBubble = ag.bubble ? cleanBubble(ag.bubble) : "";
       if (st === "running" || st === "work" || st === "pending") {
         v.cls = "run"; v.label = "작업"; v.line = "WORKING";
-        v.now = (ag.bubble ? String(ag.bubble) : "작업 중") + (sec ? " · " + dur(sec) : "");
+        v.now = (cleanedBubble || "작업 중") + (sec ? " · " + dur(sec) : "");
       } else if (st === "done" || st === "complete" || st === "ok") {
         v.cls = "done"; v.label = "완료"; v.line = "DONE";
-        v.now = ag.bubble ? String(ag.bubble) : "답변이 도착했어요.";
+        v.now = cleanedBubble || "답변이 도착했어요.";
       } else if (st === "blocked" || st === "error" || st === "timeout") {
         v.cls = "block"; v.label = "막힘"; v.line = "BLOCKED";
-        v.now = ag.reason ? String(ag.reason) : "응답이 막혔어요.";
+        v.now = ag.reason ? cleanBubble(ag.reason) : "응답이 막혔어요.";
       } else {
         v.cls = "idle"; v.label = "대기"; v.line = "IDLE";
         v.now = "다음 지시를 기다려요.";
       }
-      v.bubble = ag.bubble ? String(ag.bubble) : "";
+      v.bubble = cleanedBubble;
+      v.talkId = makeTalkId(ag.talk_id || ag.talkId, ag.job_id || ag.jobId);
       return v;
     });
     state.views = views;
@@ -454,7 +479,8 @@
   function select(key, focusCam) {
     state.sel = key;
     paintSheet();
-    if (state.ready && !state.fallback) {
+    if (state.ready && !state.fallback && window.Room3D) {
+      window.Room3D.setSelected(key);
       if (key) focusSeat(key); else resetView(false);
     }
     renderRoom();
@@ -462,77 +488,22 @@
   }
 
   /* ============================================================
-     3D 무대
+     3D 무대 (P3-S10 Warm Midnight Atelier — window.Room3D 위임)
      ============================================================ */
   var THREE = window.THREE;
-  var renderer, scene, camera, world, clock;
-  var coreGroup, coreWire, coreInner, coreShell, coreGlow, orbitRings = [], coreDust;
-  var floorGrid, stars, selRing;
-  var seats = [], streams = [], walkers = [], bursts = [];
+  var renderer = null;
   var cheerTimer = 0, confettiTimer = 0;
   var raf = 0, tPrev = 0, tAcc = 0;
-  var cam = { theta: 0.12, phi: 1.02, radius: 13.2, tx: 0, ty: 1.55, tz: 0 };
-  var camGoal = { theta: 0.12, phi: 1.02, radius: 13.2, tx: 0, ty: 1.55, tz: 0 };
-  var RAD = 3.05;
-
-  function glowTexture() {
-    var c = document.createElement("canvas");
-    c.width = c.height = 128;
-    var g = c.getContext("2d");
-    var rg = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    rg.addColorStop(0, "rgba(255,255,255,1)");
-    rg.addColorStop(0.22, "rgba(255,255,255,.62)");
-    rg.addColorStop(0.55, "rgba(255,255,255,.16)");
-    rg.addColorStop(1, "rgba(255,255,255,0)");
-    g.fillStyle = rg;
-    g.fillRect(0, 0, 128, 128);
-    var t = new THREE.CanvasTexture(c);
-    if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  }
-
-  function makeBadge(a) {
-    var c = document.createElement("canvas");
-    c.width = 512; c.height = 208;
-    var g = c.getContext("2d");
-    var tex = new THREE.CanvasTexture(c);
-    if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 2;
-    var mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
-    var sp = new THREE.Sprite(mat);
-    sp.scale.set(1.48, 0.60, 1);
-    var api = { sprite: sp, sig: "" };
-    api.draw = function (line1, line2, tone, glow) {
-      var sig = line1 + "|" + line2 + "|" + tone + "|" + glow;
-      if (sig === api.sig) return;
-      api.sig = sig;
-      g.clearRect(0, 0, 512, 208);
-      /* 판 */
-      g.beginPath();
-      var x = 30, y = 26, w = 452, h = 156, r = 30;
-      g.moveTo(x + r, y);
-      g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r);
-      g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-      g.lineTo(x + r, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r);
-      g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y);
-      g.closePath();
-      var bg = g.createLinearGradient(0, y, 0, y + h);
-      bg.addColorStop(0, "rgba(6,16,26,.90)");
-      bg.addColorStop(1, "rgba(3,9,14,.86)");
-      g.fillStyle = bg; g.fill();
-      g.lineWidth = 2; g.strokeStyle = tone; g.globalAlpha = glow ? 0.95 : 0.55; g.stroke(); g.globalAlpha = 1;
-      g.fillStyle = tone; g.fillRect(x, y + 34, 5, h - 68);
-      g.textAlign = "center";
-      g.fillStyle = "#F2FBFF";
-      g.font = '800 52px Pretendard,"Noto Sans CJK KR","Noto Color Emoji",sans-serif';
-      g.fillText(line1, 262, 102);
-      g.fillStyle = tone;
-      g.font = '700 30px "JetBrains Mono","Noto Sans CJK KR",monospace';
-      g.fillText(line2, 262, 150);
-      tex.needsUpdate = true;
-    };
-    return api;
-  }
+  var cam = { theta: 0.785, phi: 0.955, radius: 12.9, tx: 0, ty: 0.85, tz: 0 };
+  var camGoal = { theta: 0.785, phi: 0.955, radius: 12.9, tx: 0, ty: 0.85, tz: 0 };
+  var ROOM_SEATS = {
+    codex:   { x: -2.2, z: -1.4 },
+    claude:  { x:  2.2, z: -1.4 },
+    gemini:  { x: -2.2, z:  1.4 },
+    grok:    { x:  2.2, z:  1.4 },
+    muse:    { x:  0.0, z:  2.6 },
+    mungchi: { x:  0.0, z: -2.6 }
+  };
 
   /* P1-S2 · webgl-diag.js가 THREE 생성자와 내부 canvas의 getContext를 감싼다.
      생성 실패 시에도 원래 webglcontextcreationerror.statusMessage가 시도별로 남는다. */
@@ -634,8 +605,13 @@
   function tuneRenderer(r) {
     var gl = r.getContext();
     if (!gl || (gl.isContextLost && gl.isContextLost())) throw new Error("no live gl context");
-    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    var phone = (window.innerWidth || 1024) <= 640;
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.25 : 2));
     if (THREE.SRGBColorSpace && "outputColorSpace" in r) r.outputColorSpace = THREE.SRGBColorSpace;
+    if (THREE.ACESFilmicToneMapping !== undefined && "toneMapping" in r) {
+      r.toneMapping = THREE.ACESFilmicToneMapping;
+      r.toneMappingExposure = 1.0;
+    }
   }
 
   function releaseRenderer(r) {
@@ -671,10 +647,16 @@
     try {
       renderer = makeRenderer();
       renderer.domElement.id = "holoCanvas";
-      renderer.domElement.setAttribute("aria-label", "3D 작전실 홀로그램");
+      renderer.domElement.setAttribute("aria-label", "3D 협업 사무실 아틀리에");
       renderer.domElement.addEventListener("webglcontextlost", onContextLost);
       host.appendChild(renderer.domElement);
-      buildWorld();
+      if (!window.Room3D || !window.Room3D.build(renderer, host, {
+        env: state.env, action: state.action, onSelect: select
+      })) {
+        throw new Error("Room3D unavailable");
+      }
+      state.ready = true;
+      window.Room3D.setSelected(state.sel);
       renderFrame();
       var gl = renderer.getContext();
       if (gl.isContextLost && gl.isContextLost()) throw new Error("context lost during first frame");
@@ -758,482 +740,15 @@
     releaseFrame = 0;
     stopLoop();
     frameFence = null;
+    if (window.Room3D && window.Room3D.dispose) {
+      try { window.Room3D.dispose(); } catch (e) {}
+    }
     releaseRenderer(renderer);
-    try {
-      if (scene) scene.traverse(function (o) {
-        if (o.geometry && o.geometry.dispose) { try { o.geometry.dispose(); } catch (e) {} }
-        var m = o.material;
-        if (!m) return;
-        var list = m.length ? m : [m];
-        for (var i = 0; i < list.length; i++) {
-          var mm = list[i];
-          if (!mm) continue;
-          if (mm.map && mm.map.dispose) { try { mm.map.dispose(); } catch (e) {} }
-          if (mm.dispose) { try { mm.dispose(); } catch (e) {} }
-        }
-      });
-    } catch (e) {}
-    renderer = null; scene = null; camera = null; world = null; clock = null;
-    coreGroup = coreWire = coreInner = coreShell = coreGlow = coreDust = null;
-    floorGrid = null; stars = null; selRing = null;
-    orbitRings = [];
-    seats = []; streams = []; walkers = []; bursts = [];
+    renderer = null;
     tPrev = tAcc = 0;
   }
 
-  function buildWorld() {
-    scene = new THREE.Scene();
-    scene.background = new THREE.Color(ENVS[state.env].bg);
-    scene.fog = new THREE.FogExp2(ENVS[state.env].bg, ENVS[state.env].fog);
-    camera = new THREE.PerspectiveCamera(48, 1, 0.1, 140);
-    camera.position.set(0, 5, 12);
-    world = new THREE.Group();
-    scene.add(world);
-    clock = new THREE.Clock();
-
-    /* 조명 */
-    scene.add(new THREE.AmbientLight(0xbcd7ff, 0.55));
-    var hemi = new THREE.HemisphereLight(0x7fd8ff, 0x0a1220, 0.55);
-    scene.add(hemi);
-    var coreLight = new THREE.PointLight(ENVS[state.env].core, 2.2, 18, 2);
-    coreLight.position.set(0, 2.2, 0);
-    world.add(coreLight);
-    scene.userData.coreLight = coreLight;
-    scene.userData.hemi = hemi;
-
-    /* 바닥 그리드 */
-    var pts = [];
-    var spokes = 30, rings = 7, seg = 96;
-    for (var r = 1; r <= rings; r++) {
-      var rad = r * 0.86;
-      for (var i = 0; i < seg; i++) {
-        var a1 = (i / seg) * Math.PI * 2, a2 = ((i + 1) / seg) * Math.PI * 2;
-        pts.push(new THREE.Vector3(Math.cos(a1) * rad, 0, Math.sin(a1) * rad));
-        pts.push(new THREE.Vector3(Math.cos(a2) * rad, 0, Math.sin(a2) * rad));
-      }
-    }
-    for (var s = 0; s < spokes; s++) {
-      var ang = (s / spokes) * Math.PI * 2;
-      pts.push(new THREE.Vector3(Math.cos(ang) * 0.86, 0, Math.sin(ang) * 0.86));
-      pts.push(new THREE.Vector3(Math.cos(ang) * rings * 0.86, 0, Math.sin(ang) * rings * 0.86));
-    }
-    floorGrid = new THREE.LineSegments(
-      new THREE.BufferGeometry().setFromPoints(pts),
-      new THREE.LineBasicMaterial({ color: ENVS[state.env].grid, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false })
-    );
-    floorGrid.position.y = 0.005;
-    world.add(floorGrid);
-
-    /* 별가루 */
-    (function () {
-      var n = 620, arr = new Float32Array(n * 3);
-      for (var i = 0; i < n; i++) {
-        var rr = 16 + Math.random() * 34;
-        var th = Math.random() * Math.PI * 2;
-        var ph = Math.acos(2 * Math.random() - 1);
-        arr[i * 3] = rr * Math.sin(ph) * Math.cos(th);
-        arr[i * 3 + 1] = Math.abs(rr * Math.cos(ph)) * 0.55 + 0.4;
-        arr[i * 3 + 2] = rr * Math.sin(ph) * Math.sin(th);
-      }
-      var g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.BufferAttribute(arr, 3));
-      stars = new THREE.Points(g, new THREE.PointsMaterial({
-        color: ENVS[state.env].star, size: 0.16, transparent: true, opacity: 0.55,
-        blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
-      }));
-      world.add(stars);
-    })();
-
-    /* 코어 */
-    coreGroup = new THREE.Group();
-    coreGroup.position.set(0, 1.95, 0);
-    world.add(coreGroup);
-    var e = ENVS[state.env];
-    coreWire = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(1.02, 1),
-      new THREE.MeshBasicMaterial({ color: e.core, wireframe: true, transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false })
-    );
-    coreGroup.add(coreWire);
-    coreInner = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.66, 0),
-      new THREE.MeshBasicMaterial({ color: e.core, wireframe: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
-    );
-    coreInner.rotation.set(0.5, 0.3, 0.1);
-    coreGroup.add(coreInner);
-    coreShell = new THREE.Mesh(
-      new THREE.SphereGeometry(1.34, 22, 14),
-      new THREE.MeshBasicMaterial({ color: e.core, wireframe: true, transparent: true, opacity: 0.10, blending: THREE.AdditiveBlending, depthWrite: false })
-    );
-    coreGroup.add(coreShell);
-    coreGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: glowTexture(), color: e.core, transparent: true, opacity: 0.55,
-      blending: THREE.AdditiveBlending, depthWrite: false
-    }));
-    coreGlow.scale.set(4.6, 4.6, 1);
-    coreGroup.add(coreGlow);
-    coreGroup.userData.mat = coreGlow.material;
-
-    for (var k = 0; k < 3; k++) {
-      var ring = new THREE.Mesh(
-        new THREE.TorusGeometry(1.46 + k * 0.16, 0.006, 3, 140),
-        new THREE.MeshBasicMaterial({ color: e.core, transparent: true, opacity: 0.42 - k * 0.09, blending: THREE.AdditiveBlending, depthWrite: false })
-      );
-      ring.rotation.set(Math.PI / 2 + k * 0.5, k * 0.8, k * 0.3);
-      coreGroup.add(ring);
-      orbitRings.push(ring);
-    }
-    (function () {
-      var n = 340, arr = new Float32Array(n * 3);
-      for (var i = 0; i < n; i++) {
-        var rr = 1.15 + Math.random() * 0.85;
-        var th = Math.random() * Math.PI * 2;
-        var ph = Math.acos(2 * Math.random() - 1);
-        arr[i * 3] = rr * Math.sin(ph) * Math.cos(th);
-        arr[i * 3 + 1] = rr * Math.cos(ph);
-        arr[i * 3 + 2] = rr * Math.sin(ph) * Math.sin(th);
-      }
-      var g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.BufferAttribute(arr, 3));
-      coreDust = new THREE.Points(g, new THREE.PointsMaterial({
-        color: e.core, size: 0.045, transparent: true, opacity: 0.75,
-        blending: THREE.AdditiveBlending, depthWrite: false
-      }));
-      coreGroup.add(coreDust);
-    })();
-
-    /* 선택 링 */
-    selRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.92, 0.014, 4, 64),
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })
-    );
-    selRing.rotation.x = Math.PI / 2;
-    selRing.position.y = 0.03;
-    world.add(selRing);
-
-    buildSeats();
-    buildStreams();
-    buildWalkers();
-    state.ready = true;
-    resize();
-    applyEnv(state.env);
-  }
-
-  function buildSeats() {
-    ROSTER.forEach(function (a, i) {
-      var ang = i * (Math.PI / 3) - Math.PI / 6;
-      var g = new THREE.Group();
-      g.position.set(Math.sin(ang) * RAD, 0, Math.cos(ang) * RAD);
-      world.add(g);
-
-      var base = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.64, 0.74, 0.10, 6),
-        new THREE.MeshStandardMaterial({
-          color: 0x08131d, emissive: new THREE.Color(a.color), emissiveIntensity: 0.16,
-          metalness: 0.7, roughness: 0.34, transparent: true, opacity: 0.94
-        })
-      );
-      base.position.y = 0.05;
-      g.add(base);
-
-      var rim = new THREE.Mesh(
-        new THREE.TorusGeometry(0.72, 0.012, 4, 6),
-        new THREE.MeshBasicMaterial({ color: a.color, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false })
-      );
-      rim.rotation.x = Math.PI / 2;
-      rim.position.y = 0.115;
-      g.add(rim);
-
-      var halo = new THREE.Mesh(
-        new THREE.RingGeometry(0.76, 0.98, 40),
-        new THREE.MeshBasicMaterial({ color: a.color, transparent: true, opacity: 0.16, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
-      );
-      halo.rotation.x = -Math.PI / 2;
-      halo.position.y = 0.012;
-      g.add(halo);
-
-      var beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.26, 0.52, 1.55, 18, 1, true),
-        new THREE.MeshBasicMaterial({ color: a.color, transparent: true, opacity: 0.10, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
-      );
-      beam.position.y = 0.92;
-      g.add(beam);
-
-      var totem = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.24, 0),
-        new THREE.MeshBasicMaterial({ color: a.color, transparent: true, opacity: 0.92 })
-      );
-      totem.position.y = 1.18;
-      g.add(totem);
-
-      var crown = new THREE.Mesh(
-        new THREE.TorusGeometry(0.34, 0.008, 3, 40),
-        new THREE.MeshBasicMaterial({ color: a.color, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false })
-      );
-      crown.rotation.x = Math.PI / 2;
-      crown.position.y = 1.18;
-      g.add(crown);
-
-      var badge = makeBadge(a);
-      badge.sprite.position.set(0, 2.28, 0);
-      g.add(badge.sprite);
-
-      var pick = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.86, 0.86, 2.5, 8),
-        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
-      );
-      pick.position.y = 1.25;
-      pick.userData.seat = i;
-      g.add(pick);
-
-      var seat = {
-        i: i, key: a.key, def: a, group: g, base: base, rim: rim, halo: halo,
-        beam: beam, totem: totem, crown: crown, badge: badge, pick: pick,
-        ang: ang, sig: "", phase: Math.random() * Math.PI * 2
-      };
-
-      /* 말랑이 데스크만의 표식 — 방송국 컨페티 */
-      if (a.key === "muse") {
-        var cn = 56, carr = new Float32Array(cn * 3), ccol = new Float32Array(cn * 3);
-        var palette = [0xff7aa8, 0x5fe7ff, 0xffc46b, 0xa78bfa, 0x7bf2c0];
-        for (var ci = 0; ci < cn; ci++) {
-          var cr = 0.32 + Math.random() * 0.52;
-          var ca = Math.random() * Math.PI * 2;
-          carr[ci * 3] = Math.cos(ca) * cr;
-          carr[ci * 3 + 1] = -0.55 + Math.random() * 1.5;
-          carr[ci * 3 + 2] = Math.sin(ca) * cr;
-          var col = new THREE.Color(palette[ci % palette.length]);
-          ccol[ci * 3] = col.r; ccol[ci * 3 + 1] = col.g; ccol[ci * 3 + 2] = col.b;
-        }
-        var cgeo = new THREE.BufferGeometry();
-        cgeo.setAttribute("position", new THREE.BufferAttribute(carr, 3));
-        cgeo.setAttribute("color", new THREE.BufferAttribute(ccol, 3));
-        var cpts = new THREE.Points(cgeo, new THREE.PointsMaterial({
-          size: 0.07, vertexColors: true, transparent: true, opacity: 0.9,
-          blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
-        }));
-        cpts.position.y = 1.9;
-        g.add(cpts);
-        seat.confetti = cpts;
-      }
-      g.userData.seat = seat;
-      seats.push(seat);
-    });
-  }
-
-  function buildStreams() {
-    ROSTER.forEach(function (a, i) {
-      var n = 44;
-      var arr = new Float32Array(n * 3);
-      var g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.BufferAttribute(arr, 3));
-      var mat = new THREE.PointsMaterial({
-        color: a.color, size: 0.075, transparent: true, opacity: 0,
-        blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
-      });
-      var pts = new THREE.Points(g, mat);
-      world.add(pts);
-      var lgeo = new THREE.BufferGeometry();
-      lgeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(30 * 3), 3));
-      var line = new THREE.Line(lgeo, new THREE.LineBasicMaterial({
-        color: a.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false
-      }));
-      world.add(line);
-      streams.push({ pts: pts, geo: g, mat: mat, arr: arr, n: n, line: line, lgeo: lgeo, phase: i * 0.37 });
-    });
-  }
-
-  function seatPos(i) {
-    var s = seats[i];
-    return new THREE.Vector3(s.group.position.x, 0, s.group.position.z);
-  }
-
-  /* ============================================================
-     홀로그램 캐릭터 6명 (말랑이 노하우 #9)
-     - idle   → 무대를 돌아다닌다
-     - running → 책상으로 가서 노트북을 두드린다
-     - done   → 폴짝 뛴다
-     - blocked → 흔들리며 곤란해한다
-     돌아다니기/춤추기/쉬기(행동)는 사용자가 고르고 서버에 저장된다.
-     ============================================================ */
-  function buildWalkers() {
-    seats.forEach(function (s, i) {
-      var a = s.def;
-      var g = new THREE.Group();
-      var bodyMat = new THREE.MeshStandardMaterial({
-        color: 0x08131d, emissive: new THREE.Color(a.color), emissiveIntensity: 0.55,
-        metalness: 0.25, roughness: 0.5, transparent: true, opacity: 0.92
-      });
-      var torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.24, 4, 10), bodyMat);
-      torso.position.y = 0.44;
-      g.add(torso);
-      var head = new THREE.Mesh(new THREE.SphereGeometry(0.10, 14, 10),
-        new THREE.MeshBasicMaterial({ color: a.color, transparent: true, opacity: 0.95 }));
-      head.position.y = 0.74;
-      g.add(head);
-      var visor = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.022, 0.014),
-        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }));
-      visor.position.set(0, 0.745, 0.088);
-      g.add(visor);
-      var foot = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.010, 3, 24),
-        new THREE.MeshBasicMaterial({ color: a.color, transparent: true, opacity: 0.55,
-          blending: THREE.AdditiveBlending, depthWrite: false }));
-      foot.rotation.x = Math.PI / 2;
-      foot.position.y = 0.02;
-      g.add(foot);
-      var halo = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: glowTexture(), color: a.color, transparent: true, opacity: 0.32,
-        blending: THREE.AdditiveBlending, depthWrite: false
-      }));
-      halo.scale.set(0.85, 0.85, 1);
-      halo.position.y = 0.5;
-      g.add(halo);
-      /* 노트북 — running 일 때만 켜진다 */
-      var laptop = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.012, 0.14),
-        new THREE.MeshBasicMaterial({ color: a.color, transparent: true, opacity: 0.55,
-          blending: THREE.AdditiveBlending, depthWrite: false }));
-      laptop.position.set(0, 0.30, 0.17);
-      laptop.rotation.x = -0.55;
-      laptop.visible = false;
-      g.add(laptop);
-
-      var home = new THREE.Vector3(s.group.position.x * 0.80, 0, s.group.position.z * 0.80);
-      g.position.copy(home);
-      world.add(g);
-      walkers.push({
-        key: a.key, def: a, group: g, torso: torso, head: head, visor: visor, halo: halo,
-        laptop: laptop, home: home, pos: home.clone(), target: home.clone(),
-        nextAt: 0, jumpAt: 0, spinAt: 0, phase: Math.random() * Math.PI * 2,
-        stateCls: "idle", walking: false
-      });
-    });
-  }
-
-  function walkerOf(key) {
-    for (var i = 0; i < walkers.length; i++) if (walkers[i].key === key) return walkers[i];
-    return null;
-  }
-
-  function pickRoamTarget(w, t) {
-    var ang = Math.random() * Math.PI * 2;
-    var rad = 1.15 + Math.random() * 1.55;
-    w.target.set(Math.cos(ang) * rad, 0, Math.sin(ang) * rad);
-    w.nextAt = t + 3.2 + Math.random() * 3.4;
-  }
-
-  function stepWalkers(dt, t) {
-    var mode = state.action;   /* roam | dance | rest */
-    walkers.forEach(function (w, idx) {
-      var v = state.views[idx] || { cls: "idle" };
-      var cls = v.cls || "idle";
-      if (cls === "off") cls = "idle";
-      var bob = 0, lean = 0, shake = 0, extraY = 0;
-
-      /* 목표 정하기 */
-      if (cls === "run" || mode === "rest") {
-        w.target.copy(w.home);
-        w.walking = false;
-      } else if (mode === "dance" || cls === "block") {
-        if (w.target.distanceTo(w.home) > 0.05) w.target.copy(w.home);
-        w.walking = false;
-      } else {
-        if (w.walking && w.pos.distanceTo(w.target) < 0.12) w.walking = false;
-        if (!w.walking && t > w.nextAt) { pickRoamTarget(w, t); w.walking = true; }
-      }
-
-      /* 이동 */
-      var dx = w.target.x - w.pos.x, dz = w.target.z - w.pos.z;
-      var dist = Math.hypot(dx, dz);
-      var speed = cls === "run" ? 3.4 : 0.62;
-      if (dist > 0.015) {
-        var step = Math.min(dist, speed * dt);
-        w.pos.x += (dx / dist) * step;
-        w.pos.z += (dz / dist) * step;
-        w.group.rotation.y = Math.atan2(dx, dz);
-        w.walking = w.walking || dist > 0.25;
-        bob = Math.sin(t * 9 + w.phase) * 0.035;
-      }
-
-      /* 상태별 동작 — 움직임이 곷 장식이 아니라 상태 표시다 */
-      if (cls === "run") {
-        /* 책상 앞에서 타이핑: 앞으로 숙이고 빠른 잔떨림 */
-        lean = 0.16;
-        extraY = Math.sin(t * 22 + w.phase) * 0.012;
-        bob = 0;
-      } else if (cls === "done") {
-        /* 폴짝 점프 — 1.1초짜리 회전 점프를 되풀이 */
-        if (!w.jumpAt || t - w.jumpAt > 1.1) w.jumpAt = t;
-        var k = (t - w.jumpAt) / 1.1;
-        extraY = Math.max(0, Math.sin(k * Math.PI * 2)) * 0.30 * (1 - k * 0.55);
-        w.group.rotation.y += dt * 5;
-      } else if (cls === "block") {
-        shake = Math.sin(t * 19 + w.phase) * 0.09;
-        extraY = -0.02 + Math.sin(t * 4 + w.phase) * 0.01;
-      } else if (mode === "dance") {
-        extraY = Math.abs(Math.sin(t * 5.2 + w.phase)) * 0.16;
-        w.group.rotation.y += dt * 2.4;
-      } else if (mode === "rest") {
-        extraY = -0.05 + Math.sin(t * 1.2 + w.phase) * 0.012;
-      } else {
-        /* idle — 무대 산책(돌아다니기) */
-        extraY = Math.sin(t * 2.2 + w.phase) * 0.012;
-      }
-
-      w.group.position.set(w.pos.x, extraY, w.pos.z);
-      w.torso.rotation.x = lean + (shake ? shake * 0.4 : 0);
-      w.head.position.y = 0.74 + (cls === "run" ? Math.sin(t * 11 + w.phase) * 0.006 : 0);
-      w.group.rotation.z = shake;
-      w.halo.material.opacity = 0.20 + (cls === "run" ? 0.26 : 0) + Math.sin(t * 2.4 + w.phase) * 0.05;
-      w.laptop.visible = cls === "run";
-      if (w.laptop.visible) w.laptop.material.opacity = 0.38 + Math.abs(Math.sin(t * 9)) * 0.4;
-      var clsSig = cls + "|" + mode + "|" + (Math.round(t * 10) % 4);
-      void clsSig;
-    });
-  }
-
-  /* ---------- 회의 종료 컨페티 (무대 + 화면) ---------- */
-  function confetti3D() {
-    if (!state.ready || state.fallback) return;
-    var pal = [0xFFC46B, 0x5FE7FF, 0xFF8FBF, 0xA78BFA, 0x7BF2C0, 0xFF8F70];
-    var n = 150;
-    var arr = new Float32Array(n * 3), col = new Float32Array(n * 3), vel = [];
-    for (var i = 0; i < n; i++) {
-      arr[i * 3] = (Math.random() - 0.5) * 4.4;
-      arr[i * 3 + 1] = 2.6 + Math.random() * 1.6;
-      arr[i * 3 + 2] = (Math.random() - 0.5) * 4.4;
-      var c = new THREE.Color(pal[i % pal.length]);
-      col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
-      vel.push([(Math.random() - 0.5) * 2.6, 1.2 + Math.random() * 2.4, (Math.random() - 0.5) * 2.6]);
-    }
-    var g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(arr, 3));
-    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-    var pts = new THREE.Points(g, new THREE.PointsMaterial({
-      size: 0.11, vertexColors: true, transparent: true, opacity: 1,
-      blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
-    }));
-    world.add(pts);
-    bursts.push({ pts: pts, geo: g, arr: arr, vel: vel, life: 2.6, n: n });
-  }
-  function stepBursts(dt) {
-    for (var i = bursts.length - 1; i >= 0; i--) {
-      var b = bursts[i];
-      b.life -= dt;
-      for (var k = 0; k < b.n; k++) {
-        b.vel[k][1] -= 6.2 * dt;
-        if (b.vel[k][1] < -2.2) b.vel[k][1] = -2.2;
-        b.arr[k * 3] += b.vel[k][0] * dt;
-        b.arr[k * 3 + 1] += b.vel[k][1] * dt;
-        b.arr[k * 3 + 2] += b.vel[k][2] * dt;
-      }
-      b.geo.attributes.position.needsUpdate = true;
-      b.pts.material.opacity = Math.max(0, Math.min(1, b.life / 2.2));
-      if (b.life <= 0) {
-        world.remove(b.pts);
-        b.geo.dispose(); b.pts.material.dispose();
-        bursts.splice(i, 1);
-      }
-    }
-  }
+  /* ---------- 회의 종료 컨페티 (DOM) ---------- */
   function confettiDOM() {
     var box = $("confetti");
     if (!box) return;
@@ -1262,7 +777,6 @@
   function cheer() {
     if (state.fallback) return;
     confettiDOM();
-    confetti3D();
     var st = $("stage");
     if (st) {
       st.classList.add("cheer");
@@ -1288,21 +802,9 @@
     });
     body.style.setProperty("--holo", e.css);
     body.style.setProperty("--holo-rgb", hexRgb(e.css));
-    var nodes = $("holoNodeHint");
-    void nodes;
-    if (!state.ready || !scene) return;
-    scene.background = new THREE.Color(e.bg);
-    if (scene.fog) { scene.fog.color.setHex(e.bg); scene.fog.density = e.fog; }
-    if (floorGrid) floorGrid.material.color.setHex(e.grid);
-    if (stars) stars.material.color.setHex(e.star);
-    [coreWire, coreInner, coreShell, coreDust].forEach(function (m) {
-      if (m && m.material && m.material.color) m.material.color.setHex(e.core);
-    });
-    orbitRings.forEach(function (r) { if (r.material) r.material.color.setHex(e.core); });
-    if (coreGlow) coreGlow.material.color.setHex(e.core);
-    if (scene.userData.coreLight) scene.userData.coreLight.color.setHex(e.core);
-    coreGroup.userData.base = e.beam;
-    seats.forEach(function (s) { s.beam.material.opacity = e.beam * 0.7; });
+    if (state.ready && !state.fallback && window.Room3D && window.Room3D.setEnv) {
+      window.Room3D.setEnv(state.env);
+    }
   }
   function hexRgb(hex) {
     var h = String(hex || "#5FE7FF").replace("#", "");
@@ -1311,58 +813,42 @@
   }
 
   function resize() {
-    if (!state.ready || !renderer) return;
-    var el = $("holo");
-    if (!el) return;
-    var w = el.clientWidth, h = el.clientHeight;
-    if (w < 2 || h < 2) return;
-    renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    /* 넓은 창에서는 방이 작아 보이지 않게 시야를 좁힌다 */
-    if (camera.fov !== (camera.aspect > 1.2 ? 32 : 48)) {
-      camera.fov = camera.aspect > 1.2 ? 32 : 48;
-    }
-    camera.updateProjectionMatrix();
+    if (!state.ready || !renderer || !window.Room3D) return;
+    window.Room3D.resize();
   }
 
   function resetView(animate) {
-    camGoal.theta = 0.12; camGoal.phi = 1.02; camGoal.radius = 12.9;
-    camGoal.tx = 0; camGoal.ty = 1.55; camGoal.tz = 0;
-    if (!animate) { cam.theta = camGoal.theta; cam.phi = camGoal.phi; cam.radius = camGoal.radius; cam.tx = 0; cam.ty = 1.55; cam.tz = 0; }
+    camGoal.theta = 0.785; camGoal.phi = 0.955; camGoal.radius = 12.9;
+    camGoal.tx = 0; camGoal.ty = 0.85; camGoal.tz = 0;
+    if (!animate) { cam.theta = camGoal.theta; cam.phi = camGoal.phi; cam.radius = camGoal.radius; cam.tx = 0; cam.ty = 0.85; cam.tz = 0; }
+    if (state.ready && !state.fallback && window.Room3D && window.Room3D.resetView) {
+      window.Room3D.resetView(!!animate);
+    }
   }
   function focusSeat(key) {
-    var s = null;
-    for (var i = 0; i < seats.length; i++) if (seats[i].key === key) { s = seats[i]; break; }
-    if (!s) return;
-    camGoal.theta = s.ang;
-    camGoal.phi = 1.0;
-    camGoal.radius = 7.9;
-    camGoal.tx = s.group.position.x * 0.95;
-    camGoal.ty = 0.85;
-    camGoal.tz = s.group.position.z * 0.95;
+    if (state.ready && !state.fallback && window.Room3D && window.Room3D.focusSeat) {
+      window.Room3D.focusSeat(key);
+    }
   }
   function zoom(f) {
     camGoal.radius = clamp(camGoal.radius * f, 5.2, 17);
-    if (!state.ready) return;
+    if (state.ready && !state.fallback && window.Room3D && window.Room3D.zoom) {
+      window.Room3D.zoom(f);
+    }
   }
 
   function pickAt(clientX, clientY) {
-    if (!state.ready || state.fallback) return null;
-    var rect = $("holoCanvas").getBoundingClientRect();
-    var nx = ((clientX - rect.left) / rect.width) * 2 - 1;
-    var ny = -((clientY - rect.top) / rect.height) * 2 + 1;
-    var ray = new THREE.Raycaster();
-    ray.setFromCamera(new THREE.Vector2(nx, ny), camera);
-    var objs = seats.map(function (s) { return s.pick; });
-    var hits = ray.intersectObjects(objs, false);
-    if (hits.length) return seats[hits[0].object.userData.seat].key;
-    return null;
+    if (!state.ready || state.fallback || !window.Room3D) return null;
+    return window.Room3D.hitTest(clientX, clientY);
   }
 
   /* ---- 입력 (iOS WKWebView 터치/핀치 + 데스크톱 마우스 분리) ---- */
   var drag = null, pinch0 = 0, lastTouch = null;
   function isHudCtrl(target) {
     return state.fallback || target && target.closest && !!target.closest("button,a,.holo-sheet");
+  }
+  function setRoomInteracting(on) {
+    if (window.Room3D && window.Room3D.setInteraction) window.Room3D.setInteraction(on);
   }
   function bindInput() {
     var el = $("holo");
@@ -1375,6 +861,7 @@
     el.addEventListener("touchstart", function (e) {
       if (isHudCtrl(e.target)) return;
       e.preventDefault();
+      setRoomInteracting(true);
       var ts = e.touches;
       if (ts.length === 1) {
         pinch0 = 0;
@@ -1392,7 +879,7 @@
       var ts = e.touches;
       if (ts.length >= 2) {
         var d = tDist(ts[0], ts[1]);
-        if (pinch0 > 0) camGoal.radius = clamp(camGoal.radius * (pinch0 / Math.max(20, d)), 5.2, 17);
+        if (pinch0 > 0) zoom(pinch0 / Math.max(20, d));
         pinch0 = d;
         return;
       }
@@ -1400,8 +887,7 @@
         var cx = ts[0].clientX, cy = ts[0].clientY;
         var dx = cx - drag.x, dy = cy - drag.y;
         drag.moved += Math.abs(dx) + Math.abs(dy);
-        camGoal.theta -= dx * 0.0068;
-        camGoal.phi = clamp(camGoal.phi - dy * 0.0046, 0.52, 1.40);
+        if (window.Room3D && window.Room3D.panBy) window.Room3D.panBy(dx, dy);
         drag.x = cx; drag.y = cy;
         lastTouch = { x: cx, y: cy };
       }
@@ -1416,36 +902,38 @@
       }
       if (ts.length === 0) {
         pinch0 = 0;
+        setRoomInteracting(false);
         if (drag && drag.moved < 12 && Date.now() - drag.t < 350 && lastTouch) {
           select(pickAt(lastTouch.x, lastTouch.y));
         }
         if (drag && drag.moved >= 12) queueCamSave();
         drag = null;
-        queueCamSave();
       }
     }, { passive: false });
 
     el.addEventListener("touchcancel", function () {
       pinch0 = 0; drag = null;
+      setRoomInteracting(false);
     }, { passive: false });
 
     /* 데스크톱/마우스 전용 */
     var mDrag = null;
     el.addEventListener("mousedown", function (e) {
       if (e.button !== 0 || isHudCtrl(e.target)) return;
+      setRoomInteracting(true);
       mDrag = { x: e.clientX, y: e.clientY, t: Date.now(), moved: 0 };
     });
     window.addEventListener("mousemove", function (e) {
       if (!mDrag) return;
       var dx = e.clientX - mDrag.x, dy = e.clientY - mDrag.y;
       mDrag.moved += Math.abs(dx) + Math.abs(dy);
-      camGoal.theta -= dx * 0.0062;
-      camGoal.phi = clamp(camGoal.phi - dy * 0.0042, 0.52, 1.40);
+      if (window.Room3D && window.Room3D.panBy) window.Room3D.panBy(dx, dy);
       mDrag.x = e.clientX; mDrag.y = e.clientY;
     });
     window.addEventListener("mouseup", function (e) {
       if (!mDrag) return;
       var was = mDrag; mDrag = null;
+      setRoomInteracting(false);
       if (was.moved < 12 && Date.now() - was.t < 320) select(pickAt(e.clientX, e.clientY));
       else queueCamSave();
     });
@@ -1453,7 +941,7 @@
     el.addEventListener("wheel", function (e) {
       if (isHudCtrl(e.target)) return;
       e.preventDefault();
-      camGoal.radius = clamp(camGoal.radius * (1 + (e.deltaY > 0 ? 0.08 : -0.08)), 5.2, 17);
+      zoom(1 + (e.deltaY > 0 ? 0.08 : -0.08));
       queueCamSave();
     }, { passive: false });
   }
@@ -1487,123 +975,10 @@
     tPrev = now;
     tAcc += dt;
 
-    cam.theta += (camGoal.theta - cam.theta) * 0.10;
-    cam.phi += (camGoal.phi - cam.phi) * 0.10;
-    cam.radius += (camGoal.radius - cam.radius) * 0.10;
-    cam.tx += (camGoal.tx - cam.tx) * 0.10;
-    cam.ty += (camGoal.ty - cam.ty) * 0.10;
-    cam.tz += (camGoal.tz - cam.tz) * 0.10;
-    camera.position.set(
-      cam.tx + cam.radius * Math.sin(cam.phi) * Math.sin(cam.theta),
-      cam.ty + cam.radius * Math.cos(cam.phi),
-      cam.tz + cam.radius * Math.sin(cam.phi) * Math.cos(cam.theta)
-    );
-    camera.lookAt(cam.tx, cam.ty, cam.tz);
-
-    var running = 0;
-    for (var i = 0; i < state.views.length; i++) if (state.views[i].cls === "run") running++;
-    var rush = running ? 1 : 0;
-
-    coreWire.rotation.y += dt * (0.26 + rush * 0.24);
-    coreWire.rotation.x += dt * 0.06;
-    coreInner.rotation.y -= dt * (0.42 + rush * 0.3);
-    coreInner.rotation.z += dt * 0.12;
-    coreShell.rotation.y += dt * 0.05;
-    coreDust.rotation.y -= dt * 0.08;
-    orbitRings.forEach(function (r, k) {
-      r.rotation.z += dt * (0.18 + k * 0.10) * (k % 2 ? -1 : 1);
-    });
-    var pulse = 1 + Math.sin(tAcc * 1.7) * 0.018 + rush * Math.sin(tAcc * 5.2) * 0.012;
-    coreGroup.scale.setScalar(pulse);
-    coreGlow.material.opacity = 0.42 + Math.sin(tAcc * 2.1) * 0.08 + rush * 0.10;
-
-    /* 좌석 */
     var second = Math.floor(now / 1000);
     if (second !== tickSig) { tickSig = second; paintHud(); }
 
-    seats.forEach(function (s, idx) {
-      var v = state.views[idx] || { cls: "idle", label: "대기", line: "IDLE" };
-      var isRun = v.cls === "run";
-      var breathe = Math.sin(tAcc * 1.5 + s.phase);
-      s.totem.position.y = 1.18 + breathe * (isRun ? 0.075 : 0.035);
-      s.totem.rotation.y += dt * (isRun ? 1.5 : 0.45);
-      s.totem.material.opacity = isRun ? 0.95 : 0.6 + (v.cls === "idle" ? 0.08 * breathe : 0);
-      s.crown.position.y = s.totem.position.y;
-      s.crown.rotation.z += dt * (isRun ? 1.1 : 0.3);
-      if (s.confetti) {
-        s.confetti.rotation.y += dt * (isRun ? 1.6 : 0.7);
-        s.confetti.position.y = 1.9 + Math.sin(tAcc * 1.15 + s.phase) * 0.10;
-      }
-      s.beam.material.opacity = (isRun ? 0.24 : 0.085) + (isRun ? Math.sin(tAcc * 3 + s.phase) * 0.05 : 0);
-      s.halo.material.opacity = isRun ? 0.34 + Math.sin(tAcc * 3.2 + s.phase) * 0.10 : (v.cls === "off" ? 0.05 : 0.13);
-      s.rim.material.opacity = v.cls === "off" ? 0.22 : isRun ? 0.95 : 0.6;
-      s.base.material.emissiveIntensity = isRun ? 0.34 : 0.12;
-      var kind = (state.job && state.job.kind) ? state.job.kind : "작업";
-      var line2;
-      if (isRun) line2 = (v.key === "mungchi" ? "지휘" : kind) + " " + Math.round(elapsedOf(v)) + "초";
-      else if (v.cls === "done") line2 = v.key === "muse" ? "연결됨" : "완료";
-      else if (v.cls === "block") line2 = "막힘";
-      else if (v.cls === "off") line2 = "폰 단독";
-      else line2 = "대기";
-      s.badge.draw(v.emoji + " " + v.name, line2, v.hex, isRun);
-    });
-
-    /* 데이터 스트림 */
-    var core = new THREE.Vector3(0, 1.95, 0);
-    seats.forEach(function (s, idx) {
-      var st = streams[idx];
-      var v = state.views[idx] || {};
-      var isRun = v.cls === "run";
-      var target = isRun ? 0.95 : (v.cls === "done" ? 0.22 : 0);
-      st.mat.opacity += (target - st.mat.opacity) * Math.min(1, dt * 4);
-      st.line.material.opacity = st.mat.opacity * 0.22;
-      var p0 = new THREE.Vector3(s.group.position.x, 1.55, s.group.position.z);
-      var mid = new THREE.Vector3().addVectors(p0, core).multiplyScalar(0.5);
-      mid.y += 1.35;
-      mid.x *= 1.05; mid.z *= 1.05;
-      for (var k = 0; k < st.n; k++) {
-        var u = ((k / st.n) + (tAcc * (0.38 + idx * 0.012)) + st.phase) % 1;
-        var a1 = (1 - u) * (1 - u), b1 = 2 * (1 - u) * u, c1 = u * u;
-        st.arr[k * 3] = a1 * p0.x + b1 * mid.x + c1 * core.x;
-        st.arr[k * 3 + 1] = a1 * p0.y + b1 * mid.y + c1 * core.y;
-        st.arr[k * 3 + 2] = a1 * p0.z + b1 * mid.z + c1 * core.z;
-      }
-      st.geo.attributes.position.needsUpdate = true;
-      if (st.mat.opacity > 0.02) {
-        var lp = st.lgeo.attributes.position.array;
-        for (var m = 0; m < 30; m++) {
-          var uu = m / 29;
-          var aa = (1 - uu) * (1 - uu), bb = 2 * (1 - uu) * uu, cc = uu * uu;
-          lp[m * 3] = aa * p0.x + bb * mid.x + cc * core.x;
-          lp[m * 3 + 1] = aa * p0.y + bb * mid.y + cc * core.y;
-          lp[m * 3 + 2] = aa * p0.z + bb * mid.z + cc * core.z;
-        }
-        st.lgeo.attributes.position.needsUpdate = true;
-      }
-      st.pts.visible = st.mat.opacity > 0.02;
-      st.line.visible = st.mat.opacity > 0.02;
-    });
-
-    /* 선택 링 */
-    if (state.sel) {
-      var si = -1;
-      for (var q = 0; q < seats.length; q++) if (seats[q].key === state.sel) si = q;
-      if (si >= 0) {
-        var sp = seats[si].group.position;
-        selRing.position.set(sp.x, 0.03, sp.z);
-        selRing.material.opacity = 0.5 + Math.sin(tAcc * 3) * 0.22;
-        selRing.rotation.z += dt * 0.6;
-      }
-    } else {
-      selRing.material.opacity *= 0.9;
-    }
-
-    /* 캐릭터 6명 · 컨페티 */
-    stepWalkers(dt, tAcc);
-    stepBursts(dt);
-
-    if (stars) stars.rotation.y += dt * 0.006;
-    renderer.render(scene, camera);
+    window.Room3D.update({ agents: state.views, sel: state.sel }, dt);
     if (gl.fenceSync) frameFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   }
 
@@ -1613,6 +988,9 @@
   function applyLive() {
     compose();
     renderRoom();
+    if (state.ready && !state.fallback && window.Room3D && window.Room3D.syncView) {
+      window.Room3D.syncView({ agents: state.views, sel: state.sel });
+    }
     paintHud();
     if (state.sel) paintSheet();
   }
@@ -1818,7 +1196,7 @@
   }
   /* 외부(기존 v4 코드)에서 부르는 훅 */
   window.HOLO = {
-    build: "v5-2026-12-18-p2-s7",
+    build: "v5-2026-12-18-p3-s10",
     live: HOLO_live,
     ext: HOLO_ext,
     setTab: setTab,
@@ -1833,19 +1211,21 @@
     env: function () { return state.env; },
     envs: function () { return Object.keys(ENVS); },
     walkers: function () {
-      return walkers.map(function (w) {
-        return { key: w.key, x: w.pos.x, z: w.pos.z, y: w.group.position.y,
-                 laptop: w.laptop.visible, rotY: w.group.rotation.y, rotZ: w.group.rotation.z };
+      var d = window.Room3D && window.Room3D.diagnostics ? window.Room3D.diagnostics() : null;
+      return ROSTER.map(function (a) {
+        var s = ROOM_SEATS[a.key] || { x: 0, z: 0 };
+        return { key: a.key, x: s.x, z: s.z, y: 0, pose: d && d.poses ? d.poses[a.key] : "idle_a" };
       });
     },
     screenOf: function (key) {
-      if (!state.ready || state.fallback) return null;
-      var s = null;
-      for (var i = 0; i < seats.length; i++) if (seats[i].key === key) s = seats[i];
+      if (!state.ready || state.fallback || !window.Room3D) return null;
+      var s = ROOM_SEATS[key];
       if (!s) return null;
-      var v = new THREE.Vector3(s.group.position.x, 1.2, s.group.position.z).project(camera);
-      var r = $("holoCanvas").getBoundingClientRect();
-      return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height };
+      var p = window.Room3D.project(s.x, 1.2, s.z);
+      return { x: p.clientX, y: p.clientY };
+    },
+    room3d: function () {
+      return window.Room3D && window.Room3D.diagnostics ? window.Room3D.diagnostics() : null;
     },
     get state() { return state; },
     diag: function () {

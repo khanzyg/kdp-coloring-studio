@@ -287,7 +287,10 @@
       } catch (e) { return {}; }
     })();
   </script>
-  <!-- 로컬 벤더(CDN 차단·CSP·오프라인에서도 100% 로드) -->
+  <!-- ── 레거시 three r128 번들 (vendor/BUNDLE.md) ─────────────────────────────
+       로컬 벤더(CDN 차단·CSP·오프라인에서도 100% 로드). 이 8개는 한 묶음이며 순서 고정:
+       three → shaders → postprocessing → utils. 미니앱(ai-office-mini/vendor, r160)과 섞지 않는다.
+       world3d.js·world_ken.js 가 r128 전용 API 에 묶여 있어 이 블록만 따로 올리지 않는다. -->
   <script defer src="./vendor/three.min.js"></script>
   <script defer src="./vendor/shaders/CopyShader.js"></script>
   <script defer src="./vendor/shaders/LuminosityHighPassShader.js"></script>
@@ -296,6 +299,7 @@
   <script defer src="./vendor/postprocessing/ShaderPass.js"></script>
   <script defer src="./vendor/postprocessing/UnrealBloomPass.js"></script>
   <script defer src="./vendor/utils/BufferGeometryUtils.js"></script>
+  <!-- ── 레거시 번들 끝 · 아래는 무대 앱 코드 ── -->
   <script defer src="./bubbles.js"></script>
   <script defer src="./world3d.js"></script>
   <script defer src="./world_ken.js"></script>

@@ -135,6 +135,7 @@ import office_proc  # noqa: E402  (git 실행 — 매달리지 않는 실행기)
 import office_tunnel  # noqa: E402  (터널 상태 감시 — 원격 구분 신호)
 from office_permissions import restrict_to_owner
 from office_redaction import mask_tail
+from office_talk import bubble_summary
 
 SERVICE_NAME = "mungchi-pc-office-bridge"
 SERVICE_VERSION = "2.7.0"
@@ -3105,6 +3106,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 "display_state": "idle",
                 "status": "idle",
                 "job_id": source["job_id"] if source else None,
+                # office.talk.v1 id(exec:<job_id>) — 말풍선·톡방이 같은 id 로 대조한다.
+                "talk_id": ("exec:%s" % source["job_id"]) if source else "",
                 "seconds": None,
                 "chars": 0,
                 "stream_tail": "",
@@ -3130,7 +3133,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 if status in ("ok", "error", "timeout"):
                     entry.update(seconds=info.get("seconds"))
                     if status == "ok":
-                        entry["bubble"] = _first_line(source["answers"].get(key, ""), 90)
+                        entry["bubble"] = bubble_summary(source["answers"].get(key, ""))
                     else:
                         entry["bubble"] = (info.get("error") or status)[:80]
                     entry["topic"] = source["topic"]

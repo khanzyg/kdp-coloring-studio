@@ -172,3 +172,75 @@ def mark_outbox_done(store: TalkStore, body) -> dict:
                 store.write("outbox.json", queued + delivered[-499:] + [item])
                 return {"ok": True, "item": item}
         raise TalkError("not_found")
+
+# ── P3-S12 말풍선 정제 ─────────────────────────────────────────────────────
+# raw 로그·백틱·마크다운을 자연어 1~2문장(≤100자)으로. ai-office-mini/office-bubble.js 와
+# 같은 규칙이며 _work/reports/2026-12-18/p3/s12/bubble_cases.json 한 벌로 함께 검사한다.
+BUBBLE_MAX = 100
+BUBBLE_NEUTRAL = "작업 결과를 정리했어요"
+_BUBBLE_HINTS = (
+    (re.compile(r"traceback|exception|error|실패|오류", re.I), "오류 내용을 확인하고 있어요"),
+    (re.compile(r"port|포트|listen", re.I), "포트 상태를 확인했어요"),
+    (re.compile(r"passed|failed|pytest|unittest|테스트", re.I), "테스트 결과를 정리했어요"),
+    (re.compile(r"git |commit|diff|branch", re.I), "변경 내역을 확인했어요"),
+    (re.compile(r"[\\/][\w.-]+[\\/]|\.(py|js|json|md|css|html|ps1)\b", re.I | re.A),
+     "파일 목록을 확인했어요"),
+)
+_BUBBLE_MACHINE = re.compile(
+    r"={3,}|-{3,}|_{3,}|\bpid\s*=|^\s*[\[{]|^\s*[\w.-]+\s*[=:]\s*\S+\s*$"
+    r"|^\s*(\d{4}-\d\d-\d\d|\d\d:\d\d:\d\d|\[\w+\]|INFO\b|DEBUG\b|WARN|Traceback|File \x22|\w+(?:Error|Exception):|PS [A-Z]:|\$ |> )",
+    re.A)
+_BUBBLE_PATH = re.compile(
+    r"^(?:[A-Za-z]:[\\/]|\.{0,2}[\\/]|~[\\/])\S*$|^[\w.-]+(?:[\\/][\w.-]+)+$"
+    r"|^[\w-]+\.(?:py|js|json|md|css|html|ps1|txt|log|png)$", re.A)
+_BUBBLE_LETTER = re.compile(r"[A-Za-z\u00c0-\u024f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3]")
+_BUBBLE_CODE_TOKEN = re.compile(r"={2,}|\bpid\b|[=\\/{}\[\]<>|$]|\d{3,}", re.A)
+
+
+def _bubble_natural(line: str) -> bool:
+    if not line or _BUBBLE_MACHINE.search(line):
+        return False
+    words = line.split()
+    paths = sum(1 for w in words if _BUBBLE_PATH.match(w.rstrip(",;:")))
+    if paths * 2 >= len(words):
+        return False
+    body = re.sub(r"\s", "", line)
+    letters = sum(1 for ch in body if _BUBBLE_LETTER.match(ch))
+    # 이모지·전각 문장부호는 자연어 쪽으로 센다(JS 판과 같게 UTF-16 길이 기준).
+    wide = sum(len(ch.encode("utf-16-le")) // 2 for ch in body
+               if ord(ch) > 0x2000 and not _BUBBLE_LETTER.match(ch))
+    size = len(body.encode("utf-16-le")) // 2
+    good = letters + wide
+    return good > 0 and good * 2 >= size and (letters >= 2 or good == size)
+
+
+def _bubble_tidy(line: str) -> str:
+    # 인라인 코드: 기계 토큰이면 통째로 버리고, 낱말이면 알맹이만 남긴다.
+    line = re.sub(r"`([^`]*)`",
+                  lambda m: " " if _BUBBLE_CODE_TOKEN.search(m.group(1)) else m.group(1), line)
+    line = line.replace("`", " ")
+    if re.match(r"^\s*\|?\s*:?-{2,}", line):
+        return ""
+    line = re.sub(r"\*+|~~|__", "", line.replace("|", " "))
+    line = re.sub(r"^\s*(?:#{1,6}|>+|[-+•·]|\d+[.)])\s+", "", line)
+    return re.sub(r"\s+", " ", line).strip()
+
+
+def bubble_summary(text, limit: int = BUBBLE_MAX) -> str:
+    raw = "" if text is None else str(text)
+    if not raw.strip():
+        return ""
+    limit = min(BUBBLE_MAX, max(20, int(limit or BUBBLE_MAX)))
+    lines = [t for t in map(_bubble_tidy, re.sub(r"```[\s\S]*?(?:```|$)", "\n", raw).splitlines())
+             if _bubble_natural(t)]
+    if not lines:
+        return next((hint for pattern, hint in _BUBBLE_HINTS if pattern.search(raw)),
+                    BUBBLE_NEUTRAL)
+    # 문장 끝(.!?。 뒤 공백)에서만 끊는다 — 소수점·파일명 안의 마침표는 끊지 않는다.
+    parts = re.split(r"([.!?。]+)\s+", " ".join(lines[:2]))
+    first = parts[0] + (parts[1] if len(parts) > 1 else "")
+    second = parts[2] + (parts[3] if len(parts) > 3 else "") if len(parts) > 2 else ""
+    out = first + " " + second if second and len(first + " " + second) <= limit else first
+    if len(out) > limit:
+        out = re.sub(r"[\s,·—-]+$", "", out[:limit - 1]) + "…"
+    return out

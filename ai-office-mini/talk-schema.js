@@ -53,6 +53,8 @@
   }
 
   // Pass a board topic id with each message, or supply {topicId} as context.
+  // P3-S12: live bubbles pass sourceId "exec:<job_id>" (prefix is stripped) so the avatar bubble,
+  // the talk room and the chef feed (chef:<event_id>) all carry the same id in data-talk-id.
   // For mailbox rows persist the first observed ingestedAt across refreshes.
   function normalize(source, row, context = {}) {
     if (typeof source === "object") {

@@ -1,0 +1,18 @@
+{
+  "parity_total": 39,
+  "parity_mismatches": [],
+  "safe_checks": {
+    "blocked_in_fence_returns_PC_LOCKED": true,
+    "raw_port_log_cleaned": true,
+    "PC_LOCKED_preserved": true,
+    "talk_id_exec_prefix": true,
+    "job_id_sanitized": true
+  },
+  "target_cases_total": 14,
+  "target_failures": [],
+  "list_error_nonblocking": true,
+  "kill_error_continues": true,
+  "keep_parent_quirk_selected": [
+    11
+  ]
+}

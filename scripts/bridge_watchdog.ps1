@@ -127,9 +127,37 @@ function Get-PortOwners([int]$port) {
 
 function Test-Listen([int]$port) { return @(Get-PortOwners $port).Count -gt 0 }
 
+# 8765 를 대상으로 하는 ngrok 표기 전부: 127.0.0.1:8765 · localhost:8765 · [::1]:8765 · `ngrok http 8765`.
+# 18765·8770·다른 포트는 맞지 않는다.
+$ngrok8765 = '(?:(?<=[\s"])|(?<=//))(?:(?:127\.0\.0\.1|localhost|\[::1\]):)?8765(?=["\s/]|$)'
+
 function Get-NgrokAgents {
   return @(Get-CimInstance Win32_Process -Filter "Name='ngrok.exe'" |
-    Where-Object { $_.CommandLine -match '127\.0\.0\.1:8765' })
+    Where-Object { $_.CommandLine -match $ngrok8765 })
+}
+
+function Clear-OrphanNgrok {
+  # 안전 규칙(P3-S13): ① 8765 대상 ngrok.exe 만 후보 ② 살아 있는 브리지 소유(부모가 살아 있는
+  # launch_office/office_tunnel_failover/pc_office_server 파이썬)는 제외 ③ 8770 수신 프로세스와 그 자식은
+  # 절대 제외 ④ 실패해도 재시작 경로를 막지 않는다(로그 한 줄).
+  try {
+    $protected = @(Get-PortOwners 8770 | ForEach-Object { [int]$_ })
+    $killed = @()
+    foreach ($agent in (Get-NgrokAgents)) {
+      $id = [int]$agent.ProcessId
+      $parentId = [int]$agent.ParentProcessId
+      if ($protected -contains $id -or $protected -contains $parentId) { continue }
+      $parent = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $parentId) -ErrorAction SilentlyContinue
+      if ($parent -and $parent.CreationDate -le $agent.CreationDate -and
+          $parent.Name -match '^(python|pythonw)\.exe$' -and
+          $parent.CommandLine -match '(?:launch_office|office_tunnel_failover|pc_office_server)\.py') { continue }
+      try {
+        Stop-Process -Id $id -Force -ErrorAction Stop
+        $killed += $id
+      } catch { L ('orphan ngrok stop failed pid=' + $id + ': ' + $_.Exception.Message) }
+    }
+    if ($killed.Count) { L ('orphan ngrok cleared pids=' + ($killed -join ',')) }
+  } catch { L ('orphan ngrok cleanup skipped: ' + $_.Exception.Message) }
 }
 
 function Get-ExpectedUrl {
@@ -550,6 +578,9 @@ try {
   }
 
   $timer = [Diagnostics.Stopwatch]::StartNew()
+  # 고아 ngrok 이 남아 있으면 아래 계획이 '검증된 트리 밖 프로세스'로 보고 재시작을 계속 미룬다.
+  # 페일오버가 관리하는 터널(부모가 이미 끝난 정상 ngrok)은 건드리지 않는다.
+  if (-not (Test-Path -LiteralPath (Join-Path $repo '.office_bridge.failover.json'))) { Clear-OrphanNgrok }
   $before = Get-CleanupPlan $null
   $unsafe = @($before.Targets | Where-Object { $before.Protected.ContainsKey([int]$_.ProcessId) })
   if ($unsafe.Count -or @($before.Owners | Where-Object { $before.Protected.ContainsKey($_) }).Count) {

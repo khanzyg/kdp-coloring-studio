@@ -1,11 +1,12 @@
 /* ============================================================================
-   ai-office-mini/room25d.css — High-Quality 2.5D Atelier Renderer (P2-S6)
-   Master spec: docs/03-plans/2026-12-17-uiux-master-spec.md (§1, §3-3, §4, §5-2)
+   ai-office-mini/room25d.css — High-Quality 2.5D Atelier Renderer (P3-S11)
+   Master spec: docs/03-plans/2026-12-17-uiux-master-spec.md (§1, §3-2, §3-3, §4, §5-2)
    Rules:
    - Semantic tokens from tokens.css ONLY (zero raw hex literals)
    - Performance-safe CSS only (no glass frosting, no real-time filters, no particles)
    - 7-layer DOM stack with unified zIndex = round((x + z) * 100)
    - 44x44px transparent touch targets aligned to projection
+   - 8-pose WebP atlas sprites (1024x768 4x2, 256x384 frame) + §3-3 motions
    ========================================================================== */
 
 .r25d-root {
@@ -66,7 +67,9 @@
 
 .r25d-shadow {
   position: absolute;
-  transform: translate(-50%, -50%);
+  --r25d-move-x: 0px;
+  --r25d-move-y: 0px;
+  transform: translate(calc(-50% + var(--r25d-move-x)), calc(-50% + var(--r25d-move-y)));
   border-radius: var(--radius-pill);
   pointer-events: none;
   background: radial-gradient(
@@ -76,12 +79,12 @@
     transparent 74%
   );
   opacity: 0.72;
-  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
 .r25d-shadow[data-selected="true"] {
   opacity: 0.88;
-  transform: translate(-50%, -50%) scale(1.12);
+  transform: translate(calc(-50% + var(--r25d-move-x)), calc(-50% + var(--r25d-move-y))) scale(1.12);
 }
 
 .r25d-shadow[data-cls="off"] {
@@ -99,7 +102,9 @@
 .r25d-avatar {
   position: absolute;
   pointer-events: none;
-  transform: translate(-50%, -100%);
+  --r25d-move-x: 0px;
+  --r25d-move-y: 0px;
+  transform: translate(calc(-50% + var(--r25d-move-x)), calc(-100% + var(--r25d-move-y)));
   transform-origin: 50% 100%;
   display: flex;
   flex-direction: column;
@@ -122,7 +127,7 @@
 .r25d-avatar[data-cls="block"] { --r25d-tone: var(--tone-failed); }
 .r25d-avatar[data-cls="off"]   { --r25d-tone: var(--tone-idle); }
 
-/* Ground Identity Ring around feet pivot (y = 0) */
+/* Ground Identity Ring around feet pivot (y = 0) — §3-3: 1600ms pulse 0.45 <-> 0.90 */
 .r25d-ring {
   position: absolute;
   left: 50%;
@@ -146,6 +151,12 @@
 .r25d-avatar[data-cls="block"] .r25d-ring {
   border-color: var(--tone-failed);
   opacity: 0.9;
+  animation: r25dRingPulse 1600ms var(--ease-in-out) infinite;
+}
+
+.r25d-avatar[data-cls="done"] .r25d-ring {
+  border-color: var(--tone-done);
+  opacity: 0.85;
 }
 
 .r25d-avatar[data-cls="off"] .r25d-ring {
@@ -158,14 +169,15 @@
   opacity: 1;
 }
 
-/* Avatar Sprite (256x384 transparent WebP, feet pivot at bottom center) */
+/* Avatar Sprite (1024x768 4x2 WebP atlas -> 256x384 frame, feet pivot at bottom center) */
 .r25d-sprite {
   position: relative;
   width: 100%;
   height: 100%;
   display: block;
-  object-fit: contain;
-  object-position: 50% 100%;
+  background-repeat: no-repeat;
+  background-size: 400% 200%;
+  background-position: 0% 0%;
   transform-origin: 50% 100%;
   pointer-events: none;
   -webkit-user-drag: none;
@@ -173,8 +185,28 @@
   animation: r25dIdleBreath 2400ms var(--ease-in-out) infinite;
 }
 
-.r25d-avatar[data-cls="run"] .r25d-sprite {
-  animation: r25dWorkPulse 640ms var(--ease-in-out) infinite;
+/* Single-pose fallback mode before atlas loads or on load error */
+.r25d-sprite[data-atlas="fallback"] {
+  background-size: contain;
+  background-position: 50% 100%;
+}
+
+/* Pose-driven §3-3 motion cadence */
+.r25d-avatar[data-pose="typing_a"] .r25d-sprite,
+.r25d-avatar[data-pose="typing_b"] .r25d-sprite {
+  animation: r25dTypingCadence 320ms var(--ease-in-out) infinite;
+}
+
+.r25d-avatar[data-pose="talk"] .r25d-sprite {
+  animation: r25dTalkBounce 480ms var(--ease-in-out) infinite;
+}
+
+.r25d-avatar[data-pose="done"] .r25d-sprite {
+  animation: r25dDoneCheer 560ms var(--ease-out) 1;
+}
+
+.r25d-avatar[data-pose="trouble"] .r25d-sprite {
+  animation: r25dTroubleShake 300ms var(--ease-in-out) 1;
 }
 
 .r25d-avatar[data-cls="off"] .r25d-sprite {
@@ -182,8 +214,15 @@
   animation: none;
 }
 
-.r25d-avatar[data-selected="true"] .r25d-sprite {
+/* Pause idle breathing during selection or active interaction (§3-3) */
+.r25d-avatar[data-selected="true"][data-pose="idle_a"] .r25d-sprite,
+.r25d-avatar[data-selected="true"][data-pose="idle_b"] .r25d-sprite,
+.r25d-avatar[data-interacting="true"][data-pose="idle_a"] .r25d-sprite,
+.r25d-avatar[data-interacting="true"][data-pose="idle_b"] .r25d-sprite {
   animation: none;
+}
+
+.r25d-avatar[data-selected="true"] .r25d-sprite {
   transform: scale(1.06);
 }
 
@@ -293,7 +332,8 @@
   box-shadow: 0 0 0 2px var(--border-focus);
 }
 
-/* Layer 7: HUD & Speech Bubbles (max 2 concurrent, viewport clamped) */
+/* Layer 7: HUD & Speech Bubbles (max 2 concurrent, viewport clamped)
+   §3-3: Enter 160ms / Exit 120ms, scale(0.97 -> 1), cubic-bezier(.23,1,.32,1) */
 .r25d-layer-hud {
   position: absolute;
   inset: 0;
@@ -301,7 +341,8 @@
   pointer-events: none;
 }
 
-.r25d-bubble {
+.r25d-bubble,
+.r25d-bubble-exit {
   position: absolute;
   box-sizing: border-box;
   padding: var(--space-8) var(--space-10);
@@ -322,12 +363,20 @@
   --r25d-b-id: var(--accent-copper);
 }
 
-.r25d-bubble[data-key="codex"]   { --r25d-b-id: var(--id-codex); }
-.r25d-bubble[data-key="claude"]  { --r25d-b-id: var(--id-claude); }
-.r25d-bubble[data-key="gemini"]  { --r25d-b-id: var(--id-gemini); }
-.r25d-bubble[data-key="grok"]    { --r25d-b-id: var(--id-grok); }
-.r25d-bubble[data-key="muse"]    { --r25d-b-id: var(--id-muse); }
-.r25d-bubble[data-key="mungchi"] { --r25d-b-id: var(--id-mungchi); }
+.r25d-bubble-exit {
+  opacity: 0;
+  transform: scale(0.97);
+  transition:
+    opacity var(--dur-120) var(--ease-out),
+    transform var(--dur-120) var(--ease-out);
+}
+
+.r25d-bubble[data-key="codex"],   .r25d-bubble-exit[data-key="codex"]   { --r25d-b-id: var(--id-codex); }
+.r25d-bubble[data-key="claude"],  .r25d-bubble-exit[data-key="claude"]  { --r25d-b-id: var(--id-claude); }
+.r25d-bubble[data-key="gemini"],  .r25d-bubble-exit[data-key="gemini"]  { --r25d-b-id: var(--id-gemini); }
+.r25d-bubble[data-key="grok"],    .r25d-bubble-exit[data-key="grok"]    { --r25d-b-id: var(--id-grok); }
+.r25d-bubble[data-key="muse"],    .r25d-bubble-exit[data-key="muse"]    { --r25d-b-id: var(--id-muse); }
+.r25d-bubble[data-key="mungchi"], .r25d-bubble-exit[data-key="mungchi"] { --r25d-b-id: var(--id-mungchi); }
 
 .r25d-bubble.is-open {
   opacity: 1;
@@ -380,9 +429,28 @@
   50%      { transform: scaleY(1.015); }
 }
 
-@keyframes r25dWorkPulse {
+@keyframes r25dTypingCadence {
   0%, 100% { transform: translateY(0) scaleY(1); }
-  50%      { transform: translateY(-2px) scaleY(1.02); }
+  50%      { transform: translateY(-1.5px) scaleY(1.012); }
+}
+
+@keyframes r25dTalkBounce {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  50%      { transform: translateY(-2px) scaleY(1.018); }
+}
+
+@keyframes r25dDoneCheer {
+  0%   { transform: translateY(0) scaleY(1); }
+  40%  { transform: translateY(-7px) scaleY(1.03); }
+  100% { transform: translateY(0) scaleY(1); }
+}
+
+@keyframes r25dTroubleShake {
+  0%, 100% { transform: translateX(0); }
+  20%      { transform: translateX(-3px); }
+  45%      { transform: translateX(3px); }
+  70%      { transform: translateX(-2px); }
+  90%      { transform: translateX(2px); }
 }
 
 @keyframes r25dRingPulse {
@@ -390,21 +458,28 @@
   50%      { opacity: 0.90; }
 }
 
-/* Pause animations when document hidden or low-power */
+/* Pause animations when document hidden or low-power (§3-3, §5-6) */
 .r25d-root.r25d-paused .r25d-sprite,
 .r25d-root.r25d-paused .r25d-ring,
 .r25d-root.r25d-paused .r25d-dot {
   animation-play-state: paused;
 }
 
-/* Accessibility: prefers-reduced-motion (§3-3, §5-6) */
+/* Accessibility: prefers-reduced-motion (§3-3, §5-6: move/anim 0, opacity 120ms only) */
 @media (prefers-reduced-motion: reduce) {
   .r25d-sprite,
   .r25d-ring,
   .r25d-dot {
     animation: none !important;
   }
-  .r25d-bubble {
+  .r25d-avatar,
+  .r25d-shadow {
+    --r25d-move-x: 0px !important;
+    --r25d-move-y: 0px !important;
+    transition: opacity var(--dur-reduced) linear !important;
+  }
+  .r25d-bubble,
+  .r25d-bubble-exit {
     transform: none !important;
     transition: opacity var(--dur-reduced) linear !important;
   }

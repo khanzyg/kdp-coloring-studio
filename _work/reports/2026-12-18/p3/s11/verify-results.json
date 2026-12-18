@@ -1,0 +1,734 @@
+{
+  "staticAudit": {
+    "syntaxOk": true,
+    "canvasRefsInJs": 0,
+    "backdropFilterInCss": 0,
+    "blurFilterInCss": 0,
+    "rawHexInCss": 0,
+    "p2WebpPreservedCount": 10
+  },
+  "alphaAudit": {
+    "manifestVersion": "p3-s11-1",
+    "poseCount": 8,
+    "characterCount": 6,
+    "origPngCount": 48,
+    "origDimsBad": 0,
+    "atlasDimsBad": 0,
+    "origRingPixelsTotal": 122688,
+    "origRingZeroCount": 122688,
+    "origRingZeroRatio": 1,
+    "origBorderViolations": 0,
+    "atlasCellBorderViolations": 0,
+    "totalOrigBytes": 4989352,
+    "totalAtlasBytes": 561094,
+    "pycacheOrPycCount": 0,
+    "perChar": {
+      "codex": {
+        "origBytesSum": 759143,
+        "atlasBytes": 94644,
+        "manifestBytesMatch": true,
+        "atlasSize": "1024x768",
+        "origBorderViolations": 0,
+        "atlasCellBorderViolations": 0,
+        "footBottomYMin": 743,
+        "footBottomYMax": 743
+      },
+      "claude": {
+        "origBytesSum": 1017906,
+        "atlasBytes": 101332,
+        "manifestBytesMatch": true,
+        "atlasSize": "1024x768",
+        "origBorderViolations": 0,
+        "atlasCellBorderViolations": 0,
+        "footBottomYMin": 743,
+        "footBottomYMax": 743
+      },
+      "gemini": {
+        "origBytesSum": 869756,
+        "atlasBytes": 97284,
+        "manifestBytesMatch": true,
+        "atlasSize": "1024x768",
+        "origBorderViolations": 0,
+        "atlasCellBorderViolations": 0,
+        "footBottomYMin": 743,
+        "footBottomYMax": 743
+      },
+      "grok": {
+        "origBytesSum": 652411,
+        "atlasBytes": 75978,
+        "manifestBytesMatch": true,
+        "atlasSize": "1024x768",
+        "origBorderViolations": 0,
+        "atlasCellBorderViolations": 0,
+        "footBottomYMin": 743,
+        "footBottomYMax": 743
+      },
+      "mungchi": {
+        "origBytesSum": 849086,
+        "atlasBytes": 95928,
+        "manifestBytesMatch": true,
+        "atlasSize": "1024x768",
+        "origBorderViolations": 0,
+        "atlasCellBorderViolations": 0,
+        "footBottomYMin": 743,
+        "footBottomYMax": 743
+      },
+      "muse": {
+        "origBytesSum": 841050,
+        "atlasBytes": 95928,
+        "manifestBytesMatch": true,
+        "atlasSize": "1024x768",
+        "origBorderViolations": 0,
+        "atlasCellBorderViolations": 0,
+        "footBottomYMin": 743,
+        "footBottomYMax": 743
+      }
+    }
+  },
+  "mobile": {
+    "viewport": "390x844",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedReqs": [],
+    "domAudit": {
+      "version": "p3-s11-1",
+      "firstMount": true,
+      "dupMount": false,
+      "readyVisible": true,
+      "hostW": 364,
+      "hostH": 504.4,
+      "layersSorted": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "staticImgCount": 4,
+      "allStaticLoaded": true,
+      "atlasReadyCount": 6,
+      "sprites": [
+        {
+          "key": "codex",
+          "atlas": "ready",
+          "pose": "typing_a",
+          "bgImage": "url(\"/ai-office-mini/assets/room3d/atlas/codex.webp\")",
+          "bgSize": "400% 200%"
+        },
+        {
+          "key": "claude",
+          "atlas": "ready",
+          "pose": "idle_a",
+          "bgImage": "url(\"/ai-office-mini/assets/room3d/atlas/claude.webp\")",
+          "bgSize": "400% 200%"
+        },
+        {
+          "key": "gemini",
+          "atlas": "ready",
+          "pose": "typing_b",
+          "bgImage": "url(\"/ai-office-mini/assets/room3d/atlas/gemini.webp\")",
+          "bgSize": "400% 200%"
+        },
+        {
+          "key": "grok",
+          "atlas": "ready",
+          "pose": "trouble",
+          "bgImage": "url(\"/ai-office-mini/assets/room3d/atlas/grok.webp\")",
+          "bgSize": "400% 200%"
+        },
+        {
+          "key": "muse",
+          "atlas": "ready",
+          "pose": "talk",
+          "bgImage": "url(\"/ai-office-mini/assets/room3d/atlas/muse.webp\")",
+          "bgSize": "400% 200%"
+        },
+        {
+          "key": "mungchi",
+          "atlas": "ready",
+          "pose": "idle_b",
+          "bgImage": "url(\"/ai-office-mini/assets/room3d/atlas/mungchi.webp\")",
+          "bgSize": "400% 200%"
+        }
+      ],
+      "canvasCount": 0,
+      "bubbleCount": 2,
+      "bubbles": [
+        {
+          "key": "codex",
+          "hasTalkIdAttr": true,
+          "talkId": "exec:job_s11_demo",
+          "width": 180,
+          "leftInHost": 71.2,
+          "rightGap": 112.8,
+          "topInHost": 116.9,
+          "bottomGap": 317.6
+        },
+        {
+          "key": "muse",
+          "hasTalkIdAttr": false,
+          "talkId": null,
+          "width": 180,
+          "leftInHost": 24.4,
+          "rightGap": 159.6,
+          "topInHost": 207.5,
+          "bottomGap": 243.3
+        }
+      ],
+      "zAudit": [
+        {
+          "key": "codex",
+          "expected": -360,
+          "avatarZ": -360,
+          "hitZ": -360,
+          "hitW": 44,
+          "hitH": 44,
+          "moveX": "9.88px",
+          "moveY": "-4.94px"
+        },
+        {
+          "key": "claude",
+          "expected": 80,
+          "avatarZ": 80,
+          "hitZ": 80,
+          "hitW": 44,
+          "hitH": 44,
+          "moveX": "0.00px",
+          "moveY": "0.00px"
+        },
+        {
+          "key": "gemini",
+          "expected": -80,
+          "avatarZ": -80,
+          "hitZ": -80,
+          "hitW": 44,
+          "hitH": 44,
+          "moveX": "9.88px",
+          "moveY": "-4.94px"
+        },
+        {
+          "key": "grok",
+          "expected": 360,
+          "avatarZ": 360,
+          "hitZ": 360,
+          "hitW": 44,
+          "hitH": 44,
+          "moveX": "0.00px",
+          "moveY": "0.00px"
+        },
+        {
+          "key": "muse",
+          "expected": 260,
+          "avatarZ": 260,
+          "hitZ": 260,
+          "hitW": 44,
+          "hitH": 44,
+          "moveX": "0.00px",
+          "moveY": "0.00px"
+        },
+        {
+          "key": "mungchi",
+          "expected": -260,
+          "avatarZ": -260,
+          "hitZ": -260,
+          "hitW": 44,
+          "hitH": 44,
+          "moveX": "-2.85px",
+          "moveY": "1.43px"
+        }
+      ],
+      "ringAnimDuration": "1.6s",
+      "bubbleTransitionDuration": "0.16s, 0.16s"
+    },
+    "poseAudit": {
+      "initialPoses": {
+        "codex": {
+          "cls": "run",
+          "pose": "typing_a",
+          "atlas": "ready",
+          "bgSize": "400% 200%",
+          "bgPos": "66.6667% 0%"
+        },
+        "claude": {
+          "cls": "done",
+          "pose": "done",
+          "atlas": "ready",
+          "bgSize": "400% 200%",
+          "bgPos": "66.6667% 100%"
+        },
+        "gemini": {
+          "cls": "run",
+          "pose": "think",
+          "atlas": "ready",
+          "bgSize": "400% 200%",
+          "bgPos": "0% 100%"
+        },
+        "grok": {
+          "cls": "block",
+          "pose": "trouble",
+          "atlas": "ready",
+          "bgSize": "400% 200%",
+          "bgPos": "100% 100%"
+        },
+        "muse": {
+          "cls": "idle",
+          "pose": "talk",
+          "atlas": "ready",
+          "bgSize": "400% 200%",
+          "bgPos": "33.3333% 100%"
+        },
+        "mungchi": {
+          "cls": "idle",
+          "pose": "idle_b",
+          "atlas": "ready",
+          "bgSize": "400% 200%",
+          "bgPos": "33.3333% 0%"
+        }
+      },
+      "codexTypingObserved": [
+        "typing_b",
+        "typing_a"
+      ],
+      "geminiTypingObserved": [
+        "typing_b",
+        "typing_a"
+      ],
+      "codexBgPosObserved": [
+        "100% 0%",
+        "66.6667% 0%"
+      ],
+      "mungchiIdleObserved": [
+        "idle_a",
+        "idle_b"
+      ],
+      "claudeDoneObserved": [
+        "done",
+        "idle_a",
+        "idle_b"
+      ],
+      "grokTroubleOk": true,
+      "museTalkOk": true,
+      "claudeDoneOk": true,
+      "thinkPoseAfterRun": "think",
+      "postThinkTypingObserved": [
+        "typing_a",
+        "typing_b"
+      ],
+      "geminiThinkToTypingOk": true,
+      "codexTypingPairOk": true,
+      "mungchiIdlePairOk": true
+    },
+    "touchResults": [
+      {
+        "key": "codex",
+        "targetX": 174.2,
+        "targetY": 293.78,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.017,
+        "hitCenter": "codex",
+        "clickedKey": "codex",
+        "pass": true
+      },
+      {
+        "key": "claude",
+        "targetX": 288.6,
+        "targetY": 350.98,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.011,
+        "hitCenter": "claude",
+        "clickedKey": "claude",
+        "pass": true
+      },
+      {
+        "key": "gemini",
+        "targetX": 101.4,
+        "targetY": 330.18,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.011,
+        "hitCenter": "gemini",
+        "clickedKey": "gemini",
+        "pass": true
+      },
+      {
+        "key": "grok",
+        "targetX": 215.8,
+        "targetY": 387.38,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.004,
+        "hitCenter": "grok",
+        "clickedKey": "grok",
+        "pass": true
+      },
+      {
+        "key": "muse",
+        "targetX": 127.4,
+        "targetY": 374.38,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.01,
+        "hitCenter": "muse",
+        "clickedKey": "muse",
+        "pass": true
+      },
+      {
+        "key": "mungchi",
+        "targetX": 262.6,
+        "targetY": 306.78,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.014,
+        "hitCenter": "mungchi",
+        "clickedKey": "mungchi",
+        "pass": true
+      }
+    ],
+    "maxTouchErrPx": 0.017,
+    "allTouchPass": true,
+    "reducedAudit": {
+      "spriteAnimName": "none",
+      "ringAnimName": "none",
+      "moveX": "0px",
+      "moveY": "0px",
+      "bubbleTransform": "none",
+      "bubbleTransitionDur": "0.12s"
+    },
+    "lifecycleAudit": {
+      "afterDestroyReady": false,
+      "rootAfterDestroy": 0,
+      "hiddenMounted": true,
+      "hiddenReady": false,
+      "remountOk": true,
+      "remountReady": true
+    },
+    "shotPath": "C:\\Users\\YongMin\\Desktop\\kdp-coloring-studio\\_work\\chef\\jobs\\job_ee374c6e17fd\\worktrees\\shared\\_work\\reports\\2026-12-18\\p3\\s11\\shot-390x844.png"
+  },
+  "desktop": {
+    "viewport": "1440x900",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedReqs": [],
+    "domAudit": {
+      "version": "p3-s11-1",
+      "firstMount": true,
+      "dupMount": false,
+      "readyVisible": true,
+      "hostW": 1174,
+      "hostH": 538,
+      "layersSorted": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "staticImgCount": 4,
+      "allStaticLoaded": true,
+      "atlasReadyCount": 6,
+      "sprites": [
+        {
+          "key": "codex",
+          "atlas": "ready",
+          "pose": "typing_b",
+          "bgImage": "url(\"/ai-office-mini/assets/room3d/atlas/codex.webp\")",
+          "bgSize": "400% 200%"
+        },
+        {
+          "key": "claude",
+          "atlas": "ready",
+          "pose": "idle_b",
+          "bgImage": "url(\"/ai-office-mini/assets/room3d/atlas/claude.webp\")",
+          "bgSize": "400% 200%"
+        },
+        {
+          "key": "gemini",
+          "atlas": "ready",
+          "pose": "typing_b",
+          "bgImage": "url(\"/ai-office-mini/assets/room3d/atlas/gemini.webp\")",
+          "bgSize": "400% 200%"
+        },
+        {
+          "key": "grok",
+          "atlas": "ready",
+          "pose": "trouble",
+          "bgImage": "url(\"/ai-office-mini/assets/room3d/atlas/grok.webp\")",
+          "bgSize": "400% 200%"
+        },
+        {
+          "key": "muse",
+          "atlas": "ready",
+          "pose": "talk",
+          "bgImage": "url(\"/ai-office-mini/assets/room3d/atlas/muse.webp\")",
+          "bgSize": "400% 200%"
+        },
+        {
+          "key": "mungchi",
+          "atlas": "ready",
+          "pose": "idle_b",
+          "bgImage": "url(\"/ai-office-mini/assets/room3d/atlas/mungchi.webp\")",
+          "bgSize": "400% 200%"
+        }
+      ],
+      "canvasCount": 0,
+      "bubbleCount": 2,
+      "bubbles": [
+        {
+          "key": "codex",
+          "hasTalkIdAttr": true,
+          "talkId": "exec:job_s11_demo",
+          "width": 240,
+          "leftInHost": 425.8,
+          "rightGap": 508.2,
+          "topInHost": 91.4,
+          "bottomGap": 393
+        },
+        {
+          "key": "muse",
+          "hasTalkIdAttr": false,
+          "talkId": null,
+          "width": 240,
+          "leftInHost": 333,
+          "rightGap": 601,
+          "topInHost": 251.2,
+          "bottomGap": 233.2
+        }
+      ],
+      "zAudit": [
+        {
+          "key": "codex",
+          "expected": -360,
+          "avatarZ": -360,
+          "hitZ": -360,
+          "hitW": 44,
+          "hitH": 44,
+          "moveX": "19.59px",
+          "moveY": "-9.79px"
+        },
+        {
+          "key": "claude",
+          "expected": 80,
+          "avatarZ": 80,
+          "hitZ": 80,
+          "hitW": 44,
+          "hitH": 44,
+          "moveX": "0.00px",
+          "moveY": "0.00px"
+        },
+        {
+          "key": "gemini",
+          "expected": -80,
+          "avatarZ": -80,
+          "hitZ": -80,
+          "hitW": 44,
+          "hitH": 44,
+          "moveX": "19.59px",
+          "moveY": "-9.79px"
+        },
+        {
+          "key": "grok",
+          "expected": 360,
+          "avatarZ": 360,
+          "hitZ": 360,
+          "hitW": 44,
+          "hitH": 44,
+          "moveX": "0.00px",
+          "moveY": "0.00px"
+        },
+        {
+          "key": "muse",
+          "expected": 260,
+          "avatarZ": 260,
+          "hitZ": 260,
+          "hitW": 44,
+          "hitH": 44,
+          "moveX": "0.00px",
+          "moveY": "0.00px"
+        },
+        {
+          "key": "mungchi",
+          "expected": -260,
+          "avatarZ": -260,
+          "hitZ": -260,
+          "hitW": 44,
+          "hitH": 44,
+          "moveX": "-6.10px",
+          "moveY": "3.05px"
+        }
+      ],
+      "ringAnimDuration": "1.6s",
+      "bubbleTransitionDuration": "0.16s, 0.16s"
+    },
+    "poseAudit": {
+      "initialPoses": {
+        "codex": {
+          "cls": "run",
+          "pose": "typing_b",
+          "atlas": "ready",
+          "bgSize": "400% 200%",
+          "bgPos": "100% 0%"
+        },
+        "claude": {
+          "cls": "done",
+          "pose": "done",
+          "atlas": "ready",
+          "bgSize": "400% 200%",
+          "bgPos": "66.6667% 100%"
+        },
+        "gemini": {
+          "cls": "run",
+          "pose": "typing_b",
+          "atlas": "ready",
+          "bgSize": "400% 200%",
+          "bgPos": "100% 0%"
+        },
+        "grok": {
+          "cls": "block",
+          "pose": "trouble",
+          "atlas": "ready",
+          "bgSize": "400% 200%",
+          "bgPos": "100% 100%"
+        },
+        "muse": {
+          "cls": "idle",
+          "pose": "talk",
+          "atlas": "ready",
+          "bgSize": "400% 200%",
+          "bgPos": "33.3333% 100%"
+        },
+        "mungchi": {
+          "cls": "idle",
+          "pose": "idle_b",
+          "atlas": "ready",
+          "bgSize": "400% 200%",
+          "bgPos": "33.3333% 0%"
+        }
+      },
+      "codexTypingObserved": [
+        "typing_b",
+        "typing_a"
+      ],
+      "geminiTypingObserved": [
+        "typing_b",
+        "typing_a"
+      ],
+      "codexBgPosObserved": [
+        "100% 0%",
+        "66.6667% 0%"
+      ],
+      "mungchiIdleObserved": [
+        "idle_b",
+        "idle_a"
+      ],
+      "claudeDoneObserved": [
+        "done",
+        "idle_a",
+        "idle_b"
+      ],
+      "grokTroubleOk": true,
+      "museTalkOk": true,
+      "claudeDoneOk": true,
+      "thinkPoseAfterRun": "think",
+      "postThinkTypingObserved": [
+        "typing_b",
+        "typing_a"
+      ],
+      "geminiThinkToTypingOk": true,
+      "codexTypingPairOk": true,
+      "mungchiIdlePairOk": true
+    },
+    "touchResults": [
+      {
+        "key": "codex",
+        "targetX": 678.76,
+        "targetY": 289.54,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.017,
+        "hitCenter": "codex",
+        "clickedKey": "codex",
+        "pass": true
+      },
+      {
+        "key": "claude",
+        "targetX": 905.56,
+        "targetY": 402.94,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.015,
+        "hitCenter": "claude",
+        "clickedKey": "claude",
+        "pass": true
+      },
+      {
+        "key": "gemini",
+        "targetX": 534.44,
+        "targetY": 361.7,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.015,
+        "hitCenter": "gemini",
+        "clickedKey": "gemini",
+        "pass": true
+      },
+      {
+        "key": "grok",
+        "targetX": 761.24,
+        "targetY": 475.1,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.008,
+        "hitCenter": "grok",
+        "clickedKey": "grok",
+        "pass": true
+      },
+      {
+        "key": "muse",
+        "targetX": 585.98,
+        "targetY": 449.33,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.015,
+        "hitCenter": "muse",
+        "clickedKey": "muse",
+        "pass": true
+      },
+      {
+        "key": "mungchi",
+        "targetX": 854.02,
+        "targetY": 315.31,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.016,
+        "hitCenter": "mungchi",
+        "clickedKey": "mungchi",
+        "pass": true
+      }
+    ],
+    "maxTouchErrPx": 0.017,
+    "allTouchPass": true,
+    "reducedAudit": {
+      "spriteAnimName": "none",
+      "ringAnimName": "none",
+      "moveX": "0px",
+      "moveY": "0px",
+      "bubbleTransform": "none",
+      "bubbleTransitionDur": "0.12s"
+    },
+    "lifecycleAudit": {
+      "afterDestroyReady": false,
+      "rootAfterDestroy": 0,
+      "hiddenMounted": true,
+      "hiddenReady": false,
+      "remountOk": true,
+      "remountReady": true
+    },
+    "shotPath": "C:\\Users\\YongMin\\Desktop\\kdp-coloring-studio\\_work\\chef\\jobs\\job_ee374c6e17fd\\worktrees\\shared\\_work\\reports\\2026-12-18\\p3\\s11\\shot-1440x900.png"
+  }
+}

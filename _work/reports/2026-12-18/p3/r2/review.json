@@ -1,0 +1,58 @@
+{
+  "verdict": "pass",
+  "reviewer": "gemini (gemini-4-neon)",
+  "targets": [
+    "t12 P3-S12 실시간 연동·말풍선 정제 (클로드)",
+    "t13 P3-S13 번들 분리·고아 ngrok 정리 (클로드)"
+  ],
+  "issues": [
+    {
+      "id": "R2-1",
+      "severity": "비차단",
+      "area": "(a) 말풍선 정제 경계 케이스",
+      "detail": "office-bubble.js:21-32(및 office_talk.py·app.py 동일)에서 `git diff --stat\\ncommit abc1234` 또는 `pytest -q`처럼 영문자 비율이 50% 이상이고 `===`·`pid=`·경로 구분자가 없는 짧은 CLI 명령 한 줄은 natural()을 통과해 HINTS 대신 원문 그대로 남는다(`pytest -q`, `git diff --stat commit abc1234`). 백틱·`===`·`pid=` 0 및 ≤100자·≤2줄 규격은 충족하므로 비차단."
+    },
+    {
+      "id": "R2-2",
+      "severity": "비차단",
+      "area": "(a) PC 브리지 오류 말풍선 경로",
+      "detail": "scripts/pc_office_server.py:3138 오류/타임아웃 분기는 bubble_summary 대신 `(info.get('error') or status)[:80]`을 유지한다. 미니앱 표시 전 app.py:2523(_bubble_summary)과 JS OfficeBubble.clean 이 다시 정제하므로 화면 노출은 안전하나, PC 브리지 직접 소비자에서는 미정제 오류 원문 80자가 내려간다."
+    },
+    {
+      "id": "R2-3",
+      "severity": "비차단",
+      "area": "(b) live 채널 시각·폴링",
+      "detail": "ai-office-mini/talkroom.js:227은 /api/pc/live 에이전트에 개별 시각이 없어 첫 관측 시각(liveSeen)을 세션 동안 고정한다. 새로고침 시 live 행 시각이 재기록되며, v5.js와 별개로 api/pc/live를 10초마다 한 번 더 호출한다."
+    },
+    {
+      "id": "R2-4",
+      "severity": "비차단",
+      "area": "(e) launch_office.py keep_pids·protected_pids",
+      "detail": "scripts/launch_office.py:463의 `ppid not in keep` 조건 때문에 호출자가 부모 런처 PID를 keep_pids에 넣으면 그 자식 ngrok이 보호되지 않고 고아 후보로 선택된다(실측 keep_parent_quirk_selected=[11]). 현재 keep_pids는 ngrok PID용이며 open_tunnel:788은 기본값 `()`으로 호출해 실사용 영향 없음. 또한 open_tunnel:788은 protected_pids(8770 수신자)를 전달하지 않으나 _ngrok_targets_port(cmd, 8765)가 8770 대상 ngrok을 이미 배제한다."
+    },
+    {
+      "id": "R2-5",
+      "severity": "비차단",
+      "area": "(e) watchdog 8770 자손 깊이 및 Get-CleanupPlan 정규식",
+      "detail": "scripts/bridge_watchdog.ps1:149 Clear-OrphanNgrok은 8770 수신 PID와 직계 자식($parentId)만 보호하며 손자 이하 트리(Get-ProcessTree)는 확장하지 않는다. 또 Get-CleanupPlan:358은 기존 `127\\.0\\.0\\.1:8765` 정규식을 유지하지만 직전(:583) Clear-OrphanNgrok이 확장 패턴($ngrok8765)으로 먼저 정리하므로 비차단."
+    },
+    {
+      "id": "R2-6",
+      "severity": "비차단",
+      "area": "미확인 항목",
+      "detail": "8765·8770 무접촉 규칙에 따라 ① 실행 중인 8765 PC 서버의 실제 재기동 후 /api/live 응답, ② Clear-OrphanNgrok·_kill_pid의 실제 프로세스 대상 종료 동작, ③ 브리지 오프라인 상태 IndexedDB 아웃박스 실제 재전송 왕복(단위·코드 확인으로 대체)은 실기 미확인."
+    }
+  ],
+  "evidence": [
+    "말풍선 3벌 일치(39케이스 = s12 22 + r2 적대적 17): ai-office-mini/office-bubble.js == scripts/office_talk.py:bubble_summary == ai-office-mini/app.py:_bubble_summary 불일치 0건, 위반(백틱/`===`/`pid=`/>100자/>2줄) 0건 (verify-r2-results.json, verify-r2-py-results.json)",
+    "캡처 원문 `=== A. ports ===` `8765 pid=31388` `8770... → '포트 상태를 확인했어요', 인라인 `pid=31388` 제거 → '프로세스 정리 완료했어요.', PC_LOCKED 원문 유지 확인",
+    "app.py:2523 _pc_agents 민감어 가드: 코드펜스 안에 BLOCK_WORDS 포함 시에도 정제 전 _safe(raw_bubble)가 먼저 동작해 PC_LOCKED 반환 확인, job_id 정규화 및 talk_id='exec:'+job_id 확인",
+    "pc_office_server.py:138,3110,3136 bubble_summary·talk_id 적용, 기존 _first_line(:3219) 및 오류 호출처(:2103, :3242)·app.py _first_line(:2428, :2572, :2597) 비파괴 확인",
+    "headless Chromium(Playwright SwiftShader, pageerror 0, 외부 요청 0) 3화면 data-talk-id 실측 대조: 셰프 피드(#ckFeedList li) chef:evt-r2-001/002 == 통합 톡방(.tr-bubble) chef:evt-r2-001/002; 3D 방 말풍선(.r3d-bubble, 1440) 및 2.5D 폴백(#room25dHost, 390, overflowX=0) exec:job_r2_sync/dual == 통합 톡방(.tr-bubble) exec:job_r2_sync/dual (r2-mini-1440-chef-talk.png, r2-mini-1440-3d-bubbles.png, r2-mini-390-25d-bubbles.png)",
+    "통합 톡방 실측: 다중 에이전트 동일 job_id(exec:job_r2_dual) 1행 병합·중복 0(roomDupCount=0)·id===talkId=true, 5탭(전체/4대장/말랑이/내 지시/승인대기 배지 2) 필터 정상, 쓰기 라우팅(@말랑이/@4대장/@셰프/@말랑이 @4대장/@누구세요) 정상, 새 talk_id(exec:job_r2_arrival) 진입 하이라이트 일반 160ms(translateY 6px+opacity)·reduced-motion 120ms(opacity 전용) 실측 확인",
+    "병합 픽스처(test_bubble.js): 100건 입력 → 60행, 중복 0, 정렬 역전 0 · talk-schema.js 공개 계약(office.talk.v1) 주석 2줄만 추가(무변경)",
+    "번들 분리·desktop/stage 실측: desktop/stage/vendor/BUNDLE.md 8개 파일 sha256 고정, desktop/stage/vendor/three.min.js(r128, 603,451 B)·ai-office-mini/vendor/three.min.js(r160)·desktop/stage/world3d.js git 무수정, desktop/stage/index.html:290-302 로드 순서 보존, headless Chromium 1440에서 THREE.REVISION='128'·애드온 7종·StageWorld.ready=true·debugCenter(w=1440,h=800,calls=420,tris=186439,webgl=true)·pageerror 0·외부요청 0 (r2-desktop-stage-1440.png)",
+    "고아 ngrok 정리: scripts/bridge_watchdog.ps1 Parser::ParseFile 구문 오류 0, $ngrok8765 정규식 PowerShell 13/13 통과; launch_office._ngrok_targets_port 14/14 통과, list_rows/kill 실패 시 비차단 확인, .office_bridge.failover.json 존재 시 건너뜀 확인",
+    "기존·신규 테스트 전부 통과 및 __pycache__/pyc 0: world3d_regression 7 passed, stage_logic 36 passed, tunnel_logic 9 passed, test_bubble.js 22 OK, test_bubble.py 44+ast OK, Python talk/exec/proxy 5파일 106 OK, test_ngrok_tunnel 48 OK(skipped=4), test_office_tunnel 29 OK, test_office_tunnel_failover 13 OK, test_tunnel_state 8 OK, node --check 7파일 0 오류"
+  ]
+}
