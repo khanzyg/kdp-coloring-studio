@@ -1,0 +1,61 @@
+{
+  "verdict": "pass",
+  "task": "r3",
+  "reviewer": {"agent": "claude", "model_requested": "claude-fable-5-2", "model_observed": "claude-fable-5-2"},
+  "target": {"file": "scripts/bridge_watchdog.ps1", "author": "gemini", "diff": "+46 -11 (uncommitted, working tree)"},
+  "blocking_issues": [],
+  "issues": [
+    {
+      "id": "N1",
+      "severity": "low",
+      "blocking": false,
+      "where": "scripts/bridge_watchdog.ps1:135",
+      "summary": "$cloudflared8765 주석은 named tunnel 제외라고 하지만 `run` 앞에 플래그가 오면 일치한다.",
+      "evidence": "`cloudflared tunnel --name x run --url http://127.0.0.1:8765` -> True (실측). 부정 전방탐색이 `tunnel` 바로 뒤 토큰만 본다.",
+      "impact": "일치하는 것은 여전히 로컬 8765 대상뿐이라 8770·다른 포트·다른 호스트로 넓어지지 않는다. 주석과 실제가 다를 뿐이다.",
+      "suggestion": "주석을 '로컬 8765 대상 --url 만'으로 고치거나 `(?!(?:.*\\s)?run(?:\\s|$))` 로 바꾼다."
+    },
+    {
+      "id": "N2",
+      "severity": "low",
+      "blocking": false,
+      "where": "scripts/bridge_watchdog.ps1:360,369 (정규식 132)",
+      "summary": "Get-CleanupPlan 의 ngrok 루트 판정이 `127.0.0.1:8765` 고정에서 $ngrok8765(맨 숫자 8765 토큰 포함)로 넓어졌다.",
+      "evidence": "`ngrok http 8770 --log 8765` -> True (실측, 인위적 예). `ngrok http 8770`, `18765`, `87650`, 경로 속 8765 는 False.",
+      "impact": "부모가 살아 있으면 예전처럼 defer(636행), 8770 트리 안이면 618행 defer 라 보호는 유지된다. 부모 없는 ngrok 이 8765 를 포트가 아닌 인자 값으로 따로 갖는 경우에만 오판하며 launch_office.py:416 생성 인자에서는 생기지 않는다.",
+      "suggestion": "필요하면 `http` 서브커맨드의 대상 인자 위치로 한정한다. 지금은 수정 불필요."
+    },
+    {
+      "id": "N3",
+      "severity": "info",
+      "blocking": false,
+      "where": "scripts/bridge_watchdog.ps1:627-630",
+      "summary": "8765 가 내려가 있고 터널 보조 프로세스만 남은 상태에서 -DeployCommit 을 주면 exit 2 (release: observed bridge disappeared).",
+      "evidence": "$hadBridge 가 Owners 0 + 비보조 대상 0 이면 false. 수정 전에도 대상이 없으면 같은 분기였다.",
+      "impact": "배포 모드에서 브리지가 이미 죽어 있으면 정리·재기동을 하지 않는 기존 의미가 그대로다. 일반(비배포) 틱은 679행에서 보조 프로세스를 정리하고 재기동한다.",
+      "suggestion": "의도 확인만. 이번 핫픽스 범위 밖."
+    },
+    {
+      "id": "N4",
+      "severity": "info",
+      "blocking": false,
+      "where": "scripts/bridge_watchdog.ps1:135",
+      "summary": "cloudflared 정규식은 `--url http://127.0.0.1:8765/path` 와 https·스킴 없는 표기를 놓친다(미일치 방향).",
+      "evidence": "`.../8765/path` -> False (실측). launch_office.py:648 은 `tunnel --url http://127.0.0.1:{port} --no-autoupdate` 만 만든다.",
+      "impact": "놓치면 그 cloudflared 는 대상이 아니게 되어 살아남을 뿐이다. 보호 범위 축소 아님.",
+      "suggestion": "없음."
+    }
+  ],
+  "evidence": [
+    {"focus": "a", "result": "ok", "detail": "보조 프로세스 후보는 이름이 ngrok.exe/cloudflared.exe 이고 커맨드라인이 8765 정규식에 맞을 때만(359-361, 372-374). verified 승격은 그중 부모가 없거나 PID 재사용인 것만(391-401). 정규식 실측 20건: 8770·18765·87650·example.com:8765·`tunnel run`·--metrics 8765 는 모두 False."},
+    {"focus": "b", "result": "ok", "detail": "페일오버 ngrok(부모 종료)은 roots(369)와 verifiedRoots(398)에 함께 들어가 636행 `Targets - VerifiedTargets` 가 0 -> defer 미발생. 8765 수신+페일오버 파일이면 616행에서 Clear-OrphanNgrok 을 건너뛰어 승인 전 터널을 끊지 않고, 승인 뒤 679행 Stop-BridgeRemainder 가 정리. 663행 대기 루프는 보조 프로세스를 빼서 15초 헛대기 없음. 페일오버 스크립트는 워치독이 뮤텍스 안에서 동기 호출하고 -DeployCommit 때는 호출하지 않아(512-519) 정리 중 새 터널이 끼어드는 경합 없음."},
+    {"focus": "c", "result": "ok", "detail": "Clear-OrphanNgrok: 후보는 Get-NgrokAgents(8765 정규식, 139), 8770 수신 PID·그 자식 제외(147,152), 살아 있는 launch_office/office_tunnel_failover/pc_office_server 파이썬 부모 제외(156-159), 전체 try/catch 로 비차단(146,166) 그대로. 추가된 것은 parentId>0·CreationDate 널 가드뿐. 8770 보호(340, 420-424, 618-622, 435, 447-452)는 diff 에 없음."},
+    {"focus": "d", "result": "ok", "detail": "pwsh Parser::ParseFile -> pwsh_ParseErrors=0 (검수자 재실행). `python -B -m unittest test_bridge_watchdog_p0 test_ngrok_tunnel test_office_tunnel_failover` -> Ran 69 tests, OK (skipped=4). 실행 뒤 git status 는 대상 파일과 s13b 보고서 폴더만."}
+  ],
+  "unverified": [
+    "실기 -DeployCommit 재기동(8765 재시작 금지 규칙으로 미실행)",
+    "작성자의 모의 재시작 시나리오 6건(%TEMP% 격리 하네스)은 재실행하지 않고 코드 추적으로 대체",
+    "Windows PowerShell 5.1 구문 검사는 작성자 보고(winps_ParseErrors=0)만 있고 검수자는 pwsh 7 만 실행",
+    "운영 PC 의 실제 Win32_Process 커맨드라인 표기와 정규식 대조"
+  ]
+}

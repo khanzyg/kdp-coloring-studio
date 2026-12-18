@@ -130,10 +130,13 @@ function Test-Listen([int]$port) { return @(Get-PortOwners $port).Count -gt 0 }
 # 8765 를 대상으로 하는 ngrok 표기 전부: 127.0.0.1:8765 · localhost:8765 · [::1]:8765 · `ngrok http 8765`.
 # 18765·8770·다른 포트는 맞지 않는다.
 $ngrok8765 = '(?:(?<=[\s"])|(?<=//))(?:(?:127\.0\.0\.1|localhost|\[::1\]):)?8765(?=["\s/]|$)'
+# 8765 를 대상으로 하는 cloudflared quick tunnel 만: --url(=|공백) http://(127.0.0.1|localhost|[::1]):8765.
+# 8770·다른 포트·다른 호스트·named tunnel(`cloudflared tunnel run ...`)은 맞지 않는다.
+$cloudflared8765 = '(?:(?<=\s))tunnel\s+(?!run(?:\s|$))(?:.*\s)?--url(?:\s+|=)"?http://(?:127\.0\.0\.1|localhost|\[::1\]):8765/?(?:"|\s|$)'
 
 function Get-NgrokAgents {
   return @(Get-CimInstance Win32_Process -Filter "Name='ngrok.exe'" |
-    Where-Object { $_.CommandLine -match $ngrok8765 })
+    Where-Object { $_.Name -eq 'ngrok.exe' -and $_.CommandLine -match $ngrok8765 })
 }
 
 function Clear-OrphanNgrok {
@@ -147,8 +150,11 @@ function Clear-OrphanNgrok {
       $id = [int]$agent.ProcessId
       $parentId = [int]$agent.ParentProcessId
       if ($protected -contains $id -or $protected -contains $parentId) { continue }
-      $parent = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $parentId) -ErrorAction SilentlyContinue
-      if ($parent -and $parent.CreationDate -le $agent.CreationDate -and
+      $parent = if ($parentId -gt 0) {
+        Get-CimInstance Win32_Process -Filter ('ProcessId=' + $parentId) -ErrorAction SilentlyContinue
+      } else { $null }
+      if ($parent -and $parent.CreationDate -and $agent.CreationDate -and
+          $parent.CreationDate -le $agent.CreationDate -and
           $parent.Name -match '^(python|pythonw)\.exe$' -and
           $parent.CommandLine -match '(?:launch_office|office_tunnel_failover|pc_office_server)\.py') { continue }
       try {
@@ -337,6 +343,8 @@ function Get-CleanupPlan($previous) {
   $roots = @{}
   $bridgeServers = @{}
   $verifiedRoots = @()
+  $tunnelCandidates = @()
+  $tunnelHelperRoots = @()
   # Match the Python script argument, not a filename embedded in a CLI prompt.
   $scriptsDir = [regex]::Escape((Join-Path $repo 'scripts\'))
   $scriptArg = '^(?:"[^"]+"|\S+)\s+"?' + $scriptsDir + '(?:launch_office|pc_office_server)\.py"?(?:\s|$)'
@@ -348,6 +356,9 @@ function Get-CleanupPlan($previous) {
     $children[$parent] += @($proc)
     $python = $proc.Name -match '^(python|pythonw)\.exe$'
     $ngrok = $proc.Name -eq 'ngrok.exe'
+    $cloudflared = $proc.Name -eq 'cloudflared.exe'
+    $ngrokFor8765 = $ngrok -and $proc.CommandLine -match $ngrok8765
+    $cloudflaredFor8765 = $cloudflared -and $proc.CommandLine -match $cloudflared8765
     $otherPort = $proc.CommandLine -match '(?:--port[=\s]+|launch_office\.py"?\s+)(?!8765\b)\d+\b'
     if ($owners -contains $id -and $python -and $proc.CommandLine -match $pythonScript -and
         $Matches.script -eq 'pc_office_server.py') {
@@ -355,8 +366,11 @@ function Get-CleanupPlan($previous) {
     }
     if (($owners -contains $id -and ($python -or $ngrok)) -or
         ($python -and $proc.CommandLine -match $scriptArg -and -not $otherPort) -or
-        ($ngrok -and $proc.CommandLine -match '127\.0\.0\.1:8765(?=["\s/]|$)')) {
+        $ngrokFor8765) {
       $roots[$id] = $true
+    }
+    if ($ngrokFor8765 -or $cloudflaredFor8765) {
+      $tunnelCandidates += $proc
     }
   }
   # A launcher invoked with a relative path can still be identified by its 8765 server child.
@@ -369,6 +383,20 @@ function Get-CleanupPlan($previous) {
         $Matches.script -eq 'launch_office.py') {
       $roots[[int]$parent.ProcessId] = $true
       $verifiedRoots += [int]$parent.ProcessId
+    }
+  }
+  # Failover(office_tunnel_failover.py) spawns 8765 ngrok/cloudflared and exits immediately,
+  # leaving parentless 8765 tunnel helpers outside the launcher tree. Treat only those
+  # parentless 8765 tunnel helpers as verified so restarts clean them up instead of deferring.
+  foreach ($proc in $tunnelCandidates) {
+    $id = [int]$proc.ProcessId
+    $parentId = [int]$proc.ParentProcessId
+    $parent = if ($parentId -gt 0) { $byId[$parentId] } else { $null }
+    $parentAlive = $parent -and (-not $parent.CreationDate -or -not $proc.CreationDate -or ($parent.CreationDate -le $proc.CreationDate))
+    if (-not $parentAlive) {
+      $roots[$id] = $true
+      $verifiedRoots += $id
+      $tunnelHelperRoots += $id
     }
   }
   $seeds = @($roots.Keys)
@@ -385,13 +413,17 @@ function Get-CleanupPlan($previous) {
   foreach ($proc in (Get-ProcessTree $verifiedRoots $children $byId)) {
     $verifiedTargets[[int]$proc.ProcessId] = $true
   }
+  $tunnelHelpers = @{}
+  foreach ($proc in (Get-ProcessTree $tunnelHelperRoots $children $byId)) {
+    $tunnelHelpers[[int]$proc.ProcessId] = $true
+  }
   $protected = @{}
   foreach ($id in $protectedIds) { $protected[[int]$id] = $true }
   foreach ($proc in (Get-ProcessTree $protectedIds $children $byId)) {
     $protected[[int]$proc.ProcessId] = $true
   }
   return @{ Targets = $targets; Roots = $roots; Protected = $protected; Owners = $owners
-            Servers = $bridgeServers; VerifiedTargets = $verifiedTargets }
+            Servers = $bridgeServers; VerifiedTargets = $verifiedTargets; TunnelHelpers = $tunnelHelpers }
 }
 
 function Stop-BridgeRemainder($plan) {
@@ -578,9 +610,10 @@ try {
   }
 
   $timer = [Diagnostics.Stopwatch]::StartNew()
-  # 고아 ngrok 이 남아 있으면 아래 계획이 '검증된 트리 밖 프로세스'로 보고 재시작을 계속 미룬다.
-  # 페일오버가 관리하는 터널(부모가 이미 끝난 정상 ngrok)은 건드리지 않는다.
-  if (-not (Test-Path -LiteralPath (Join-Path $repo '.office_bridge.failover.json'))) { Clear-OrphanNgrok }
+  # 고아 ngrok 이 남아 있으면(8765 미수신 또는 페일오버 미사용일 때) 미리 정리한다.
+  # 8765 가 살아 있고 페일오버 관리 중이면 shutdown 승인 전 활성 터널을 끊지 않고,
+  # Get-CleanupPlan 이 부모 없는 8765 터널 보조 프로세스를 검증된 트리에 포함해 종료·재기동한다.
+  if (-not $listening -or -not (Test-Path -LiteralPath (Join-Path $repo '.office_bridge.failover.json'))) { Clear-OrphanNgrok }
   $before = Get-CleanupPlan $null
   $unsafe = @($before.Targets | Where-Object { $before.Protected.ContainsKey([int]$_.ProcessId) })
   if ($unsafe.Count -or @($before.Owners | Where-Object { $before.Protected.ContainsKey($_) }).Count) {
@@ -589,7 +622,8 @@ try {
   }
 
   $freeAt = $null
-  $hadBridge = $before.Owners.Count -gt 0 -or $before.Targets.Count -gt 0
+  $hasNonHelperTargets = @($before.Targets | Where-Object { -not $before.TunnelHelpers.ContainsKey([int]$_.ProcessId) }).Count -gt 0
+  $hadBridge = $before.Owners.Count -gt 0 -or $hasNonHelperTargets
   if ($DeployCommit -and -not $hadBridge) {
     L 'release: observed bridge disappeared before idle shutdown approval'
     exit 2
@@ -626,7 +660,8 @@ try {
           L 'graceful shutdown ok (idle bridge exited)'
         }
         # Give the existing launcher time to finish its own proxy/tunnel cleanup.
-        $remaining = @($before.Targets | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
+        $remaining = @($before.Targets | Where-Object { -not $before.TunnelHelpers.ContainsKey([int]$_.ProcessId) } |
+          ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
         if (-not $remaining.Count) { break }
       }
       if ($timer.Elapsed.TotalSeconds -ge $deadline) { break }
@@ -641,7 +676,7 @@ try {
     L 'defer: bridge process identity changed during cleanup'
     exit 0
   }
-  if ($hadBridge) { Stop-BridgeRemainder $after }
+  if ($hadBridge -or $before.Targets.Count -gt 0) { Stop-BridgeRemainder $after }
   $deadline = $timer.Elapsed.TotalSeconds + 40
   while (Test-Listen 8765) {
     $freeAt = $null
