@@ -33,6 +33,23 @@
 
 ---
 
+## 0.6 PC 브리지 터널 우선순위 1→2→3 (2026-12-18 회장 확정)
+
+PC 브리지(8765)를 원격에서 부르는 모든 AI·스크립트·문서는 이 순서를 따른다.
+
+1. **1순위 Tailscale Funnel** — `https://yg-zephrus.tail55ce92.ts.net`
+2. **2순위 ngrok 고정 도메인** — `https://judo-schilling-carport.ngrok-free.dev`
+3. **3순위 Cloudflare trycloudflare** — 비상 백업(주소는 켤 때마다 바뀐다). 지우지 않는다.
+
+(그 뒤 최후 수단으로 `ssh -R` localhost.run 폴백이 남아 있다.)
+
+- 지금 주력 주소는 GitHub `tunnel-state` 브랜치 `bridge_tunnel.json` 의 `active_url`·`provider` 로 확인한다. ngrok 주소를 주력으로 가정하지 않는다.
+- 활성 주력이 tailscale 일 때 `/health` 의 `tunnel.state` 는 `ok`(`match: true`, `provider: "tailscale"`)가 정상이다.
+- 스크립트는 Tailscale 을 탐지·확인만 한다. Funnel 켜기/끄기 같은 설정 변경은 하지 않는다.
+- 세부: [`docs/03-plans/2026-12-18-tunnel-failover.md`](docs/03-plans/2026-12-18-tunnel-failover.md) · [`2026-12-18-tunnel-state-publish.md`](docs/03-plans/2026-12-18-tunnel-state-publish.md) · [`2026-12-11-bridge-tunnel-signal.md`](docs/03-plans/2026-12-11-bridge-tunnel-signal.md)
+
+---
+
 ## 1. 읽는 순서 (처음 이어받았다면 이 순서대로)
 
 1. `README.md` — 레포 역할, 노션 링크, KDP 규격, 현재 상태

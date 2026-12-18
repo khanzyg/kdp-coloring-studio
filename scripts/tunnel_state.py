@@ -18,7 +18,8 @@ BRANCH = "tunnel-state"
 REF = "refs/heads/" + BRANCH
 FILE = "bridge_tunnel.json"
 KST = timezone(timedelta(hours=9))
-PROVIDERS = ("ngrok", "cloudflared", "ssh")
+# Priority: 1 tailscale (Funnel) -> 2 ngrok -> 3 cloudflared (emergency) -> ssh (last resort).
+PROVIDERS = ("tailscale", "ngrok", "cloudflared", "ssh")
 _ORIGIN = re.compile(
     r"https://((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})"
     r"(?::([1-9][0-9]{0,4}))?/?", re.ASCII | re.IGNORECASE,
@@ -211,7 +212,7 @@ def main(argv=None):
     mode.add_argument("--publish", action="store_true")
     mode.add_argument("--status", action="store_true")
     parser.add_argument("--url")
-    parser.add_argument("--provider", metavar="ngrok|cloudflared|ssh")
+    parser.add_argument("--provider", metavar="tailscale|ngrok|cloudflared|ssh")
     parser.add_argument("--ngrok-url", default="")
     args = parser.parse_args(argv)
     if args.status:

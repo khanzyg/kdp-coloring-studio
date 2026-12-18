@@ -67,8 +67,17 @@ class TunnelStateTests(unittest.TestCase):
         self.assertEqual(self.read_status(), expected)
         self.assertEqual(self.push.call_count, 2)
 
+    def test_tailscale_funnel_origin_is_published_as_first_priority_provider(self):
+        funnel = "https://test-pc.tail0000.ts.net"
+        self.assertEqual(state.PROVIDERS[0], "tailscale")
+        self.assertIs(state.publish(funnel, "tailscale", PRIMARY), True)
+        self.assertEqual(self.push.call_args.args[0], {
+            "active_url": funnel, "provider": "tailscale", "ngrok_url": PRIMARY,
+            "updated_at_kst": "2026-12-18T01:02:03+09:00",
+        })
+
     def test_invalid_provider_or_nonpublic_address_never_reaches_push(self):
-        for provider in ("", "other", "cloudflare", "NGROK"):
+        for provider in ("", "other", "cloudflare", "NGROK", "Tailscale"):
             with self.subTest(provider=provider):
                 self.assertIs(state.publish(ACTIVE, provider), False)
         self.assertIs(state.publish("", "ssh"), False)

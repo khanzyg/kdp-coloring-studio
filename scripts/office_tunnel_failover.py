@@ -1,10 +1,15 @@
-"""Opt-in 8765-only tunnel failover, called under the bridge watchdog mutex."""
+"""Opt-in 8765-only tunnel failover, called under the bridge watchdog mutex.
+
+Fixed priority: 1 Tailscale Funnel -> 2 ngrok fixed domain -> 3 Cloudflare quick tunnel (emergency).
+"""
 from __future__ import annotations
 
 import argparse
 import json
 import os
 import re
+import shutil
+import subprocess
 import tempfile
 import time
 import urllib.error
@@ -17,6 +22,8 @@ URL_FILE = ".office_bridge.tunnel"
 NGROK = "https://judo-schilling-carport.ngrok-free.dev"
 LOCAL = "http://127.0.0.1:8765"
 CF = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+TS = re.compile(r"https://[a-z0-9-]+(?:\.[a-z0-9-]+)*\.ts\.net")
+TAILSCALE_CONFIG = ".office_tailscale.json"
 SERVICE = "mungchi-pc-office-bridge"
 RETRY_SECONDS = 300
 
@@ -47,7 +54,7 @@ def classify(status, code, body):
 
 
 def health(url):
-    if url not in {LOCAL, NGROK} and not CF.fullmatch(url):
+    if url not in {LOCAL, NGROK} and not CF.fullmatch(url) and not TS.fullmatch(url):
         return "invalid"
     req = urllib.request.Request(url + "/health?lite=1", headers={
         "ngrok-skip-browser-warning": "1", "Accept": "application/json",
@@ -61,6 +68,53 @@ def health(url):
             return classify(response.code, response.headers.get("ngrok-error-code", ""), response.read(65536))
     except (OSError, ValueError):
         return "down"
+
+
+def find_tailscale():
+    """Find the Tailscale CLI on PATH or standard OS install paths, or return None."""
+    found = shutil.which("tailscale")
+    if found:
+        return found
+    candidates = []
+    if os.name == "nt":
+        program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+        program_files_x86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+        local = os.environ.get("LOCALAPPDATA", "")
+        for base in (program_files, program_files_x86, local):
+            if base:
+                candidates.append(Path(base) / "Tailscale" / "tailscale.exe")
+    else:
+        candidates.append(Path("/Applications/Tailscale.app/Contents/MacOS/Tailscale"))
+        candidates.append(Path("/opt/homebrew/bin/tailscale"))
+        candidates.append(Path("/usr/local/bin/tailscale"))
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                return str(candidate)
+        except OSError:
+            continue
+    return None
+
+
+def tailscale_url(root=ROOT):
+    """Candidate Funnel origin, or "". Detection only: never changes Tailscale settings."""
+    url = os.environ.get("TAILSCALE_FUNNEL_URL", "")
+    if not url:
+        try:
+            url = json.loads((root / TAILSCALE_CONFIG).read_text(encoding="utf-8")).get("funnel_url") or ""
+        except (OSError, ValueError, AttributeError):
+            url = ""
+    exe = "" if url else (find_tailscale() or "")
+    if exe:
+        try:
+            out = subprocess.run([exe, "status", "--json"], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=4,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+            url = "https://" + json.loads(out)["Self"]["DNSName"].rstrip(".")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired):
+            url = ""
+    url = str(url).strip().rstrip("/").lower()
+    return url if TS.fullmatch(url) else ""
 
 
 def atomic_text(path, value):
@@ -111,13 +165,14 @@ def recover_ngrok():
 
 class Manager:
     def __init__(self, root=ROOT, probe=health, launch_cf=cloudflare,
-                 ensure_ngrok=recover_ngrok, clock=time.time):
+                 ensure_ngrok=recover_ngrok, clock=time.time, tailscale=tailscale_url):
         self.state_path = root / STATE_FILE
         self.url_path = root / URL_FILE
         self.probe = probe
         self.launch_cf = launch_cf
         self.ensure_ngrok = ensure_ngrok
         self.clock = clock
+        self.tailscale = tailscale
 
     def tick(self, enable=False, adopt=""):
         if not enable and not self.state_path.is_file():
@@ -134,13 +189,15 @@ class Manager:
             previous = ""
         old_cf = str(state.get("cloudflare_url") or "")
         cf = old_cf if CF.fullmatch(old_cf) else previous if CF.fullmatch(previous) else ""
-        selected = previous if previous == NGROK or CF.fullmatch(previous) else ""
+        selected = previous if (previous == NGROK or CF.fullmatch(previous)
+                                or TS.fullmatch(previous)) else ""
         if adopt and CF.fullmatch(adopt):
             cf = adopt
         now = int(self.clock())
 
         def finish(status, ngrok):
-            provider = "ngrok" if selected == NGROK else "cloudflared" if selected else ""
+            provider = ("tailscale" if TS.fullmatch(selected) else "ngrok" if selected == NGROK
+                        else "cloudflared" if selected else "")
             if status == "ok" and selected != previous:
                 atomic_text(self.url_path, selected + "\n")
             state.update(status=status, ngrok_health=ngrok, provider=provider,
@@ -150,7 +207,22 @@ class Manager:
 
         if self.probe(LOCAL) != "ok":
             return finish("local_down", "not_checked")
+        # Priority 1: Tailscale Funnel. Stale addresses never stay selected once it stops answering.
+        ts = self.tailscale()
+        ts_ok = bool(ts and self.probe(ts) == "ok")
+        if TS.fullmatch(selected) and not (ts_ok and selected == ts):
+            selected = ""
         ngrok = self.probe(NGROK)
+        if ts_ok:
+            selected = ts
+            # Keep priority 2 warm: an offline ngrok is still recovered (with backoff).
+            restart = ngrok == "offline" and now >= state.get("next_ngrok_attempt", 0)
+            if restart:
+                state["next_ngrok_attempt"] = now + RETRY_SECONDS
+            state = finish("ok", ngrok)
+            if restart:
+                self.ensure_ngrok()
+            return state
         if ngrok == "ok":
             selected = NGROK
             # Leave the last healthy fallback alive; old clients can reconnect there.

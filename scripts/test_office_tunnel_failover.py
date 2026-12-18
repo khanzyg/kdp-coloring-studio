@@ -1,10 +1,12 @@
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import office_tunnel_failover as f
 
 CF = "https://test-office.trycloudflare.com"
+TS = "https://test-pc.tail0000.ts.net"
 
 
 class Failover(unittest.TestCase):
@@ -15,8 +17,10 @@ class Failover(unittest.TestCase):
         self.status = {f.LOCAL: "ok", f.NGROK: "quota", CF: "ok"}
         self.launches = []
         self.restarts = []
+        self.ts = ""  # Tailscale unavailable unless a test turns it on.
         self.m = f.Manager(self.root, self.status.get, self.launch,
-                           lambda: self.restarts.append(True), lambda: 1000)
+                           lambda: self.restarts.append(True), lambda: 1000,
+                           tailscale=lambda: self.ts)
 
     def launch(self):
         self.launches.append(True)
@@ -62,6 +66,100 @@ class Failover(unittest.TestCase):
         self.m.tick(enable=True)
         self.m.tick()
         self.assertEqual(self.restarts, [CF])
+
+    def test_priority_tailscale_then_ngrok_then_cloudflare(self):
+        self.ts = TS
+        self.status.update({TS: "ok", f.NGROK: "ok"})
+        self.assertEqual(self.m.tick(enable=True)["provider"], "tailscale")
+        self.assertEqual(self.active(), TS)
+        self.status[TS] = "down"
+        self.assertEqual(self.m.tick()["provider"], "ngrok")
+        self.assertEqual(self.active(), f.NGROK)
+        self.status[f.NGROK] = "quota"
+        self.assertEqual(self.m.tick()["provider"], "cloudflared")
+        self.assertEqual(self.active(), CF)
+        self.status[TS] = "ok"
+        self.assertEqual(self.m.tick()["provider"], "tailscale")
+        self.assertEqual(self.active(), TS)
+
+    def test_dead_tailscale_address_is_not_kept_when_nothing_answers(self):
+        self.ts = TS
+        self.status.update({TS: "ok"})
+        self.m.tick(enable=True)
+        self.status.update({TS: "down", CF: "down"})
+        state = self.m.tick()
+        self.assertEqual((state["status"], state["provider"]), ("unavailable", ""))
+
+    def test_tailscale_active_still_recovers_offline_ngrok(self):
+        self.ts = TS
+        self.status.update({TS: "ok", f.NGROK: "offline"})
+        self.m.tick(enable=True)
+        self.m.tick()
+        self.assertEqual(self.restarts, [True])
+        self.assertFalse(self.launches)
+
+    def test_tailscale_origin_validation(self):
+        self.assertEqual(f.health("https://evil.example.com"), "invalid")
+        self.assertEqual(f.health("https://ts.net.evil.example.com"), "invalid")
+        with unittest.mock.patch.dict(f.os.environ, {"TAILSCALE_FUNNEL_URL": TS + "/"}):
+            self.assertEqual(f.tailscale_url(self.root), TS)
+        with unittest.mock.patch.dict(f.os.environ, {"TAILSCALE_FUNNEL_URL": "https://x.example.com"}):
+            self.assertEqual(f.tailscale_url(self.root), "")
+
+    def test_find_tailscale_windows_default_paths_and_missing(self):
+        pf = self.root / "pf"
+        pf86 = self.root / "pf86"
+        local = self.root / "local"
+        env = {"ProgramFiles": str(pf), "ProgramFiles(x86)": str(pf86), "LOCALAPPDATA": str(local)}
+        with unittest.mock.patch.object(f.shutil, "which", return_value=None), \
+             unittest.mock.patch.object(f.os, "name", "nt"), \
+             unittest.mock.patch.dict(f.os.environ, env, clear=False):
+            self.assertIsNone(f.find_tailscale())
+            local_exe = local / "Tailscale" / "tailscale.exe"
+            local_exe.parent.mkdir(parents=True)
+            local_exe.write_text("", encoding="utf-8")
+            self.assertEqual(f.find_tailscale(), str(local_exe))
+            pf86_exe = pf86 / "Tailscale" / "tailscale.exe"
+            pf86_exe.parent.mkdir(parents=True)
+            pf86_exe.write_text("", encoding="utf-8")
+            self.assertEqual(f.find_tailscale(), str(pf86_exe))
+            pf_exe = pf / "Tailscale" / "tailscale.exe"
+            pf_exe.parent.mkdir(parents=True)
+            pf_exe.write_text("", encoding="utf-8")
+            self.assertEqual(f.find_tailscale(), str(pf_exe))
+
+    def test_find_tailscale_posix_default_paths(self):
+        existing = {"/opt/homebrew/bin/tailscale"}
+        with unittest.mock.patch.object(f.shutil, "which", return_value=None), \
+             unittest.mock.patch.object(f.os, "name", "posix"), \
+             unittest.mock.patch.object(Path, "is_file", lambda p: p.as_posix() in existing):
+            self.assertEqual(Path(f.find_tailscale()).as_posix(), "/opt/homebrew/bin/tailscale")
+            existing.add("/Applications/Tailscale.app/Contents/MacOS/Tailscale")
+            self.assertEqual(Path(f.find_tailscale()).as_posix(),
+                             "/Applications/Tailscale.app/Contents/MacOS/Tailscale")
+            existing.clear()
+            existing.add("/usr/local/bin/tailscale")
+            self.assertEqual(Path(f.find_tailscale()).as_posix(), "/usr/local/bin/tailscale")
+            existing.clear()
+            self.assertIsNone(f.find_tailscale())
+
+    def test_tailscale_url_uses_fallback_path_when_which_is_none(self):
+        pf = self.root / "pf"
+        exe = pf / "Tailscale" / "tailscale.exe"
+        exe.parent.mkdir(parents=True)
+        exe.write_text("", encoding="utf-8")
+        fake_proc = unittest.mock.Mock(stdout=b'{"Self":{"DNSName":"yg-zephrus.tail55ce92.ts.net."}}')
+        env = {"TAILSCALE_FUNNEL_URL": "", "ProgramFiles": str(pf),
+               "ProgramFiles(x86)": str(self.root / "empty86"),
+               "LOCALAPPDATA": str(self.root / "empty_local")}
+        with unittest.mock.patch.object(f.shutil, "which", return_value=None), \
+             unittest.mock.patch.object(f.os, "name", "nt"), \
+             unittest.mock.patch.dict(f.os.environ, env, clear=False), \
+             unittest.mock.patch.object(f.subprocess, "run", return_value=fake_proc) as run:
+            self.assertEqual(f.tailscale_url(self.root), "https://yg-zephrus.tail55ce92.ts.net")
+            self.assertEqual(run.call_args.args[0], [str(exe), "status", "--json"])
+            exe.unlink()
+            self.assertEqual(f.tailscale_url(self.root), "")
 
     def test_probe_classification(self):
         right = b'{"ok":true,"service":"mungchi-pc-office-bridge"}'

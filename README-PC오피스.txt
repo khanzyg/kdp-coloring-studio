@@ -38,6 +38,20 @@
     macOS   : brew install ngrok/ngrok/ngrok
 
 
+[ 터널 우선순위 1→2→3 (2026-12-18 확정) ]
+
+  1순위  Tailscale Funnel        https://yg-zephrus.tail55ce92.ts.net
+  2순위  ngrok 고정 도메인        https://judo-schilling-carport.ngrok-free.dev
+  3순위  Cloudflare trycloudflare (비상 백업 — 켤 때마다 주소가 바뀜, 지우지 않음)
+  (최후) ssh -R localhost.run 폴백
+
+- 런처·watchdog·failover 가 모두 이 순서를 따릅니다. 위 순위가 응답하면 아래 순위로 내려가지 않습니다.
+- 런처는 이미 켜져 있는 Funnel 을 "채택"만 합니다. Funnel 을 켜고 끄는 것은 Tailscale 에서 직접 합니다.
+  주소 후보: 환경변수 TAILSCALE_FUNNEL_URL > .office_tailscale.json 의 "funnel_url" > tailscale status --json
+- 주력이 Tailscale 일 때 /health 의 tunnel.state 는 ok(match true, provider tailscale)가 정상입니다.
+  ngrok 이 옆에서 자기 주소를 열고 있어도 mismatch 가 아닙니다.
+- 지금 어느 주소가 주력인지는 GitHub tunnel-state 브랜치의 bridge_tunnel.json(active_url·provider)에 있습니다.
+
 [ ngrok 무료 고정 도메인 (한 번만 설정 · 선택) ]
 --------------------------------------------------------
 cloudflared 임시 주소(trycloudflare.com)는 켤 때마다 바뀝니다.
@@ -62,6 +76,7 @@ ngrok 무료 계정은 고정 도메인 1개를 주기 때문에 뭉치에게 �
    → 주소가 https://myname.ngrok-free.app 로 고정됩니다(배너에 "ngrok 고정 도메인" 표시).
 
 * ngrok 설정이 없거나 ngrok 이 설치돼 있지 않으면 예전처럼 cloudflared 를 씁니다.
+* Tailscale Funnel 이 이미 켜져 있으면 ngrok 보다 먼저 그 주소를 씁니다(위 [ 터널 우선순위 ] 참고).
 * 휴대폰·PC 브라우저로 ngrok 주소를 직접 열면 무료 플랜 안내 페이지(ERR_NGROK_6024 "Visit")가
   한 번 뜰 수 있습니다. Visit 을 누르면 그 브라우저에서 7일간 안 뜨고,
   뭉치의 API 호출(POST /run, GET /jobs 등)에는 영향이 없습니다.
@@ -154,7 +169,7 @@ Q. 회의가 낮은 모델(Opus 5.5 등)로 돈다 / 모델을 바꾸고 싶다
 start_office.bat                  <- 더블클릭용 (영문 이름, 같은 동작)
 scripts/start_office_bridge.bat   Windows 런처 (순수 ASCII + CRLF 래퍼)
 scripts/launch_office.py          실제 런처 (서버·터널·토큰·종료 정리)
-                                  터널 순서: ngrok 고정 도메인 → cloudflared → ssh -R 폴백
+                                  터널 순서: 1 Tailscale Funnel → 2 ngrok 고정 도메인 → 3 cloudflared(비상) → ssh -R 폴백
 scripts/start_office_bridge.sh    Mac/Linux 런처
 scripts/pc_office_server.py       브리지 HTTP 서버 (표준 라이브러리만)
 scripts/pc_office_ui.html         PC 대시보드 (캐릭터 애니메이션)
