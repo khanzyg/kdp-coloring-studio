@@ -158,6 +158,64 @@ function Get-ExpectedUrl {
   return $url
 }
 
+# Return only an HTTPS origin. No credentials, path, query or extra CLI arguments.
+function ConvertTo-TunnelPublishUrl([string]$value, [switch]$FromConfig) {
+  $value = $value.Trim().ToLowerInvariant()
+  if ($FromConfig) { $value = 'https://' + ($value -creplace '\Ahttps?://', '') }
+  $label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+  if ($value -cmatch "\Ahttps://($label(?:\.$label)+)/?\z" -and $Matches[1].Length -le 253) {
+    return 'https://' + $Matches[1]
+  }
+}
+
+function Invoke-TunnelPublish {
+  $ErrorActionPreference = 'Stop'
+  $result = 'skipped'
+  $child = $null
+  try {
+    # Read only the current file, including any change made by managed failover.
+    if (-not (Test-Path -LiteralPath $tunnelF -PathType Leaf)) { return }
+    $url = ConvertTo-TunnelPublishUrl ([IO.File]::ReadAllText($tunnelF))
+    if (-not $url) { return }
+    $fixed = ConvertTo-TunnelPublishUrl $env:NGROK_DOMAIN -FromConfig
+    if (-not $fixed -and (Test-Path -LiteralPath $ngrokCfg -PathType Leaf)) {
+      try {
+        $domain = ([IO.File]::ReadAllText($ngrokCfg) | ConvertFrom-Json).domain
+        $fixed = ConvertTo-TunnelPublishUrl $domain -FromConfig
+      } catch { }
+    }
+    if ($url -ceq $fixed -or $url -cmatch '\.ngrok(?:-free)?\.(?:app|dev)\z') { $provider = 'ngrok' }
+    elseif ($url -cmatch '\Ahttps://(?!api\.|www\.)[a-z0-9-]+\.trycloudflare\.com\z') { $provider = 'cloudflared' }
+    elseif ($url -cmatch '\Ahttps://[a-z0-9-]+\.lhr\.life\z') { $provider = 'ssh' }
+    else { return }
+
+    $result = 'failed'
+    $python = Get-Command python.exe -CommandType Application | Select-Object -First 1
+    $child = New-Object System.Diagnostics.Process
+    $info = $child.StartInfo
+    $info.FileName = $python.Source
+    $info.WorkingDirectory = $repo
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.Arguments = "-B scripts\tunnel_state.py --publish --url $url --provider $provider"
+    if ($fixed) { $info.Arguments += " --ngrok-url $fixed" }
+    if (-not $child.Start()) { return }
+    $child.BeginOutputReadLine()
+    $child.BeginErrorReadLine()
+    if (-not $child.WaitForExit(60000)) {
+      $result = 'timeout'
+      $child.Kill()
+    } elseif ($child.ExitCode -eq 0) { $result = 'ok' }
+  } catch {
+    $result = 'failed'
+  } finally {
+    if ($child) { $child.Dispose() }
+    L ('tunnel publish: ' + $result)
+  }
+}
+
 function Get-PublicUrlState([string]$url, [string]$mode) {
   if (-not $url) { return 'failed' }
   $target = $url.Trim().TrimEnd('/')
@@ -618,5 +676,8 @@ finally {
   if ($mutex) {
     if ($haveMutex) { try { $mutex.ReleaseMutex() } catch { } }
     try { $mutex.Dispose() } catch { }
+  }
+  if (-not $CheckOnly -and -not $Status) {
+    try { Invoke-TunnelPublish } catch { }
   }
 }

@@ -458,13 +458,50 @@ def _wait_for_log(proc: Optional[subprocess.Popen], log_path: Path,
     return wait_until(check, seconds, (proc,))
 
 
-def write_tunnel_file(url: str, path: Optional[Path] = None) -> None:
+def _publish_tunnel(url: str, provider: str, ngrok_domain: Optional[str]) -> None:
+    """Keep both the optional publisher import and all I/O off the launch path."""
+    try:
+        if __package__:
+            from . import tunnel_state
+        else:
+            import tunnel_state
+        if ngrok_domain is None:
+            ngrok_domain = load_ngrok_config().get("domain", "")
+        domain = normalize_ngrok_domain(ngrok_domain)
+        ngrok_url = f"https://{domain}" if domain else ""
+        if (domain and url == ngrok_url) or NGROK_URL_RE.fullmatch(url):
+            expected = "ngrok"
+        elif TUNNEL_URL_RE.fullmatch(url):
+            expected = "cloudflared"
+        elif SSH_FALLBACK_URL_RE.fullmatch(url):
+            expected = "ssh"
+        else:
+            return
+        if not provider or provider == expected:
+            tunnel_state.publish(url, provider or expected, ngrok_url=ngrok_url)
+    except Exception:
+        # The watchdog retries from the address file on its next tick.
+        pass
+
+
+def write_tunnel_file(url: str, path: Optional[Path] = None, *,
+                      provider: str = "", ngrok_domain: Optional[str] = None) -> None:
     """공개 주소를 `.office_bridge.tunnel` 에 적는다(서버·뭉치가 읽는 곳)."""
     target = Path(path or TUNNEL_FILE)
     try:
-        target.write_text(url.rstrip("/") + "\n", encoding="utf-8")
+        url = url.rstrip("/")
+        target.write_text(url + "\n", encoding="utf-8")
     except OSError as exc:
         emit(f"[!] 터널 주소를 파일에 쓰지 못했습니다: {exc}")
+        return
+    try:
+        # Custom paths belong to isolated helpers and tests, never the public route.
+        if target.absolute() != REPO_ROOT / ".office_bridge.tunnel":
+            return
+        threading.Thread(target=_publish_tunnel, args=(url, provider, ngrok_domain),
+                         name="office-tunnel-publish", daemon=True).start()
+    except Exception:
+        pass
 
 
 def start_ngrok_tunnel(ngrok: str, domain: str, port: int, authtoken: str = "",
@@ -528,7 +565,7 @@ def start_tunnel(cloudflared: str, port: int) -> Tuple[subprocess.Popen, Optiona
     """(호환용) cloudflared 터널만 연다 — 예전 이름으로 부르는 곳을 위해 남겨 둔다."""
     proc, url, _reason = start_cloudflared_tunnel(cloudflared, port)
     if url:
-        write_tunnel_file(url)
+        write_tunnel_file(url, provider="cloudflared")
     return proc, url  # type: ignore[return-value]
 
 
@@ -585,7 +622,7 @@ def open_tunnel(port: int, config: Optional[dict] = None, log_path: Optional[Pat
     authtoken = str(config.get("authtoken") or "")
 
     def done(proc: Optional[subprocess.Popen], url: str, method: str) -> dict:
-        write_tunnel_file(url, tunnel_file)
+        write_tunnel_file(url, tunnel_file, provider=method, ngrok_domain=domain)
         emit(f"      터널 OK - {url}")
         return {"proc": proc, "url": url, "method": method, "state": "ok", "reason": "", "detail": ""}
 
