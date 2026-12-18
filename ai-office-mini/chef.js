@@ -1600,6 +1600,12 @@
     warn.hidden = !notes.length;
   }
 
+  /* P3-S12: 피드 행 talk id — 톡방 events 채널과 같은 normalize("chef") 결과(chef:<event_id>) */
+  function talkIdOf(eventId) {
+    try { return window.OfficeTalk.normalize("chef", { event_id: eventId }, { ingestedAt: Date.now() }).id; }
+    catch (e) { return eventId ? "chef:" + eventId : ""; }
+  }
+
   function renderFeed() {
     var list = $("#ckFeedList", ROOT);
     /* §5-4: task.progress 는 태스크별 최신 1건만 남긴다(치환) */
@@ -1636,7 +1642,7 @@
         var known = AGENTS.indexOf(g.agent) >= 0;
         var sep = g.type === "task.handed_off" ? "승계" : (/rejected$/.test(g.type) ? "반려" : "");
         return (sep ? '<li class="feed-sep" role="separator"><span>' + sep + "</span></li>" : "") +
-          '<li data-type="' + esc(g.type) + '" data-tone="' + g.tone + '"' + (known ? ' data-agent="' + g.agent + '"' : "") + ">" +
+          '<li data-talk-id="' + esc(talkIdOf(g.id)) + '" data-type="' + esc(g.type) + '" data-tone="' + g.tone + '"' + (known ? ' data-agent="' + g.agent + '"' : "") + ">" +
           (known ? '<img class="feed-av" src="av-' + g.agent + '.jpg" alt="" width="28" height="28" loading="lazy">'
             : '<span class="feed-av" aria-hidden="true">시</span>') +
           "<time>" + esc(clock(g.at, true)) + "</time><span>" +

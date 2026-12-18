@@ -58,14 +58,14 @@ body.chef-on::after { display: none; }
 body.chef-on .dock5 { display: none !important; }
 body.chef-on .sync .dot { animation: none !important; } /* 기존 2.4초 무한 반짝임 제거 */
 
-/* 상단 바: 모바일 44px / 태블릿·데스크톱 48px, 1줄 고정 */
+/* 상단 바: 모바일 44px / 태블릿·데스크톱 48px, 1줄 고정 (인앱 웹뷰 --app-top 포함) */
 body.chef-on .top {
   flex: 0 0 auto;
   max-width: none;
   width: 100%;
-  height: calc(var(--layout-topbar-h-mobile) + env(safe-area-inset-top, 0px));
-  min-height: calc(var(--layout-topbar-h-mobile) + env(safe-area-inset-top, 0px));
-  padding: env(safe-area-inset-top, 0px) 8px 0;
+  height: calc(var(--layout-topbar-h-mobile) + env(safe-area-inset-top, 0px) + var(--app-top, 0px));
+  min-height: calc(var(--layout-topbar-h-mobile) + env(safe-area-inset-top, 0px) + var(--app-top, 0px));
+  padding: calc(env(safe-area-inset-top, 0px) + var(--app-top, 0px)) 8px 0;
   gap: 6px;
   flex-wrap: nowrap;
   align-items: center;

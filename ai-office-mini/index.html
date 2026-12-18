@@ -29,6 +29,9 @@
   --cyan:#38BDF8;
   --safe:env(safe-area-inset-bottom, 0px);
   --top:env(safe-area-inset-top, 0px);
+  /* P3-S13: Pickle 인앱 웹뷰 상단 앱 바(메뉴·얼굴·⋯, 실기 캡처 52~59px) 가림 보정.
+     일반 브라우저·데스크톱(>=768px)은 0px 유지, 인앱 웹뷰 감지 시에만 58px 적용. */
+  --app-top:0px;
   --mono:"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   /* v4 — 테마가 바꾸는 표면값 (기본 = 심야 스튜디오) */
   --aura-a:rgba(255,143,112,.20);
@@ -211,9 +214,13 @@ img{display:block}
 @keyframes scr{0%,100%{opacity:.55}50%{opacity:1}}
 
 /* ================= 상단 바 ================= */
+html[data-inapp="1"], body.inapp{--app-top:58px}
+@media (min-width:768px){
+  html[data-inapp="1"], body.inapp{--app-top:0px}
+}
 .top{
   display:flex;align-items:center;justify-content:space-between;gap:10px;
-  padding:calc(12px + var(--top)) 16px 10px;max-width:1180px;margin:0 auto;
+  padding:calc(12px + var(--top) + var(--app-top, 0px)) 16px 10px;max-width:1180px;margin:0 auto;
 }
 .brand{display:flex;align-items:center;gap:11px;min-width:0}
 .brand .logo{
@@ -1800,8 +1807,9 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
 }
 </style>
 <link rel="stylesheet" href="v5.css?v=4">
-<link rel="stylesheet" href="chef.css?v=5">
+<link rel="stylesheet" href="chef.css?v=6">
 <link rel="stylesheet" href="room25d.css?v=1">
+<link rel="stylesheet" href="room3d.css?v=1">
 <link rel="stylesheet" href="talkroom.css?v=1">
 <!-- Warm the offline room before a context loss interrupts rendering. -->
 <link rel="preload" as="image" href="assets/room25d/av-claude.webp">
@@ -1824,6 +1832,32 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
   .in-room :is(.scan,.sweep,.hud-env,.hud-act,.hud-side,#holoHint),
   .holo:not(.in-room) .room-hint { display:none }
 </style>
+<script>
+/* P3-S13: 인앱 웹뷰(Pickle 미니앱) 감지 — 첫 페인트 전 data-inapp / body.inapp 적용 */
+(function(){
+  try {
+    var qs = location.search || "";
+    var on = false;
+    if (/[?&]inapp=(1|true)(?:&|$)/i.test(qs)) on = true;
+    else if (/[?&]inapp=(0|false)(?:&|$)/i.test(qs)) on = false;
+    else {
+      var ua = navigator.userAgent || "";
+      var isPickle = /Pickle/i.test(ua);
+      var isIOS = /iPhone|iPad|iPod/i.test(ua);
+      var isIOSWebView = isIOS && /AppleWebKit/i.test(ua) && !/Safari\//i.test(ua) && !navigator.standalone;
+      var hasBridge = isIOS && !!(window.webkit && window.webkit.messageHandlers);
+      var isAndroidWV = /Android/i.test(ua) && /;\s*wv\)/i.test(ua);
+      on = isPickle || isIOSWebView || hasBridge || isAndroidWV;
+    }
+    if (on) {
+      document.documentElement.setAttribute("data-inapp", "1");
+      document.addEventListener("DOMContentLoaded", function(){
+        if (document.body) document.body.classList.add("inapp");
+      });
+    }
+  } catch (e) {}
+})();
+</script>
 </head>
 <body class="v5" data-tab="ops">
 
@@ -1891,7 +1925,7 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
         </div>
         <div class="hud-foot">
           <span class="hud-hint room-hint">2.5D · 캐릭터 탭</span>
-          <span class="hud-hint" id="holoHint">드래그 회전 · 핀치 확대 · 캐릭터 탭</span>
+          <span class="hud-hint" id="holoHint">드래그 이동 · 핀치 확대 · 캐릭터 탭</span>
           <span class="hud-live" id="holoLive" hidden><b id="holoLiveTxt"></b></span>
         </div>
       </div>
@@ -5199,11 +5233,13 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
 
 </script>
 <script src="webgl-diag.js?v=2"></script>
-<script src="talk-schema.js?v=1"></script>
-<script src="room25d.js?v=1"></script>
-<script src="talkroom.js?v=1"></script>
-<script src="v5.js?v=9"></script>
+<script src="talk-schema.js?v=2"></script>
+<script src="office-bubble.js?v=1"></script>
+<script src="room25d.js?v=2"></script>
+<script src="room3d.js?v=1"></script>
+<script src="talkroom.js?v=2"></script>
+<script src="v5.js?v=10"></script>
 <script src="ken.js?v=1"></script>
-<script src="chef.js?v=6"></script>
+<script src="chef.js?v=7"></script>
 </body>
 </html>

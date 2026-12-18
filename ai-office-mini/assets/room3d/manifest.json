@@ -1,0 +1,111 @@
+{
+  "version": "p3-s11-1",
+  "poses": [
+    "idle_a",
+    "idle_b",
+    "typing_a",
+    "typing_b",
+    "think",
+    "talk",
+    "done",
+    "trouble"
+  ],
+  "frame": {
+    "w": 256,
+    "h": 384,
+    "cols": 4,
+    "rows": 2
+  },
+  "atlas": {
+    "w": 1024,
+    "h": 768
+  },
+  "frames": {
+    "idle_a": {
+      "x": 0,
+      "y": 0,
+      "w": 256,
+      "h": 384
+    },
+    "idle_b": {
+      "x": 256,
+      "y": 0,
+      "w": 256,
+      "h": 384
+    },
+    "typing_a": {
+      "x": 512,
+      "y": 0,
+      "w": 256,
+      "h": 384
+    },
+    "typing_b": {
+      "x": 768,
+      "y": 0,
+      "w": 256,
+      "h": 384
+    },
+    "think": {
+      "x": 0,
+      "y": 384,
+      "w": 256,
+      "h": 384
+    },
+    "talk": {
+      "x": 256,
+      "y": 384,
+      "w": 256,
+      "h": 384
+    },
+    "done": {
+      "x": 512,
+      "y": 384,
+      "w": 256,
+      "h": 384
+    },
+    "trouble": {
+      "x": 768,
+      "y": 384,
+      "w": 256,
+      "h": 384
+    }
+  },
+  "characters": {
+    "codex": {
+      "atlas": "atlas/codex.webp",
+      "orig": "orig/",
+      "hex": "#2dd4a7",
+      "bytes": 94644
+    },
+    "claude": {
+      "atlas": "atlas/claude.webp",
+      "orig": "orig/",
+      "hex": "#fb923c",
+      "bytes": 101332
+    },
+    "gemini": {
+      "atlas": "atlas/gemini.webp",
+      "orig": "orig/",
+      "hex": "#7c9dff",
+      "bytes": 97284
+    },
+    "grok": {
+      "atlas": "atlas/grok.webp",
+      "orig": "orig/",
+      "hex": "#c084fc",
+      "bytes": 75978
+    },
+    "mungchi": {
+      "atlas": "atlas/mungchi.webp",
+      "orig": "orig/",
+      "hex": "#38bdf8",
+      "bytes": 95928
+    },
+    "muse": {
+      "atlas": "atlas/muse.webp",
+      "orig": "orig/",
+      "hex": "#ff7ac8",
+      "bytes": 95928
+    }
+  }
+}

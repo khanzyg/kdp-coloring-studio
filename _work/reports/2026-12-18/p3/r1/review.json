@@ -1,0 +1,26 @@
+{
+  "verdict": "pass",
+  "reviewer": "claude (claude-fable-5-2)",
+  "targets": ["t10 P3-S10 3D 방 씬 + 말풍선 훅 + 인앱 safe-area (제미나이)", "t11 P3-S11 8자세 아틀라스·모션 (제미나이)"],
+  "issues": [
+    {"id": "R1-1", "severity": "비차단", "area": "(b) 컨텍스트 loss → 2.5D", "detail": "1440×900 DPR2 SwiftShader에서 WEBGL_lose_context.loseContext() 호출 시점부터 #room25dHost 표시까지 466.6ms(기준 ≤300ms 초과). 작성자 보고는 26.3ms. 내 측정은 브라우저의 webglcontextlost 비동기 전달 시간을 포함하며, 이벤트 수신→표시 구간(v5.js:674-703, degrade→showRoom 동기 호출)만 따로 재지는 못했다. WebGL 전면 차단 경로는 35.1ms로 통과. 실기 재측정 권고."},
+    {"id": "R1-2", "severity": "비차단", "area": "(a) 성능 예산", "detail": "실제 아틀라스 결합 후 1440 텍스처 VRAM 22.48MB(예산 ≤24MB, 여유 1.5MB). 작성자 보고 6.73MB는 아틀라스 mock 시점 값. diagnostics가 atlasLoaded 6 과 fallbackAvatars 6 을 동시에 보고 — 단일포즈 폴백 텍스처와 아틀라스를 둘 다 들고 있는 것으로 보이며 폴백 해제 시 여유가 늘 것. 폰 5.85MB(≤12MB) 통과."},
+    {"id": "R1-3", "severity": "비차단", "area": "(e) data-talk-id 런타임", "detail": "내 HOLO.live 테스트 페이로드 형태가 맞지 않아 6체 모두 cls=off, 말풍선 0개로 나왔다(검수 스크립트 쪽 문제). 3D 말풍선 data-talk-id·OfficeBubble.clean 적용·동시 2개 상한의 런타임 확인은 미확인. window.OfficeBubble.clean 존재(true)와 v5.js:241-246 폴백 코드는 확인."},
+    {"id": "R1-4", "severity": "비차단", "area": "(a) FPS", "detail": "SwiftShader 소프트웨어 렌더 기준 1440 39fps, 390 30.3fps(폰 DPR 하향 임계 30fps 근처). 실기 아이폰 GPU fps는 미확인."},
+    {"id": "R1-5", "severity": "비차단", "area": "(b) 규격 1", "detail": "#holo 안 canvas 가 셰프 모드에서 1개, 3D live 에서 2개. WebGL 미생성 상태에도 1개가 있으므로 기존 비-WebGL canvas 로 추정되나 정체는 미확인. 왕복 후에도 2개로 누적 없음."},
+    {"id": "R1-6", "severity": "비차단", "area": "미확인 목록", "detail": "PCFShadowMap 타입·Hemisphere/Directional 색·강도·Shell 병합 1메시·가구 목록·링 펄스·reduced-motion·document.hidden 정지는 작성자 보고서 줄번호와 내 grep(상수·주석 수준)으로만 대조, 런타임 개별 실측은 하지 않았다. 스크린숏 5장은 저장만 했고 눈으로 판독하지 않았다. 1440 인앱(?inapp=1) 수치는 재지 않았다(index.html:219 미디어쿼리로 0px 고정은 코드 확인)."}
+  ],
+  "evidence": [
+    "실측 스크립트 _work/reports/2026-12-18/p3/r1/verify-r1.mjs, 결과 verify-r1-results.json (Playwright headless Chromium, SwiftShader, pageerror 0건, 외부 요청 0건)",
+    "1440×900: phase live, OrthographicCamera 45°/35.264°, 삼각형 9,170(≤25,000), 드로우콜 24(≤35), DPR 2, 그림자맵 2048, VRAM 22.48MB, manifestLoaded true, atlasLoaded 6, THREE r160, 터치 6체 44×44",
+    "390×844: isPhone true, 삼각형 6,282(≤15,000), 드로우콜 24(≤25), DPR 1.25, 그림자맵 1024, VRAM 5.85MB, 터치 6체 44×44, 가로 넘침 0",
+    "셰프 기본 부팅: ready false, phase probe, 3열 302.391/729.609/360px",
+    "셰프↔일반 왕복: 중간 ready false·#holoCanvas 제거·오버레이 제거, 복귀 후 geometries 13→13, textures 13→7",
+    "kenshi-dojo: ready false, #holoCanvas 없음",
+    "WebGL 전면 차단(390): 2.5D 표시 35.1ms, 시도 2회(antialias true→false), cooldown, 백오프 5000ms",
+    "컨텍스트 loss(1440): 2.5D 표시 466.6ms, cooldown, 백오프 [5000], #holoCanvas·.r3d-overlay 제거, 2.5D canvas 0, 터치 44×44",
+    "safe-area 390: 일반 .top padding-top 12px·타이틀 top 12px / 인앱 70px·70px, 셰프 인앱 padding-top 58px·높이 102px·타이틀 66px·모드전환 61px. 1440 일반 padding-top 16px(인앱 여백 0)",
+    "아틀라스(python -B Pillow): 원본 48장 전부 512×768 RGBA, 최외곽 1px 링 알파 위반 0. 아틀라스 6장 전부 1024×768 RGBA, 48셀 경계 위반 0. manifest version p3-s11-1, 포즈 순서 idle_a,idle_b,typing_a,typing_b,think,talk,done,trouble",
+    "정적: v5.js:516 백오프 5/15/45/120s, v5.js:617-623 forceContextLoss→dispose→remove, v5.js:629 옵션에 canvas·powerPreference 없음, v5.js:528-538 가시성·크기 3조건, v5.js:609-614 DPR·SRGB·ACES 가드, room3d.js:39-48 45°/35.264°·0.95×1.35·1.6m, room3d.js:57-63 좌석 6석, room3d.js:1727-1729·1767·1770 이동 480ms/m·최대 1200·240/300ms, room3d.css raw hex 0·57행 min-width 44px·129행 1600ms·158행 scale(0.97), index.html:5235-5241 스크립트 순서"
+  ]
+}

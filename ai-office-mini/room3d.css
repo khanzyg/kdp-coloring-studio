@@ -1,0 +1,235 @@
+/* ============================================================================
+   ai-office-mini/room3d.css — Warm Midnight Atelier 3D HTML Overlay (P3-S10)
+   Master spec: docs/03-plans/2026-12-17-uiux-master-spec.md (§1, §3-1, §3-3, §4, §5-2)
+   Rules:
+   - Semantic tokens from tokens.css ONLY (zero raw hex literals)
+   - Zero backdrop-filter / real-time blur (iOS WebView budget)
+   - 44x44px transparent touch targets aligned to orthographic projection
+   ========================================================================== */
+
+/* Clean Atelier framing when live 3D room is active (retire old cyan scanlines) */
+.holo.in-room3d {
+  background: var(--bg-canvas);
+}
+
+.holo.in-room3d .scan,
+.holo.in-room3d .sweep,
+.holo.in-room .r3d-overlay {
+  display: none !important;
+}
+
+/* Retire stray v4 ambient particles over the live 3D atelier stage */
+body.v5 .stage #fx {
+  display: none !important;
+}
+
+/* HTML overlay container mounted inside #holo (above #holoCanvas, below .hud) */
+.r3d-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  color: var(--fg-primary);
+  -webkit-user-select: none;
+  user-select: none;
+  contain: layout style;
+}
+
+.r3d-hit-layer,
+.r3d-chips-layer,
+.r3d-bubbles-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.r3d-hit-layer     { z-index: 2; }
+.r3d-chips-layer   { z-index: 3; }
+.r3d-bubbles-layer { z-index: 6; }
+
+/* Transparent 44x44px touch targets aligned to projected avatar body center */
+.r3d-hit {
+  position: absolute;
+  width: var(--ctrl-tap-min, 44px);
+  height: var(--ctrl-tap-min, 44px);
+  min-width: 44px;
+  min-height: 44px;
+  transform: translate(-50%, -50%);
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
+}
+
+.r3d-hit:focus-visible {
+  box-shadow: 0 0 0 2px var(--border-focus);
+}
+
+/* Name + Status Chips (6 identity colors via tokens.css) */
+.r3d-chip {
+  position: absolute;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 2px var(--space-6);
+  border-radius: var(--radius-pill);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  color: var(--fg-primary);
+  font-size: var(--text-12);
+  font-weight: 700;
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+  pointer-events: none;
+  --r3d-id: var(--accent-copper);
+  --r3d-tone: var(--tone-idle);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.r3d-chip[data-key="codex"]   { --r3d-id: var(--id-codex); }
+.r3d-chip[data-key="claude"]  { --r3d-id: var(--id-claude); }
+.r3d-chip[data-key="gemini"]  { --r3d-id: var(--id-gemini); }
+.r3d-chip[data-key="grok"]    { --r3d-id: var(--id-grok); }
+.r3d-chip[data-key="muse"]    { --r3d-id: var(--id-muse); }
+.r3d-chip[data-key="mungchi"] { --r3d-id: var(--id-mungchi); }
+
+.r3d-chip[data-cls="idle"]  { --r3d-tone: var(--tone-idle); }
+.r3d-chip[data-cls="run"]   { --r3d-tone: var(--tone-running); }
+.r3d-chip[data-cls="done"]  { --r3d-tone: var(--tone-done); }
+.r3d-chip[data-cls="block"] { --r3d-tone: var(--tone-failed); }
+.r3d-chip[data-cls="off"]   { --r3d-tone: var(--tone-idle); opacity: 0.65; }
+
+.r3d-chip[data-selected="true"] {
+  z-index: 5;
+  background: var(--bg-elevated);
+  border-color: var(--r3d-id);
+}
+
+.r3d-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: var(--radius-pill);
+  background: var(--r3d-id);
+}
+
+.r3d-chip[data-cls="run"] .r3d-dot {
+  animation: r3dRingPulse 1600ms var(--ease-in-out) infinite;
+}
+
+.r3d-name {
+  color: var(--fg-primary);
+  letter-spacing: -0.01em;
+}
+
+.r3d-state {
+  color: var(--r3d-tone);
+  font-family: var(--font-mono);
+  font-size: var(--text-12);
+  font-weight: 600;
+}
+
+/* Speech Bubbles (§3-3 enter 160ms / exit 120ms, scale 0.97->1, max 2 concurrent) */
+.r3d-bubble {
+  position: absolute;
+  box-sizing: border-box;
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-md);
+  background: var(--popover-bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--popover-shadow);
+  color: var(--fg-primary);
+  font-size: var(--text-12);
+  line-height: var(--leading-base);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.97);
+  transform-origin: 50% 100%;
+  transition:
+    opacity 120ms var(--ease-out),
+    transform 120ms var(--ease-out);
+  --r3d-b-id: var(--accent-copper);
+}
+
+.r3d-bubble[data-key="codex"]   { --r3d-b-id: var(--id-codex); }
+.r3d-bubble[data-key="claude"]  { --r3d-b-id: var(--id-claude); }
+.r3d-bubble[data-key="gemini"]  { --r3d-b-id: var(--id-gemini); }
+.r3d-bubble[data-key="grok"]    { --r3d-b-id: var(--id-grok); }
+.r3d-bubble[data-key="muse"]    { --r3d-b-id: var(--id-muse); }
+.r3d-bubble[data-key="mungchi"] { --r3d-b-id: var(--id-mungchi); }
+
+.r3d-bubble.is-open {
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity 160ms var(--ease-out),
+    transform 160ms var(--ease-out);
+}
+
+.r3d-bubble-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin-bottom: 2px;
+}
+
+.r3d-bubble-bar {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--r3d-b-id);
+}
+
+.r3d-bubble-who {
+  font-size: var(--text-12);
+  font-weight: 700;
+  color: var(--fg-primary);
+}
+
+.r3d-bubble-label {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-12);
+  color: var(--fg-muted);
+}
+
+.r3d-bubble-text {
+  margin: 0;
+  color: var(--fg-primary);
+  font-size: var(--text-13);
+  line-height: var(--leading-tight);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: keep-all;
+}
+
+@keyframes r3dRingPulse {
+  0%, 100% { opacity: 0.45; }
+  50%      { opacity: 0.90; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .r3d-chip[data-cls="run"] .r3d-dot {
+    animation: none !important;
+    opacity: 0.90;
+  }
+  .r3d-bubble {
+    transform: none !important;
+    transition: opacity var(--dur-reduced) linear !important;
+  }
+}

@@ -1,0 +1,403 @@
+{
+  "adversarial": {
+    "total": 39,
+    "violations": [],
+    "customMax": "가나다라마바사아자차카타파하가나다라마바사아자차카타파하가…",
+    "sampleExtra": [
+      {
+        "name": "adv-inline-pid",
+        "in": "프로세스 `pid=31388` 정리 완료했어요.",
+        "out": "프로세스 정리 완료했어요."
+      },
+      {
+        "name": "adv-unclosed-fence",
+        "in": "```bash\nnetstat -ano\n8765 pid=31388",
+        "out": "작업 결과를 정리했어요"
+      },
+      {
+        "name": "adv-embedded-eq3",
+        "in": "결과 === 정상입니다",
+        "out": "작업 결과를 정리했어요"
+      },
+      {
+        "name": "adv-raw-pid-eq",
+        "in": "서버 pid=1234 정상 동작 중입니다.",
+        "out": "작업 결과를 정리했어요"
+      },
+      {
+        "name": "adv-pure-emoji",
+        "in": "🎉🔥✅",
+        "out": "🎉🔥✅"
+      },
+      {
+        "name": "adv-pure-symbols",
+        "in": "--- === *** /// :::",
+        "out": "작업 결과를 정리했어요"
+      },
+      {
+        "name": "adv-japanese",
+        "in": "テスト完了しました。問題は見つかりませんでした。",
+        "out": "テスト完了しました。問題は見つかりませんでした。"
+      },
+      {
+        "name": "adv-en-long",
+        "in": "This is a deliberately very long English sentence designed to exceed one hundred characters so we can verify truncation works cleanly with an ellipsis at the end.",
+        "out": "This is a deliberately very long English sentence designed to exceed one hundred characters so we c…"
+      },
+      {
+        "name": "adv-single-ko",
+        "in": "끝",
+        "out": "끝"
+      },
+      {
+        "name": "adv-two-sentences",
+        "in": "첫 번째 문장입니다. 두 번째 문장입니다. 세 번째 문장은 잘려야 합니다.",
+        "out": "첫 번째 문장입니다. 두 번째 문장입니다."
+      },
+      {
+        "name": "adv-mixed-fence-and-log",
+        "in": "2026-12-18 16:00:00 INFO boot\n```js\nconsole.log('hi');\n```\n`=== A. ports ===`\n모든 검사가 정상 통과했습니다.",
+        "out": "모든 검사가 정상 통과했습니다."
+      },
+      {
+        "name": "adv-undefined",
+        "in": null,
+        "out": ""
+      },
+      {
+        "name": "adv-number",
+        "in": 12345,
+        "out": "작업 결과를 정리했어요"
+      },
+      {
+        "name": "adv-git-only",
+        "in": "git diff --stat\ncommit abc1234",
+        "out": "git diff --stat commit abc1234"
+      },
+      {
+        "name": "adv-test-only",
+        "in": "pytest -q\n=== 10 passed ===",
+        "out": "pytest -q"
+      },
+      {
+        "name": "adv-backtick-only",
+        "in": "`8765` `pid=31388` `===`",
+        "out": "작업 결과를 정리했어요"
+      },
+      {
+        "name": "adv-locked-roundtrip",
+        "in": "🔒 민감 키워드 — PC 화면에서 확인",
+        "out": "🔒 민감 키워드 — PC 화면에서 확인"
+      }
+    ]
+  },
+  "mini_1440_chef": {
+    "hasOfficeBubble": true,
+    "feedItems": [
+      {
+        "talkId": "chef:evt-r2-001",
+        "type": "task.done",
+        "text": "16:16:57로두 · #t12 · 완료 · 결과 전달 · 말풍선 정제 완료"
+      },
+      {
+        "talkId": "chef:evt-r2-002",
+        "type": "task.started",
+        "text": "16:16:59나이 · #r2 · 조리 시작 · 교차검수 시작"
+      }
+    ],
+    "roomItems": [
+      {
+        "id": "board:msg_r2_1",
+        "talkId": "board:msg_r2_1",
+        "body": "보드 안건 테스트"
+      },
+      {
+        "id": "chef:approval-ap_r2_1",
+        "talkId": "chef:approval-ap_r2_1",
+        "body": "운영 반영 승인 요청"
+      },
+      {
+        "id": "chef:evt-r2-001",
+        "talkId": "chef:evt-r2-001",
+        "body": "말풍선 정제 완료"
+      },
+      {
+        "id": "exec:job_chef_01",
+        "talkId": "exec:job_chef_01",
+        "body": "P3-S12 검증"
+      },
+      {
+        "id": "exec:job_chef_02",
+        "talkId": "exec:job_chef_02",
+        "body": "배포 승인 대기"
+      },
+      {
+        "id": "mailbox:42",
+        "talkId": "mailbox:42",
+        "body": "우체통 메시지 테스트"
+      },
+      {
+        "id": "exec:job_r2_arrival",
+        "talkId": "exec:job_r2_arrival",
+        "body": "새 실시간 메시지가 도착했어요!"
+      },
+      {
+        "id": "exec:job_r2_dual",
+        "talkId": "exec:job_r2_dual",
+        "body": "클로드: 두 포트 모두 정상입니다. 재시작은 하지 않았습니다.\n제미나이: clean 함수 검증 끝났어요."
+      },
+      {
+        "id": "exec:job_r2_sync",
+        "talkId": "exec:job_r2_sync",
+        "body": "포트 상태를 확인했어요"
+      },
+      {
+        "id": "board:msg_r2_2",
+        "talkId": "board:msg_r2_2",
+        "body": "내 지시 테스트"
+      },
+      {
+        "id": "chef:evt-r2-002",
+        "talkId": "chef:evt-r2-002",
+        "body": "교차검수 시작"
+      }
+    ],
+    "roomDupCount": 0,
+    "idEqTalkId": true,
+    "tabButtons": [
+      {
+        "text": "전체",
+        "selected": "true"
+      },
+      {
+        "text": "4대장",
+        "selected": "false"
+      },
+      {
+        "text": "말랑이",
+        "selected": "false"
+      },
+      {
+        "text": "내 지시",
+        "selected": "false"
+      },
+      {
+        "text": "승인대기2",
+        "selected": "false"
+      }
+    ],
+    "badge": "2",
+    "tabResults": {
+      "전체": [
+        "board:msg_r2_1",
+        "chef:approval-ap_r2_1",
+        "chef:evt-r2-001",
+        "exec:job_chef_01",
+        "exec:job_chef_02",
+        "mailbox:42",
+        "exec:job_r2_arrival",
+        "exec:job_r2_dual",
+        "exec:job_r2_sync",
+        "board:msg_r2_2",
+        "chef:evt-r2-002"
+      ],
+      "4대장": [
+        "board:msg_r2_1",
+        "chef:approval-ap_r2_1",
+        "chef:evt-r2-001",
+        "exec:job_chef_01",
+        "exec:job_chef_02",
+        "exec:job_r2_arrival",
+        "exec:job_r2_dual",
+        "exec:job_r2_sync",
+        "board:msg_r2_2",
+        "chef:evt-r2-002"
+      ],
+      "말랑이": [
+        "mailbox:42"
+      ],
+      "내 지시": [
+        "board:msg_r2_2"
+      ],
+      "승인대기2": [
+        "chef:approval-ap_r2_1",
+        "exec:job_chef_02"
+      ]
+    },
+    "routingCheck": {
+      "muse": {
+        "targetText": "받는 곳: 말랑이 우체통 ▾",
+        "choicesVisible": false
+      },
+      "board": {
+        "targetText": "받는 곳: 4대장 보드 ▾",
+        "choicesVisible": false
+      },
+      "chef": {
+        "targetText": "받는 곳: 셰프 ▾",
+        "choicesVisible": false
+      },
+      "both": {
+        "targetText": "받는 곳: 보드 + 우체통 ▾",
+        "choicesVisible": false
+      },
+      "unknown": {
+        "targetText": "받는 곳: 대상 선택 ▾",
+        "choicesVisible": true
+      }
+    },
+    "arrivalOk": true,
+    "normalAnimCalls": [
+      {
+        "talkId": "exec:job_r2_arrival",
+        "keyframes": [
+          {
+            "opacity": 0,
+            "transform": "translateY(6px)"
+          },
+          {
+            "opacity": 1,
+            "transform": "none"
+          }
+        ],
+        "options": {
+          "duration": 160,
+          "easing": "ease-out"
+        }
+      }
+    ],
+    "pageErrors": [],
+    "externalReqs": []
+  },
+  "mini_1440_3d": {
+    "bubbles": [
+      {
+        "key": "codex",
+        "talkId": "exec:job_r2_sync",
+        "text": "코덱스완료포트 상태를 확인했어요",
+        "width": 240
+      },
+      {
+        "key": "claude",
+        "talkId": "exec:job_r2_dual",
+        "text": "클로드완료두 포트 모두 정상입니다. 재시작은 하지 않았습니다.",
+        "width": 240
+      }
+    ],
+    "views": [
+      {
+        "key": "mungchi",
+        "cls": "idle",
+        "talkId": "exec:job_r2_sync",
+        "bubble": ""
+      },
+      {
+        "key": "muse",
+        "cls": "idle",
+        "talkId": "",
+        "bubble": ""
+      },
+      {
+        "key": "codex",
+        "cls": "done",
+        "talkId": "exec:job_r2_sync",
+        "bubble": "포트 상태를 확인했어요"
+      },
+      {
+        "key": "claude",
+        "cls": "done",
+        "talkId": "exec:job_r2_dual",
+        "bubble": "두 포트 모두 정상입니다. 재시작은 하지 않았습니다."
+      },
+      {
+        "key": "gemini",
+        "cls": "idle",
+        "talkId": "",
+        "bubble": ""
+      },
+      {
+        "key": "grok",
+        "cls": "idle",
+        "talkId": "",
+        "bubble": ""
+      }
+    ],
+    "ready": true,
+    "pageErrors": [],
+    "externalReqs": []
+  },
+  "mini_390_25d": {
+    "hostVisible": true,
+    "bubbles": [
+      {
+        "cls": "r25d-bubble is-open",
+        "talkId": "exec:job_r2_sync",
+        "text": "코덱스완료포트 상태를 확인했어요"
+      },
+      {
+        "cls": "r25d-bubble is-open",
+        "talkId": "exec:job_r2_dual",
+        "text": "클로드완료두 포트 모두 정상입니다."
+      }
+    ],
+    "overflowX": 0,
+    "pageErrors": [],
+    "externalReqs": []
+  },
+  "mini_reduced_motion": {
+    "arrivalOk": true,
+    "animCalls": [
+      {
+        "talkId": "exec:job_r2_arrival",
+        "keyframes": [
+          {
+            "opacity": 0.4
+          },
+          {
+            "opacity": 1
+          }
+        ],
+        "options": {
+          "duration": 120,
+          "easing": "ease-out"
+        }
+      }
+    ]
+  },
+  "desktop_stage": {
+    "threeRevision": "128",
+    "hasAddons": true,
+    "stageWorldReady": true,
+    "act": "idle",
+    "debugCenter": {
+      "w": 1440,
+      "h": 800,
+      "px": 720,
+      "py": 400,
+      "cx": 720,
+      "cy": 400,
+      "calls": 420,
+      "tris": 186439,
+      "webgl": true
+    },
+    "scripts": [
+      "./vendor/three.min.js",
+      "./vendor/shaders/CopyShader.js",
+      "./vendor/shaders/LuminosityHighPassShader.js",
+      "./vendor/postprocessing/EffectComposer.js",
+      "./vendor/postprocessing/RenderPass.js",
+      "./vendor/postprocessing/ShaderPass.js",
+      "./vendor/postprocessing/UnrealBloomPass.js",
+      "./vendor/utils/BufferGeometryUtils.js",
+      "./bubbles.js",
+      "./world3d.js",
+      "./world_ken.js",
+      "./scene.js",
+      "./roster.js",
+      "./console.js",
+      "./stage.js"
+    ],
+    "pageErrors": [],
+    "externalReqs": []
+  }
+}

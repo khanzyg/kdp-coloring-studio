@@ -58,6 +58,10 @@ class TempDirTest(unittest.TestCase):
         self.find_funnel = funnel.start()
         self.real_find_funnel = funnel.temp_original
         self.addCleanup(funnel.stop)
+        # open_tunnel(8765) 테스트가 이 PC 의 실제 ngrok 을 조회·종료하지 않게 한다.
+        rows = mock.patch.object(launch_office, "_list_process_rows", return_value=[])
+        rows.start()
+        self.addCleanup(rows.stop)
 
     def tearDown(self) -> None:
         for proc in self.procs:
@@ -641,6 +645,62 @@ class NgrokConfigEndpointTests(TempDirTest):
         with self.assertRaises(urllib.error.HTTPError) as ctx:
             urllib.request.urlopen(req, timeout=10)
         self.assertEqual(ctx.exception.code, 403)
+
+
+class OrphanNgrokTests(unittest.TestCase):
+    """P3-S13 — 고아 ngrok 정리 순수 함수."""
+
+    ROWS = [
+        {"pid": 10, "ppid": 1, "name": "python.exe", "cmd": r"python C:\repo\scripts\launch_office.py"},
+        {"pid": 11, "ppid": 10, "name": "ngrok.exe",
+         "cmd": "ngrok http 127.0.0.1:8765 --url=https://a.ngrok-free.app --log=stdout"},   # 살아 있는 브리지 소유
+        {"pid": 20, "ppid": 999, "name": "ngrok.exe",
+         "cmd": "ngrok http 127.0.0.1:8765 --url=https://a.ngrok-free.app"},                # 부모 죽음
+        {"pid": 21, "ppid": 30, "name": "ngrok.exe", "cmd": '"C:\\ngrok.exe" http 8765'},   # 표기 다름
+        {"pid": 22, "ppid": 30, "name": "ngrok", "cmd": "ngrok http http://localhost:8765"},
+        {"pid": 30, "ppid": 1, "name": "cmd.exe", "cmd": "cmd.exe"},
+        {"pid": 40, "ppid": 999, "name": "ngrok.exe", "cmd": "ngrok http 127.0.0.1:8770"},  # 8770
+        {"pid": 41, "ppid": 999, "name": "ngrok.exe", "cmd": "ngrok http 18765"},           # 다른 포트
+        {"pid": 42, "ppid": 999, "name": "ngrok.exe",
+         "cmd": "ngrok http 3000 --url=https://x8765.ngrok-free.app"},                      # 다른 포트·도메인
+        {"pid": 50, "ppid": 999, "name": "cloudflared.exe",
+         "cmd": "cloudflared tunnel --url http://127.0.0.1:8765"},
+        {"pid": 51, "ppid": 999, "name": "tailscaled.exe", "cmd": "tailscaled 8765"},
+        {"pid": 52, "ppid": 1, "name": "python.exe", "cmd": "python pc_office_server.py --port 8765"},
+        {"pid": "bad", "ppid": 1, "name": "ngrok.exe", "cmd": "ngrok http 8765"},
+    ]
+
+    def test_only_orphans_targeting_the_port_are_selected(self):
+        self.assertEqual(launch_office.orphan_ngrok_pids(self.ROWS, 8765), [20, 21, 22])
+
+    def test_keep_and_protected_pids_are_never_selected(self):
+        self.assertEqual(
+            launch_office.orphan_ngrok_pids(self.ROWS, 8765, keep_pids=[20], protected_pids=[30]), [])
+
+    def test_own_children_are_kept_but_dead_launcher_child_is_orphan(self):
+        rows = [r for r in self.ROWS if r["pid"] != 10]
+        self.assertIn(11, launch_office.orphan_ngrok_pids(rows, 8765))
+        self.assertNotIn(11, launch_office.orphan_ngrok_pids(rows, 8765, keep_pids=[11]))
+
+    def test_cleanup_kills_one_orphan_and_logs(self):
+        killed = []
+        rows = [self.ROWS[0], self.ROWS[1], self.ROWS[2], self.ROWS[6]]
+        with mock.patch.object(launch_office, "emit") as emit:
+            out = launch_office.cleanup_orphan_ngrok(8765, list_rows=lambda: rows, kill=killed.append)
+        self.assertEqual((out, killed), ([20], [20]))
+        self.assertEqual(emit.call_count, 1)
+
+    def test_cleanup_never_raises(self):
+        def boom():
+            raise OSError("no powershell")
+
+        def bad_kill(_pid):
+            raise PermissionError("denied")
+
+        with mock.patch.object(launch_office, "emit"):
+            self.assertEqual(launch_office.cleanup_orphan_ngrok(8765, list_rows=boom), [])
+            self.assertEqual(launch_office.cleanup_orphan_ngrok(
+                8765, list_rows=lambda: self.ROWS, kill=bad_kill), [])
 
 
 if __name__ == "__main__":

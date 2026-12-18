@@ -1,0 +1,484 @@
+{
+ "d1440_chef": {
+  "inapp": null,
+  "chefOn": true,
+  "phase": "probe",
+  "ready": false,
+  "fallback": false,
+  "attempts": [],
+  "d3": {
+   "ready": false,
+   "isPhone": false,
+   "tri": 0,
+   "calls": 0,
+   "dpr": 1,
+   "shadow": 2048,
+   "vramMB": 0,
+   "fps": 60,
+   "atlasLoaded": 0,
+   "manifestLoaded": false,
+   "fallbackAvatars": 0,
+   "camera": {
+    "type": "none",
+    "azimuthDeg": 45,
+    "elevationDeg": 35.264,
+    "zoom": 1,
+    "target": {
+     "x": 0,
+     "y": 0.85,
+     "z": 0
+    }
+   },
+   "poses": {}
+  },
+  "canvases": 1,
+  "hits": [],
+  "topPad": "0px",
+  "topH": 48,
+  "titleTag": "DIV.brand",
+  "titleTop": 10,
+  "modeswTop": 4,
+  "overflowX": 0,
+  "ckCols": "302.391px 729.609px 360px",
+  "rev": "160"
+ },
+ "d1440_3d": {
+  "inapp": null,
+  "chefOn": false,
+  "phase": "live",
+  "ready": true,
+  "fallback": false,
+  "attempts": [
+   "ok#1"
+  ],
+  "d3": {
+   "ready": true,
+   "isPhone": false,
+   "tri": 9170,
+   "calls": 24,
+   "dpr": 2,
+   "shadow": 2048,
+   "vramMB": 22.48,
+   "fps": 39,
+   "atlasLoaded": 6,
+   "manifestLoaded": true,
+   "fallbackAvatars": 6,
+   "camera": {
+    "type": "OrthographicCamera",
+    "azimuthDeg": 45,
+    "elevationDeg": 35.264,
+    "zoom": 1,
+    "target": {
+     "x": 0,
+     "y": 0.85,
+     "z": 0
+    }
+   },
+   "poses": {
+    "codex": "idle_a",
+    "claude": "idle_a",
+    "gemini": "idle_a",
+    "grok": "idle_b",
+    "muse": "idle_b",
+    "mungchi": "idle_b"
+   }
+  },
+  "canvases": 2,
+  "hits": [
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ]
+  ],
+  "topPad": "16px",
+  "topH": 134,
+  "titleTag": "DIV.brand",
+  "titleTop": 19,
+  "modeswTop": 68,
+  "overflowX": 0,
+  "ckCols": "302.4px minmax(0px, 1fr) 360px",
+  "rev": "160"
+ },
+ "liveHook": {
+  "views": [
+   [
+    "mungchi",
+    "off",
+    "",
+    ""
+   ],
+   [
+    "muse",
+    "off",
+    "",
+    ""
+   ],
+   [
+    "codex",
+    "off",
+    "",
+    ""
+   ],
+   [
+    "claude",
+    "off",
+    "",
+    ""
+   ],
+   [
+    "gemini",
+    "off",
+    "",
+    ""
+   ],
+   [
+    "grok",
+    "off",
+    "",
+    ""
+   ]
+  ],
+  "bubbles": [],
+  "poses": {
+   "codex": "idle_a",
+   "claude": "idle_a",
+   "gemini": "idle_b",
+   "grok": "idle_b",
+   "muse": "idle_b",
+   "mungchi": "idle_b"
+  },
+  "hasClean": true
+ },
+ "roundtrip": {
+  "mid": {
+   "ready": false,
+   "canvas": false,
+   "overlay": false
+  },
+  "before": [
+   13,
+   13
+  ],
+  "after": [
+   13,
+   7
+  ],
+  "ready": true,
+  "canvases": 2
+ },
+ "ctxLoss": {
+  "fallbackMs": 466.6,
+  "phase": "cooldown",
+  "backoff": [
+   5000
+  ],
+  "canvas": false,
+  "overlay": false,
+  "r25canvas": 0,
+  "r25hits": [
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ]
+  ],
+  "r25bubbles": 0
+ },
+ "d1440_errs": [],
+ "d1440_ext": [],
+ "kenshi": {
+  "ready": false,
+  "canvas": false,
+  "phase": "probe"
+ },
+ "m390_normal_chef": {
+  "inapp": null,
+  "chefOn": true,
+  "phase": "probe",
+  "ready": false,
+  "fallback": false,
+  "attempts": [],
+  "d3": {
+   "ready": false,
+   "isPhone": false,
+   "tri": 0,
+   "calls": 0,
+   "dpr": 1,
+   "shadow": 2048,
+   "vramMB": 0,
+   "fps": 60,
+   "atlasLoaded": 0,
+   "manifestLoaded": false,
+   "fallbackAvatars": 0,
+   "camera": {
+    "type": "none",
+    "azimuthDeg": 45,
+    "elevationDeg": 35.264,
+    "zoom": 1,
+    "target": {
+     "x": 0,
+     "y": 0.85,
+     "z": 0
+    }
+   },
+   "poses": {}
+  },
+  "canvases": 1,
+  "hits": [],
+  "topPad": "0px",
+  "topH": 44,
+  "titleTag": "DIV.brand",
+  "titleTop": 8,
+  "modeswTop": 3,
+  "overflowX": 0,
+  "ckCols": "none",
+  "rev": "160"
+ },
+ "m390_normal_3d": {
+  "inapp": null,
+  "chefOn": false,
+  "phase": "live",
+  "ready": true,
+  "fallback": false,
+  "attempts": [
+   "ok#1"
+  ],
+  "d3": {
+   "ready": true,
+   "isPhone": true,
+   "tri": 6282,
+   "calls": 24,
+   "dpr": 1.25,
+   "shadow": 1024,
+   "vramMB": 5.85,
+   "fps": 30.3,
+   "atlasLoaded": 6,
+   "manifestLoaded": true,
+   "fallbackAvatars": 6,
+   "camera": {
+    "type": "OrthographicCamera",
+    "azimuthDeg": 45,
+    "elevationDeg": 35.264,
+    "zoom": 1,
+    "target": {
+     "x": 0,
+     "y": 0.85,
+     "z": 0
+    }
+   },
+   "poses": {
+    "codex": "idle_b",
+    "claude": "idle_b",
+    "gemini": "idle_b",
+    "grok": "idle_a",
+    "muse": "idle_a",
+    "mungchi": "idle_a"
+   }
+  },
+  "canvases": 2,
+  "hits": [
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ]
+  ],
+  "topPad": "12px",
+  "topH": 170,
+  "titleTag": "DIV.brand",
+  "titleTop": 12,
+  "modeswTop": 106,
+  "overflowX": 0,
+  "ckCols": "none",
+  "rev": "160"
+ },
+ "m390_normal_errs": [],
+ "m390_inapp_chef": {
+  "inapp": "1",
+  "chefOn": true,
+  "phase": "probe",
+  "ready": false,
+  "fallback": false,
+  "attempts": [],
+  "d3": {
+   "ready": false,
+   "isPhone": false,
+   "tri": 0,
+   "calls": 0,
+   "dpr": 1,
+   "shadow": 2048,
+   "vramMB": 0,
+   "fps": 60,
+   "atlasLoaded": 0,
+   "manifestLoaded": false,
+   "fallbackAvatars": 0,
+   "camera": {
+    "type": "none",
+    "azimuthDeg": 45,
+    "elevationDeg": 35.264,
+    "zoom": 1,
+    "target": {
+     "x": 0,
+     "y": 0.85,
+     "z": 0
+    }
+   },
+   "poses": {}
+  },
+  "canvases": 1,
+  "hits": [],
+  "topPad": "58px",
+  "topH": 102,
+  "titleTag": "DIV.brand",
+  "titleTop": 66,
+  "modeswTop": 61,
+  "overflowX": 0,
+  "ckCols": "none",
+  "rev": "160"
+ },
+ "m390_inapp_3d": {
+  "inapp": "1",
+  "chefOn": false,
+  "phase": "live",
+  "ready": true,
+  "fallback": false,
+  "attempts": [
+   "ok#1"
+  ],
+  "d3": {
+   "ready": true,
+   "isPhone": true,
+   "tri": 6282,
+   "calls": 24,
+   "dpr": 1.25,
+   "shadow": 1024,
+   "vramMB": 5.85,
+   "fps": 30.3,
+   "atlasLoaded": 6,
+   "manifestLoaded": true,
+   "fallbackAvatars": 6,
+   "camera": {
+    "type": "OrthographicCamera",
+    "azimuthDeg": 45,
+    "elevationDeg": 35.264,
+    "zoom": 1,
+    "target": {
+     "x": 0,
+     "y": 0.85,
+     "z": 0
+    }
+   },
+   "poses": {
+    "codex": "idle_b",
+    "claude": "idle_b",
+    "gemini": "idle_a",
+    "grok": "idle_a",
+    "muse": "idle_a",
+    "mungchi": "idle_a"
+   }
+  },
+  "canvases": 2,
+  "hits": [
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ],
+   [
+    44,
+    44
+   ]
+  ],
+  "topPad": "70px",
+  "topH": 228,
+  "titleTag": "DIV.brand",
+  "titleTop": 70,
+  "modeswTop": 164,
+  "overflowX": 0,
+  "ckCols": "none",
+  "rev": "160"
+ },
+ "m390_inapp_errs": [],
+ "noWebgl": {
+  "fallbackMs": 35.1,
+  "phase": "cooldown",
+  "attempts": 2,
+  "backoff": [
+   5000
+  ],
+  "canvas": false
+ }
+}

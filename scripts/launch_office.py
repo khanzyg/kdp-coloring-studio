@@ -416,6 +416,109 @@ def ngrok_command(ngrok: str, domain: str, port: int) -> list:
     return [ngrok, "http", f"127.0.0.1:{port}", f"--url=https://{domain}", "--log=stdout"]
 
 
+# ------------------------------------------------------------- 고아 ngrok 정리
+#
+# 안전 규칙(P3-S13):
+#   ① 이 브리지 포트(기본 8765)를 대상으로 하는 ngrok 만 후보다. 다른 포트·tailscale·cloudflared·
+#      파이썬 서버는 후보조차 아니다.
+#   ② 우리가 띄운 ngrok(keep_pids)과 살아 있는 브리지 소유(부모가 살아 있는 런처/페일오버)는 제외.
+#   ③ 8770 관련(protected_pids)과 그 자식은 절대 제외.
+#   ④ 조회·종료가 실패해도 기동을 막지 않는다(조용히 로그 한 줄).
+
+_NGROK_OWNER_RE = re.compile(r"launch_office\.py|office_tunnel_failover\.py|pc_office_server\.py")
+_NGROK_NAME_RE = re.compile(r"^ngrok(?:\.exe)?$", re.IGNORECASE)
+
+
+def _ngrok_targets_port(cmd: str, port: int) -> bool:
+    """`ngrok http 8765` · `127.0.0.1:8765` · `localhost:8765` · `http://[::1]:8765` 를 모두 잡는다."""
+    target = re.compile(
+        r"(?:https?://)?(?:(?:127\.0\.0\.1|localhost|\[::1\]):)?" + str(int(port)) + r"/?")
+    return any(target.fullmatch(token.strip("\"'")) for token in str(cmd or "").split())
+
+
+def orphan_ngrok_pids(rows, port: int, *, keep_pids=(), protected_pids=()) -> list:
+    """프로세스 목록(rows: {pid, ppid, name, cmd})에서 정리할 고아 ngrok pid 를 고른다(순수 함수)."""
+    by_pid = {}
+    for row in rows or ():
+        try:
+            by_pid[int(row["pid"])] = row
+        except (KeyError, TypeError, ValueError):
+            continue
+    keep = {int(p) for p in keep_pids}
+    protected = {int(p) for p in protected_pids}
+    orphans = []
+    for pid, row in by_pid.items():
+        if not _NGROK_NAME_RE.match(str(row.get("name") or "")):
+            continue
+        if not _ngrok_targets_port(row.get("cmd"), port):
+            continue
+        try:
+            ppid = int(row.get("ppid") or 0)
+        except (TypeError, ValueError):
+            ppid = 0
+        if pid in keep or pid in protected or ppid in protected:
+            continue
+        parent = by_pid.get(ppid)
+        # shortcut: 부모 pid 재사용은 시각으로 가리지 않는다 — 오판해도 '안 죽이는' 쪽이라 안전하다.
+        if parent and ppid not in keep and _NGROK_OWNER_RE.search(str(parent.get("cmd") or "")):
+            continue  # 살아 있는 다른 브리지 소유
+        orphans.append(pid)
+    return sorted(orphans)
+
+
+def _list_process_rows() -> list:
+    """(pid, ppid, name, cmd) 목록. 실패하면 예외 — 호출자가 삼킨다."""
+    if os.name == "nt":
+        script = ("Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine"
+                  " | ConvertTo-Json -Compress")
+        out = subprocess.run(  # noqa: S603,S607
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True, timeout=10, check=True, stdin=subprocess.DEVNULL).stdout
+        data = json.loads(out.decode("utf-8", errors="replace") or "[]")
+        return [{"pid": r.get("ProcessId"), "ppid": r.get("ParentProcessId"),
+                 "name": r.get("Name"), "cmd": r.get("CommandLine")}
+                for r in (data if isinstance(data, list) else [data])]
+    out = subprocess.run(["ps", "-eo", "pid=,ppid=,comm=,args="],  # noqa: S603,S607
+                         capture_output=True, timeout=10, check=True, stdin=subprocess.DEVNULL).stdout
+    rows = []
+    for line in out.decode("utf-8", errors="replace").splitlines():
+        parts = line.split(None, 3)
+        if len(parts) >= 3:
+            rows.append({"pid": parts[0], "ppid": parts[1], "name": os.path.basename(parts[2]),
+                         "cmd": parts[3] if len(parts) > 3 else parts[2]})
+    return rows
+
+
+def _kill_pid(pid: int) -> None:
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],  # noqa: S603,S607
+                       capture_output=True, timeout=10, check=False, stdin=subprocess.DEVNULL)
+    else:
+        os.kill(pid, signal.SIGTERM)
+
+
+def cleanup_orphan_ngrok(port: int, *, keep_pids=(), protected_pids=(),
+                         list_rows: Optional[Callable[[], list]] = None,
+                         kill: Optional[Callable[[int], None]] = None) -> list:
+    """ngrok 기동 직전, 이 포트를 잡고 남은 고아 ngrok 을 정리한다. 실패해도 기동을 막지 않는다."""
+    killed = []
+    try:
+        pids = orphan_ngrok_pids((list_rows or _list_process_rows)(), port,
+                                 keep_pids=keep_pids, protected_pids=protected_pids)
+    except Exception as exc:  # noqa: BLE001 — 규칙 ④
+        emit(f"      고아 ngrok 조회 생략: {exc}")
+        return killed
+    for pid in pids:
+        try:
+            (kill or _kill_pid)(pid)
+            killed.append(pid)
+        except Exception as exc:  # noqa: BLE001 — 규칙 ④
+            emit(f"      고아 ngrok 종료 실패 pid={pid}: {exc}")
+    if killed:
+        emit(f"      고아 ngrok 정리 pid={','.join(map(str, killed))} (포트 {port})")
+    return killed
+
+
 # --------------------------------------------------------------------- 터널 공통
 
 
@@ -680,6 +783,9 @@ def open_tunnel(port: int, config: Optional[dict] = None, log_path: Optional[Pat
             if authtoken:
                 apply_ngrok_authtoken(ngrok, authtoken)
             emit(f"[3/4] ngrok OK - 고정 도메인 터널을 여는 중... ({domain})")
+            # 페일오버 관리 중인 터널(부모가 이미 끝난 정상 ngrok)은 건드리지 않는다.
+            if not (REPO_ROOT / ".office_bridge.failover.json").exists():
+                cleanup_orphan_ngrok(port)
             proc, url, reason = start_ngrok_tunnel(ngrok, domain, port, authtoken, log_path)
             if url:
                 return done(proc, url, "ngrok")

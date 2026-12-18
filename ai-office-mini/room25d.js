@@ -1,9 +1,9 @@
 /* ============================================================================
-   ai-office-mini/room25d.js — High-Quality 2.5D Atelier Renderer (P2-S6)
-   Master spec: docs/03-plans/2026-12-17-uiux-master-spec.md (§1, §3-1, §4)
+   ai-office-mini/room25d.js — High-Quality 2.5D Atelier Renderer (P3-S11)
+   Master spec: docs/03-plans/2026-12-17-uiux-master-spec.md (§1, §3-1, §3-2, §3-3, §4)
    Contract:
      window.Room25D = {
-       version: "p2-s6-1",
+       version: "p3-s11-1",
        mount(hostEl, opts) -> boolean,
        render(view) -> void,
        setSelected(key) -> void,
@@ -18,11 +18,15 @@
    - ZERO backdrop-filter / blur / particles
    - 7 DOM layers + unified zIndex = Math.round((x + z) * 100)
    - 44x44px transparent touch targets using exact projection coordinates
+   - 8-pose WebP atlas (1024x768 4x2, 256x384 frame) with P2 fallback
+   - §3-3 motions: idle breath 2400ms, typing 160msx2, move 480ms/m<=1200ms,
+     seat 240ms/return 300ms, bubble enter 160ms/exit 120ms, ring pulse 1600ms,
+     prefers-reduced-motion & document.hidden pause, talkId -> data-talk-id hook
    ========================================================================== */
 (function (global) {
   "use strict";
 
-  var VERSION = "p2-s6-1";
+  var VERSION = "p3-s11-1";
 
   // Base isometric canvas constants (448x334pt @3x = 1344x1002px)
   var PT_W = 448;
@@ -39,6 +43,24 @@
   var BUBBLE_HEAD_GAP_PX = 72;   // spec §4: 72px above head/anchor (clamped inside viewport)
   var MAX_BUBBLES = 2;
 
+  // §3-3 Motion timing constants (ms)
+  var IDLE_BREATH_MS = 2400;
+  var IDLE_HALF_MS = 1200;
+  var TYPING_FRAME_MS = 160;
+  var MOVE_MS_PER_M = 480;
+  var MOVE_MAX_MS = 1200;
+  var SEAT_MIN_MS = 240;
+  var RETURN_MIN_MS = 300;
+  var BUBBLE_EXIT_MS = 120;
+  var THINK_LEAD_MS = 450;
+  var TALK_RUN_WINDOW_MS = 1600;
+  var DONE_HOLD_MS = 2000;
+  var SELECT_STEP_HOLD_MS = 1200;
+
+  var POSES = ["idle_a", "idle_b", "typing_a", "typing_b", "think", "talk", "done", "trouble"];
+  var POSE_INDEX = {};
+  POSES.forEach(function (p, idx) { POSE_INDEX[p] = idx; });
+
   var STATIC_LAYERS = [
     { layer: 1, cls: "r25d-layer-backdrop", file: "layer-backdrop.webp", alt: "창밖 야경과 헤링본 우드 바닥" },
     { layer: 2, cls: "r25d-layer-shell",    file: "layer-shell.webp",    alt: "아틀리에 벽과 창틀" },
@@ -47,17 +69,19 @@
   ];
 
   // Canonical 6-agent roster matching v5.js ROSTER keys & Master Spec §1/§3-1
+  // workDx/workDz = decorative step offset (meters) toward desk/workstation on run/select
   var SEATS = [
-    { key: "codex",   name: "코덱스",   hex: "#2dd4a7", x: -2.2, y: 0, z: -1.4, file: "av-codex.webp" },
-    { key: "claude",  name: "클로드",   hex: "#fb923c", x:  2.2, y: 0, z: -1.4, file: "av-claude.webp" },
-    { key: "gemini",  name: "제미나이", hex: "#7c9dff", x: -2.2, y: 0, z:  1.4, file: "av-gemini.webp" },
-    { key: "grok",    name: "그록",     hex: "#c084fc", x:  2.2, y: 0, z:  1.4, file: "av-grok.webp" },
-    { key: "muse",    name: "말랑이",   hex: "#ff7ac8", x:  0.0, y: 0, z:  2.6, file: "av-muse.webp" },
-    { key: "mungchi", name: "뭉치",     hex: "#38bdf8", x:  0.0, y: 0, z: -2.6, file: "av-mungchi.webp" }
+    { key: "codex",   name: "코덱스",   hex: "#2dd4a7", x: -2.2, y: 0, z: -1.4, file: "av-codex.webp",   workDx:  0.00, workDz: -0.38 },
+    { key: "claude",  name: "클로드",   hex: "#fb923c", x:  2.2, y: 0, z: -1.4, file: "av-claude.webp",  workDx:  0.00, workDz: -0.38 },
+    { key: "gemini",  name: "제미나이", hex: "#7c9dff", x: -2.2, y: 0, z:  1.4, file: "av-gemini.webp",  workDx:  0.00, workDz: -0.38 },
+    { key: "grok",    name: "그록",     hex: "#c084fc", x:  2.2, y: 0, z:  1.4, file: "av-grok.webp",    workDx:  0.00, workDz: -0.38 },
+    { key: "muse",    name: "말랑이",   hex: "#ff7ac8", x:  0.0, y: 0, z:  2.6, file: "av-muse.webp",    workDx:  0.00, workDz: -0.45 },
+    { key: "mungchi", name: "뭉치",     hex: "#38bdf8", x:  0.0, y: 0, z: -2.6, file: "av-mungchi.webp", workDx:  0.00, workDz:  0.42 }
   ];
 
   var SEAT_BY_KEY = {};
-  SEATS.forEach(function (s) {
+  SEATS.forEach(function (s, idx) {
+    s.idx = idx;
     s.zIndex = Math.round((s.x + s.z) * 100);
     SEAT_BY_KEY[s.key] = s;
   });
@@ -84,29 +108,67 @@
   var hudBubblesEl = null;
 
   var assetBase = "assets/room25d/";
+  var atlasBase = "assets/room3d/";
+  var atlasCols = 4;
+  var atlasRows = 2;
+  var atlasPoses = POSES.slice();
+  var atlasPoseMap = Object.assign({}, POSE_INDEX);
+  var mountGen = 0;
+
   var onSelectCb = null;
   var resizeObs = null;
   var boundOnResize = null;
   var boundOnVis = null;
+  var reducedMql = null;
+  var boundOnReduced = null;
+  var reducedMotion = false;
+
+  var rafId = 0;
+  var lastFrameTs = 0;
+  var animTimeMs = 0;
 
   var geom = { hostW: 0, hostH: 0, scale: 1, stageW: PT_W, stageH: PT_H, offsetX: 0, offsetY: 0 };
   var selectedKey = null;
   var lastView = null;
 
-  // Per-agent DOM node references
+  // Per-agent DOM node references, runtime motion/pose states, and active bubble nodes
   var nodes = {};
+  var agentStates = {};
+  var activeBubbleMap = {};
+  var exitTimers = [];
 
   function clamp(v, lo, hi) {
     if (hi < lo) return lo;
     return v < lo ? lo : v > hi ? hi : v;
   }
 
+  function easeInOutQuad(t) {
+    return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  }
+
+  function detectReducedMotion() {
+    try {
+      if (typeof global.matchMedia === "function") {
+        return !!global.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function deriveAtlasBase(base) {
+    var b = base.slice(-1) === "/" ? base : base + "/";
+    if (b.slice(-8) === "room25d/") {
+      return b.slice(0, -8) + "room3d/";
+    }
+    return "assets/room3d/";
+  }
+
   function normCls(cls) {
     var s = String(cls || "idle").toLowerCase();
     if (VALID_CLS[s]) return s;
-    if (s === "running" || s === "working" || s === "work") return "run";
-    if (s === "blocked" || s === "error" || s === "failed" || s === "timeout") return "block";
-    if (s === "complete" || s === "ok" || s === "approved") return "done";
+    if (s === "running" || s === "working" || s === "work" || s === "assembling" || s === "resuming") return "run";
+    if (s === "blocked" || s === "error" || s === "failed" || s === "timeout" || s === "stalled" || s === "rejected") return "block";
+    if (s === "complete" || s === "ok" || s === "approved" || s === "granted") return "done";
     if (s === "offline") return "off";
     return "idle";
   }
@@ -135,6 +197,297 @@
 
   function computeZIndex(x, z) {
     return Math.round((x + z) * 100);
+  }
+
+  function initAgentStates() {
+    agentStates = {};
+    SEATS.forEach(function (seat) {
+      agentStates[seat.key] = {
+        key: seat.key,
+        cls: "idle",
+        prevCls: null,
+        pose: "idle_a",
+        explicitPose: "",
+        thinkingFlag: false,
+        hasActiveBubble: false,
+        lastBubble: "",
+        lastTalkId: "",
+        seenFirstView: false,
+        talkUntilMs: 0,
+        thinkUntilMs: 0,
+        doneUntilMs: 0,
+        interacting: false,
+        atlasReady: false,
+        atlasUrl: "",
+        // Decorative movement offset in world meters
+        offX: 0,
+        offZ: 0,
+        startX: 0,
+        startZ: 0,
+        targetX: 0,
+        targetZ: 0,
+        moveElapsedMs: 0,
+        moveDurMs: 0,
+        selReturnAtMs: 0,
+        phaseMs: seat.idx * 280
+      };
+    });
+  }
+
+  function startMoveOffset(st, tx, tz, isReturn) {
+    if (!st) return;
+    if (reducedMotion) {
+      st.offX = 0;
+      st.offZ = 0;
+      st.targetX = 0;
+      st.targetZ = 0;
+      st.moveDurMs = 0;
+      st.moveElapsedMs = 0;
+      applyMoveOffsetDOM(st);
+      return;
+    }
+    var dx = tx - st.offX;
+    var dz = tz - st.offZ;
+    var distM = Math.hypot(dx, dz);
+    if (distM < 0.005) {
+      st.offX = tx;
+      st.offZ = tz;
+      st.targetX = tx;
+      st.targetZ = tz;
+      st.moveDurMs = 0;
+      st.moveElapsedMs = 0;
+      applyMoveOffsetDOM(st);
+      return;
+    }
+    st.startX = st.offX;
+    st.startZ = st.offZ;
+    st.targetX = tx;
+    st.targetZ = tz;
+    st.moveElapsedMs = 0;
+    // §3-3: 480ms/m ease-in-out, max 1200ms; seat >= 240ms / return >= 300ms
+    var minDur = isReturn ? RETURN_MIN_MS : SEAT_MIN_MS;
+    st.moveDurMs = clamp(Math.max(minDur, distM * MOVE_MS_PER_M), minDur, MOVE_MAX_MS);
+  }
+
+  function applyMoveOffsetDOM(st) {
+    var n = nodes[st.key];
+    var seat = SEAT_BY_KEY[st.key];
+    if (!n || !seat) return;
+    var dxPx = 0;
+    var dyPx = 0;
+    if (!reducedMotion && isReady && (Math.abs(st.offX) > 0.0001 || Math.abs(st.offZ) > 0.0001)) {
+      var base = projectRaw(seat.x, 0, seat.z, geom);
+      var cur = projectRaw(seat.x + st.offX, 0, seat.z + st.offZ, geom);
+      dxPx = cur.u - base.u;
+      dyPx = cur.v - base.v;
+    }
+    var xStr = dxPx.toFixed(2) + "px";
+    var yStr = dyPx.toFixed(2) + "px";
+    n.avatar.style.setProperty("--r25d-move-x", xStr);
+    n.avatar.style.setProperty("--r25d-move-y", yStr);
+    n.shadow.style.setProperty("--r25d-move-x", xStr);
+    n.shadow.style.setProperty("--r25d-move-y", yStr);
+  }
+
+  function applySpritePoseDOM(st, poseName) {
+    var n = nodes[st.key];
+    if (!n) return;
+    st.pose = poseName;
+    n.avatar.setAttribute("data-pose", poseName);
+    n.sprite.setAttribute("data-pose", poseName);
+    if (!st.atlasReady) return;
+    var idx = poseName in atlasPoseMap ? atlasPoseMap[poseName] : 0;
+    var cols = atlasCols > 1 ? atlasCols : 4;
+    var rows = atlasRows > 1 ? atlasRows : 2;
+    var col = idx % cols;
+    var row = Math.floor(idx / cols);
+    var posX = cols > 1 ? (col / (cols - 1)) * 100 : 0;
+    var posY = rows > 1 ? (row / (rows - 1)) * 100 : 0;
+    n.sprite.style.backgroundPosition = posX.toFixed(4) + "% " + posY.toFixed(4) + "%";
+  }
+
+  function computePose(st, nowMs) {
+    if (st.cls === "off") return "idle_a";
+    if (st.cls === "block") return "trouble";
+    if (st.explicitPose && (st.explicitPose in atlasPoseMap)) return st.explicitPose;
+
+    // Done celebration window (default 2000ms after entering done), then settles to idle/talk
+    if (st.cls === "done" && nowMs < st.doneUntilMs) {
+      return "done";
+    }
+
+    if (st.cls === "run") {
+      // Thinking state: awaiting sealed talk / thinking flag, or brief lead-in on fresh run entry with no bubble
+      if (st.thinkingFlag || (!st.lastBubble && nowMs < st.thinkUntilMs)) {
+        return "think";
+      }
+      // Speaking while running if a new bubble just arrived within talk window
+      if (st.hasActiveBubble && nowMs < st.talkUntilMs) {
+        return "talk";
+      }
+      // Typing 160ms x 2 frames ONLY when cls === 'run' (§3-3)
+      if (reducedMotion) return "typing_a";
+      var tIdx = Math.floor((nowMs + st.phaseMs) / TYPING_FRAME_MS) % 2;
+      return tIdx === 0 ? "typing_a" : "typing_b";
+    }
+
+    // Active visible speech bubble on idle / post-done agent -> talk pose
+    if (st.hasActiveBubble) {
+      return "talk";
+    }
+
+    // Idle breathing 2400ms loop (idle_a <-> idle_b every 1200ms), paused on selection/interaction/reduced-motion
+    if (reducedMotion || st.key === selectedKey || st.interacting) {
+      return "idle_a";
+    }
+    var iIdx = Math.floor(((nowMs + st.phaseMs) % IDLE_BREATH_MS) / IDLE_HALF_MS);
+    return iIdx === 0 ? "idle_a" : "idle_b";
+  }
+
+  function updateAllPoses(nowMs) {
+    SEATS.forEach(function (seat) {
+      var st = agentStates[seat.key];
+      if (!st) return;
+      var nextPose = computePose(st, nowMs);
+      if (nextPose !== st.pose || (nodes[seat.key] && nodes[seat.key].avatar.getAttribute("data-pose") !== nextPose)) {
+        applySpritePoseDOM(st, nextPose);
+      }
+    });
+  }
+
+  function stepAnimation(ts) {
+    rafId = 0;
+    if (!mounted) return;
+    if (document.hidden) return;
+
+    if (!lastFrameTs) lastFrameTs = ts;
+    var dt = clamp(ts - lastFrameTs, 0, 100);
+    lastFrameTs = ts;
+    animTimeMs += dt;
+
+    SEATS.forEach(function (seat) {
+      var st = agentStates[seat.key];
+      if (!st) return;
+
+      // Return from brief selection workstation step after hold window
+      if (st.selReturnAtMs > 0 && animTimeMs >= st.selReturnAtMs) {
+        st.selReturnAtMs = 0;
+        if (st.cls !== "run") {
+          startMoveOffset(st, 0, 0, true);
+        }
+      }
+
+      // Locomotion interpolation (§3-3 ease-in-out)
+      if (st.moveDurMs > 0) {
+        st.moveElapsedMs += dt;
+        var u = Math.min(1, st.moveElapsedMs / st.moveDurMs);
+        var e = easeInOutQuad(u);
+        st.offX = st.startX + (st.targetX - st.startX) * e;
+        st.offZ = st.startZ + (st.targetZ - st.startZ) * e;
+        if (u >= 1) {
+          st.offX = st.targetX;
+          st.offZ = st.targetZ;
+          st.moveDurMs = 0;
+        }
+        applyMoveOffsetDOM(st);
+      }
+
+      var nextPose = computePose(st, animTimeMs);
+      if (nextPose !== st.pose) {
+        applySpritePoseDOM(st, nextPose);
+      }
+    });
+
+    if (!reducedMotion && !document.hidden) {
+      rafId = global.requestAnimationFrame(stepAnimation);
+    }
+  }
+
+  function ensureLoop() {
+    if (!mounted || document.hidden || reducedMotion) return;
+    if (!rafId && typeof global.requestAnimationFrame === "function") {
+      lastFrameTs = 0;
+      rafId = global.requestAnimationFrame(stepAnimation);
+    }
+  }
+
+  function stopLoop() {
+    if (rafId && typeof global.cancelAnimationFrame === "function") {
+      global.cancelAnimationFrame(rafId);
+    }
+    rafId = 0;
+    lastFrameTs = 0;
+  }
+
+  function loadAtlasForSeat(seat, relPath, gen) {
+    var n = nodes[seat.key];
+    var st = agentStates[seat.key];
+    if (!n || !st) return;
+    var url = relPath.indexOf("/") === 0 || relPath.indexOf("http") === 0
+      ? relPath
+      : atlasBase + relPath.replace(/^\.?\//, "");
+    if (st.atlasUrl === url && st.atlasReady) return;
+    st.atlasUrl = url;
+
+    var img = new global.Image();
+    img.decoding = "async";
+    img.onload = function () {
+      if (!mounted || gen !== mountGen) return;
+      var curNode = nodes[seat.key];
+      var curState = agentStates[seat.key];
+      if (!curNode || !curState) return;
+      curState.atlasReady = true;
+      curNode.sprite.setAttribute("data-atlas", "ready");
+      curNode.sprite.style.backgroundImage = 'url("' + url + '")';
+      curNode.sprite.style.backgroundSize = (atlasCols * 100) + "% " + (atlasRows * 100) + "%";
+      applySpritePoseDOM(curState, curState.pose);
+    };
+    img.onerror = function () {
+      if (!mounted || gen !== mountGen) return;
+      var curNode = nodes[seat.key];
+      var curState = agentStates[seat.key];
+      if (!curNode || !curState) return;
+      curState.atlasReady = false;
+      curNode.sprite.setAttribute("data-atlas", "fallback");
+      curNode.sprite.style.backgroundImage = 'url("' + assetBase + seat.file + '")';
+      curNode.sprite.style.backgroundSize = "contain";
+      curNode.sprite.style.backgroundPosition = "50% 100%";
+    };
+    img.src = url;
+  }
+
+  function loadAtlasesAndManifest(gen) {
+    // Start loading default atlas/<key>.webp immediately for zero delay
+    SEATS.forEach(function (seat) {
+      loadAtlasForSeat(seat, "atlas/" + seat.key + ".webp", gen);
+    });
+
+    // Also read manifest.json to respect declared pose order/grid/character atlas paths
+    if (typeof global.fetch !== "function") return;
+    global.fetch(atlasBase + "manifest.json", { cache: "default" })
+      .then(function (r) { return r && r.ok ? r.json() : null; })
+      .then(function (mf) {
+        if (!mf || !mounted || gen !== mountGen) return;
+        if (mf.frame && Number(mf.frame.cols) > 0 && Number(mf.frame.rows) > 0) {
+          atlasCols = Number(mf.frame.cols);
+          atlasRows = Number(mf.frame.rows);
+        }
+        if (Array.isArray(mf.poses) && mf.poses.length) {
+          atlasPoses = mf.poses.map(String);
+          atlasPoseMap = {};
+          atlasPoses.forEach(function (p, i) { atlasPoseMap[p] = i; });
+        }
+        if (mf.characters && typeof mf.characters === "object") {
+          SEATS.forEach(function (seat) {
+            var ch = mf.characters[seat.key];
+            if (ch && ch.atlas) {
+              loadAtlasForSeat(seat, String(ch.atlas), gen);
+            }
+          });
+        }
+        updateAllPoses(animTimeMs);
+      })
+      .catch(function () { /* default atlas paths already attempted */ });
   }
 
   function measureAndLayout() {
@@ -199,18 +552,22 @@
       n.avatar.style.height = avH.toFixed(2) + "px";
       n.avatar.style.zIndex = String(zIdx);
 
-      // Transparent 44x44px touch target aligned to projected body center (x, HIT_ANCHOR_Y_M, z)
+      // Transparent 44x44px touch target aligned strictly to projected body center (x, HIT_ANCHOR_Y_M, z)
       var hitHost = projectRaw(seat.x, HIT_ANCHOR_Y_M, seat.z, geom);
       n.hit.style.left = hitHost.u.toFixed(2) + "px";
       n.hit.style.top = hitHost.v.toFixed(2) + "px";
       n.hit.style.zIndex = String(zIdx);
 
-      // Layer 7: Name/Status chip positioned cleanly at projected foot pivot (above avatars & near decor)
+      // Layer 7: Name/Status chip positioned cleanly at projected foot pivot
       if (n.chip) {
         var chipLeft = clamp(footHost.u, 42, geom.hostW - 42);
         var chipTop = clamp(footHost.v + 3, 8, geom.hostH - 24);
         n.chip.style.left = chipLeft.toFixed(2) + "px";
         n.chip.style.top = chipTop.toFixed(2) + "px";
+      }
+
+      if (agentStates[seat.key]) {
+        applyMoveOffsetDOM(agentStates[seat.key]);
       }
     });
 
@@ -228,6 +585,15 @@
     }
     return SEATS.map(function (seat) {
       var src = byKey[seat.key] || {};
+      var talkId = "";
+      if (typeof src.talkId === "string" && src.talkId.trim()) {
+        talkId = src.talkId.trim();
+      } else if (typeof src.talk_id === "string" && src.talk_id.trim()) {
+        talkId = src.talk_id.trim();
+      }
+      var rawCls = String(src.cls || "idle").toLowerCase();
+      var thinking = !!(src.thinking || src.awaitingTalk || src.talkPending || rawCls === "think" || rawCls === "reviewing");
+      var explicitPose = (typeof src.pose === "string" && src.pose.trim()) ? src.pose.trim() : "";
       return {
         key: seat.key,
         name: src.name ? String(src.name) : seat.name,
@@ -236,20 +602,34 @@
         label: src.label ? String(src.label) : "대기",
         line: src.line ? String(src.line) : "",
         now: src.now ? String(src.now) : "",
-        bubble: src.bubble ? String(src.bubble).trim() : ""
+        bubble: src.bubble ? String(src.bubble).trim() : "",
+        talkId: talkId,
+        thinking: thinking,
+        explicitPose: explicitPose
       };
     });
   }
 
+  function retireBubbleNode(el) {
+    if (!el || !el.parentNode) return;
+    if (reducedMotion || document.hidden) {
+      el.parentNode.removeChild(el);
+      return;
+    }
+    // Swap class so active .r25d-bubble count stays strictly <= MAX_BUBBLES while 120ms exit runs
+    el.className = "r25d-bubble-exit";
+    var tid = global.setTimeout(function () {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }, BUBBLE_EXIT_MS + 20);
+    exitTimers.push(tid);
+  }
+
   function renderBubbles() {
     if (!mounted || !hudBubblesEl || !isReady) return;
-    hudBubblesEl.textContent = "";
-    if (!lastView) return;
 
-    var list = normalizeAgentList(lastView).filter(function (a) {
+    var list = lastView ? normalizeAgentList(lastView).filter(function (a) {
       return a.bubble.length > 0;
-    });
-    if (!list.length) return;
+    }) : [];
 
     // Priority: selected agent first -> run -> block -> done -> idle -> off
     list.sort(function (a, b) {
@@ -263,6 +643,29 @@
     });
 
     var active = list.slice(0, MAX_BUBBLES);
+    var activeKeys = {};
+    active.forEach(function (a) { activeKeys[a.key] = a; });
+
+    // Update per-agent hasActiveBubble flag for talk pose mapping
+    SEATS.forEach(function (seat) {
+      if (agentStates[seat.key]) {
+        agentStates[seat.key].hasActiveBubble = !!activeKeys[seat.key];
+      }
+    });
+
+    // Retire bubbles no longer in active set with smooth 120ms exit transition
+    Object.keys(activeBubbleMap).forEach(function (k) {
+      if (!activeKeys[k]) {
+        retireBubbleNode(activeBubbleMap[k].el);
+        delete activeBubbleMap[k];
+      }
+    });
+
+    if (!active.length) {
+      updateAllPoses(animTimeMs);
+      return;
+    }
+
     var bubbleW = geom.hostW < 640 ? 180 : 240;
     if (geom.hostW - 16 < bubbleW) bubbleW = Math.max(120, geom.hostW - 16);
     var placedRects = [];
@@ -271,33 +674,62 @@
       var seat = SEAT_BY_KEY[agent.key];
       if (!seat) return;
 
-      var el = document.createElement("div");
-      el.className = "r25d-bubble";
-      el.setAttribute("data-key", agent.key);
-      el.setAttribute("role", "status");
-      el.style.width = bubbleW + "px";
+      var existing = activeBubbleMap[agent.key];
+      var el;
+      var isNew = false;
 
-      var head = document.createElement("div");
-      head.className = "r25d-bubble-head";
-      var bar = document.createElement("span");
-      bar.className = "r25d-bubble-bar";
-      var who = document.createElement("span");
-      who.className = "r25d-bubble-who";
-      who.textContent = agent.name;
-      var lbl = document.createElement("span");
-      lbl.className = "r25d-bubble-label";
-      lbl.textContent = agent.label;
-      head.appendChild(bar);
-      head.appendChild(who);
-      head.appendChild(lbl);
+      if (existing && existing.el && existing.el.parentNode === hudBubblesEl) {
+        el = existing.el;
+        el.style.width = bubbleW + "px";
+        existing.whoEl.textContent = agent.name;
+        existing.lblEl.textContent = agent.label;
+        existing.txtEl.textContent = agent.bubble;
+        // P3-S12 hook: set data-talk-id only when talkId is provided, omit otherwise
+        if (agent.talkId) {
+          el.setAttribute("data-talk-id", agent.talkId);
+        } else {
+          el.removeAttribute("data-talk-id");
+        }
+      } else {
+        isNew = true;
+        el = document.createElement("div");
+        el.className = "r25d-bubble";
+        el.setAttribute("data-key", agent.key);
+        el.setAttribute("role", "status");
+        if (agent.talkId) {
+          el.setAttribute("data-talk-id", agent.talkId);
+        }
+        el.style.width = bubbleW + "px";
 
-      var txt = document.createElement("p");
-      txt.className = "r25d-bubble-text";
-      txt.textContent = agent.bubble;
+        var head = document.createElement("div");
+        head.className = "r25d-bubble-head";
+        var bar = document.createElement("span");
+        bar.className = "r25d-bubble-bar";
+        var who = document.createElement("span");
+        who.className = "r25d-bubble-who";
+        who.textContent = agent.name;
+        var lbl = document.createElement("span");
+        lbl.className = "r25d-bubble-label";
+        lbl.textContent = agent.label;
+        head.appendChild(bar);
+        head.appendChild(who);
+        head.appendChild(lbl);
 
-      el.appendChild(head);
-      el.appendChild(txt);
-      hudBubblesEl.appendChild(el);
+        var txt = document.createElement("p");
+        txt.className = "r25d-bubble-text";
+        txt.textContent = agent.bubble;
+
+        el.appendChild(head);
+        el.appendChild(txt);
+        hudBubblesEl.appendChild(el);
+
+        activeBubbleMap[agent.key] = {
+          el: el,
+          whoEl: who,
+          lblEl: lbl,
+          txtEl: txt
+        };
+      }
 
       // Measure actual rendered height to place bubble bottom cleanly above head (72px offset, clamped)
       var bh = el.offsetHeight || 54;
@@ -305,7 +737,7 @@
       var left = clamp(headPos.u - bubbleW * 0.5, 8, geom.hostW - bubbleW - 8);
       var top = clamp(headPos.v - Math.max(BUBBLE_HEAD_GAP_PX, bh + 12), 8, geom.hostH - bh - 8);
 
-      // Avoid overlap between the two concurrent bubbles: shift horizontally or upward first, never over avatar heads
+      // Avoid overlap between the two concurrent bubbles
       for (var p = 0; p < placedRects.length; p++) {
         var prev = placedRects[p];
         var overlapX = left < prev.left + prev.width + 6 && left + bubbleW + 6 > prev.left;
@@ -332,45 +764,114 @@
       el.style.top = top.toFixed(1) + "px";
       placedRects.push({ left: left, top: top, width: bubbleW, height: bh });
 
-      // Trigger smooth enter transition
-      el.classList.add("is-open");
+      // Trigger smooth 160ms enter transition (scale 0.97 -> 1)
+      if (isNew) {
+        void el.offsetWidth;
+        el.classList.add("is-open");
+      } else {
+        el.classList.add("is-open");
+      }
     });
+
+    updateAllPoses(animTimeMs);
   }
 
-  function applySelection() {
+  function applySelection(triggerStep) {
     SEATS.forEach(function (seat) {
       var n = nodes[seat.key];
+      var st = agentStates[seat.key];
       if (!n) return;
       var on = seat.key === selectedKey;
       n.avatar.setAttribute("data-selected", on ? "true" : "false");
       n.shadow.setAttribute("data-selected", on ? "true" : "false");
       if (n.chip) n.chip.setAttribute("data-selected", on ? "true" : "false");
       n.hit.setAttribute("aria-pressed", on ? "true" : "false");
+
+      if (st && triggerStep) {
+        if (on && st.cls !== "run") {
+          startMoveOffset(st, seat.workDx * 0.75, seat.workDz * 0.75, false);
+          st.selReturnAtMs = animTimeMs + SELECT_STEP_HOLD_MS;
+        } else if (!on && st.cls !== "run" && (Math.abs(st.offX) > 0.005 || Math.abs(st.offZ) > 0.005)) {
+          st.selReturnAtMs = 0;
+          startMoveOffset(st, 0, 0, true);
+        }
+      }
     });
+    updateAllPoses(animTimeMs);
   }
 
   function applyAgentViews(view) {
     var list = normalizeAgentList(view);
+    var prevSel = selectedKey;
+    if (view && "sel" in view) {
+      selectedKey = view.sel ? String(view.sel) : null;
+    }
+
     list.forEach(function (a) {
       var n = nodes[a.key];
-      if (!n) return;
+      var st = agentStates[a.key];
+      var seat = SEAT_BY_KEY[a.key];
+      if (!n || !st || !seat) return;
+
+      var clsChanged = st.prevCls !== a.cls;
+      var bubbleChanged = a.bubble !== st.lastBubble || a.talkId !== st.lastTalkId;
+
+      if (clsChanged) {
+        if (a.cls === "run") {
+          startMoveOffset(st, seat.workDx, seat.workDz, false);
+          st.selReturnAtMs = 0;
+          // Brief think lead-in on fresh run transition when no bubble yet
+          if (!a.bubble) {
+            st.thinkUntilMs = animTimeMs + THINK_LEAD_MS;
+          } else {
+            st.thinkUntilMs = 0;
+          }
+        } else if (st.prevCls === "run") {
+          startMoveOffset(st, 0, 0, true);
+          st.thinkUntilMs = 0;
+        }
+
+        if (a.cls === "done") {
+          st.doneUntilMs = animTimeMs + DONE_HOLD_MS;
+        } else {
+          st.doneUntilMs = 0;
+        }
+        st.prevCls = a.cls;
+      }
+
+      if (a.bubble && bubbleChanged) {
+        // Trigger speaking window on newly arriving bubble (for already-running agents)
+        if (st.seenFirstView || a.cls !== "run") {
+          st.talkUntilMs = animTimeMs + TALK_RUN_WINDOW_MS;
+        }
+      } else if (!a.bubble) {
+        st.talkUntilMs = 0;
+      }
+
+      st.cls = a.cls;
+      st.thinkingFlag = a.thinking;
+      st.explicitPose = a.explicitPose;
+      st.lastBubble = a.bubble;
+      st.lastTalkId = a.talkId;
+      st.seenFirstView = true;
+
       n.avatar.setAttribute("data-cls", a.cls);
       n.shadow.setAttribute("data-cls", a.cls);
       if (n.chip) n.chip.setAttribute("data-cls", a.cls);
       n.nameEl.textContent = a.name;
       n.stateEl.textContent = a.label;
       n.hit.setAttribute("aria-label", a.name + " (" + a.label + ")");
+      n.sprite.setAttribute("aria-label", a.name);
     });
-    if (view && "sel" in view) {
-      selectedKey = view.sel ? String(view.sel) : null;
-    }
-    applySelection();
+
+    applySelection(selectedKey !== prevSel);
     renderBubbles();
+    ensureLoop();
   }
 
   function handleSelect(key) {
     selectedKey = key || null;
-    applySelection();
+    applySelection(true);
     renderBubbles();
     if (typeof onSelectCb === "function") {
       try { onSelectCb(selectedKey); } catch (_) {}
@@ -466,20 +967,22 @@
       av.setAttribute("data-key", seat.key);
       av.setAttribute("data-cls", "idle");
       av.setAttribute("data-selected", "false");
+      av.setAttribute("data-pose", "idle_a");
+      av.setAttribute("data-interacting", "false");
 
       var ring = document.createElement("span");
       ring.className = "r25d-ring";
       ring.setAttribute("aria-hidden", "true");
       av.appendChild(ring);
 
-      var sprite = document.createElement("img");
+      // Pose-switching 8-frame WebP atlas sprite (with immediate P2 single-pose fallback)
+      var sprite = document.createElement("div");
       sprite.className = "r25d-sprite";
-      sprite.src = assetBase + seat.file;
-      sprite.alt = seat.name;
-      sprite.width = 256;
-      sprite.height = 384;
-      sprite.decoding = "async";
-      sprite.draggable = false;
+      sprite.setAttribute("role", "img");
+      sprite.setAttribute("aria-label", seat.name);
+      sprite.setAttribute("data-pose", "idle_a");
+      sprite.setAttribute("data-atlas", "fallback");
+      sprite.style.backgroundImage = 'url("' + assetBase + seat.file + '")';
       av.appendChild(sprite);
       avatarsLayerEl.appendChild(av);
 
@@ -510,6 +1013,20 @@
       hit.setAttribute("data-key", seat.key);
       hit.setAttribute("aria-label", seat.name + " (대기)");
       hit.setAttribute("aria-pressed", "false");
+      hit.addEventListener("pointerenter", function () {
+        if (agentStates[seat.key]) {
+          agentStates[seat.key].interacting = true;
+          av.setAttribute("data-interacting", "true");
+          updateAllPoses(animTimeMs);
+        }
+      });
+      hit.addEventListener("pointerleave", function () {
+        if (agentStates[seat.key]) {
+          agentStates[seat.key].interacting = false;
+          av.setAttribute("data-interacting", "false");
+          updateAllPoses(animTimeMs);
+        }
+      });
       hit.addEventListener("click", function (ev) {
         ev.stopPropagation();
         handleSelect(seat.key);
@@ -530,10 +1047,35 @@
 
   function updateVisibilityPause() {
     if (!rootEl) return;
-    rootEl.classList.toggle("r25d-paused", !!document.hidden);
+    var hidden = !!document.hidden;
+    rootEl.classList.toggle("r25d-paused", hidden);
+    if (hidden) {
+      stopLoop();
+    } else {
+      ensureLoop();
+    }
   }
 
-  // ---- Public API (exact contract for P2-S7 integration) ----
+  function handleReducedMotionChange() {
+    reducedMotion = detectReducedMotion();
+    if (reducedMotion) {
+      stopLoop();
+      SEATS.forEach(function (seat) {
+        var st = agentStates[seat.key];
+        if (st) {
+          st.offX = 0;
+          st.offZ = 0;
+          st.moveDurMs = 0;
+          applyMoveOffsetDOM(st);
+        }
+      });
+      updateAllPoses(animTimeMs);
+    } else {
+      ensureLoop();
+    }
+  }
+
+  // ---- Public API (exact contract preserved from P2-S6 / P2-S7) ----
   var Room25D = {
     version: VERSION,
 
@@ -543,28 +1085,58 @@
 
       opts = opts || {};
       hostEl = el;
+      mountGen += 1;
       onSelectCb = typeof opts.onSelect === "function" ? opts.onSelect : null;
       assetBase = typeof opts.assetBase === "string" && opts.assetBase
         ? (opts.assetBase.slice(-1) === "/" ? opts.assetBase : opts.assetBase + "/")
         : "assets/room25d/";
+      atlasBase = typeof opts.atlasBase === "string" && opts.atlasBase
+        ? (opts.atlasBase.slice(-1) === "/" ? opts.atlasBase : opts.atlasBase + "/")
+        : deriveAtlasBase(assetBase);
 
+      atlasCols = 4;
+      atlasRows = 2;
+      atlasPoses = POSES.slice();
+      atlasPoseMap = Object.assign({}, POSE_INDEX);
+      reducedMotion = detectReducedMotion();
+      animTimeMs = 0;
+      activeBubbleMap = {};
+      exitTimers = [];
+
+      initAgentStates();
       buildDOM();
       hostEl.appendChild(rootEl);
       mounted = true;
 
       boundOnResize = function () { Room25D.resize(); };
       boundOnVis = function () { updateVisibilityPause(); };
+      boundOnReduced = function () { handleReducedMotionChange(); };
       global.addEventListener("resize", boundOnResize);
       document.addEventListener("visibilitychange", boundOnVis);
+
+      if (typeof global.matchMedia === "function") {
+        try {
+          reducedMql = global.matchMedia("(prefers-reduced-motion: reduce)");
+          if (reducedMql && typeof reducedMql.addEventListener === "function") {
+            reducedMql.addEventListener("change", boundOnReduced);
+          } else if (reducedMql && typeof reducedMql.addListener === "function") {
+            reducedMql.addListener(boundOnReduced);
+          }
+        } catch (_) {
+          reducedMql = null;
+        }
+      }
 
       if (typeof global.ResizeObserver === "function") {
         resizeObs = new global.ResizeObserver(boundOnResize);
         resizeObs.observe(hostEl);
       }
 
+      loadAtlasesAndManifest(mountGen);
       updateVisibilityPause();
       measureAndLayout();
       if (lastView) applyAgentViews(lastView);
+      ensureLoop();
       return true;
     },
 
@@ -578,7 +1150,7 @@
     setSelected: function (key) {
       selectedKey = key ? String(key) : null;
       if (!mounted) return;
-      applySelection();
+      applySelection(true);
       renderBubbles();
     },
 
@@ -614,6 +1186,12 @@
 
     destroy: function () {
       if (!mounted) return;
+      mountGen += 1;
+      stopLoop();
+      for (var i = 0; i < exitTimers.length; i++) {
+        global.clearTimeout(exitTimers[i]);
+      }
+      exitTimers = [];
       if (resizeObs) {
         try { resizeObs.disconnect(); } catch (_) {}
         resizeObs = null;
@@ -625,6 +1203,17 @@
       if (boundOnVis) {
         document.removeEventListener("visibilitychange", boundOnVis);
         boundOnVis = null;
+      }
+      if (reducedMql && boundOnReduced) {
+        try {
+          if (typeof reducedMql.removeEventListener === "function") {
+            reducedMql.removeEventListener("change", boundOnReduced);
+          } else if (typeof reducedMql.removeListener === "function") {
+            reducedMql.removeListener(boundOnReduced);
+          }
+        } catch (_) {}
+        reducedMql = null;
+        boundOnReduced = null;
       }
       if (rootEl && rootEl.parentNode) {
         rootEl.parentNode.removeChild(rootEl);
@@ -642,6 +1231,8 @@
       hudBubblesEl = null;
       onSelectCb = null;
       nodes = {};
+      agentStates = {};
+      activeBubbleMap = {};
     },
 
     ready: function () {

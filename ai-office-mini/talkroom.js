@@ -64,7 +64,10 @@
     let topic = "", self = "", reply, choice, composing = false, busy = false;
     let alive = true, active = false, epoch = 0, clock, db, queue = [], draining = false;
     let retryTimer, retryAt = 0, attempts = 0, mailTime = 0, issue = "";
-    let parts = {board:[], talk:[], events:[], jobs:[], mail:[], queued:[], sent:[]};
+    let parts = {board:[], talk:[], events:[], jobs:[], live:[], mail:[], queued:[], sent:[]};
+    // P3-S12: 새 talk id 진입 하이라이트용(첫 그리기 전에는 전부 기존 것으로 본다) · live 행 첫 관측 시각.
+    let known = null;
+    const liveSeen = new Map();
     let counts = {}, rows = [], filtered = [], start = 0, signature = "", previousLength = 0;
     const visible = () => !document.hidden && el.offsetParent !== null &&
       el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
@@ -205,6 +208,31 @@
       };
     });
 
+    // P3-S12: PC 라이브 말풍선을 말풍선과 같은 id(exec:<job_id>)로 싣는다. 한 작업 = 한 행.
+    channel("live", 10000, async () => {
+      const data = await request("pc/live");
+      return () => {
+        const clean = window.OfficeBubble?.clean || (s => s);
+        const byJob = new Map();
+        for (const a of data.agents || []) {
+          const id = String(a.talk_id || (a.job_id ? "exec:" + a.job_id : ""));
+          const text = a.bubble ? String(clean(a.bubble) || "") : "";
+          if (!/^exec:.+/.test(id) || !text) continue;
+          if (!byJob.has(id)) byJob.set(id, []);
+          byJob.get(id).push({key:a.key, name:a.name || a.key, text});
+        }
+        const live = [];
+        for (const [id, said] of byJob) {
+          // 같은 id 는 첫 관측 시각을 유지해 폴링마다 순서가 흔들리지 않게 한다.
+          if (!liveSeen.has(id)) liveSeen.set(id, Date.now());
+          live.push({sourceId:id, author:said.length === 1 ? said[0].key : "system", kind:"chat",
+            createdAt:liveSeen.get(id),
+            text:said.length === 1 ? said[0].text : said.map(s => s.name + ": " + s.text).join("\n")});
+        }
+        parts.live = normalize("exec", live);
+      };
+    });
+
     function destination() {
       const route = schema.route(input.value, reply, choice);
       const id = reply ? reply.threadKey.slice(reply.threadKey.indexOf(":")+1) :
@@ -270,6 +298,13 @@
       const mine = row.author.role === "user";
       const node = element("article", "tr-bubble" + (mine ? " tr-own" : ""));
       node.dataset.id = row.id;
+      node.dataset.talkId = row.id;   // 말풍선·셰프 피드의 data-talk-id 와 같은 값
+      if (known && !known.has(row.id)) {
+        const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        node.animate?.(calm ? [{opacity:.4}, {opacity:1}] :
+          [{opacity:0, transform:"translateY(6px)"}, {opacity:1, transform:"none"}],
+          {duration:calm ? 120 : 160, easing:"ease-out"});
+      }
       const meta = element("div", "tr-meta");
       const author = element("b", "", row.author.name);
       author.style.color = "var(" + row.author.colorToken + ", var(--fg-primary))";
@@ -315,6 +350,7 @@
       feed.replaceChildren(...filtered.slice(start,start+200).map(bubble));
       if (!filtered.length) feed.append(element("div","tr-empty",
         tab === "approval" ? "대기 중인 승인이 없습니다." : "표시할 대화가 없습니다."));
+      if (known || rows.length) known = new Set(rows.map(r => r.id));
       const match = anchor && [...feed.children].find(n => n.dataset.id === anchor.dataset.id);
       if (tail) feed.scrollTop = feed.scrollHeight;
       else if (match) feed.scrollTop = match.offsetTop - delta;
@@ -345,7 +381,7 @@
       const jobs = parts.jobs.filter(r => !(r.approval_id && ids.has(r.approval_id)) &&
         !(r.sourceId === job && r.kind === "approval" && unique.some(x => schema.inTab(x,"approval"))));
       const sent = parts.sent.filter(r => r.threadKey === "board:" + topic || r.threadKey === "chef:" + job);
-      rows = schema.merge([...parts.board,...jobs,...unique,...parts.mail,...parts.queued,...sent,...pending]);
+      rows = schema.merge([...parts.board,...jobs,...parts.live,...unique,...parts.mail,...parts.queued,...sent,...pending]);
       for (const [key,b] of buttons) {
         counts[key] = rows.filter(r => schema.inTab(r,key)).length;
         b.setAttribute("aria-selected", String(key === tab));
