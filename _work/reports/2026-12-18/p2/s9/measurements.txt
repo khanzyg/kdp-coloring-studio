@@ -1,0 +1,17 @@
+SQLite outbox POST 10 GET rows 1 changed text 409
+board proxy POST 10 BoardStore rows 1
+mailbox reads 2 gog mock calls 1 external chat trusted=false skew=true stale 429 Retry-After 17
+merge 100 + 100 repeated + echo + mirror = 100 duplicates 0 inversions 0
+Chrome 159.0.8154.59
+1440 {"diag":{"tab":"all","counts":{"all":6,"crew":5,"muse":1,"user":1,"approval":1},"outbox":0,"serverQueued":0,"lastError":null,"active":true,"job":"job_111111111111","topic":"top_1","total":6},"remount":false,"tabs":[44,44,44,44,44],"send":[44,44],"input":"16px","bottom":877,"maxBubble":0.7305389221556886} []
+390 {"diag":{"tab":"all","counts":{"all":6,"crew":5,"muse":1,"user":1,"approval":1},"outbox":0,"serverQueued":0,"lastError":null,"active":true,"job":"job_111111111111","topic":"top_1","total":6},"remount":false,"tabs":[44,44,44,44,44],"send":[44,44],"input":"16px","bottom":768,"maxBubble":0.6666666666666666} []
+unknown + IME posts 0
+@말랑 확인 [ 'talk/outbox' ]
+@덱스 확인 [ 'pc/board/message' ]
+@4대장 확인 [ 'pc/board/message' ]
+@셰프 승인 [ 'chef/talk' ]
+@4대장 원본 답장 [ 'talk/outbox' ]
+@말랑 @전체 미러 [ 'pc/board/message', 'talk/outbox' ]
+503 replay same ID, FIFO true
+hide/resume, 260+ rows DOM=200 scroll first true
+429 Retry-After 2s calls at 250ms=1, 2350ms=2

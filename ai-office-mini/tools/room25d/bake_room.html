@@ -1,0 +1,949 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Room25D Offline Baker — Warm Midnight Atelier</title>
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  canvas { display: block; width: 1344px; height: 1002px; }
+</style>
+<script src="../../vendor/three.min.js"></script>
+</head>
+<body>
+<script>
+(function () {
+  "use strict";
+
+  var W = 1344;
+  var H = 1002;
+  var PT_W = 448;
+  var PT_H = 334;
+  var CX_PT = 224;
+  var CY_PT = 221.76;
+  var SQRT2 = Math.SQRT2;
+  var SCALE_PT = 32 * SQRT2; // 45.254834 pt/m -> u = cx + 32*(x-z), v = cy + 16*(x+z) - 39.1918*y
+
+  // Exact orthographic camera aligned to u = cx + 32*(x-z), v = cy + 16*(x+z) - 39.2*y
+  var left = -CX_PT / SCALE_PT;
+  var right = (PT_W - CX_PT) / SCALE_PT;
+  var top = CY_PT / SCALE_PT;
+  var bottom = -(PT_H - CY_PT) / SCALE_PT;
+
+  var camera = new THREE.OrthographicCamera(left, right, top, bottom, 0.1, 100);
+  // Azimuth 45 deg (+X, +Z), elevation 30 deg -> sin(30)=0.5 (2:1 diamond), cos(30)=sqrt(3)/2 (39.192 pt/m)
+  var dist = 24;
+  var elevRad = Math.PI / 6; // 30 deg
+  var horiz = dist * Math.cos(elevRad);
+  camera.position.set(horiz / SQRT2, dist * Math.sin(elevRad), horiz / SQRT2);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld(true);
+  camera.updateProjectionMatrix();
+
+  var renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: true,
+    preserveDrawingBuffer: true
+  });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.setClearColor(0x000000, 0);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  if ("toneMapping" in renderer && THREE.ACESFilmicToneMapping !== undefined) {
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+  }
+  if ("outputColorSpace" in renderer && THREE.SRGBColorSpace !== undefined) {
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+  } else if ("outputEncoding" in renderer && THREE.sRGBEncoding !== undefined) {
+    renderer.outputEncoding = THREE.sRGBEncoding;
+  }
+  document.body.appendChild(renderer.domElement);
+
+  var scene = new THREE.Scene();
+
+  // ---- Procedural PBR Canvas Textures (zero external assets) ----
+  function makeCanvasTex(w, h, drawFn, repeatX, repeatY, isColor) {
+    var c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    var ctx = c.getContext("2d");
+    drawFn(ctx, w, h);
+    var tex = new THREE.CanvasTexture(c);
+    if (repeatX && repeatY) {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, repeatY);
+    }
+    if (isColor !== false) {
+      if ("colorSpace" in tex && THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace;
+      else if ("encoding" in tex && THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
+    }
+    tex.anisotropy = 8;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  function seededRand(seed) {
+    var s = seed >>> 0;
+    return function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  // 1. Herringbone Walnut Oak Wood Floor Texture (True 3:1 Chevron/Herringbone Parquet)
+  var floorColorTex = makeCanvasTex(1024, 1024, function (ctx, w, h) {
+    var rnd = seededRand(4207);
+    ctx.fillStyle = "#3a271b";
+    ctx.fillRect(0, 0, w, h);
+
+    var u = 32; // plank width
+    var len = u * 3; // 3:1 herringbone ratio
+    var palette = ["#63422b", "#6f4b32", "#573924", "#765136", "#4e3320", "#68462e", "#5d3e28"];
+    ctx.save();
+    for (var gy = -4; gy < h / u + 6; gy++) {
+      for (var gx = -4; gx < w / u + 6; gx++) {
+        var diag = ((gx + gy) % 2 + 2) % 2;
+        // True staggered herringbone step
+        if (diag === 0 && ((gx - gy) % 4 + 4) % 4 === 0) {
+          var px = gx * u, py = gy * u;
+          // Horizontal plank (3u x u)
+          var c1 = palette[Math.floor(rnd() * palette.length)];
+          var g1 = ctx.createLinearGradient(px, py, px + len, py + u);
+          g1.addColorStop(0, c1);
+          g1.addColorStop(0.55, "#744f35");
+          g1.addColorStop(1, "#4c311f");
+          ctx.fillStyle = g1;
+          ctx.fillRect(px + 1, py + 1, len - 2, u - 2);
+          ctx.strokeStyle = "rgba(22,12,6,0.28)";
+          ctx.lineWidth = 1;
+          for (var k = 0; k < 4; k++) {
+            var ly = py + 5 + k * 6.5;
+            ctx.beginPath(); ctx.moveTo(px + 2, ly); ctx.lineTo(px + len - 2, ly + (rnd() - 0.5) * 2); ctx.stroke();
+          }
+          // Vertical mating plank (u x 3u)
+          var vx = px, vy = py + u;
+          var c2 = palette[Math.floor(rnd() * palette.length)];
+          var g2 = ctx.createLinearGradient(vx, vy, vx + u, vy + len);
+          g2.addColorStop(0, "#503522");
+          g2.addColorStop(0.5, c2);
+          g2.addColorStop(1, "#6d4930");
+          ctx.fillStyle = g2;
+          ctx.fillRect(vx + 1, vy + 1, u - 2, len - 2);
+          for (var k2 = 0; k2 < 4; k2++) {
+            var lx = vx + 5 + k2 * 6.5;
+            ctx.beginPath(); ctx.moveTo(lx, vy + 2); ctx.lineTo(lx + (rnd() - 0.5) * 2, vy + len - 2); ctx.stroke();
+          }
+        }
+      }
+    }
+    ctx.restore();
+    // Warm architectural vignette & subtle sheen variation
+    var rad = ctx.createRadialGradient(w * 0.5, h * 0.5, 60, w * 0.5, h * 0.5, w * 0.72);
+    rad.addColorStop(0, "rgba(255,210,160,0.10)");
+    rad.addColorStop(1, "rgba(9,22,25,0.20)");
+    ctx.fillStyle = rad;
+    ctx.fillRect(0, 0, w, h);
+  }, 2.0, 1.5, true);
+
+  // 2. Deep Architectural Slate Wall Texture (Warm Midnight Atelier: --bg-panel #102429 / --bg-elevated #173239)
+  var slateWallTex = makeCanvasTex(512, 512, function (ctx, w, h) {
+    var rnd = seededRand(9001);
+    var grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, "#1c3d46");
+    grad.addColorStop(0.55, "#19363f");
+    grad.addColorStop(1, "#122930");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+    // plaster micro-texture
+    for (var i = 0; i < 6000; i++) {
+      var x = rnd() * w, y = rnd() * h;
+      var a = rnd() * 0.04;
+      ctx.fillStyle = rnd() > 0.5 ? "rgba(244,239,230," + a + ")" : "rgba(5,12,15," + a + ")";
+      ctx.fillRect(x, y, 2, 2);
+    }
+    // subtle architectural panel grooves
+    ctx.strokeStyle = "rgba(244,239,230,0.09)";
+    ctx.lineWidth = 2;
+    for (var px = 128; px < w; px += 128) {
+      ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(4,10,12,0.38)";
+    ctx.lineWidth = 2;
+    for (var px2 = 130; px2 < w; px2 += 128) {
+      ctx.beginPath(); ctx.moveTo(px2, 0); ctx.lineTo(px2, h); ctx.stroke();
+    }
+  }, 2, 1, true);
+
+  // 3. Night City Skyline Texture for the 3.2m Left Panoramic Window
+  var citySkyTex = makeCanvasTex(1024, 640, function (ctx, w, h) {
+    var rnd = seededRand(1218);
+    // Deep twilight indigo to midnight teal sky
+    var sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, "#06111c");
+    sky.addColorStop(0.42, "#0d2236");
+    sky.addColorStop(0.75, "#1a3548");
+    sky.addColorStop(1, "#2a3b47");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle moon glow + high clouds
+    var moon = ctx.createRadialGradient(w * 0.78, h * 0.22, 8, w * 0.78, h * 0.22, 190);
+    moon.addColorStop(0, "rgba(230,242,255,0.62)");
+    moon.addColorStop(0.18, "rgba(155,198,245,0.24)");
+    moon.addColorStop(1, "rgba(15,34,54,0)");
+    ctx.fillStyle = moon;
+    ctx.fillRect(0, 0, w, h);
+
+    // Stars
+    for (var s = 0; s < 90; s++) {
+      var sx = rnd() * w, sy = rnd() * h * 0.48;
+      var sr = 0.7 + rnd() * 1.4;
+      ctx.fillStyle = "rgba(244,248,255," + (0.25 + rnd() * 0.65) + ")";
+      ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Horizon city haze (warm copper + cool blue)
+    var haze = ctx.createLinearGradient(0, h * 0.52, 0, h);
+    haze.addColorStop(0, "rgba(212,125,66,0)");
+    haze.addColorStop(0.6, "rgba(212,125,66,0.16)");
+    haze.addColorStop(1, "rgba(9,22,25,0.75)");
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, h * 0.52, w, h * 0.48);
+
+    // Distant silhouette towers
+    var bColors = ["#0c1b29", "#0f2232", "#091622"];
+    for (var layer = 0; layer < 3; layer++) {
+      var bx = -20;
+      while (bx < w + 20) {
+        var bw = 38 + rnd() * 68;
+        var bh = (layer === 0 ? 180 : layer === 1 ? 140 : 100) + rnd() * (layer === 0 ? 220 : 160);
+        var by = h - bh;
+        ctx.fillStyle = bColors[layer];
+        ctx.fillRect(bx, by, bw, bh);
+        // Spire / roofline accent
+        if (rnd() > 0.65) {
+          ctx.fillRect(bx + bw * 0.2, by - 14, bw * 0.6, 14);
+        }
+        // Lit office windows
+        var winCols = Math.max(2, Math.floor((bw - 12) / 10));
+        var winRows = Math.max(4, Math.floor((bh - 20) / 14));
+        for (var wr = 0; wr < winRows; wr++) {
+          var rowLit = rnd() > 0.35;
+          for (var wc = 0; wc < winCols; wc++) {
+            if (!rowLit && rnd() > 0.12) continue;
+            if (rnd() < 0.42) continue;
+            var wx = bx + 6 + wc * 10;
+            var wy = by + 10 + wr * 14;
+            var tone = rnd();
+            ctx.fillStyle = tone < 0.55 ? "rgba(255,212,148,0.82)"
+              : tone < 0.80 ? "rgba(212,125,66,0.78)"
+              : tone < 0.93 ? "rgba(124,157,255,0.72)"
+              : "rgba(56,189,248,0.75)";
+            ctx.fillRect(wx, wy, 5, 7);
+          }
+        }
+        bx += bw + (layer === 2 ? 4 : -6 + rnd() * 14);
+      }
+    }
+
+    // Warm city street bokeh near bottom
+    for (var bk = 0; bk < 28; bk++) {
+      var rx = rnd() * w, ry = h * 0.78 + rnd() * h * 0.2;
+      var radB = 5 + rnd() * 14;
+      var bg = ctx.createRadialGradient(rx, ry, 0, rx, ry, radB);
+      var col = rnd() > 0.35 ? "255,186,115" : "124,157,255";
+      bg.addColorStop(0, "rgba(" + col + ",0.55)");
+      bg.addColorStop(1, "rgba(" + col + ",0)");
+      ctx.fillStyle = bg;
+      ctx.beginPath(); ctx.arc(rx, ry, radB, 0, Math.PI * 2); ctx.fill();
+    }
+  }, 1, 1, true);
+
+  // 4. Woven Atelier Rug Texture
+  var rugTex = makeCanvasTex(512, 512, function (ctx, w, h) {
+    var rnd = seededRand(5521);
+    ctx.fillStyle = "#20343a";
+    ctx.fillRect(0, 0, w, h);
+    // Subtle woven threads
+    for (var y = 0; y < h; y += 4) {
+      ctx.fillStyle = (y % 8 === 0) ? "rgba(244,239,230,0.045)" : "rgba(9,22,25,0.12)";
+      ctx.fillRect(0, y, w, 2);
+    }
+    for (var x = 0; x < w; x += 6) {
+      ctx.fillStyle = "rgba(212,125,66," + (0.015 + rnd() * 0.025) + ")";
+      ctx.fillRect(x, 0, 2, h);
+    }
+    // Geometric warm copper & paper border frame
+    ctx.strokeStyle = "rgba(212,125,66,0.45)";
+    ctx.lineWidth = 8;
+    ctx.strokeRect(24, 24, w - 48, h - 48);
+    ctx.strokeStyle = "rgba(244,239,230,0.22)";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(42, 42, w - 84, h - 84);
+    // Subtle diamond weave motif in center
+    ctx.strokeStyle = "rgba(244,239,230,0.09)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(w / 2, 76); ctx.lineTo(w - 76, h / 2);
+    ctx.lineTo(w / 2, h - 76); ctx.lineTo(76, h / 2);
+    ctx.closePath();
+    ctx.stroke();
+  }, 1, 1, true);
+
+  // 5. Architectural Whiteboard Texture (subtle sprint/DAG diagram)
+  var whiteboardTex = makeCanvasTex(512, 256, function (ctx, w, h) {
+    ctx.fillStyle = "#162d34";
+    ctx.fillRect(0, 0, w, h);
+    // faint architectural dot grid
+    ctx.fillStyle = "rgba(244,239,230,0.10)";
+    for (var gx = 20; gx < w; gx += 24) {
+      for (var gy = 20; gy < h; gy += 24) {
+        ctx.fillRect(gx, gy, 2, 2);
+      }
+    }
+    // Header bar
+    ctx.fillStyle = "rgba(212,125,66,0.75)";
+    ctx.fillRect(28, 26, 110, 6);
+    ctx.fillStyle = "rgba(244,239,230,0.35)";
+    ctx.fillRect(150, 26, 70, 6);
+
+    // Mini DAG nodes & connectors (warm studio notes)
+    var nodes = [
+      { x: 52, y: 78, w: 86, h: 34, c: "#2dd4a7" },
+      { x: 185, y: 58, w: 94, h: 34, c: "#fb923c" },
+      { x: 185, y: 112, w: 94, h: 34, c: "#7c9dff" },
+      { x: 325, y: 84, w: 96, h: 36, c: "#c084fc" },
+      { x: 325, y: 156, w: 96, h: 34, c: "#38bdf8" }
+    ];
+    ctx.strokeStyle = "rgba(244,239,230,0.35)";
+    ctx.lineWidth = 2.5;
+    function link(a, b) {
+      ctx.beginPath();
+      ctx.moveTo(a.x + a.w, a.y + a.h / 2);
+      ctx.lineTo(b.x, b.y + b.h / 2);
+      ctx.stroke();
+    }
+    link(nodes[0], nodes[1]); link(nodes[0], nodes[2]);
+    link(nodes[1], nodes[3]); link(nodes[2], nodes[3]);
+    link(nodes[2], nodes[4]);
+    nodes.forEach(function (n) {
+      ctx.fillStyle = "rgba(9,22,25,0.72)";
+      ctx.fillRect(n.x, n.y, n.w, n.h);
+      ctx.fillStyle = n.c;
+      ctx.fillRect(n.x, n.y, 5, n.h);
+      ctx.fillStyle = "rgba(244,239,230,0.55)";
+      ctx.fillRect(n.x + 12, n.y + 10, n.w * 0.56, 4);
+      ctx.fillStyle = "rgba(159,181,184,0.38)";
+      ctx.fillRect(n.x + 12, n.y + 20, n.w * 0.38, 3);
+    });
+    // Bottom sticky notes
+    var stickies = ["#d47d42", "#2dd4a7", "#fbbf24", "#ff7ac8"];
+    stickies.forEach(function (sc, idx) {
+      ctx.fillStyle = sc;
+      ctx.globalAlpha = 0.72;
+      ctx.fillRect(42 + idx * 36, 178, 26, 26);
+    });
+    ctx.globalAlpha = 1;
+  }, 1, 1, true);
+
+  // 6. Monitor Screen Texture factory (per-agent accent glow)
+  function makeMonitorTex(accentHex, style) {
+    return makeCanvasTex(256, 144, function (ctx, w, h) {
+      ctx.fillStyle = "#081418";
+      ctx.fillRect(0, 0, w, h);
+      // top bar
+      ctx.fillStyle = "#10252c";
+      ctx.fillRect(0, 0, w, 18);
+      ctx.fillStyle = accentHex;
+      ctx.fillRect(8, 6, 36, 6);
+      // body UI
+      if (style === "code") {
+        for (var i = 0; i < 9; i++) {
+          ctx.fillStyle = i % 3 === 0 ? accentHex : "rgba(244,239,230,0.45)";
+          var indent = (i % 4) * 12;
+          ctx.fillRect(14 + indent, 28 + i * 11, 40 + ((i * 37) % 110), 4);
+        }
+        ctx.fillStyle = "rgba(45,212,167,0.18)";
+        ctx.fillRect(172, 26, 70, 96);
+        ctx.fillStyle = accentHex;
+        ctx.fillRect(180, 36, 44, 5);
+      } else if (style === "doc") {
+        ctx.fillStyle = "rgba(251,146,60,0.20)";
+        ctx.fillRect(14, 26, 80, 102);
+        ctx.fillStyle = accentHex;
+        ctx.fillRect(108, 28, 96, 8);
+        for (var j = 0; j < 7; j++) {
+          ctx.fillStyle = "rgba(244,239,230,0.42)";
+          ctx.fillRect(108, 44 + j * 11, 122 - (j % 3) * 22, 4);
+        }
+      } else if (style === "art") {
+        var gr = ctx.createLinearGradient(16, 26, 180, 124);
+        gr.addColorStop(0, "#7c9dff");
+        gr.addColorStop(0.5, "#d47d42");
+        gr.addColorStop(1, "#ff7ac8");
+        ctx.fillStyle = gr;
+        ctx.fillRect(16, 28, 152, 96);
+        ctx.fillStyle = "rgba(16,36,41,0.85)";
+        ctx.fillRect(178, 28, 64, 96);
+        ctx.fillStyle = accentHex;
+        ctx.fillRect(186, 38, 48, 8);
+        ctx.fillRect(186, 54, 34, 8);
+      } else {
+        // telemetry charts
+        ctx.strokeStyle = accentHex;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(16, 106); ctx.lineTo(54, 78); ctx.lineTo(94, 88);
+        ctx.lineTo(138, 46); ctx.lineTo(182, 62); ctx.lineTo(234, 34);
+        ctx.stroke();
+        for (var b = 0; b < 6; b++) {
+          ctx.fillStyle = b === 4 ? accentHex : "rgba(192,132,252,0.35)";
+          var bh = 18 + ((b * 19) % 44);
+          ctx.fillRect(22 + b * 36, 128 - bh, 18, bh);
+        }
+      }
+    }, 1, 1, true);
+  }
+
+  // 7. Wall Clock Face Texture
+  var clockTex = makeCanvasTex(256, 256, function (ctx, w, h) {
+    ctx.fillStyle = "#102429";
+    ctx.beginPath(); ctx.arc(128, 128, 124, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#d47d42";
+    ctx.lineWidth = 10;
+    ctx.beginPath(); ctx.arc(128, 128, 118, 0, Math.PI * 2); ctx.stroke();
+    // hour ticks
+    for (var i = 0; i < 12; i++) {
+      var a = (i / 12) * Math.PI * 2;
+      ctx.save();
+      ctx.translate(128, 128);
+      ctx.rotate(a);
+      ctx.fillStyle = (i % 3 === 0) ? "#d47d42" : "#f4efe6";
+      ctx.fillRect(-3, -104, 6, i % 3 === 0 ? 18 : 10);
+      ctx.restore();
+    }
+    // hands (10:10 aesthetic)
+    ctx.strokeStyle = "#f4efe6"; ctx.lineWidth = 7; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(128, 128); ctx.lineTo(86, 98); ctx.stroke();
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(128, 128); ctx.lineTo(176, 88); ctx.stroke();
+    ctx.fillStyle = "#d47d42";
+    ctx.beginPath(); ctx.arc(128, 128, 8, 0, Math.PI * 2); ctx.fill();
+  }, 1, 1, true);
+
+  // ---- Shared Materials ----
+  var matFloor = new THREE.MeshStandardMaterial({
+    map: floorColorTex, roughness: 0.56, metalness: 0.06
+  });
+  var matSlabSide = new THREE.MeshStandardMaterial({
+    color: 0x0b1c20, roughness: 0.78, metalness: 0.14
+  });
+  var matSlateWall = new THREE.MeshStandardMaterial({
+    map: slateWallTex, roughness: 0.84, metalness: 0.06
+  });
+  var matTrimDark = new THREE.MeshStandardMaterial({
+    color: 0x0a181c, roughness: 0.55, metalness: 0.25
+  });
+  var matWalnut = new THREE.MeshStandardMaterial({
+    color: 0x5c3c26, roughness: 0.62, metalness: 0.05
+  });
+  var matWalnutDark = new THREE.MeshStandardMaterial({
+    color: 0x3b2517, roughness: 0.68, metalness: 0.08
+  });
+  var matCopper = new THREE.MeshStandardMaterial({
+    color: 0xd47d42, roughness: 0.30, metalness: 0.78
+  });
+  var matCopperGlow = new THREE.MeshStandardMaterial({
+    color: 0xffd29e, emissive: 0xff9e4a, emissiveIntensity: 1.5, roughness: 0.2
+  });
+  var matChairFabric = new THREE.MeshStandardMaterial({
+    color: 0x1b363e, roughness: 0.85, metalness: 0.04
+  });
+  var matMetalDark = new THREE.MeshStandardMaterial({
+    color: 0x1a262b, roughness: 0.38, metalness: 0.72
+  });
+  var matCeramic = new THREE.MeshStandardMaterial({
+    color: 0xf0e9dc, roughness: 0.42, metalness: 0.04
+  });
+  var matPlantLeaf = new THREE.MeshStandardMaterial({
+    color: 0x2c6b54, roughness: 0.64, metalness: 0.04
+  });
+  var matPlantLeafLit = new THREE.MeshStandardMaterial({
+    color: 0x3a8466, roughness: 0.58, metalness: 0.04
+  });
+  var matTerracotta = new THREE.MeshStandardMaterial({
+    color: 0xb6623a, roughness: 0.74, metalness: 0.05
+  });
+  var matGlass = new THREE.MeshStandardMaterial({
+    color: 0x7cb8d8, roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.16
+  });
+  var matShadowFloor = new THREE.ShadowMaterial({ opacity: 0.42 });
+
+  // ---- Lighting Rig ----
+  var hemi = new THREE.HemisphereLight(0xcbe2ff, 0x4b3322, 1.15);
+  scene.add(hemi);
+
+  var wallWash = new THREE.PointLight(0x88b8cc, 0.72, 14, 1.4);
+  wallWash.position.set(0.2, 2.1, -0.4);
+  scene.add(wallWash);
+
+  var keyLight = new THREE.DirectionalLight(0xffe7c8, 1.95);
+  keyLight.position.set(6.5, 11.5, 5.5);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.shadow.camera.near = 1;
+  keyLight.shadow.camera.far = 30;
+  keyLight.shadow.camera.left = -6.8;
+  keyLight.shadow.camera.right = 6.8;
+  keyLight.shadow.camera.top = 6.2;
+  keyLight.shadow.camera.bottom = -6.2;
+  keyLight.shadow.bias = -0.0005;
+  keyLight.shadow.normalBias = 0.025;
+  scene.add(keyLight);
+
+  // Warm pendant pools
+  var pLight1 = new THREE.PointLight(0xffb26b, 1.45, 8.5, 1.7);
+  pLight1.position.set(-0.95, 2.0, 1.05);
+  scene.add(pLight1);
+
+  var pLight2 = new THREE.PointLight(0xffb26b, 1.45, 8.5, 1.7);
+  pLight2.position.set(0.96, 2.0, 0.12);
+  scene.add(pLight2);
+
+  // Cool moonlight / city glow from panoramic left window
+  var winLight = new THREE.PointLight(0x7caaff, 0.95, 7.5, 1.7);
+  winLight.position.set(-3.2, 1.65, 0.0);
+  scene.add(winLight);
+
+  // ---- 4 Distinct Static Layer Groups ----
+  var grpBackdrop = new THREE.Group(); // Layer 1: City skyline outside window + herringbone wood floor slab
+  var grpShell = new THREE.Group();    // Layer 2: Slate walls, window mullions, baseboards, acoustic slats, rug, whiteboard, clock
+  var grpFar = new THREE.Group();      // Layer 3: 4 workstations (desks, monitors, chairs), credenza, coffee station, center table, lounge chair, far plants
+  var grpNear = new THREE.Group();     // Layer 6: 2 brushed copper pendants, foreground monstera, foreground low bench/trim
+  scene.add(grpBackdrop, grpShell, grpFar, grpNear);
+
+  function addBox(parent, w, h, d, x, y, z, mat, cast, recv, rotY) {
+    var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    if (rotY) m.rotation.y = rotY;
+    m.castShadow = !!cast;
+    m.receiveShadow = !!recv;
+    parent.add(m);
+    return m;
+  }
+
+  // =========================================================================
+  // LAYER 1: BACKDROP (Window night skyline + Herringbone Wood Floor Slab)
+  // =========================================================================
+  // Main floor top (8 x 6m, y=0)
+  var floorTop = new THREE.Mesh(new THREE.PlaneGeometry(8, 6), matFloor);
+  floorTop.rotation.x = -Math.PI / 2;
+  floorTop.position.set(0, 0, 0);
+  floorTop.receiveShadow = true;
+  grpBackdrop.add(floorTop);
+
+  // Architectural diorama floor thickness slab (below y=0, clipped cleanly at edges)
+  addBox(grpBackdrop, 8.04, 0.20, 6.04, 0, -0.105, 0, matSlabSide, false, false);
+  // Subtle copper accent bevel along front-right & front-left cutaway rim
+  addBox(grpBackdrop, 8.05, 0.025, 0.03, 0, -0.015, 3.01, matCopper, false, false);
+  addBox(grpBackdrop, 0.03, 0.025, 6.05, 4.01, -0.015, 0, matCopper, false, false);
+
+  // City night skyline plane positioned cleanly right behind the left window aperture (3.2m wide: z in [-1.6, 1.6], y in [0.55, 2.45])
+  var matSky = new THREE.MeshBasicMaterial({ map: citySkyTex });
+  var skyPlane = new THREE.Mesh(new THREE.PlaneGeometry(3.26, 1.94), matSky);
+  skyPlane.rotation.y = Math.PI / 2;
+  skyPlane.position.set(-4.04, 1.50, 0);
+  grpBackdrop.add(skyPlane);
+
+  // =========================================================================
+  // LAYER 2: SHELL (Left Wall w/ 3.2m Window Opening, Back-Right Wall, Trim, Rug, Whiteboard, Clock)
+  // =========================================================================
+  var wallThick = 0.16;
+  // Left wall (x = -4) composed of 4 wall segments around the 3.2m panoramic window (z in [-1.6, 1.6], y in [0.55, 2.45])
+  // Bottom sill wall
+  addBox(grpShell, wallThick, 0.55, 6.0, -4 - wallThick / 2, 0.275, 0, matSlateWall, true, true);
+  // Top header wall
+  addBox(grpShell, wallThick, 0.35, 6.0, -4 - wallThick / 2, 2.625, 0, matSlateWall, true, true);
+  // Far-back pillar (z in [-3, -1.6], width 1.4m)
+  addBox(grpShell, wallThick, 1.90, 1.40, -4 - wallThick / 2, 1.50, -2.30, matSlateWall, true, true);
+  // Front-left pillar (z in [1.6, 3.0], width 1.4m)
+  addBox(grpShell, wallThick, 1.90, 1.40, -4 - wallThick / 2, 1.50, 2.30, matSlateWall, true, true);
+
+  // Window frame, sill, mullions & glass pane
+  addBox(grpShell, 0.22, 0.06, 3.30, -3.98, 0.55, 0, matWalnut, true, true); // walnut window sill
+  addBox(grpShell, 0.18, 0.05, 3.28, -4.02, 2.45, 0, matTrimDark, true, true);
+  addBox(grpShell, 0.18, 1.92, 0.06, -4.02, 1.50, -1.60, matTrimDark, true, true);
+  addBox(grpShell, 0.18, 1.92, 0.06, -4.02, 1.50, 1.60, matTrimDark, true, true);
+  // Vertical mullions dividing 3.2m into 3 panoramic bays
+  addBox(grpShell, 0.06, 1.90, 0.045, -4.00, 1.50, -0.53, matTrimDark, true, false);
+  addBox(grpShell, 0.06, 1.90, 0.045, -4.00, 1.50, 0.53, matTrimDark, true, false);
+  // Horizontal transom bar
+  addBox(grpShell, 0.05, 0.04, 3.22, -4.00, 1.98, 0, matTrimDark, false, false);
+  // Subtle copper accent trim on window sill edge
+  addBox(grpShell, 0.02, 0.02, 3.30, -3.87, 0.56, 0, matCopper, false, false);
+  // Translucent window glass reflection
+  var glassPane = new THREE.Mesh(new THREE.PlaneGeometry(3.18, 1.88), matGlass);
+  glassPane.rotation.y = Math.PI / 2;
+  glassPane.position.set(-3.99, 1.50, 0);
+  grpShell.add(glassPane);
+
+  // Back-right wall (z = -3, width 8m, height 2.8m)
+  addBox(grpShell, 8.16, 2.80, wallThick, -0.08, 1.40, -3 - wallThick / 2, matSlateWall, true, true);
+
+  // Wall top caps & architectural baseboards
+  addBox(grpShell, wallThick + 0.02, 0.05, 6.16, -4 - wallThick / 2, 2.825, -0.08, matTrimDark, false, false);
+  addBox(grpShell, 8.18, 0.05, wallThick + 0.02, -0.08, 2.825, -3 - wallThick / 2, matTrimDark, false, false);
+  // Baseboards
+  addBox(grpShell, 0.04, 0.12, 6.0, -3.98, 0.06, 0, matTrimDark, false, true);
+  addBox(grpShell, 8.0, 0.12, 0.04, 0, 0.06, -2.98, matTrimDark, false, true);
+  // Copper inlay line above baseboard
+  addBox(grpShell, 0.015, 0.015, 6.0, -3.96, 0.125, 0, matCopper, false, false);
+  addBox(grpShell, 8.0, 0.015, 0.015, 0, 0.125, -2.96, matCopper, false, false);
+
+  // Acoustic walnut wood slats flanking the back-right wall
+  for (var si = 0; si < 9; si++) {
+    addBox(grpShell, 0.055, 2.38, 0.045, -3.65 + si * 0.12, 1.34, -2.97, matWalnut, true, true);
+  }
+  for (var sj = 0; sj < 7; sj++) {
+    addBox(grpShell, 0.055, 2.38, 0.045, 3.05 + sj * 0.12, 1.34, -2.97, matWalnut, true, true);
+  }
+
+  // Framed architectural whiteboard on back-right wall (centered at x = -0.15, y = 1.58)
+  addBox(grpShell, 2.28, 1.18, 0.05, -0.15, 1.58, -2.97, matTrimDark, true, true);
+  addBox(grpShell, 2.32, 0.03, 0.08, -0.15, 0.99, -2.95, matCopper, false, false); // marker tray
+  var wbPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.16, 1.06),
+    new THREE.MeshStandardMaterial({ map: whiteboardTex, roughness: 0.32, metalness: 0.08 })
+  );
+  wbPlane.position.set(-0.15, 1.58, -2.942);
+  grpShell.add(wbPlane);
+
+  // Minimalist copper-ring wall clock on back-right wall (x = 2.05, y = 1.92)
+  var clockCyl = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.28, 0.28, 0.05, 32),
+    [matCopper, new THREE.MeshStandardMaterial({ map: clockTex, roughness: 0.35 }), matTrimDark]
+  );
+  clockCyl.rotation.x = Math.PI / 2;
+  clockCyl.position.set(2.05, 1.92, -2.96);
+  clockCyl.castShadow = true;
+  grpShell.add(clockCyl);
+
+  // Subtle warm architectural wall sconce light bar above whiteboard
+  addBox(grpShell, 1.4, 0.04, 0.06, -0.15, 2.32, -2.96, matCopper, false, false);
+  addBox(grpShell, 1.32, 0.02, 0.02, -0.15, 2.295, -2.95, matCopperGlow, false, false);
+
+  // Center woven atelier area rug (x in [-1.6, 1.6], z in [-0.75, 1.35])
+  var rugMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(3.10, 0.018, 2.15),
+    new THREE.MeshStandardMaterial({ map: rugTex, roughness: 0.94, metalness: 0.0 })
+  );
+  rugMesh.position.set(0.0, 0.009, 0.25);
+  rugMesh.receiveShadow = true;
+  grpShell.add(rugMesh);
+
+  // Floor shadow catcher in shell layer (receives wall shadows)
+  var shellShadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(8, 6), matShadowFloor);
+  shellShadowPlane.rotation.x = -Math.PI / 2;
+  shellShadowPlane.position.set(0, 0.002, 0);
+  shellShadowPlane.receiveShadow = true;
+  grpShell.add(shellShadowPlane);
+
+  // =========================================================================
+  // LAYER 3: FAR FURNITURE (4 Desks, 4 Monitors, 4 Chairs, Credenza, Center Table, Lounge, Plants)
+  // =========================================================================
+  // Shadow catcher for furniture contact shadows on floor
+  var farShadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(8, 6), matShadowFloor);
+  farShadowPlane.rotation.x = -Math.PI / 2;
+  farShadowPlane.position.set(0, 0.004, 0);
+  farShadowPlane.receiveShadow = true;
+  grpFar.add(farShadowPlane);
+
+  function buildWorkstation(parent, x, z, rotY, accentHex, screenStyle) {
+    var g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+
+    // Walnut desktop (1.42 x 0.68m at y = 0.74m)
+    addBox(g, 1.42, 0.055, 0.68, 0, 0.74, 0, matWalnut, true, true);
+    // Subtle copper desk trim rail
+    addBox(g, 1.40, 0.015, 0.02, 0, 0.71, 0.33, matCopper, false, false);
+    // Tapered dark metal A-frame legs
+    [-0.62, 0.62].forEach(function (lx) {
+      addBox(g, 0.05, 0.72, 0.05, lx, 0.36, -0.26, matMetalDark, true, true);
+      addBox(g, 0.05, 0.72, 0.05, lx, 0.36, 0.26, matMetalDark, true, true);
+      addBox(g, 0.04, 0.04, 0.56, lx, 0.14, 0, matMetalDark, true, true);
+    });
+    // Modesty cable tray
+    addBox(g, 1.18, 0.12, 0.04, 0, 0.62, -0.22, matMetalDark, true, false);
+
+    // Ultrawide studio monitor
+    addBox(g, 0.08, 0.24, 0.06, 0, 0.88, -0.18, matMetalDark, true, false); // stand neck
+    addBox(g, 0.28, 0.02, 0.18, 0, 0.775, -0.18, matMetalDark, true, true); // stand base
+    addBox(g, 0.78, 0.42, 0.035, 0, 1.08, -0.15, matTrimDark, true, false); // bezel
+    var screenTex = makeMonitorTex(accentHex, screenStyle);
+    var scrMat = new THREE.MeshBasicMaterial({ map: screenTex });
+    var scr = new THREE.Mesh(new THREE.PlaneGeometry(0.73, 0.37), scrMat);
+    scr.position.set(0, 1.08, -0.13);
+    g.add(scr);
+
+    // Desk mat + mechanical keyboard + mouse
+    addBox(g, 0.64, 0.008, 0.28, 0, 0.772, 0.10, matChairFabric, false, true);
+    addBox(g, 0.34, 0.022, 0.12, -0.06, 0.786, 0.11, matTrimDark, true, false);
+    addBox(g, 0.07, 0.022, 0.10, 0.22, 0.786, 0.12, matTrimDark, true, false);
+
+    // Ceramic coffee mug + copper accent coaster
+    var mug = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.036, 0.095, 16), matCeramic);
+    mug.position.set(0.50, 0.815, 0.12);
+    mug.castShadow = true;
+    g.add(mug);
+    var accentLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.04, 16), matCopper);
+    accentLamp.position.set(-0.52, 0.79, -0.14);
+    g.add(accentLamp);
+    addBox(g, 0.025, 0.32, 0.025, -0.52, 0.96, -0.14, matCopper, true, false);
+    var shade = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.11, 16), matCopper);
+    shade.position.set(-0.46, 1.12, -0.10);
+    shade.rotation.z = -0.35;
+    g.add(shade);
+
+    parent.add(g);
+  }
+
+  function buildChair(parent, x, z, rotY) {
+    var g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    // 5-star base hub & legs
+    var hub = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.36, 12), matMetalDark);
+    hub.position.set(0, 0.26, 0);
+    hub.castShadow = true;
+    g.add(hub);
+    for (var i = 0; i < 5; i++) {
+      var a = (i / 5) * Math.PI * 2;
+      var leg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.03, 0.04), matMetalDark);
+      leg.position.set(Math.cos(a) * 0.13, 0.07, Math.sin(a) * 0.13);
+      leg.rotation.y = -a;
+      leg.castShadow = true;
+      g.add(leg);
+    }
+    // Seat cushion
+    addBox(g, 0.48, 0.08, 0.46, 0, 0.46, 0, matChairFabric, true, true);
+    // Ergonomic backrest
+    addBox(g, 0.44, 0.52, 0.07, 0, 0.76, -0.21, matChairFabric, true, true);
+    // Armrests
+    addBox(g, 0.05, 0.18, 0.26, -0.25, 0.58, -0.02, matMetalDark, true, false);
+    addBox(g, 0.05, 0.18, 0.26, 0.25, 0.58, -0.02, matMetalDark, true, false);
+    parent.add(g);
+  }
+
+  function buildPottedPlant(parent, x, z, scale, potMat) {
+    var g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.scale.setScalar(scale || 1);
+    var pot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.36, 18), potMat || matTerracotta);
+    pot.position.set(0, 0.18, 0);
+    pot.castShadow = true; pot.receiveShadow = true;
+    g.add(pot);
+    var soil = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.04, 16), matWalnutDark);
+    soil.position.set(0, 0.35, 0);
+    g.add(soil);
+    // Organic lush broadleaf stems
+    var rnd = seededRand(Math.round((x + 10) * 100 + (z + 10) * 17));
+    for (var i = 0; i < 11; i++) {
+      var ang = (i / 11) * Math.PI * 2 + rnd() * 0.3;
+      var tilt = 0.28 + rnd() * 0.45;
+      var stemH = 0.38 + rnd() * 0.48;
+      var leafG = new THREE.Group();
+      leafG.position.set(0, 0.36, 0);
+      leafG.rotation.y = ang;
+      leafG.rotation.z = tilt;
+      var stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.018, stemH, 6), matPlantLeaf);
+      stem.position.y = stemH / 2;
+      leafG.add(stem);
+      var leaf = new THREE.Mesh(
+        new THREE.SphereGeometry(0.14 + rnd() * 0.06, 10, 8),
+        i % 2 === 0 ? matPlantLeaf : matPlantLeafLit
+      );
+      leaf.scale.set(1.25, 0.22, 0.85);
+      leaf.position.set(0.04, stemH, 0);
+      leaf.castShadow = true;
+      leafG.add(leaf);
+      g.add(leafG);
+    }
+    parent.add(g);
+  }
+
+  // 4 Agent Workstations (positioned so each agent sits/stands cleanly at their exact spec seat coordinate!)
+  // Codex seat (-2.2, -1.4): desk slightly back-left against corner, facing +Z
+  buildWorkstation(grpFar, -2.30, -2.18, 0, "#2dd4a7", "code");
+  buildChair(grpFar, -2.20, -1.52, Math.PI);
+
+  // Claude seat (2.2, -1.4): desk along back-right wall, facing +Z
+  buildWorkstation(grpFar, 2.25, -2.18, 0, "#fb923c", "doc");
+  buildChair(grpFar, 2.20, -1.52, Math.PI);
+
+  // Gemini seat (-2.2, 1.4): desk along panoramic left window, facing +X
+  buildWorkstation(grpFar, -3.18, 1.25, Math.PI / 2, "#7c9dff", "art");
+  buildChair(grpFar, -2.42, 1.35, -Math.PI / 2);
+
+  // Grok seat (2.2, 1.4): desk facing -X on right side of room
+  buildWorkstation(grpFar, 3.12, 0.72, -Math.PI / 2, "#c084fc", "chart");
+  buildChair(grpFar, 2.40, 1.15, Math.PI / 2);
+
+  // Mungchi MC Command Credenza against back wall behind (0, -2.6)
+  addBox(grpFar, 1.65, 0.62, 0.36, 0, 0.31, -2.78, matWalnutDark, true, true);
+  addBox(grpFar, 1.68, 0.04, 0.40, 0, 0.64, -2.78, matWalnut, true, true);
+  addBox(grpFar, 0.32, 0.02, 0.02, -0.45, 0.48, -2.59, matCopper, false, false); // drawer pulls
+  addBox(grpFar, 0.32, 0.02, 0.02, 0.45, 0.48, -2.59, matCopper, false, false);
+
+  // Espresso & Coffee Station in far back-left corner (-3.52, -2.55)
+  addBox(grpFar, 0.68, 0.80, 0.52, -3.52, 0.40, -2.58, matWalnutDark, true, true);
+  addBox(grpFar, 0.70, 0.04, 0.54, -3.52, 0.82, -2.58, matWalnut, true, true);
+  // Espresso machine body (copper + dark steel)
+  addBox(grpFar, 0.30, 0.32, 0.26, -3.56, 1.00, -2.62, matMetalDark, true, false);
+  addBox(grpFar, 0.28, 0.05, 0.06, -3.56, 1.12, -2.48, matCopper, false, false);
+  var espressoCup = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.07, 14), matCeramic);
+  espressoCup.position.set(-3.36, 0.875, -2.46);
+  grpFar.add(espressoCup);
+
+  // Center Studio Collaboration Low Table (on the woven rug, clear of all 6 avatars!)
+  addBox(grpFar, 1.38, 0.05, 0.82, 0.0, 0.40, 0.18, matWalnut, true, true);
+  [[-0.58, -0.32], [0.58, -0.32], [-0.58, 0.32], [0.58, 0.32]].forEach(function (p) {
+    addBox(grpFar, 0.045, 0.38, 0.045, p[0], 0.19, 0.18 + p[1], matMetalDark, true, true);
+  });
+  // Blueprint sheet + coffee mugs on center table
+  addBox(grpFar, 0.56, 0.008, 0.40, -0.14, 0.43, 0.18, matCeramic, false, true, 0.08);
+  var cMug1 = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.033, 0.08, 14), matCeramic);
+  cMug1.position.set(0.38, 0.465, 0.06); cMug1.castShadow = true; grpFar.add(cMug1);
+  var cMug2 = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.033, 0.08, 14), matTerracotta);
+  cMug2.position.set(0.42, 0.465, 0.32); cMug2.castShadow = true; grpFar.add(cMug2);
+
+  // Muse Guest Lounge Pouf/Armchair near (-0.92, 2.38) beside Muse (0, 2.6)
+  var matLounge = new THREE.MeshStandardMaterial({ color: 0x223c44, roughness: 0.86, metalness: 0.02 });
+  var matPillow = new THREE.MeshStandardMaterial({ color: 0xd968a8, roughness: 0.80, metalness: 0.02 });
+  var loungeG = new THREE.Group();
+  loungeG.position.set(-0.98, 0, 2.32);
+  loungeG.rotation.y = 0.65;
+  addBox(loungeG, 0.68, 0.24, 0.64, 0, 0.28, 0, matLounge, true, true);
+  addBox(loungeG, 0.68, 0.42, 0.14, 0, 0.52, -0.25, matLounge, true, true);
+  addBox(loungeG, 0.12, 0.26, 0.64, -0.34, 0.42, 0, matLounge, true, true);
+  addBox(loungeG, 0.12, 0.26, 0.64, 0.34, 0.42, 0, matLounge, true, true);
+  [[-0.28, -0.24], [0.28, -0.24], [-0.28, 0.24], [0.28, 0.24]].forEach(function (lp) {
+    addBox(loungeG, 0.045, 0.16, 0.045, lp[0], 0.08, lp[1], matWalnut, true, false);
+  });
+  addBox(loungeG, 0.28, 0.24, 0.10, 0.08, 0.50, -0.10, matPillow, true, false, -0.22);
+  grpFar.add(loungeG);
+
+  // Tall potted ficus in far-right corner (3.50, -2.42) & small window-sill succulent
+  buildPottedPlant(grpFar, 3.50, -2.42, 1.18, matTerracotta);
+  buildPottedPlant(grpFar, -3.72, -0.85, 0.52, matCeramic);
+
+  // =========================================================================
+  // LAYER 6: NEAR FOREGROUND (2 Copper Pendant Lamps, Foreground Monstera, Front Edge Props)
+  // =========================================================================
+  function buildCopperPendant(parent, x, yShade, z) {
+    var g = new THREE.Group();
+    g.position.set(x, 0, z);
+    // Suspension cord up to ceiling y = 2.8
+    var cordH = Math.max(0.2, 2.80 - yShade);
+    var cord = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, cordH, 8), matMetalDark);
+    cord.position.set(0, yShade + cordH / 2, 0);
+    g.add(cord);
+    // Brass socket cap
+    var cap = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.09, 16), matCopper);
+    cap.position.set(0, yShade + 0.14, 0);
+    g.add(cap);
+    // Spun brushed-copper dome shade (LatheGeometry)
+    var pts = [
+      new THREE.Vector2(0.04, 0.14),
+      new THREE.Vector2(0.14, 0.11),
+      new THREE.Vector2(0.24, 0.03),
+      new THREE.Vector2(0.28, -0.05),
+      new THREE.Vector2(0.26, -0.055),
+      new THREE.Vector2(0.22, 0.02)
+    ];
+    var dome = new THREE.Mesh(new THREE.LatheGeometry(pts, 28), matCopper);
+    dome.position.set(0, yShade, 0);
+    dome.castShadow = false;
+    g.add(dome);
+    // Warm glowing filament diffuser under shade
+    var bulb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), matCopperGlow);
+    bulb.position.set(0, yShade - 0.02, 0);
+    g.add(bulb);
+    parent.add(g);
+  }
+
+  // 2 brushed copper pendants positioned cleanly in open air (clear of all 6 avatars)
+  buildCopperPendant(grpNear, -0.95, 2.28, 1.05);
+  buildCopperPendant(grpNear, 0.96, 2.28, 0.12);
+
+  // Foreground potted monstera framing the front-right cutaway edge (clear of Grok & Claude)
+  buildPottedPlant(grpNear, 3.72, 1.02, 0.78, matTerracotta);
+
+  // Sleek low foreground side-stool / architectural magazine stand near front-left cutaway edge
+  var frontStand = new THREE.Group();
+  frontStand.position.set(-2.95, 0, 2.52);
+  addBox(frontStand, 0.56, 0.04, 0.36, 0, 0.36, 0, matWalnut, true, true);
+  [[-0.22, -0.12], [0.22, -0.12], [-0.22, 0.12], [0.22, 0.12]].forEach(function (sp) {
+    addBox(frontStand, 0.03, 0.35, 0.03, sp[0], 0.175, sp[1], matMetalDark, true, false);
+  });
+  addBox(frontStand, 0.30, 0.03, 0.22, -0.05, 0.395, 0, matCeramic, false, true, 0.12);
+  addBox(frontStand, 0.26, 0.025, 0.19, -0.03, 0.422, 0.01, matCopper, false, true, -0.08);
+  grpNear.add(frontStand);
+
+  // ---- Layer Renderer & Projection Self-Verification API ----
+  var layers = {
+    backdrop: grpBackdrop,
+    shell: grpShell,
+    far: grpFar,
+    near: grpNear
+  };
+
+  window.renderLayer = function (name) {
+    Object.keys(layers).forEach(function (k) {
+      layers[k].visible = (name === "all" || k === name);
+    });
+    // Ensure walls cast shadows during shell pass and furniture casts shadows during far pass
+    renderer.clear();
+    renderer.render(scene, camera);
+    return renderer.domElement.toDataURL("image/png");
+  };
+
+  window.verifyProjection = function () {
+    var pts = [
+      { id: "origin", x: 0, y: 0, z: 0 },
+      { id: "corner_back", x: -4, y: 0, z: -3 },
+      { id: "corner_front", x: 4, y: 0, z: 3 },
+      { id: "corner_left", x: -4, y: 0, z: 3 },
+      { id: "corner_right", x: 4, y: 0, z: -3 },
+      { id: "ceil_origin", x: 0, y: 2.8, z: 0 },
+      { id: "codex", x: -2.2, y: 0, z: -1.4 },
+      { id: "claude", x: 2.2, y: 0, z: -1.4 },
+      { id: "gemini", x: -2.2, y: 0, z: 1.4 },
+      { id: "grok", x: 2.2, y: 0, z: 1.4 },
+      { id: "muse", x: 0, y: 0, z: 2.6 },
+      { id: "mungchi", x: 0, y: 0, z: -2.6 }
+    ];
+    return pts.map(function (p) {
+      var v3 = new THREE.Vector3(p.x, p.y, p.z).project(camera);
+      var threeU = (v3.x * 0.5 + 0.5) * PT_W;
+      var threeV = (-v3.y * 0.5 + 0.5) * PT_H;
+      var specU = CX_PT + 32 * (p.x - p.z);
+      var specV = CY_PT + 16 * (p.x + p.z) - 39.2 * p.y;
+      var errPt = Math.hypot(threeU - specU, threeV - specV);
+      return {
+        id: p.id,
+        threeU: +threeU.toFixed(3),
+        threeV: +threeV.toFixed(3),
+        specU: +specU.toFixed(3),
+        specV: +specV.toFixed(3),
+        errPt: +errPt.toFixed(4)
+      };
+    });
+  };
+
+  window.ROOM_BAKER_READY = true;
+})();
+</script>
+</body>
+</html>

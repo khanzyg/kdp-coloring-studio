@@ -1,0 +1,30 @@
+{
+  "verdict": "pass",
+  "reviewer": "claude (claude-fable-5-2) · r1 · 2026-12-18 KST",
+  "issues": [
+    "비차단: 390px에서 말풍선 2개가 겹칠 때 두 번째(클로드) 말풍선이 아래로 밀려 자기 아바타 머리를 약 9px 덮음(headGap -8.7px, 진입 전환 중 측정). room25d.js:309-329 겹침 회피의 마지막 분기",
+    "비차단: '머리 위 72px'를 말풍선 상단 기준으로 구현(room25d.js:306). 말풍선 하단과 머리 사이 실측 간격은 12~18px. 정본 문구 해석 차이 — 지휘자 확인 권고",
+    "비차단: 굽기 카메라 고도각 30°(tools/room25d/bake_room.html:26-37) vs 정본 §4 131행 35.264°. 정본 134행 2:1 투영식과는 30° 쪽이 일치(정본 내부 불일치). 3D 무대와의 시점 일치는 미확인",
+    "비차단: 390px에서 캐릭터 선택 시 뜨는 상세 시트가 앞줄(말랑이·그록) 아바타와 이름칩을 가림(nogl-390.png)",
+    "비차단: v5.css:19,56 미사용 구 폴백 선택자 잔존(t7 쓰기 범위 밖, t7 보고서 자인)",
+    "미확인: 백오프 5·15·45·120s 실시간/가속 시계 재현, 탭 왕복 retryAt 보존 실측 — 코드 정독으로만 확인(v5.js:545,591-599,622,713-715)",
+    "미확인: statusMessage 미절단 진단 패널 표시, kenshi-dojo 테마 WebGL 0회, AA 실패 주입 — 실측 안 함(코드: v5.js:552-554,653,664)",
+    "미확인: 아이폰 실기기, 실제 GPU 드라이버에서의 손실→표시 시간(t7 자체 보고의 --use-angle=swiftshader 445ms 미달 건은 재현하지 않음)"
+  ],
+  "evidence": [
+    "실측(headless Chrome, 390x844, --enable-unsafe-swiftshader): WEBGL_lose_context.loseContext() → 방 DOM 16ms → WebP 10장 디코드+rAF 85.4ms(1차 86.7ms) ≤300ms, 직후 문서 canvas 0개, 상태 probe→boot→live→degraded→cooldown(retryStep 1)",
+    "실측(WebGL 차단 --disable-webgl 등, 390·1440): probe→boot→degraded→cooldown, 문서 canvas 0개, holoCanvas 0개, 방 즉시 표시",
+    "실측: 셰프 기본 진입 시 holoCanvas 0개·phase probe → 일반 사무실 전환 후 holoCanvas 1개(live). 손실 후 0개 — 컨텍스트 ≤1",
+    "실측: 터치 버튼 6개 모두 44x44px, 정본 투영식 독립 계산 좌표와 중심 오차 최대 0.013px(390)·0.019px(1440) ≤8px, elementFromPoint·hitTest 6/6 일치, 실제 클릭으로 grok 선택됨",
+    "실측: zIndex -360/80/-80/360/260/-260 = round((x+z)*100) 6/6 일치, data-layer 1~7 전부 존재, 정적 레이어 4장 각 1344x1002",
+    "실측: 6명 bubble 동시 요청 → 표시 2개. 폭 174.6/232.8px = 180/240 × 진입 scale 0.97(레이아웃 폭 180/240), 좌우 여백 ≥8px",
+    "실측: 링 색 rgb(45,212,167)/(251,146,60)/(124,157,255)/(192,132,252)/(255,122,200)/(56,189,248) = 정본 6색. 아바타 WebP 6장 256x384 RGBA 알파 0~255(Pillow)",
+    "실측: 방 표시 중 #holo 안 가시 요소의 backdrop-filter·blur 0건. room25d.js/css grep: canvas·getContext·arc·lineTo·backdrop-filter·blur·filter 0건",
+    "코드: 투영식 room25d.js:127-134(cx224,cy221.76,32/16/39.2), zIndex 136-138, 말풍선 39-40·266·305-306",
+    "코드 §2-2: 옵션에 canvas·powerPreference 없음 v5.js:653 / append 1회 676 / forceContextLoss→dispose→remove 644-646 / 가시 3조건 557-567+rAF 611 / kenshi·미등록 테마 차단 547-554 / 상수 가드 638 / statusMessage 원문 664,695",
+    "코드 상태머신: probe 598,605,624 / boot 629 / live 689 / degraded 731 / cooldown·giveup 735. 백오프 [5000,15000,45000,120000] 545, parkStage는 타이머만 해제하고 retryAt·retryStep 보존 591-599, 복귀 시 남은 시간만 대기 622,734",
+    "index.html: chef.css?v=5(1803) room25d.css?v=1(1804) talkroom.css?v=1(1805) / webgl-diag.js?v=2 → talk-schema → room25d → talkroom → v5.js?v=9 → ken → chef.js?v=6 (5201-5207). holoFallback grep 0건(index.html·v5.js). THREE.REVISION 160(미니앱 로컬 vendor, desktop 쪽 아님)",
+    "스크린숏 직접 확인: nogl-390.png·nogl-1440.png — 야경 통창·헤링본 바닥·책상·펜던트·카피바라 6체가 있는 아이소 입체 방. 점·선·동그라미 도식 아님",
+    "페이지 오류 0건(3회 실행). 원자료 verify-results.json, 재현 node verify.mjs"
+  ]
+}

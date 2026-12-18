@@ -1,0 +1,421 @@
+{
+  "staticAudit": {
+    "syntaxOk": true,
+    "canvasRefsInJs": 0,
+    "backdropFilterInCss": 0,
+    "blurFilterInCss": 0,
+    "rawHexInCss": 0,
+    "staticWebpCount": 4,
+    "avatarWebpCount": 6,
+    "staticDecodeMB": 20.55,
+    "totalDiskBytes": 247488
+  },
+  "mobile": {
+    "viewport": "390x844",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedReqs": [],
+    "domAudit": {
+      "version": "p2-s6-1",
+      "firstMount": true,
+      "dupMount": false,
+      "readyVisible": true,
+      "hostW": 364,
+      "hostH": 504.4,
+      "layersSorted": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "imgCount": 10,
+      "allImgsLoaded": true,
+      "canvasCount": 0,
+      "bubbleCount": 2,
+      "bubbles": [
+        {
+          "key": "codex",
+          "width": 180,
+          "leftInHost": 71.2,
+          "rightGap": 112.8,
+          "topInHost": 116.9,
+          "bottomGap": 317.6
+        },
+        {
+          "key": "gemini",
+          "width": 180,
+          "leftInHost": 8,
+          "rightGap": 176,
+          "topInHost": 38.9,
+          "bottomGap": 395.6
+        }
+      ],
+      "zAudit": [
+        {
+          "key": "codex",
+          "expected": -360,
+          "avatarZ": -360,
+          "hitZ": -360,
+          "hitW": 44,
+          "hitH": 44
+        },
+        {
+          "key": "claude",
+          "expected": 80,
+          "avatarZ": 80,
+          "hitZ": 80,
+          "hitW": 44,
+          "hitH": 44
+        },
+        {
+          "key": "gemini",
+          "expected": -80,
+          "avatarZ": -80,
+          "hitZ": -80,
+          "hitW": 44,
+          "hitH": 44
+        },
+        {
+          "key": "grok",
+          "expected": 360,
+          "avatarZ": 360,
+          "hitZ": 360,
+          "hitW": 44,
+          "hitH": 44
+        },
+        {
+          "key": "muse",
+          "expected": 260,
+          "avatarZ": 260,
+          "hitZ": 260,
+          "hitW": 44,
+          "hitH": 44
+        },
+        {
+          "key": "mungchi",
+          "expected": -260,
+          "avatarZ": -260,
+          "hitZ": -260,
+          "hitW": 44,
+          "hitH": 44
+        }
+      ]
+    },
+    "touchResults": [
+      {
+        "key": "codex",
+        "targetX": 174.2,
+        "targetY": 293.78,
+        "projU": 161.2,
+        "projV": 230.78,
+        "btnCx": 174.19,
+        "btnCy": 293.77,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.017,
+        "hitCenter": "codex",
+        "hitFoot": "codex",
+        "clickedKey": "codex",
+        "pass": true
+      },
+      {
+        "key": "claude",
+        "targetX": 288.6,
+        "targetY": 350.98,
+        "projU": 275.6,
+        "projV": 287.98,
+        "btnCx": 288.59,
+        "btnCy": 350.97,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.011,
+        "hitCenter": "claude",
+        "hitFoot": "claude",
+        "clickedKey": "claude",
+        "pass": true
+      },
+      {
+        "key": "gemini",
+        "targetX": 101.4,
+        "targetY": 330.18,
+        "projU": 88.4,
+        "projV": 267.18,
+        "btnCx": 101.39,
+        "btnCy": 330.17,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.011,
+        "hitCenter": "gemini",
+        "hitFoot": "gemini",
+        "clickedKey": "gemini",
+        "pass": true
+      },
+      {
+        "key": "grok",
+        "targetX": 215.8,
+        "targetY": 387.38,
+        "projU": 202.8,
+        "projV": 324.38,
+        "btnCx": 215.8,
+        "btnCy": 387.38,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.004,
+        "hitCenter": "grok",
+        "hitFoot": "grok",
+        "clickedKey": "grok",
+        "pass": true
+      },
+      {
+        "key": "muse",
+        "targetX": 127.4,
+        "targetY": 374.38,
+        "projU": 114.4,
+        "projV": 311.38,
+        "btnCx": 127.39,
+        "btnCy": 374.38,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.01,
+        "hitCenter": "muse",
+        "hitFoot": "muse",
+        "clickedKey": "muse",
+        "pass": true
+      },
+      {
+        "key": "mungchi",
+        "targetX": 262.6,
+        "targetY": 306.78,
+        "projU": 249.6,
+        "projV": 243.78,
+        "btnCx": 262.59,
+        "btnCy": 306.77,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.014,
+        "hitCenter": "mungchi",
+        "hitFoot": "mungchi",
+        "clickedKey": "mungchi",
+        "pass": true
+      }
+    ],
+    "maxTouchErrPx": 0.017,
+    "allTouchPass": true,
+    "lifecycleAudit": {
+      "afterDestroyReady": false,
+      "rootAfterDestroy": 0,
+      "hiddenMounted": true,
+      "hiddenReady": false,
+      "remountOk": true,
+      "remountReady": true
+    },
+    "shotPath": "C:\\Users\\YongMin\\Desktop\\kdp-coloring-studio\\_work\\chef\\jobs\\job_df07a1b649cf\\worktrees\\shared\\_work\\reports\\2026-12-18\\p2\\s6\\shot-390x844.png"
+  },
+  "desktop": {
+    "viewport": "1440x900",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedReqs": [],
+    "domAudit": {
+      "version": "p2-s6-1",
+      "firstMount": true,
+      "dupMount": false,
+      "readyVisible": true,
+      "hostW": 1174,
+      "hostH": 538,
+      "layersSorted": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "imgCount": 10,
+      "allImgsLoaded": true,
+      "canvasCount": 0,
+      "bubbleCount": 2,
+      "bubbles": [
+        {
+          "key": "codex",
+          "width": 240,
+          "leftInHost": 425.8,
+          "rightGap": 508.2,
+          "topInHost": 91.4,
+          "bottomGap": 393
+        },
+        {
+          "key": "gemini",
+          "width": 240,
+          "leftInHost": 281.4,
+          "rightGap": 652.6,
+          "topInHost": 153.6,
+          "bottomGap": 314.5
+        }
+      ],
+      "zAudit": [
+        {
+          "key": "codex",
+          "expected": -360,
+          "avatarZ": -360,
+          "hitZ": -360,
+          "hitW": 44,
+          "hitH": 44
+        },
+        {
+          "key": "claude",
+          "expected": 80,
+          "avatarZ": 80,
+          "hitZ": 80,
+          "hitW": 44,
+          "hitH": 44
+        },
+        {
+          "key": "gemini",
+          "expected": -80,
+          "avatarZ": -80,
+          "hitZ": -80,
+          "hitW": 44,
+          "hitH": 44
+        },
+        {
+          "key": "grok",
+          "expected": 360,
+          "avatarZ": 360,
+          "hitZ": 360,
+          "hitW": 44,
+          "hitH": 44
+        },
+        {
+          "key": "muse",
+          "expected": 260,
+          "avatarZ": 260,
+          "hitZ": 260,
+          "hitW": 44,
+          "hitH": 44
+        },
+        {
+          "key": "mungchi",
+          "expected": -260,
+          "avatarZ": -260,
+          "hitZ": -260,
+          "hitW": 44,
+          "hitH": 44
+        }
+      ]
+    },
+    "touchResults": [
+      {
+        "key": "codex",
+        "targetX": 678.76,
+        "targetY": 289.54,
+        "projU": 545.76,
+        "projV": 226.54,
+        "btnCx": 678.75,
+        "btnCy": 289.53,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.017,
+        "hitCenter": "codex",
+        "hitFoot": null,
+        "clickedKey": "codex",
+        "pass": true
+      },
+      {
+        "key": "claude",
+        "targetX": 905.56,
+        "targetY": 402.94,
+        "projU": 772.56,
+        "projV": 339.94,
+        "btnCx": 905.55,
+        "btnCy": 402.94,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.015,
+        "hitCenter": "claude",
+        "hitFoot": null,
+        "clickedKey": "claude",
+        "pass": true
+      },
+      {
+        "key": "gemini",
+        "targetX": 534.44,
+        "targetY": 361.7,
+        "projU": 401.44,
+        "projV": 298.7,
+        "btnCx": 534.44,
+        "btnCy": 361.69,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.015,
+        "hitCenter": "gemini",
+        "hitFoot": null,
+        "clickedKey": "gemini",
+        "pass": true
+      },
+      {
+        "key": "grok",
+        "targetX": 761.24,
+        "targetY": 475.1,
+        "projU": 628.24,
+        "projV": 412.1,
+        "btnCx": 761.23,
+        "btnCy": 475.09,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.008,
+        "hitCenter": "grok",
+        "hitFoot": null,
+        "clickedKey": "grok",
+        "pass": true
+      },
+      {
+        "key": "muse",
+        "targetX": 585.98,
+        "targetY": 449.33,
+        "projU": 452.98,
+        "projV": 386.33,
+        "btnCx": 585.97,
+        "btnCy": 449.33,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.015,
+        "hitCenter": "muse",
+        "hitFoot": null,
+        "clickedKey": "muse",
+        "pass": true
+      },
+      {
+        "key": "mungchi",
+        "targetX": 854.02,
+        "targetY": 315.31,
+        "projU": 721.02,
+        "projV": 252.31,
+        "btnCx": 854.02,
+        "btnCy": 315.3,
+        "btnW": 44,
+        "btnH": 44,
+        "errPx": 0.016,
+        "hitCenter": "mungchi",
+        "hitFoot": null,
+        "clickedKey": "mungchi",
+        "pass": true
+      }
+    ],
+    "maxTouchErrPx": 0.017,
+    "allTouchPass": true,
+    "lifecycleAudit": {
+      "afterDestroyReady": false,
+      "rootAfterDestroy": 0,
+      "hiddenMounted": true,
+      "hiddenReady": false,
+      "remountOk": true,
+      "remountReady": true
+    },
+    "shotPath": "C:\\Users\\YongMin\\Desktop\\kdp-coloring-studio\\_work\\chef\\jobs\\job_df07a1b649cf\\worktrees\\shared\\_work\\reports\\2026-12-18\\p2\\s6\\shot-1440x900.png"
+  }
+}

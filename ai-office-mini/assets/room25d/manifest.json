@@ -1,0 +1,386 @@
+{
+  "version": "p2-s6-1",
+  "concept": "Warm Midnight Atelier",
+  "generatedBy": "ai-office-mini/tools/room25d/bake.mjs",
+  "room": {
+    "widthM": 8,
+    "depthM": 6,
+    "heightM": 2.8,
+    "bounds": {
+      "x": [
+        -4,
+        4
+      ],
+      "z": [
+        -3,
+        3
+      ],
+      "y": [
+        0,
+        2.8
+      ]
+    },
+    "camera": {
+      "type": "OrthographicCamera",
+      "azimuthDeg": 45,
+      "specElevationDeg": 35.264,
+      "iso2to1ElevationDeg": 30,
+      "note": "2:1 isometric projection u=cx+32*(x-z), v=cy+16*(x+z)-39.2*y"
+    }
+  },
+  "canvas": {
+    "ptWidth": 448,
+    "ptHeight": 334,
+    "scale": 3,
+    "pxWidth": 1344,
+    "pxHeight": 1002,
+    "originPt": {
+      "cx": 224,
+      "cy": 221.76
+    },
+    "originPx": {
+      "cx": 672,
+      "cy": 665
+    },
+    "projection": {
+      "kU": 32,
+      "kV": 16,
+      "kY": 39.2
+    }
+  },
+  "domLayers": [
+    {
+      "layer": 1,
+      "name": "창밖 야경 + 바닥 타일",
+      "source": "layer-backdrop.webp",
+      "zIndex": -1000
+    },
+    {
+      "layer": 2,
+      "name": "벽·바닥·창틀",
+      "source": "layer-shell.webp",
+      "zIndex": -900
+    },
+    {
+      "layer": 3,
+      "name": "뒤 가구",
+      "source": "layer-far.webp",
+      "zIndex": -500
+    },
+    {
+      "layer": 4,
+      "name": "접지 그림자",
+      "source": "DOM CSS decals (.r25d-shadow)",
+      "zIndex": -450
+    },
+    {
+      "layer": 5,
+      "name": "아바타",
+      "source": "DOM + av-*.webp (256x384 RGBA)",
+      "zIndex": "round((x+z)*100)"
+    },
+    {
+      "layer": 6,
+      "name": "앞 가구",
+      "source": "layer-near.webp",
+      "zIndex": 420
+    },
+    {
+      "layer": 7,
+      "name": "HUD·말풍선",
+      "source": "DOM HUD chips & bubbles (.r25d-layer-hud)",
+      "zIndex": 1200
+    }
+  ],
+  "budget": {
+    "staticLayerCount": 4,
+    "staticLayerLimit": 4,
+    "staticDecodeBytes": 21547008,
+    "staticDecodeMB": 20.55,
+    "staticDiskBytes": 163242,
+    "avatarDiskBytes": 84246,
+    "totalDiskBytes": 247488
+  },
+  "projectionCheck": [
+    {
+      "id": "origin",
+      "threeU": 224,
+      "threeV": 221.76,
+      "specU": 224,
+      "specV": 221.76,
+      "errPt": 0
+    },
+    {
+      "id": "corner_back",
+      "threeU": 192,
+      "threeV": 109.76,
+      "specU": 192,
+      "specV": 109.76,
+      "errPt": 0
+    },
+    {
+      "id": "corner_front",
+      "threeU": 256,
+      "threeV": 333.76,
+      "specU": 256,
+      "specV": 333.76,
+      "errPt": 0
+    },
+    {
+      "id": "corner_left",
+      "threeU": 0,
+      "threeV": 205.76,
+      "specU": 0,
+      "specV": 205.76,
+      "errPt": 0
+    },
+    {
+      "id": "corner_right",
+      "threeU": 448,
+      "threeV": 237.76,
+      "specU": 448,
+      "specV": 237.76,
+      "errPt": 0
+    },
+    {
+      "id": "ceil_origin",
+      "threeU": 224,
+      "threeV": 112.023,
+      "specU": 224,
+      "specV": 112,
+      "errPt": 0.0229
+    },
+    {
+      "id": "codex",
+      "threeU": 198.4,
+      "threeV": 164.16,
+      "specU": 198.4,
+      "specV": 164.16,
+      "errPt": 0
+    },
+    {
+      "id": "claude",
+      "threeU": 339.2,
+      "threeV": 234.56,
+      "specU": 339.2,
+      "specV": 234.56,
+      "errPt": 0
+    },
+    {
+      "id": "gemini",
+      "threeU": 108.8,
+      "threeV": 208.96,
+      "specU": 108.8,
+      "specV": 208.96,
+      "errPt": 0
+    },
+    {
+      "id": "grok",
+      "threeU": 249.6,
+      "threeV": 279.36,
+      "specU": 249.6,
+      "specV": 279.36,
+      "errPt": 0
+    },
+    {
+      "id": "muse",
+      "threeU": 140.8,
+      "threeV": 263.36,
+      "specU": 140.8,
+      "specV": 263.36,
+      "errPt": 0
+    },
+    {
+      "id": "mungchi",
+      "threeU": 307.2,
+      "threeV": 180.16,
+      "specU": 307.2,
+      "specV": 180.16,
+      "errPt": 0
+    }
+  ],
+  "staticLayers": [
+    {
+      "id": "backdrop",
+      "file": "layer-backdrop.webp",
+      "domLayer": 1,
+      "zIndex": -1000,
+      "role": "① 창밖 야경 + 헤링본 우드 바닥 타일",
+      "width": 1344,
+      "height": 1002,
+      "bytes": 77474,
+      "decodeBytes": 5386752,
+      "hasAlpha": true
+    },
+    {
+      "id": "shell",
+      "file": "layer-shell.webp",
+      "domLayer": 2,
+      "zIndex": -900,
+      "role": "② 짙은 슬레이트 벽·3.2m 창틀·러그·화이트보드·벽시계",
+      "width": 1344,
+      "height": 1002,
+      "bytes": 33954,
+      "decodeBytes": 5386752,
+      "hasAlpha": true
+    },
+    {
+      "id": "far",
+      "file": "layer-far.webp",
+      "domLayer": 3,
+      "zIndex": -500,
+      "role": "③ 뒤 가구(책상4·모니터4·의자4·수납장·커피바·중앙테이블·화분)",
+      "width": 1344,
+      "height": 1002,
+      "bytes": 41046,
+      "decodeBytes": 5386752,
+      "hasAlpha": true
+    },
+    {
+      "id": "near",
+      "file": "layer-near.webp",
+      "domLayer": 6,
+      "zIndex": 420,
+      "role": "⑥ 앞 가구(코퍼 펜던트2·전경 몬스테라·전경 사이드스탠드)",
+      "width": 1344,
+      "height": 1002,
+      "bytes": 10768,
+      "decodeBytes": 5386752,
+      "hasAlpha": true
+    }
+  ],
+  "avatars": [
+    {
+      "key": "codex",
+      "name": "코덱스",
+      "hex": "#2dd4a7",
+      "role": "코드·제작",
+      "file": "av-codex.webp",
+      "width": 256,
+      "height": 384,
+      "bytes": 14576,
+      "hasAlpha": true,
+      "seat": {
+        "x": -2.2,
+        "y": 0,
+        "z": -1.4
+      },
+      "zIndex": -360,
+      "heightM": 1.6,
+      "pivot": {
+        "x": 0.5,
+        "y": 1
+      }
+    },
+    {
+      "key": "claude",
+      "name": "클로드",
+      "hex": "#fb923c",
+      "role": "문서·기획",
+      "file": "av-claude.webp",
+      "width": 256,
+      "height": 384,
+      "bytes": 15094,
+      "hasAlpha": true,
+      "seat": {
+        "x": 2.2,
+        "y": 0,
+        "z": -1.4
+      },
+      "zIndex": 80,
+      "heightM": 1.6,
+      "pivot": {
+        "x": 0.5,
+        "y": 1
+      }
+    },
+    {
+      "key": "gemini",
+      "name": "제미나이",
+      "hex": "#7c9dff",
+      "role": "이미지·영상",
+      "file": "av-gemini.webp",
+      "width": 256,
+      "height": 384,
+      "bytes": 14182,
+      "hasAlpha": true,
+      "seat": {
+        "x": -2.2,
+        "y": 0,
+        "z": 1.4
+      },
+      "zIndex": -80,
+      "heightM": 1.6,
+      "pivot": {
+        "x": 0.5,
+        "y": 1
+      }
+    },
+    {
+      "key": "grok",
+      "name": "그록",
+      "hex": "#c084fc",
+      "role": "리서치·팩폭",
+      "file": "av-grok.webp",
+      "width": 256,
+      "height": 384,
+      "bytes": 11494,
+      "hasAlpha": true,
+      "seat": {
+        "x": 2.2,
+        "y": 0,
+        "z": 1.4
+      },
+      "zIndex": 360,
+      "heightM": 1.6,
+      "pivot": {
+        "x": 0.5,
+        "y": 1
+      }
+    },
+    {
+      "key": "muse",
+      "name": "말랑이",
+      "hex": "#ff7ac8",
+      "role": "게스트·연출",
+      "file": "av-muse.webp",
+      "width": 256,
+      "height": 384,
+      "bytes": 14476,
+      "hasAlpha": true,
+      "seat": {
+        "x": 0,
+        "y": 0,
+        "z": 2.6
+      },
+      "zIndex": 260,
+      "heightM": 1.6,
+      "pivot": {
+        "x": 0.5,
+        "y": 1
+      }
+    },
+    {
+      "key": "mungchi",
+      "name": "뭉치",
+      "hex": "#38bdf8",
+      "role": "총괄 MC",
+      "file": "av-mungchi.webp",
+      "width": 256,
+      "height": 384,
+      "bytes": 14424,
+      "hasAlpha": true,
+      "seat": {
+        "x": 0,
+        "y": 0,
+        "z": -2.6
+      },
+      "zIndex": -260,
+      "heightM": 1.6,
+      "pivot": {
+        "x": 0.5,
+        "y": 1
+      }
+    }
+  ]
+}

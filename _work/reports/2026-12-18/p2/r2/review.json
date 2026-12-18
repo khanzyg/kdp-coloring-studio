@@ -1,0 +1,28 @@
+{
+  "verdict": "pass",
+  "reviewer": "gemini (Gemini 4 Neon) · r2 · 2026-12-18 KST",
+  "issues": [
+    "비차단: 주문 티켓(.ord, chef.js:1339-1346)이 2줄 제목에서 높이 129.6px로 스펙 §5-4('최소 높이 96–128') 상한을 1.6px 초과하며, 개별 과제 경과 시간은 조리대(.stn-meta)에만 있고 .ord 본문에는 미표시, 산출물은 칩 대신 '쓰기 N곳' 텍스트(.ord-scope)로 표기(app.py:3251-3277 _chef_task가 outputs 필드를 내려주지 않음)",
+    "비차단: 1440px 데스크톱에서 승인 대기 카드(#apBar, position:fixed; right:12px; bottom:12px; width:460px, chef.css:1058-1066, P1-S5 기존 규칙)가 열려 있는 동안 우측 통합 톡방 하단 컴포저를 가림(integrated-1440.png 육안 확인; 승인/거절 완료 시 해소)",
+    "비차단: 승계 아카이브(chef.js:1065-1089)의 goal 내 job_id 참조 규칙은 app.py:3230-3248 _chef_job()이 goal 필드를 제외하고 title을 120자로 자르며 CHEF_JOBS_MAX=8(app.py:3168)로 제한하므로, 실서버 P1 회차 제목이 seriesKey 접미 패턴에 안 맞거나 최근 8건 밖이면 접히지 않을 수 있음",
+    "비차단: app.py:3517 /api/chef/sync가 tasks[:12]로 절단하므로 실서버 13건 이상 과제에서 프런트 DAG '외 N'(chef.js:1368,1403)이 실제 데이터로 노출되지 않을 수 있음(프런트 14건 픽스처에서는 '외 2' 정상 동작)",
+    "비차단: 직원 트리(chef.js:1435-1466)는 서버 서브에이전트 목록 부재로 '대장 → 맡은 과제'를 표시하며 모델 등급 칩은 모델명 정규식 추정(chef.js:1436-1441)",
+    "비차단: TalkRoom 마운트 시(기본 index.html 경로) 우측 톡방 패널이 통합 톡방으로 교체되므로 [지적 a] 접힘 행(.tp-arch)과 [지적 b] 목록 카드 배지(.tp-card .ck-chip)는 폴백 경로에서만 보이고, 마운트 경로에서는 #tabTalkN 안 읽음 합계·#ckJobSel 작업 선택기·#f1Status 칩에 승계 아카이브가 적용됨",
+    "미확인: axe-core 패키지 미설치(npm install 금지)로 axe-core 전체 규칙(색 대비 등)은 미실측 — 대신 critical 7개 핵심 규칙(button-name·image-alt·label·list·duplicate-id·aria-hidden-focus·tablist) 동등 스크립트로 위반 0건 확인",
+    "미확인: 실서버(8765·8770)·data/ 폴더 접근 금지로 실제 P1 5회차 제목/상태·실제 Google Sheets 우체통 열 배치·외부 우체통 소비자의 시트 배달은 미확인",
+    "미확인: 기본 Python 환경에 Flask 미설치로 app.py는 Flask request/jsonify 대역 + 실제 SQLite(메모리)/BoardStore로 검증(운영 Flask HTTP 서버 미확인)",
+    "미확인: 아이폰 실기기(WKWebView/피클 웹뷰) 렌더링·터치·IME 동작은 미확인(headless Chromium 1440·768·390만 실측)"
+  ],
+  "evidence": [
+    "구문·회귀(python -B AST, __pycache__ 0): ai-office-mini/app.py(4121줄)·scripts/office_board.py(495줄) AST 통과, chef.js·talkroom.js·talk-schema.js node --check 통과. git diff app.py +160/-0(삭제 0줄), 기존+신규 34개 라우트 충돌 0, CHEF_* 허용 목록·한도(8/60/40/12)·터널 스위칭 보존",
+    "토큰·CSS 정적 검사: chef.css(raw hex 0, --p-* 0), talkroom.css(raw hex 0, --p-* 0), tokens.css 컴포넌트 계층(raw hex 0, --p-* 0)",
+    "talk-schema.js 공개 API 회귀 0: Object.isFrozen=true, [compare,inTab,merge,normalize,route,schemaVersion]. 202건(100+100중복+60초에코+origin_uid미러) 병합 → 100건, 중복 0, 정렬 역전 0, 60초 초과 에코 보존(2건), clockSkew>5분 '시각 불일치', 외부(mailbox/external) trusted:false·kind:chat·approval_id 제거",
+    "§5-4 컴포넌트 6종 실측(실제 index.html 통합, headless Chromium 1440/768/390): 셰프 배지 48px·아바타 44×44·이름 18px/모델 12px·생존점 8px·예비칩 3개 / 주문 티켓 rail 3px·JetBrains Mono·clamp 2·tabular-nums·높이 129.6px / DAG 3층·노드 144×56·간선 1.5px(점선 9/11)·전이 0.22s·'외 2' / 직원 트리 들여쓰기 16px·행 36px(1440/768)·44px(390 터치)·연결선 1px·등급칩 4개·'+1' / 피드 아바타 28×28·5건·task.progress 최신 1건 치환·승계/반려 구분선 2건 / 진행 바 4단계·3px 트랙·scaleX(0.5)·'완료 3/14'(추정 % 없음)",
+    "§5-3·§5-5·§5-6 실측: 6톤(idle #8fa3a6·running #f59e0b·reviewing #60a5fa·done #34d399·failed #f87171·approval #fbbf24)+SVG+텍스트, stopped→idle(비실패색). 1440(302.4/729.6/360)·768(392/340)·390 가로 넘침 0, 승인 버튼 170×44(390) ≥ 48×44, 입력 16px, viewport-fit=cover, prefers-reduced-motion 실행 애니메이션 0, critical 동등 a11y 위반 0, 콘솔/페이지 오류 0",
+    "[지적 a] 승계 아카이브 실측(390·1440 동일): 6차 done 전(헤더 7개·#tabTalkN 20·카드 7·사람확인필요 6·선택기 7) → 후(헤더 3개·#tabTalkN 8·카드 3+접힘행 '승계 완료 5건'·사람확인필요 1·선택기 3). title-only 5건, running 후속 0건, goal-ref 1건 결정성 확인. TalkRoom 마운트 상태에서도 #tabTalkN=8·#ckJobSel=3건 반영",
+    "[지적 b] 톡방 카드 .ck-chip 잘림 실측(390·1440): '사람 확인 필요'(112/73)·'조리 중'(75.5/36.5)·'검수 중'(75.5/36.5)·'완료'(61.1/22.1)·'실패'(61.1/22.1)·'승인 대기'(86.5/47.5) 6종 모두 clipped=false(fallback-badges-390.png 육안 확인)",
+    "§6-2·§6-3·§6-4 통합 톡방 실측(390/768/1440): 5탭(전체/4대장/말랑이/내 지시/승인대기1) 높이 전부 44px, 헤더 52px, 전송 44×44px, 입력 16px, 대상칩 28px, 말풍선 최대 비율 0.781~0.784 ≤ 0.82. 라우팅(@말랑→outbox, @4대장·일반→board, @셰프→chef/talk, 우체통 답장+@4대장→outbox reply_to:mailbox:12, 양쪽→board+outbox origin_uid:board:bm_7, @불명→보류+choices, IME→0건, '승인'/'@셰프 승인'→approve API 0건)",
+    "멱등 10회·장애 복구 실측: POST /api/talk/outbox 동일 키 10회 → SQLite 1건(변경 시 409), POST /api/pc/board/message → BoardStore 동일 clientMessageId 10회 → 1건(변경 시 409). GET /api/talk/mailbox gog --readonly 2회→1회 캐시·trusted:false·429 Retry-After 23s 및 지수백오프 13s·이전 행 유지. 브라우저 503 오프라인 IDB 2건 동일 clientMessageId FIFO 재전송, 429 Retry-After 2s 알림+백오프(250ms 1회/2350ms 2회), 260건+ DOM 200건 가상화",
+    "TalkRoom 마운트 계약 실측: #talkRoomMount 1회 마운트(spy.mounts=1, 재호출 false), setJob 작업 변경 시에만 호출([null, job_111..., job_222...]), 기존 .tp-head/.tp-scroll/.tp-wrap 숨김·.tp-card 0건, window.TalkRoom 부재 시 기존 톡방 정상 폴백. 재현: python -B -X utf8 verify_py.py, node verify_ui.mjs"
+  ]
+}

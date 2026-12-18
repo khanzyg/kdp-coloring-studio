@@ -560,6 +560,7 @@
     '        <div class="qp-card" id="qpCard" hidden></div>',
     '      </div>',
     '    </div>',
+    '    <div class="dagmap" id="ckDagMap" role="group" aria-label="파트 분배표 (의존 순서 계층)" hidden></div>',
     '    <ol class="dag" id="ckDag"></ol>',
     '    <p class="emptymsg" id="ckDagEmpty" hidden>아직 분배된 파트가 없습니다 — ⚡ 전략으로 첫 작업을 시키면 여기에 뜹니다.</p>',
     '  </section>',
@@ -590,6 +591,7 @@
     '      <div class="pod-res" id="ckReserve"></div>',
     '      <ol class="pod-hand" id="ckHandoffs" aria-label="승계 이력"></ol>',
     '    </div>',
+    '    <ul class="ck-tree" id="ckTree" aria-label="직원 트리" hidden></ul>',
     '    <div class="stations" id="ckStations"></div>',
     '    <div class="ckwarn" id="ckWarn" role="status" hidden></div>',
     '    <details class="feed" id="ckFeed" open>',
@@ -600,6 +602,8 @@
     '  </section>',
 
     '  <section class="pane ck-col-right" data-pane="talk" aria-label="AI 톡방">',
+    /* P2-S8 ④ 통합 톡방(talkroom.js · t9) 마운트 자리 — window.TalkRoom 이 있으면 아래 기존 UI 는 숨는다 */
+    '    <div id="talkRoomMount" class="talkroom-mount" hidden></div>',
     '    <div class="tp-head">',
     '      <button id="tpBack" type="button" hidden>← 목록</button>',
     '      <b id="tpTitle">AI 톡방</b>',
@@ -989,6 +993,7 @@
     S.health = d.health || {};
     S.jobs = Array.isArray(d.jobs) && d.jobs.length ? d.jobs : [];
     S.threads = d.threads || [];
+    S.superseded = supersededMap(S.jobs);
     if (S.jobId && (!d.job || (d.job.job_id !== S.jobId && !S.jobs.some(function (j) { return j.job_id === S.jobId; })))) {
       S.jobId = null;
       S.job = null; S.tasks = []; S.approvals = []; S.events = []; S.lastId = "";
@@ -1019,8 +1024,70 @@
     }
     renderAll();
     S.hasSyncedOnce = true;
+    mountTalkRoom();
+    if (S.trMounted) {
+      if (S.trJob !== S.jobId) {
+        S.trJob = S.jobId;
+        try { window.TalkRoom && window.TalkRoom.setJob && window.TalkRoom.setJob(S.jobId); } catch (e) { /* 톡방 오류가 키친 동기화를 막지 않게 */ }
+      }
+      return;
+    }
     if (!document.hidden && (S.tab === "talk" || viewportBand() !== "mobile") && S.talk.open) syncTalk();
   }
+
+  /* P2-S8 ④ 통합 톡방 마운트 계약: mount 1회(멱등) · 있으면 기존 톡 UI·폴링 정지 · 없으면 기존 UI 폴백 */
+  function mountTalkRoom() {
+    if (S.trMounted || !ROOT) return;
+    var tr = window.TalkRoom, el = $("#talkRoomMount", ROOT);
+    if (!tr || typeof tr.mount !== "function" || !el) return;
+    S.trMounted = true;
+    try { tr.mount(el); } catch (e) { S.trMounted = false; return; }
+    abortTalk();
+    S.talk.open = false;
+    el.hidden = false;
+    ROOT.dataset.talkroom = "1";
+  }
+
+  /* P2-S8 ② 승계 아카이브 — 결정적 판정(서버 무수정).
+     후속 간선 old→new: new 가 더 최신이고 (1) new.goal/title 이 old job_id 를 언급하거나
+     (2) 'N차'·'마무리 N차' 접미를 뗀 시리즈 접두가 같다(4자 이상).
+     실패·반려류 회차에서 후속 간선을 따라가 done 회차에 닿으면 그 회차는 승계 완료. */
+  var SUPERSEDABLE = ["needs_human", "failed", "rejected", "stalled", "timeout", "expired", "unverified"];
+  function seriesKey(title) {
+    var t = oneLine(title).toLowerCase(), prev;
+    do {
+      prev = t;
+      t = t.replace(/[\s·\-—:(\[]*(마무리|재시도|이어달리기|재개)?\s*\d+\s*(차|회차)\s*[)\]]?\s*$/, "")
+        .replace(/[\s·\-—:(\[]*(마무리|재시도|이어달리기|재개)\s*[)\]]?\s*$/, "").trim();
+    } while (t !== prev);
+    return t.length >= 4 ? t : "";
+  }
+  function supersededMap(jobs) {
+    /* 서버는 최신순으로 준다 → 뒤집어 오래된 순. created_at 이 있으면 그걸로 안정 정렬 */
+    var rows = arr(jobs).map(function (j, i) { return { j: j, i: i, at: stamp(j.created_at) || 0 }; })
+      .sort(function (a, b) { return (a.at && b.at && a.at !== b.at) ? a.at - b.at : b.i - a.i; })
+      .map(function (r) { return r.j; });
+    var keys = rows.map(function (j) { return seriesKey(j.title); });
+    var refs = rows.map(function (j) { return (String(j.goal || "") + " " + String(j.title || "")).match(/job_[0-9a-f]{12}/g) || []; });
+    var memo = {}, out = {};
+    function doneHeir(k) {
+      if (k in memo) return memo[k];
+      memo[k] = null;
+      for (var n = k + 1; n < rows.length; n++) {
+        if (!(refs[n].indexOf(rows[k].job_id) >= 0 || (keys[k] && keys[k] === keys[n]))) continue;
+        var heir = rows[n].status === "done" ? rows[n].job_id : doneHeir(n);
+        if (heir) { memo[k] = heir; break; }
+      }
+      return memo[k];
+    }
+    rows.forEach(function (j, k) {
+      if (SUPERSEDABLE.indexOf(j.status) < 0) return;
+      var heir = doneHeir(k);
+      if (heir) out[j.job_id] = heir;
+    });
+    return out;
+  }
+  function isSuperseded(jobId) { return !!(S.superseded && S.superseded[jobId]); }
 
   function mergeEvents(rows) {
     if (!rows.length) return;
@@ -1053,6 +1120,8 @@
     renderSteps();
     renderJobLine();
     renderDag();
+    renderDagMap();
+    renderTree();
     renderStage();
     renderFeed();
     renderApproval();
@@ -1091,7 +1160,8 @@
 
     var st = S.job ? S.job.status : "idle";
     var stLabel = st === "done" && S.unreviewed ? "완료 · 미검수" : label(STATE_LABEL, st);
-    setChip($("#f1Status", ROOT), st, stLabel);
+    if (S.job && isSuperseded(S.job.job_id)) setChip($("#f1Status", ROOT), "done", "승계 완료");
+    else setChip($("#f1Status", ROOT), st, stLabel);
 
     var backups = AGENTS.filter(function (a) { return a !== primary; });
     var resTxt = "예비 " + backups.map(function (a) { return ASHORT[a]; }).join(" → ");
@@ -1126,19 +1196,22 @@
 
     var sel = $("#ckJobSel", ROOT);
     if (sel) {
-      var sig = S.jobs.map(function (j) { return j.job_id + ":" + j.status + ":" + j.title; }).join("|");
+      /* 승계 완료 회차는 선택기에서 뺀다 (지금 보고 있는 회차만 예외로 남김 · 톡방 접힘 행에서 다시 열 수 있다) */
+      var pickable = S.jobs.filter(function (j) { return !isSuperseded(j.job_id) || j.job_id === S.jobId; });
+      var sig = pickable.map(function (j) { return j.job_id + ":" + j.status + ":" + j.title; }).join("|");
       if (sel.dataset.sig !== sig) {
         sel.dataset.sig = sig;
-        sel.innerHTML = S.jobs.length
-          ? S.jobs.map(function (j) {
-            return '<option value="' + esc(j.job_id) + '">' + esc(clip(j.title, 36) || j.job_id) + "</option>";
+        sel.innerHTML = pickable.length
+          ? pickable.map(function (j) {
+            return '<option value="' + esc(j.job_id) + '">' + esc(clip(j.title, 36) || j.job_id) +
+              (isSuperseded(j.job_id) ? " (승계 완료)" : "") + "</option>";
           }).join("")
           : '<option value="">작업 없음</option>';
       }
       if (S.jobId) sel.value = S.jobId;
-      sel.hidden = S.jobs.length < 2;
-      sel.style.display = S.jobs.length < 2 ? "none" : "";
-      sel.disabled = !S.jobs.length;
+      sel.hidden = pickable.length < 2;
+      sel.style.display = pickable.length < 2 ? "none" : "";
+      sel.disabled = !pickable.length;
     }
   }
 
@@ -1291,6 +1364,107 @@
     $("#ckDagEmpty", ROOT).hidden = tasks.length > 0;
   }
 
+  /* §5-4 파트 분배표 — depends_on 위상정렬 계층(열 = 깊이), 12개 초과는 '외 N' */
+  var DAG_MAX = 12;
+  function dagLevels(tasks) {
+    var byId = {}, lv = {};
+    tasks.forEach(function (t) { byId[t.task_id] = t; });
+    function depth(id, seen) {
+      if (lv[id] != null) return lv[id];
+      if (seen[id] || !byId[id]) return 0; /* 순환·모르는 의존은 0층으로 */
+      seen[id] = 1;
+      var d = 0;
+      arr(byId[id].depends_on).forEach(function (dep) { if (byId[dep]) d = Math.max(d, depth(dep, seen) + 1); });
+      return (lv[id] = d);
+    }
+    tasks.forEach(function (t) { depth(t.task_id, {}); });
+    return lv;
+  }
+  function renderDagMap() {
+    var map = $("#ckDagMap", ROOT);
+    if (!map) return;
+    var tasks = S.tasks || [];
+    map.hidden = !tasks.length;
+    var sig = tasks.map(function (t) { return [t.task_id, t.status, t.title, arr(t.depends_on).join(",")].join("~"); }).join("|");
+    if (map.dataset.sig === sig) return;
+    map.dataset.sig = sig;
+    var lv = dagLevels(tasks), stOf = {};
+    tasks.forEach(function (t) { stOf[t.task_id] = t.status; });
+    var ordered = tasks.slice().sort(function (a, b) { return lv[a.task_id] - lv[b.task_id]; });
+    var shown = ordered.slice(0, DAG_MAX), layers = [];
+    shown.forEach(function (t) { (layers[lv[t.task_id]] = layers[lv[t.task_id]] || []).push(t); });
+    map.innerHTML = '<svg class="dag-edges" aria-hidden="true"></svg>' + layers.filter(Boolean).map(function (col) {
+      return '<div class="dag-layer">' + col.map(function (t) {
+        var deps = arr(t.depends_on).filter(function (d) { return d in stOf; });
+        return '<div class="dag-node" data-task="' + esc(t.task_id) + '" data-tone="' + toneOf(t.status) +
+          '" data-deps="' + esc(deps.join(" ")) + '" title="' + esc(taskLabel(t.status)) + '">' +
+          "<i>#" + esc(t.task_id) + " · " + esc(taskLabel(t.status)) + "</i><b>" + esc(t.title || "—") + "</b></div>";
+      }).join("") + "</div>";
+    }).join("") + (ordered.length > DAG_MAX ? '<div class="dag-more">외 ' + (ordered.length - DAG_MAX) + "</div>" : "");
+    S.dagBlocked = {};
+    tasks.forEach(function (t) {
+      arr(t.depends_on).forEach(function (d) { if (d in stOf && stOf[d] !== "done") S.dagBlocked[d + ">" + t.task_id] = 1; });
+    });
+    drawDagEdges();
+  }
+  /* 간선 1.5px (선행이 아직 done 이 아니면 점선) — 보이는 동안만 좌표를 잰다 */
+  function drawDagEdges() {
+    var map = ROOT && $("#ckDagMap", ROOT);
+    var svg = map && $(".dag-edges", map);
+    if (!svg || !map.offsetWidth) return;
+    var base = map.getBoundingClientRect(), paths = "";
+    svg.setAttribute("width", map.scrollWidth);
+    svg.setAttribute("height", map.scrollHeight);
+    $$(".dag-node", map).forEach(function (node) {
+      var b = node.getBoundingClientRect();
+      String(node.dataset.deps || "").split(" ").filter(Boolean).forEach(function (dep) {
+        var from = $('.dag-node[data-task="' + CSS.escape(dep) + '"]', map);
+        if (!from) return;
+        var a = from.getBoundingClientRect();
+        var x1 = a.right - base.left + map.scrollLeft, y1 = a.top + a.height / 2 - base.top + map.scrollTop;
+        var x2 = b.left - base.left + map.scrollLeft, y2 = b.top + b.height / 2 - base.top + map.scrollTop;
+        var mx = (x1 + x2) / 2;
+        paths += '<path d="M' + x1 + " " + y1 + " C" + mx + " " + y1 + " " + mx + " " + y2 + " " + x2 + " " + y2 + '"' +
+          (S.dagBlocked[dep + ">" + node.dataset.task] ? ' class="blocked"' : "") + "/>";
+      });
+    });
+    svg.innerHTML = paths;
+  }
+
+  /* §5-4 직원 트리 — 대장(모델 등급 칩) 아래 맡은 파트, 3개 초과는 '+N' */
+  var TREE_MAX = 3;
+  function modelTier(model) {
+    var m = String(model || "").toLowerCase();
+    if (/haiku|flash|[-_ ]mini|lite/.test(m)) return "경량";
+    if (/sonnet|sol\b|pro\b/.test(m)) return "표준";
+    return m && m !== "모델 미제공" ? "최상위" : "미제공";
+  }
+  function renderTree() {
+    var box = $("#ckTree", ROOT);
+    if (!box) return;
+    var tasks = (S.tasks || []).filter(function (t) { return t.agent; });
+    box.hidden = !tasks.length;
+    var sig = tasks.map(function (t) { return [t.task_id, t.agent, t.model, t.status, t.title].join("~"); }).join("|");
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    var groups = {}, order = [];
+    tasks.forEach(function (t) {
+      if (!groups[t.agent]) { groups[t.agent] = []; order.push(t.agent); }
+      groups[t.agent].push(t);
+    });
+    box.innerHTML = order.map(function (a) {
+      var rows = groups[a], model = rows[0].model || modelOf(a);
+      return '<li data-agent="' + esc(a) + '"><div class="tr-row"><span class="tr-dot" aria-hidden="true"></span><b>' +
+        esc(ASHORT[a] || a) + '</b><small>' + esc(model) + '</small><span class="ck-chip mono">' + modelTier(model) + "</span></div><ul>" +
+        rows.slice(0, TREE_MAX).map(function (t) {
+          return '<li><div class="tr-row" data-tone="' + toneOf(t.status) + '"><i>#' + esc(t.task_id) + "</i><span>" +
+            esc(t.title || "—") + "</span><small>" + esc(taskLabel(t.status)) + "</small></div></li>";
+        }).join("") +
+        (rows.length > TREE_MAX ? '<li><div class="tr-row tr-more">+' + (rows.length - TREE_MAX) + "</div></li>" : "") +
+        "</ul></li>";
+    }).join("");
+  }
+
   function onOrdOpen(e) {
     var btn = e.currentTarget;
     var li = btn.closest(".ord");
@@ -1414,7 +1588,9 @@
 
     var warn = $("#ckWarn", ROOT);
     var notes = [];
-    if (S.job && S.job.status === "needs_human") notes.push("사람 확인 필요");
+    if (S.job && S.job.status === "needs_human") {
+      notes.push(isSuperseded(S.job.job_id) ? "승계 완료 — 후속 회차 " + S.superseded[S.job.job_id] + " 가 마감" : "사람 확인 필요");
+    }
     if (S.job && S.job.status === "stalled") notes.push("정체 확인");
     if (S.tasks.some(function (t) { return t.status === "stalled"; })) notes.push("정체 과제 있음");
     if (handoff) notes.push("승계 · " + (ASHORT[handoff.payload && handoff.payload.agent] || "담당 교체"));
@@ -1426,7 +1602,14 @@
 
   function renderFeed() {
     var list = $("#ckFeedList", ROOT);
-    var rows = S.events.filter(function (e) { return e.type !== "chat.read" && e.type !== "task.progress"; });
+    /* §5-4: task.progress 는 태스크별 최신 1건만 남긴다(치환) */
+    var lastProg = {};
+    S.events.forEach(function (e) { if (e.type === "task.progress") lastProg[e.task_id || ""] = e.event_id; });
+    var rows = S.events.filter(function (e) {
+      return e.type !== "chat.read" && (e.type !== "task.progress" || lastProg[e.task_id || ""] === e.event_id);
+    });
+    var agentOfTask = {};
+    (S.tasks || []).forEach(function (t) { agentOfTask[t.task_id] = t.agent; });
     var grouped = [];
     rows.forEach(function (e) {
       var p = e.payload || {};
@@ -1441,21 +1624,28 @@
       if (prev && prev.text === text && at && prev.at && at >= prev.at && at - prev.at <= 3000) {
         prev.count++; prev.at = at;
       } else {
-        grouped.push({ id: e.event_id, type: e.type, tone: eventTone(e.type), text: text, at: at, count: 1 });
+        grouped.push({ id: e.event_id, type: e.type, tone: eventTone(e.type), text: text, at: at, count: 1,
+          agent: p.agent || agentOfTask[e.task_id] || "" });
       }
     });
-    var feed = grouped.slice(-40);
+    var feed = grouped.slice(-5); /* 최근 5건 */
     var sig = feed.map(function (g) { return g.id + ":" + g.count; }).join("|");
     if (list.dataset.sig !== sig) {
       list.dataset.sig = sig;
       list.innerHTML = feed.map(function (g) {
-        return '<li data-type="' + esc(g.type) + '" data-tone="' + g.tone + '"><time>' + esc(clock(g.at, true)) + "</time><span>" +
+        var known = AGENTS.indexOf(g.agent) >= 0;
+        var sep = g.type === "task.handed_off" ? "승계" : (/rejected$/.test(g.type) ? "반려" : "");
+        return (sep ? '<li class="feed-sep" role="separator"><span>' + sep + "</span></li>" : "") +
+          '<li data-type="' + esc(g.type) + '" data-tone="' + g.tone + '"' + (known ? ' data-agent="' + g.agent + '"' : "") + ">" +
+          (known ? '<img class="feed-av" src="av-' + g.agent + '.jpg" alt="" width="28" height="28" loading="lazy">'
+            : '<span class="feed-av" aria-hidden="true">시</span>') +
+          "<time>" + esc(clock(g.at, true)) + "</time><span>" +
           esc(g.text) + (g.count > 1 ? " ×" + g.count : "") + "</span></li>";
       }).join("");
       if (feed.length) list.scrollTop = list.scrollHeight;
     }
     $("#ckFeedEmpty", ROOT).hidden = feed.length > 0;
-    put($("#ckFeedNote", ROOT), S.jobId ? "실제 이벤트 · " + feed.length + "건" : "실제 이벤트만");
+    put($("#ckFeedNote", ROOT), S.jobId ? "최근 " + feed.length + "건 / 전체 " + grouped.length + "건" : "실제 이벤트만");
   }
 
   function renderApproval() {
@@ -1570,6 +1760,16 @@
     var empty = $("#tpEmpty", ROOT);
     var status = $("#tpStatus", ROOT);
     var composer = $(".tp-wrap", ROOT);
+    /* 승계 완료 회차는 헤더 'N개'·안 읽음 합계에서 빼고 접힘 행 1줄로 묶는다 */
+    var live = S.threads.filter(function (t) { return !isSuperseded(t.job_id); });
+    var gone = S.threads.filter(function (t) { return isSuperseded(t.job_id); });
+    var unreadTotal = live.reduce(function (n, t) { return n + (Number(t.unread) || 0); }, 0);
+    var badge = $("#tabTalkN", ROOT);
+    if (badge) {
+      badge.hidden = unreadTotal <= 0;
+      put(badge, unreadTotal > 99 ? "99" : String(unreadTotal));
+    }
+    if (S.trMounted) return; /* 통합 톡방이 패널을 맡는다 — 기존 목록·타임라인은 그리지 않는다 */
     if (!S.talk.open) {
       box.hidden = false;
       thread.hidden = true;
@@ -1577,32 +1777,33 @@
       composer.hidden = !S.jobs.length;
       empty.hidden = S.threads.length > 0;
       put($("#tpTitle", ROOT), "AI 톡방");
-      setChip(status, S.threads.length ? "running" : "idle", S.threads.length ? S.threads.length + "개" : "비어 있음");
-      var sig = S.threads.map(function (t) { return [t.job_id, t.unread, t.text, t.status].join(":"); }).join("|");
+      setChip(status, live.length ? "running" : "idle", live.length ? live.length + "개" : "비어 있음");
+      var sig = S.threads.map(function (t) { return [t.job_id, t.unread, t.text, t.status, S.superseded[t.job_id] || ""].join(":"); }).join("|");
       if (force || sig !== S.threadsSig) {
         S.threadsSig = sig;
-        box.innerHTML = S.threads.map(function (t) {
+        var card = function (t) {
           var job = jobOf(t.job_id);
           var title = clip((job && job.title) || t.text || t.job_id, 60);
           var jst = (job && job.status) || t.status || "idle";
+          var old = isSuperseded(t.job_id);
           return '<button class="tp-card" type="button" data-job="' + esc(t.job_id) + '"' +
             (t.job_id === S.jobId ? ' aria-current="true"' : "") + ">" +
             '<span class="tp-meta"><strong>' + esc(title) + "</strong>" +
-            chipHtml(jst) +
+            (old ? chipHtml("done", "승계 완료") : chipHtml(jst)) +
             "<time>" + esc(clock(stamp(t.at))) + "</time></span>" +
-            '<span class="tp-preview">' + esc(oneLine(t.text) || "첫 대화를 기다립니다.") + "</span>" +
-            (t.unread > 0 ? '<span class="tp-unread" aria-label="안 읽은 메시지 ' + t.unread + '개">' + t.unread + "</span>" : "") +
+            '<span class="tp-preview">' + esc(old ? "후속 회차 " + S.superseded[t.job_id] + " 가 완료로 마감했습니다." : (oneLine(t.text) || "첫 대화를 기다립니다.")) + "</span>" +
+            (!old && t.unread > 0 ? '<span class="tp-unread" aria-label="안 읽은 메시지 ' + t.unread + '개">' + t.unread + "</span>" : "") +
             "</button>";
-        }).join("");
+        };
+        var wasOpen = !!(box.querySelector(".tp-arch") || {}).open;
+        box.innerHTML = live.map(card).join("") + (gone.length
+          ? '<details class="tp-arch"' + (wasOpen ? " open" : "") + '><summary>' + TONE_SVG.done +
+            "<span>승계 완료 " + gone.length + "건</span><small>후속 회차가 마감 · 펼쳐 보기</small></summary>" +
+            gone.map(card).join("") + "</details>"
+          : "");
         $$(".tp-card", box).forEach(function (btn) {
           btn.addEventListener("click", function () { openThread(btn.dataset.job, null); });
         });
-      }
-      var unreadTotal = S.threads.reduce(function (n, t) { return n + (Number(t.unread) || 0); }, 0);
-      var badge = $("#tabTalkN", ROOT);
-      if (badge) {
-        badge.hidden = unreadTotal <= 0;
-        put(badge, unreadTotal > 99 ? "99" : String(unreadTotal));
       }
       return;
     }
@@ -1766,6 +1967,16 @@
   }
   function openThread(jobId, taskId) {
     if (!jobId) return;
+    if (S.trMounted) { /* 통합 톡방이 있으면 작업만 바꿔 주고 기존 톡 폴링은 돌리지 않는다 */
+      if (S.jobId !== jobId) {
+        S.jobId = jobId; sstore("job", jobId);
+        S.events = []; S.lastId = ""; S.tasks = []; S.approvals = []; S.queue = null;
+        sync("refresh");
+      }
+      if (viewportBand() === "mobile") setTab("talk");
+      else if (viewportBand() === "tablet") setDrawer(true);
+      return;
+    }
     abortTalk();
     var switched = S.jobId !== jobId;
     S.talk.open = true;
@@ -1808,6 +2019,7 @@
     return q.join("&");
   }
   function syncTalk(full) {
+    if (S.trMounted) return;
     if (S.mode !== "chef" || document.hidden || !S.talk.open || !S.talk.id) return;
     var id = S.talk.id;
     var params = talkParams(full);
@@ -2794,8 +3006,11 @@
 
   /* ---------------------------------------------------------------- 시작 */
   function boot() {
+    S.superseded = {};
     build();
     wire();
+    mountTalkRoom();
+    if (window.ResizeObserver) new ResizeObserver(drawDagEdges).observe($("#ckDagMap", ROOT)); /* 탭 전환·리사이즈 때 간선 다시 긋기 */
     setMotion(store("motion") || (prefersReduced() ? "low" : "full"));
     setPhone(store("phone") || "none");
     var tab = sstore("tab") || "stage";
@@ -2812,7 +3027,9 @@
       closeSheet: closeSheet,
       setSheetSnap: setSheetSnap,
       setDrawer: setDrawer,
-      applySync: applySync
+      applySync: applySync,
+      supersededMap: supersededMap,
+      seriesKey: seriesKey
     };
 
     var saved = store("mode");

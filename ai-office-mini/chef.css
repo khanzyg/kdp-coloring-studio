@@ -1449,3 +1449,145 @@ body.chef-on main > *:not(#chefRoot) { display: none !important; }
   #chefRoot .ck-burst,
   #chefRoot .ck-flight { display: none !important; }
 }
+
+/* ==========================================================================
+   P2-S8 — 컴포넌트 6종 마감(§5-4) · 톡방 배지 잘림 · 승계 아카이브 · 통합 톡방 마운트
+   (tokens.css 변수만 사용 · raw hex 0)
+   ========================================================================== */
+
+/* [필수 수정 b] 톡방 카드 상태 배지는 절대 줄어들지 않는다 — 좁으면 메타 줄이 줄바꿈 */
+#chefRoot .tp-card .tp-meta { flex-wrap: wrap; row-gap: 4px; }
+#chefRoot .tp-card .tp-meta strong { flex: 1 1 9em; min-width: 0; }
+#chefRoot .tp-card .ck-chip, #chefRoot .ord-open .ck-chip { flex: 0 0 auto; }
+#chefRoot .ord-open b { min-width: 0; }
+
+/* [필수 수정 a] 승계 완료 접힘 행 */
+#chefRoot .tp-arch {
+  border: 1px dashed var(--border-subtle); border-radius: var(--radius-md);
+  display: flex; flex-direction: column; gap: 8px;
+}
+#chefRoot .tp-arch[open] { padding: 0 8px 8px; }
+#chefRoot .tp-arch summary {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  min-height: var(--ctrl-tap-min); padding: 6px 10px;
+  font-size: var(--text-13); font-weight: 700; color: var(--fg-primary);
+  cursor: pointer; list-style: none; --ck-tone: var(--tone-done);
+}
+#chefRoot .tp-arch summary::-webkit-details-marker { display: none; }
+#chefRoot .tp-arch summary .ck-ico { color: var(--tone-done); }
+#chefRoot .tp-arch summary small { margin-left: auto; font-size: var(--text-12); font-weight: 600; color: var(--fg-muted); }
+
+/* ④ 통합 톡방 마운트 — TalkRoom 이 붙으면 기존 톡 UI 는 숨긴다 */
+#chefRoot .talkroom-mount { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+#chefRoot .talkroom-mount[hidden] { display: none; }
+#chefRoot[data-talkroom="1"] .ck-col-right > :not(.talkroom-mount) { display: none; }
+
+/* 1) 셰프 배지 — 높이 48–64 · 아바타 44 · 이름 18 / 모델 12 · 생존 점 8 · 예비 순번 칩 */
+#chefRoot .pod-main { min-height: var(--badge-min-h); }
+#chefRoot .pod-av {
+  width: var(--badge-avatar-md); height: var(--badge-avatar-md); flex-basis: var(--badge-avatar-md);
+}
+#chefRoot .pod-id b { font-size: calc(var(--text-16) + 2px); }
+#chefRoot .pod-life { display: inline-flex; align-items: center; gap: 6px; }
+#chefRoot .pod-life::before {
+  content: ""; width: var(--badge-life-dot); height: var(--badge-life-dot); flex: 0 0 auto;
+  border-radius: var(--radius-pill); background: var(--tone-done);
+}
+#chefRoot .pod-life[data-stale="true"]::before { background: var(--tone-failed); }
+#chefRoot .pod-res { counter-reset: reserve; }
+#chefRoot .pod-res span::before { counter-increment: reserve; content: counter(reserve) " "; font-family: var(--font-mono); color: var(--fg-muted); }
+
+/* 2) 주문 티켓 — 경과·숫자 tabular */
+#chefRoot .ord { font-variant-numeric: tabular-nums; }
+
+/* 3) 파트 분배표(DAG) — 계층 열 · 노드 144–176×56–68 · 간선 1.5px(막힘 점선) · 색 전이 220ms */
+#chefRoot .dagmap {
+  position: relative; flex: 0 0 auto; display: flex; align-items: flex-start; gap: 28px;
+  padding: 10px; overflow-x: auto; overscroll-behavior-x: contain;
+  border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-elevated);
+}
+#chefRoot .dagmap[hidden] { display: none; }
+#chefRoot .dag-edges { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+#chefRoot .dag-edges path {
+  fill: none; stroke: var(--dag-edge-color); stroke-width: var(--dag-edge-w);
+  transition: stroke var(--dag-transition-dur) var(--dag-ease);
+}
+#chefRoot .dag-edges path.blocked { stroke-dasharray: 4 4; }
+#chefRoot .dag-layer { display: flex; flex-direction: column; gap: 8px; flex: 0 0 auto; }
+#chefRoot .dag-node {
+  position: relative; box-sizing: border-box;
+  width: var(--dag-node-min-w); max-width: var(--dag-node-max-w);
+  height: var(--dag-node-min-h); max-height: var(--dag-node-max-h);
+  padding: 7px 9px; overflow: hidden;
+  display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  border-radius: var(--dag-node-radius);
+  border: 1px solid color-mix(in srgb, var(--ck-tone) 55%, var(--dag-node-border));
+  border-left: var(--ticket-rail-w) solid var(--ck-tone);
+  background: color-mix(in srgb, var(--ck-tone) 8%, var(--dag-node-bg));
+  transition: border-color var(--dag-transition-dur) var(--dag-ease), background var(--dag-transition-dur) var(--dag-ease);
+}
+#chefRoot .dag-node i {
+  font-style: normal; font-family: var(--font-mono); font-size: var(--text-12); color: var(--fg-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#chefRoot .dag-node b {
+  font-size: var(--text-13); font-weight: 700; line-height: 1.3; color: var(--fg-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#chefRoot .dag-more {
+  align-self: center; flex: 0 0 auto; padding: 4px 10px; border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle); font-family: var(--font-mono); font-size: var(--text-12); color: var(--fg-muted);
+}
+
+/* 4) 직원 트리 — 들여쓰기 16 · 행 36(터치 44) · L자 1px 연결선 · 모델 등급 칩 */
+#chefRoot .ck-tree {
+  flex: 0 0 auto; list-style: none; margin: 0; padding: 6px 10px;
+  border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-panel);
+}
+#chefRoot .ck-tree[hidden] { display: none; }
+#chefRoot .ck-tree ul { list-style: none; margin: 0; padding: 0 0 0 var(--tree-indent); }
+#chefRoot .ck-tree ul li { position: relative; }
+#chefRoot .ck-tree ul li::before {
+  content: ""; position: absolute; left: calc(var(--tree-indent) * -0.5); top: 0;
+  width: calc(var(--tree-indent) * 0.5); height: 50%;
+  border-left: var(--tree-connector-w) solid var(--tree-connector-color);
+  border-bottom: var(--tree-connector-w) solid var(--tree-connector-color);
+}
+#chefRoot .ck-tree ul li:not(:last-child)::after {
+  content: ""; position: absolute; left: calc(var(--tree-indent) * -0.5); top: 50%; bottom: 0;
+  border-left: var(--tree-connector-w) solid var(--tree-connector-color);
+}
+#chefRoot .tr-row {
+  min-height: var(--tree-row-h); display: flex; align-items: center; gap: 8px; min-width: 0;
+  font-size: var(--text-13); color: var(--tree-fg);
+}
+#chefRoot .tr-row b { font-size: var(--text-14); font-weight: 800; flex: 0 0 auto; }
+#chefRoot .tr-row > span:not(.ck-chip):not(.tr-dot) { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#chefRoot .tr-row small {
+  font-family: var(--font-mono); font-size: var(--text-12); color: var(--tree-meta-fg);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+#chefRoot .tr-row > b + small { flex: 1 1 auto; }
+#chefRoot .tr-row i { font-style: normal; font-family: var(--font-mono); font-size: var(--text-12); color: var(--ck-tone, var(--tree-meta-fg)); flex: 0 0 auto; }
+#chefRoot .tr-row .ck-chip { flex: 0 0 auto; }
+#chefRoot .tr-dot { width: var(--badge-life-dot); height: var(--badge-life-dot); flex: 0 0 auto; border-radius: var(--radius-pill); background: var(--ck-id, var(--accent-copper)); }
+#chefRoot .tr-more { font-family: var(--font-mono); color: var(--tree-meta-fg); }
+@media (pointer: coarse) { #chefRoot .tr-row { min-height: var(--tree-touch-h); } }
+
+/* 5) 티키타카 피드 — 아바타 28 · 승계·반려 구분선 */
+#chefRoot .feed li { align-items: flex-start; }
+#chefRoot .feed .feed-av {
+  width: var(--feed-avatar-sm); height: var(--feed-avatar-sm); flex: 0 0 var(--feed-avatar-sm);
+  border-radius: var(--radius-pill); object-fit: cover;
+  display: grid; place-items: center;
+  background: var(--bg-elevated); border: 1px solid var(--border-subtle);
+  font-size: var(--text-12); font-weight: 800; color: var(--fg-muted);
+}
+#chefRoot .feed li.feed-sep {
+  border-left: 0; padding-left: 0; align-items: center; gap: 8px;
+  font-family: var(--font-mono); font-size: var(--text-12); color: var(--fg-muted);
+}
+#chefRoot .feed li.feed-sep::before, #chefRoot .feed li.feed-sep::after {
+  content: ""; flex: 1 1 auto; border-top: 1px dashed var(--border-strong);
+}
+#chefRoot .feed li.feed-sep span { flex: 0 0 auto; }
