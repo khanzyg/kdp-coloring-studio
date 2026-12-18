@@ -19,6 +19,10 @@
     <button type="button" id="chef-mode-btn" aria-pressed="false" title="총괄셰프 모드 — 작업 분배·티키타카 관제">
       <span class="cm-ic">🍳</span><span class="cm-lb">총괄셰프</span>
     </button>
+    <div id="chef-view-tabs" class="chef-view-tabs" role="tablist" aria-label="총괄셰프 화면" hidden>
+      <button type="button" role="tab" data-chef-view="kitchen" aria-selected="true" tabindex="0">🍳 오픈키친</button>
+      <button type="button" role="tab" data-chef-view="talk" aria-selected="false" tabindex="-1">💬 통합 톡방</button>
+    </div>
     <div id="theme-switch" role="group" aria-label="화면 테마 전환">
       <button type="button" id="theme-btn" aria-haspopup="menu" aria-expanded="false"
         title="화면 테마 고르기 — 9가지 테마">

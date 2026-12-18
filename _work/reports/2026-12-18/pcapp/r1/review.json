@@ -1,0 +1,79 @@
+{
+  "verdict": "pass",
+  "reviewer": "gemini (gemini-4-neon)",
+  "scope": "S1 서버 API 최종 검수 — S1-B1/S1-B2 차단 결함 및 S1-N1/N2/N3 반영 재검증 (S2 PC UI 는 본인 작성으로 검수 제외; 회귀 명령만 실행)",
+  "targets": [
+    "scripts/office_talk.py",
+    "scripts/office_routes.py",
+    "scripts/pc_office_server.py",
+    "scripts/test_office_talk.py",
+    "scripts/test_office_routes.py",
+    "_work/reports/2026-12-18/pcapp/f1/report.md"
+  ],
+  "resolved_from_prev": [
+    {
+      "id": "S1-B1",
+      "status": "resolved",
+      "file": "scripts/office_talk.py",
+      "lines": "163-167",
+      "verification": "delivered 수집을 item.update 이전으로 이동 확인. tempfile 독립 재현에서 1건(len=1, unique=1)·2건(len=2, unique=2)·300건(len=300, unique=300)·500건(len=500, unique=500)·501건(len=500, k0 탈락·k1~k500 유지) 및 300건 후 k0 재전송 멱등(status=delivered, queued_count=0, outbox_len=300), 2스레드 혼합 동시성 50건 완료(outbox_len=50, unique_keys=50, errors=0) 확인."
+    },
+    {
+      "id": "S1-B2",
+      "status": "resolved",
+      "file": "scripts/test_office_routes.py",
+      "lines": "45",
+      "verification": "기대 그룹 집합에 'talk' 반영 확인. python -B scripts/test_office_routes.py -v 6/6 OK (EXIT=0)."
+    },
+    {
+      "id": "S1-N1",
+      "status": "resolved",
+      "file": "scripts/office_talk.py",
+      "lines": "81-98",
+      "verification": "_load_outbox 필수 6키 검증 및 get_mailbox rows/syncedAt 검증 확인. 임시 HTTP 브리지에서 손상 mailbox.json({}, rows=1, syncedAt 누락, 깨진 JSON) 및 outbox.json([{}], [1], 부분키, 깨진 JSON) 전 경로 507 storage_failed 반환·원본 파일 미훼손·비밀값 미노출 확인."
+    },
+    {
+      "id": "S1-N2",
+      "status": "resolved",
+      "file": "scripts/office_talk.py",
+      "lines": "106-107",
+      "verification": "row['id']·row['source'] 비어 있지 않은 str 검증 확인. None/123/[]/{}/''/'   '/True 각 7종 모두 400 bad_rows 거절 확인."
+    },
+    {
+      "id": "S1-N3",
+      "status": "resolved",
+      "file": "scripts/pc_office_server.py",
+      "lines": "246",
+      "verification": "JSON_ONLY_PATHS 에 /api/talk/mailbox/sync, /api/talk/outbox, /api/talk/outbox/done 추가 및 1줄 외 무변경 확인. 임시 HTTP 브리지 실측에서 로컬 헤더+text/plain POST 3건 모두 415 unsupported_media_type, 헤더없음 403, 로컬 JSON 200/200/404, Bearer+text/plain 200/200/404(기존 외부 클라이언트 호환 유지) 확인."
+    }
+  ],
+  "issues": [
+    {
+      "id": "S1-N4",
+      "severity": "비차단",
+      "file": "scripts/pc_office_server.py",
+      "lines": "344",
+      "title": "기존 write_private_text 동시 쓰기 테스트의 Windows WinError 5 stderr 출력(기존 베이스라인 이슈)",
+      "detail": "python -B scripts/test_office_hardening.py -v 는 16/16 OK(EXIT=0)이나 기존 write_private_text 동시 스레드에서 PermissionError [WinError 5] 트레이스백이 stderr 로 출력된다. S1(TalkStore)은 단일 lock 으로 보호되어 2스레드 혼합 동시성 50건 실측에서 오류 0건이었다."
+    },
+    {
+      "id": "S1-N5",
+      "severity": "비차단",
+      "file": "scripts/pc_office_server.py",
+      "lines": "246, 3572-3609",
+      "title": "운영 8765·8770 실기동 및 뭉치 실연동 미확인(재시작 금지 제약)",
+      "detail": "8765·8770 재시작 금지 규칙에 따라 실서버 기동·뭉치 실제 동기화·Google Sheets 전달은 미확인이며, 배포 시점 서버 재시작 후 확인이 필요하다. 임시 포트(127.0.0.1:0) 브리지에서는 415·507·권한·멱등·비밀값 차단을 모두 실측 확인했다."
+    }
+  ],
+  "evidence": [
+    "S1-B1 독립 재현(tempfile, python -B): 1건 완료 len=1/unique=1, 2건 완료 len=2/unique=2, 300건 완료 len=300/unique=300, 300건 후 k0 재전송 status=delivered·queued_count=0·outbox_len=300, 500건 완료 len=500/unique=500/has_k0=True, 501건 완료 len=500/unique=500/has_k0=False/has_k1=True/has_k500=True/replay_k1=delivered",
+    "S1-B1 2스레드 혼합 동시성(sync/get/enqueue/list/done, 50건 완료): errors=[], files=['mailbox.json','outbox.json'], outbox_len=50, unique_keys=50, queued_remaining=0",
+    "S1-B2: python -B scripts/test_office_routes.py -v -> Ran 6 tests in 0.001s OK (EXIT=0)",
+    "S1-N1 임시 HTTP 브리지 실측: mailbox.json 4종·outbox.json 4종(GET/POST/done) 전부 HTTP 507 {'ok': false, 'error': 'storage_failed'}, 손상 원본 바이트 무변경",
+    "S1-N2 경계 실측: id·source 각 7종(None, 123, [], {}, '', '   ', True) 전부 400 bad_rows",
+    "S1-N3 임시 HTTP 브리지 실측: talk POST 3경로 모두 local+text/plain -> 415 unsupported_media_type, local_no_header -> 403, local+json -> 200/200/404, bearer+text/plain -> 200/200/404; scripts/pc_office_server.py diff 는 talk 관련 40줄(+40 -1)뿐이며 f1 변경은 246행 1줄뿐",
+    "경계값 재확인(tempfile): outbox text 0자·공백 400 / 8000자 OK / 8001자 400, key 120자 OK / 121자 400, mailbox rows 200행 OK / 201행 400, row.text 4000자 OK / 4001자 400, UTF-8 409600B OK / 409601B 400",
+    "회귀 명령 일괄 통과: test_office_talk.py 24/24 OK(14.279s) EXIT=0, test_office_routes.py 6/6 OK(0.001s) EXIT=0, test_office_hardening.py 16/16 OK(0.193s) EXIT=0, test_office_ui_build.py 4/4 OK(0.714s) EXIT=0, test_office_panel_layout.py 5/5 OK(0.010s) EXIT=0, build_office_ui.py --check [같음] EXIT=0, node --check scripts/office_ui/js/chef-view.js EXIT=0",
+    "비밀값·안전 확인: 응답/로그/파일 토큰 노출 0건(logs_secret_leak=False), __pycache__ 0건, *.pyc 0건, _work/office_talk 미생성(False), 산출물 코드 미수정, 8765·8770 무접촉"
+  ]
+}

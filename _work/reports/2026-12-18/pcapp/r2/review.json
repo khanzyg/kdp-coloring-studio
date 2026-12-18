@@ -1,0 +1,73 @@
+{
+  "verdict": "pass",
+  "task": "r2 — S2 최종 검수(뷰 탭·패널 접힘·출동 결과 배지 겹침)",
+  "reviewer": {"agent": "claude", "model": "claude-fable-5-2", "author_of_s2": "gemini"},
+  "blocking": [],
+  "issues": [
+    {
+      "id": "S2-N1",
+      "severity": "non-blocking",
+      "kind": "unverified",
+      "title": "브라우저 실측 없음 — 1416px·겹침 해소·톡방 전폭 내부 배치는 CSS 경로와 계산으로만 판정",
+      "where": "scripts/office_ui/styles/themes/open-kitchen.css:26-33",
+      "note": "8765 는 메인 체크아웃 UI 를 서빙하므로 이 작업 트리 화면을 실측하지 못했다. 스크린샷 없음."
+    },
+    {
+      "id": "S2-N2",
+      "severity": "non-blocking",
+      "kind": "ux",
+      "title": "통합 톡방 뷰에서는 외부 AI 손님석이 보이지 않는다",
+      "where": "scripts/office_ui/js/chef-view.js:16-17, open-kitchen.css:29",
+      "note": "도크가 #stage 안 #ck-guests 로 옮겨지는데 talk 뷰는 #stage{display:none}. 브리프 위반은 아니나 톡방에서 손님 접속 상태를 못 본다."
+    },
+    {
+      "id": "S2-N3",
+      "severity": "non-blocking",
+      "kind": "behavior-change",
+      "title": "오픈키친 주문서 클릭 시 통합 톡방으로 자동 전환되고 그 선택이 저장된다",
+      "where": "scripts/office_ui/js/chef-view.js:77-79",
+      "note": "chef:filter 를 받으면 setChefView('talk', true). 톡방 쪽 가드(jobId 없음·tp.busy 등, chef-talkroom.js:566-568)로 필터가 적용되지 않는 경우에도 화면은 넘어가고 localStorage 에 talk 이 남는다. 브리프에 없는 동작."
+    },
+    {
+      "id": "S2-N4",
+      "severity": "non-blocking",
+      "kind": "test-gap",
+      "title": "S2 전용 회귀 테스트 없음",
+      "where": "scripts/test_office_panel_layout.py, test_office_ui_build.py, test_office_hardening.py",
+      "note": "세 파일 어디에도 chef-view·ck-guests·chefView 참조가 없다. 뷰별 레이아웃 규칙이 지워져도 테스트는 통과한다."
+    },
+    {
+      "id": "S2-N5",
+      "severity": "non-blocking",
+      "kind": "unverified",
+      "title": "640px 이하에서 상단바에 탭 2개가 더해져 넘치는지 미확인",
+      "where": "scripts/office_ui/parts/topbar.html:22-25, open-kitchen.css:397",
+      "note": "모바일용 축소 규칙(padding 4px 9px, 12px)은 있으나 실제 폭 합계는 재지 못했다."
+    },
+    {
+      "id": "S2-N6",
+      "severity": "nit",
+      "kind": "cleanup",
+      "title": "--ck-talk-width 변수가 정의만 남고 쓰이는 규칙이 삭제됨",
+      "where": "scripts/office_ui/styles/themes/open-kitchen.css:3"
+    }
+  ],
+  "evidence": [
+    "build: `python -B scripts/build_office_ui.py --check` → [같음] 조각 조립 결과가 pc_office_ui.html 과 같습니다.",
+    "tests: test_office_ui_build 4 OK / test_office_panel_layout 5 OK / test_office_hardening 16 OK / test_office_routes 6 OK",
+    "`node --check scripts/office_ui/js/chef-view.js` 통과, __pycache__ 0건·*.pyc 0건",
+    "① 탭: topbar.html:22-25 role=tablist/tab·aria-selected·tabindex, #chef-view-tabs hidden 기본. chef-view.js:28-33 aria-selected·roving tabindex, :61-73 ←/→/Home/End, :3·:7·:34 localStorage mungchi.chefView, chef-core.js:29-35 허용값 아니면 kitchen 폴백, chef-view.js:24 잘못된 인자도 kitchen, :27 #app data-chef-view. 비셰프 모드 숨김: open-kitchen.css:6-7 display:none!important + chef-view.js:43 hidden.",
+    "② 명시도: 기존 chef.css:25 `#app[data-chef=on] #stage`=(2,1,0), chef.css:29 `#panel:has(#chef-panel)`=(3,1,0). 새 규칙 open-kitchen.css:26-33 은 [data-chef-view] 또는 :not([data-chef-view]) 가 붙어 각각 (2,2,0)·(3,2,0) 으로 소스 순서와 무관하게 이긴다. 옛 `width:var(--ck-talk-width)`·`right:calc(...)` 규칙은 삭제됨. 테마별 #stage/#panel 규칙 중 width/left/right/display 를 건드리는 것은 silk-loom.css:90(자식 숨김, chef.css:28 이 (2,3,0)으로 이김)뿐.",
+    "② talk 뷰: open-kitchen.css:29 #stage{display:none}, :30-33 #panel left/right 12px·width:auto·display:flex. #panel 은 base.css:510-511 flex column 이라 #chef-panel 이 가로로 늘어난다. 640px 이하 chef.css:192 (3,1,0) 은 open-kitchen.css:393 (3,2,0) 이 덮는다.",
+    "② off 회귀: 새 규칙은 .ck-guests 2줄(숨겨진 셰프 무대 내부)과 탭 숨김 규칙을 빼면 전부 #app[data-chef=\"on\"] 로 시작. 삭제된 2줄도 chef-on 전용이었다. 일반 모드 #stage/#panel 규칙(base.css:192, :510) 변경 없음.",
+    "③ 도크: ext-panel.html:158 이 body 끝에 늦게 생성 → chef-view.js:89-93 body childList MutationObserver 가 잡아 :16-17 #ck-guests 로 이동. data-chef 변경은 :81-86 관찰 → off 면 :18-19 body 로 복원. 접기 클릭은 도크 자신에 걸린 리스너(ext-panel.html:160-164)라 이동 후에도 동작, 접힘 표시는 open-kitchen.css:52.",
+    "③ 겹침: 도크는 open-kitchen.css:38-42 에서 position:static·transform:none. .ck-topbar(order -2, :296) → .ck-guests(order -2, :36, DOM 상 뒤) → .ck-results(order -1, :326) 순의 flex column 정상 흐름이라 겹칠 수 없다.",
+    "③ silk-loom: silk-loom.css:268 `body:has(#app[...]) #guest-dock`=(2,1,1), 중첩 .gd-title/.gd-seat=(2,2,1), `&:not(.folded) .gd-seat{display:flex}`=(2,3,1). 셰프 규칙은 각각 (3,1,0)·(3,2,0)·(3,3,0) 이고 silk-loom 쪽에 !important 없음 → left/top/max-width/overflow/padding 과 접힘 모두 셰프 규칙이 이긴다.",
+    "⑤ 1440×900: chef.css:22-23 #app transform:none·width:100% → 1440px. #stage 는 position:absolute, chef.css:25 width:auto, open-kitchen.css:27-28 left:12px·right:12px(--ck-view-gutter, :3) → 1440 − 12 − 12 = 1416px. 높이 = 900 − --chef-top(52+48=100) = 800px. 패널은 display:none 이라 예약 폭 0."
+  ],
+  "unverified": [
+    "실제 브라우저 렌더(1440×900 stage 폭, 손님석·출동 결과 배치, 톡방 전폭 내부 배치, 모바일 상단바 넘침)",
+    "화면 스크린샷"
+  ],
+  "code_modified": false
+}
