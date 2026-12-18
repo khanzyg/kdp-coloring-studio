@@ -1115,6 +1115,221 @@
   @media (max-width:640px){
     #app #chef-panel .qp-card .qp-prompt{font-size:16px}
   }
+  /* ---------- 통합 톡방(S3) — 2단 레이아웃 · 5탭 · 피드 · 컴포저 · 승계 아카이브 ---------- */
+  #chef-panel{
+    --id-codex:#2dd4a7; --id-claude:#fb923c; --id-gemini:#7c9dff; --id-grok:#c084fc;
+    --id-mungchi:#38bdf8; --id-muse:#ff7ac8; --id-user:#ffdda8;
+    --id-chef:var(--chef-warn,#e0a13a); --id-system:var(--chef-steel,#8fa3a6);
+  }
+  #chef-panel *{box-sizing:border-box}
+  #app #chef-panel .tp-head{flex-wrap:wrap;gap:8px}
+  #app #chef-panel .tp-headacts{flex-wrap:wrap;gap:6px}
+  #app #chef-panel .tp-headacts .pill{
+    flex:none;font-size:12px;line-height:1.3;padding:3px 9px;border-radius:999px;
+    border:1px solid var(--chef-line);background:var(--chef-deep);color:var(--chef-paper);
+    white-space:nowrap;letter-spacing:normal
+  }
+  #app #chef-panel #ut-unread{
+    background:var(--chef-warn);color:var(--chef-ink);border-color:transparent;font-weight:750
+  }
+  #app #chef-panel #ut-pending:not([data-count="0"]){
+    background:color-mix(in srgb,var(--chef-warn) 22%,var(--chef-ink));
+    border-color:var(--chef-warn);color:#ffd88c;font-weight:750
+  }
+
+  /* talk 뷰 2단: 왼쪽 작업 스레드 목록(300~340px) + 오른쪽 통합 톡방 본체 */
+  .ut-cols{
+    display:grid;grid-template-columns:clamp(290px,24%,340px) minmax(0,1fr);
+    flex:1 1 auto;min-height:0;min-width:0;overflow:hidden
+  }
+  .ut-side,.ut-main,.ut-room{
+    display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden
+  }
+  .ut-side{
+    border-right:1px solid var(--chef-line);
+    background:color-mix(in srgb,var(--chef-ink) 55%,var(--chef-deep))
+  }
+  .ut-threads{
+    flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+    scrollbar-width:thin;padding:10px
+  }
+  .ut-threads:empty{display:none}
+  #app #chef-panel .ut-threads .tp-card[aria-current="true"]{
+    border-color:var(--chef-copper);box-shadow:inset 3px 0 0 var(--chef-copper)
+  }
+
+  /* 승계 완료 아카이브 접힘(<details class="tp-arch">) */
+  .tp-arch{
+    margin-top:8px;padding:6px 8px;border:1px solid var(--chef-line);border-radius:10px;
+    background:color-mix(in srgb,var(--chef-ink) 70%,transparent)
+  }
+  .tp-arch > summary{
+    cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;
+    font-size:12px;line-height:1.4;color:var(--chef-steel);padding:4px 2px;
+    user-select:none;word-break:keep-all
+  }
+  .tp-arch > summary::-webkit-details-marker{display:none}
+  .tp-arch > summary::before{content:"▸";flex:none;color:var(--chef-copper)}
+  .tp-arch[open] > summary::before{content:"▾"}
+  .tp-arch[open] > summary{
+    margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--chef-line)
+  }
+  #app #chef-panel .tp-arch .tp-card{opacity:.84}
+  .tp-chip[data-status="superseded"]{
+    color:#82e8bf;border-color:color-mix(in srgb,var(--chef-ok) 45%,transparent)
+  }
+  .tp-arch-note{
+    grid-column:1 / -1;font-size:11.5px;line-height:1.35;color:var(--chef-steel);
+    white-space:normal;word-break:keep-all;overflow-wrap:anywhere
+  }
+
+  /* 오른쪽 본체: 통합 톡방 ↔ 스레드 상세 / 작성기 전환 */
+  .ut-room{flex:1 1 auto}
+  #chef-panel:not([data-pane="thread"])[data-compose="unified"] #tp-composer{display:none}
+  #chef-panel:not([data-pane="thread"])[data-compose="job"] .ut-compose{display:none}
+  #chef-panel[data-pane="thread"] #ut-room,
+  #chef-panel:has(#tp-thread:not([hidden])) #ut-room{display:none}
+  #chef-panel[data-pane="thread"] #ut-unified,
+  #chef-panel:has(#tp-thread:not([hidden])) #ut-unified{display:none}
+
+  /* 5탭 바 + 보드 안건 선택 */
+  .ut-bar{
+    flex:none;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 10px;
+    padding:8px 12px;border-bottom:1px solid var(--chef-line);
+    background:color-mix(in srgb,var(--chef-ink) 75%,var(--chef-deep))
+  }
+  .ut-tabs{
+    display:flex;align-items:center;gap:4px;flex:1 1 auto;min-width:0;
+    overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain
+  }
+  .ut-tabs::-webkit-scrollbar{display:none}
+  #app #chef-panel .ut-tabs button[role="tab"]{
+    display:inline-flex;align-items:center;gap:5px;flex:none;min-height:34px;
+    padding:4px 11px;border-radius:9px;border:1px solid transparent;
+    background:transparent;color:var(--chef-steel);font-size:13px;font-weight:650
+  }
+  #app #chef-panel .ut-tabs button[role="tab"][aria-selected="true"]{
+    background:var(--chef-copper);border-color:transparent;color:var(--chef-ink);font-weight:800
+  }
+  .ut-count{
+    display:inline-flex;align-items:center;justify-content:center;min-width:18px;
+    padding:1px 6px;border-radius:999px;font-size:11.5px;line-height:1.3;font-weight:700;
+    background:rgba(244,239,230,.12);color:inherit
+  }
+  #app #chef-panel .ut-tabs button[aria-selected="true"] .ut-count{
+    background:rgba(11,31,34,.22);color:var(--chef-ink)
+  }
+  #app #chef-panel .ut-tabs .ut-badge{background:var(--chef-warn);color:var(--chef-ink)}
+  #app #chef-panel #ut-topic{
+    flex:0 1 220px;min-width:130px;max-width:100%;min-height:34px;padding:4px 8px;
+    font-size:12.5px;border-radius:8px;background:var(--chef-ink);color:var(--chef-paper);
+    border:1px solid var(--chef-line);overflow:hidden;text-overflow:ellipsis
+  }
+
+  /* 안내 배너 + 피드 + 말풍선 */
+  .ut-notice{
+    flex:none;padding:7px 12px;font-size:12.5px;line-height:1.45;white-space:pre-line;
+    color:#ffd88c;background:color-mix(in srgb,var(--chef-warn) 14%,var(--chef-ink));
+    border-bottom:1px solid color-mix(in srgb,var(--chef-warn) 40%,transparent)
+  }
+  .ut-feed{
+    flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+    padding:14px 16px;display:flex;flex-direction:column;gap:10px
+  }
+  .ut-bubble{
+    width:fit-content;max-width:min(760px,84%);padding:10px 13px 7px;
+    border-radius:4px 14px 14px 14px;background:var(--chef-ink);
+    border:1px solid var(--chef-line);word-break:keep-all;overflow-wrap:anywhere
+  }
+  .ut-bubble.ut-own{
+    margin-left:auto;border-radius:14px 4px 14px 14px;
+    background:color-mix(in srgb,var(--chef-copper) 18%,var(--chef-ink));
+    border-color:color-mix(in srgb,var(--chef-copper) 52%,transparent)
+  }
+  .ut-bubble.ut-pending{
+    border-color:var(--chef-warn);box-shadow:inset 3px 0 0 var(--chef-warn)
+  }
+  .ut-bubble.ut-arch{opacity:.74;border-style:dashed}
+  .ut-meta{
+    display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:5px;
+    font-size:12px;color:var(--chef-steel)
+  }
+  .ut-meta b{font-size:13px;font-weight:750}
+  .ut-src,.ut-ext{
+    font-size:11px;line-height:1.3;padding:1px 6px;border-radius:999px;white-space:nowrap
+  }
+  .ut-src{border:1px solid var(--chef-line);background:var(--chef-deep);color:var(--chef-steel)}
+  .ut-ext{
+    border:1px solid color-mix(in srgb,#ff7ac8 45%,transparent);
+    background:color-mix(in srgb,#ff7ac8 12%,var(--chef-ink));color:#ffaad9
+  }
+  .ut-meta time{margin-left:auto;font-size:11.5px;white-space:nowrap}
+  .ut-flag{
+    display:inline-block;margin-bottom:5px;font-size:12px;font-weight:750;color:#ffd88c
+  }
+  .ut-bubble.ut-arch .ut-flag{color:#82e8bf}
+  .ut-quote{
+    display:block;margin-bottom:6px;padding-left:8px;border-left:2px solid var(--chef-copper);
+    font-size:12px;color:var(--chef-steel)
+  }
+  .ut-body{white-space:pre-wrap;font-size:13.5px;line-height:1.5;color:var(--chef-paper)}
+  .ut-foot{
+    display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;
+    margin-top:6px;font-size:11.5px;color:var(--chef-steel)
+  }
+  .ut-warn{color:#ffd88c;font-weight:650}
+  #app #chef-panel .ut-foot button{
+    min-height:26px;padding:2px 9px;font-size:11.5px;border-radius:999px;background:var(--chef-deep)
+  }
+
+  /* 통합 톡방 컴포저 */
+  .ut-compose{
+    flex:none;padding:10px 12px 12px;border-top:1px solid var(--chef-line);background:var(--chef-ink)
+  }
+  .ut-target,.ut-choices{
+    display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px
+  }
+  #app #chef-panel :is(.ut-target,.ut-choices) button{
+    min-height:30px;padding:3px 10px;border-radius:999px;font-size:12px;background:var(--chef-deep)
+  }
+  #app #chef-panel #ut-target{border-color:var(--chef-copper)}
+  #app #chef-panel #ut-newjob{margin-left:auto}
+  .ut-line{position:relative;display:flex;align-items:flex-end;gap:8px}
+  #app #chef-panel #ut-input{
+    flex:1 1 auto;min-width:0;resize:none;min-height:44px;max-height:140px;padding:9px 11px;
+    line-height:1.45;background:var(--chef-deep);color:var(--chef-paper);
+    border:1px solid var(--chef-steel);border-radius:10px
+  }
+  #ut-input::placeholder{color:var(--chef-steel)}
+  #app #chef-panel #ut-send{
+    flex:none;min-width:68px;min-height:44px;padding:0 14px;border-radius:10px;
+    background:var(--chef-copper);border-color:transparent;color:var(--chef-ink);font-weight:800
+  }
+  .ut-mentions{
+    position:absolute;bottom:calc(100% + 6px);left:0;right:0;z-index:15;
+    display:flex;flex-wrap:wrap;gap:5px;padding:6px 8px;border-radius:10px;
+    border:1px solid var(--chef-copper);background:var(--chef-deep);box-shadow:0 6px 20px #0006
+  }
+  .ut-mentions:empty{display:none}
+  #app #chef-panel .ut-mentions button{
+    min-height:28px;padding:3px 10px;border-radius:999px;font-size:12px;background:var(--chef-ink)
+  }
+  #app #chef-panel .ut-return{flex:none;padding-inline:10px}
+
+  @media (max-width:900px){
+    .ut-cols{
+      grid-template-columns:minmax(0,1fr);
+      grid-template-rows:minmax(130px,30%) minmax(0,1fr)
+    }
+    .ut-side{border-right:0;border-bottom:1px solid var(--chef-line)}
+    .ut-bubble{max-width:92%}
+  }
+  @media (max-width:640px){
+    .ut-bar,.ut-compose{padding:8px}
+    .ut-feed{padding:10px}
+    #app[data-chef="on"] #chef-panel #ut-input{font-size:16px}
+    #app[data-chef="on"] #chef-panel #ut-newjob{margin-left:0}
+  }
   /* 오픈키친. 기존 사무실 테마와 관제바의 색상 토큰은 유지한다.
      총괄셰프 모드는 상단 뷰 전환 탭(#chef-view-tabs)으로 오픈키친/통합 톡방을 전환한다. */
   #app[data-chef="on"]{--ck-talk-width:clamp(320px,25vw,388px);--ck-view-gutter:12px}
@@ -7796,15 +8011,46 @@ body:has(#app[data-office-theme="silk-loom"]) #guest-dock {
     </div>
     </div>
 
-    <section id="chef-panel" class="chef-panel" hidden aria-label="AI 톡방">
+    <section id="chef-panel" class="chef-panel" data-compose="unified" hidden aria-label="통합 톡방">
       <div class="tp-head">
-        <div class="tp-title">🧑‍🍳 AI 톡방 <small id="tp-sub">작업 스레드</small></div>
+        <div class="tp-title">💬 통합 톡방 <small id="tp-sub">작업 스레드</small></div>
         <div class="tp-headacts">
-          <button type="button" id="tp-back" hidden aria-label="스레드 목록으로">← 목록</button>
+          <span class="pill" id="ut-live" title="승계 완료 회차를 뺀 살아 있는 작업 스레드">작업 스레드 0개</span>
+          <span class="pill" id="ut-unread" hidden></span>
+          <span class="pill" id="ut-pending" data-count="0" title="승계 완료 회차를 뺀 대기 승인">승인대기 0</span>
+          <button type="button" id="tp-back" hidden aria-label="통합 톡방으로 돌아가기">← 통합 톡방</button>
           <span class="pill" id="tp-status">대기</span>
         </div>
       </div>
-      <div id="tp-threads" class="tp-threads" aria-label="작업 스레드 목록"></div>
+      <div class="ut-cols">
+      <aside class="ut-side" aria-label="작업 스레드">
+        <div id="ut-threads" class="ut-threads" aria-label="작업 스레드 목록"></div>
+        <div id="tp-threads" class="tp-threads" hidden></div>
+        <div id="tp-empty" class="tp-empty">아직 작업이 없습니다. 아래 ⚡ 빠른 전략으로 시작해 보세요.</div>
+      </aside>
+      <div class="ut-main">
+      <section id="ut-room" class="ut-room" aria-label="통합 톡방 대화">
+        <div class="ut-bar">
+          <div class="ut-tabs" id="ut-tabs" role="tablist" aria-label="대화 필터"></div>
+          <select id="ut-topic" aria-label="보드 안건"></select>
+        </div>
+        <div class="ut-notice" id="ut-notice" role="status" hidden></div>
+        <div class="ut-feed" id="ut-feed" role="tabpanel" tabindex="0" aria-label="대화"></div>
+        <div class="ut-compose">
+          <div class="ut-target">
+            <button type="button" id="ut-target" aria-expanded="false">받는 곳: 대상 선택 ▾</button>
+            <button type="button" id="ut-cancel" hidden>답장 취소</button>
+            <button type="button" id="ut-newjob" title="새 작업 지시 · 첨부 · ⚡ 빠른 전략">＋ 새 작업 · ⚡ 빠른 전략</button>
+          </div>
+          <div class="ut-choices" id="ut-choices" hidden></div>
+          <div class="ut-line">
+            <div class="ut-mentions" id="ut-mentions" role="listbox" aria-label="받는 곳 멘션"></div>
+            <textarea id="ut-input" rows="2" maxlength="8000" aria-label="메시지"
+              placeholder="메시지 입력 · @말랑 @4대장 @셰프 로 받는 곳 지정 · Enter 전송 · Shift+Enter 줄바꿈"></textarea>
+            <button type="button" id="ut-send">전송</button>
+          </div>
+        </div>
+      </section>
       <div id="tp-thread" hidden>
         <div class="tp-threadbar">
           <b id="tp-thread-title">—</b><span class="tp-step" id="tp-thread-step"></span>
@@ -7827,9 +8073,9 @@ body:has(#app[data-office-theme="silk-loom"]) #guest-dock {
         <div class="tp-timeline" id="tp-timeline" aria-live="polite"></div>
         <div class="tp-more"><button type="button" id="tp-more" hidden>더 보기</button></div>
       </div>
-      <div id="tp-empty" class="tp-empty">아직 작업이 없습니다. 아래 ⚡ 빠른 전략으로 시작해 보세요.</div>
       <div id="tp-composer" class="tp-composer">
         <div class="tp-modes" role="group" aria-label=" 입력 모드">
+          <button type="button" id="ut-unified" class="ut-return">← 통합 톡방 작성기</button>
           <button type="button" data-tp-mode="chat" aria-pressed="true">💬 지시</button>
           <button type="button" data-tp-mode="quick" aria-pressed="false">⚡ 빠른 전략</button>
         </div>
@@ -7846,6 +8092,8 @@ body:has(#app[data-office-theme="silk-loom"]) #guest-dock {
           <span id="tp-intent" class="tp-intent">지시로 판정될 예정</span>
           <span id="tp-busy" class="tp-busy" hidden>전송 중…</span>
         </div>
+      </div>
+      </div>
       </div>
     </section>
   </aside>
@@ -9715,6 +9963,269 @@ function ogxTickTicker(){
     return lines.join('\n');
   }
 
+/* office.talk.v1 — browser script or CommonJS, no renderer or network dependencies. */
+(function () {
+  "use strict";
+  const schemaVersion = "office.talk.v1";
+  const sources = ["board", "chef", "exec", "mailbox"];
+  const names = new Map(Object.entries({
+    codex: "코덱스", claude: "클로드", gemini: "제미나이", grok: "그록",
+    mungchi: "뭉치", muse: "말랑이", user: "나", pc: "PC 사무실", chef: "셰프", system: "시스템"
+  }));
+  const qualified = /^(board|chef|exec|mailbox):/;
+  const muse = /^(muse|molkang|mallang|말랑이|뮤즈)$/i;
+  const errors = ["error", "failed", "stalled", "timeout", "needs_human", "expired"];
+
+  function millis(value) {
+    if (typeof value === "number") return value < 1e11 ? value * 1000 : value;
+    if (!value) return NaN;
+    // Match the PC proxy's UTC fallback for ISO times without an offset.
+    const s = String(value).trim();
+    return Date.parse(/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(s)
+      ? s.replace(" ", "T") + "Z" : s);
+  }
+
+  function identity(source, row) {
+    const a = row.author || row.sender || row.from || row.agent || row.actor;
+    let id = String(a?.id || (typeof a === "string" && a) || a?.name ||
+      (source === "mailbox" ? "muse" : "system")).trim();
+    const isMuse = muse.test(id) || muse.test(a?.name) || a?.role === "muse" ||
+      row.role === "muse" || muse.test(row.actor);
+    if (isMuse) id = "muse";
+    const external = isMuse || source === "mailbox" || row.actor === "external" || row.external === true ||
+      row.caller_trusted === false || row.trusted === false;
+    let role = a?.role || row.role;
+    if (isMuse) role = "muse";
+    else if (external && source !== "mailbox") role = "agent";
+    else if (!["user", "chief", "agent", "system"].includes(role)) {
+      if (id === "user" || (!external && id === "pc") || row.actor === "user" || row.kind === "user") role = "user";
+      else if (["codex", "claude", "gemini", "grok", "chef"].includes(id)) role = "chief";
+      else role = id === "system" ? "system" : "agent";
+    }
+    const color = id === "pc" ? "user" : (names.has(id) ? id : "system");
+    return {author: {id, name: String(a?.name || names.get(id) || id), role,
+      colorToken: "--id-" + color}, trusted: !external};
+  }
+
+  function messageKind(source, row, trusted, media) {
+    if (!trusted) return media.length ? "media" : "chat";
+    if (row.kind === "approval" || row.kind === "media") return row.kind;
+    if (errors.includes(row.status) || row.kind === "error") return "error";
+    if (row.kind === "user" || row.kind === "instruction") return "instruction";
+    if (row.kind === "status" || row.kind === "system") return "status";
+    if (media.length) return "media";
+    return source === "exec" && row.kind !== "chat" ? "status" : "chat";
+  }
+
+  // Pass a board topic id with each message, or supply {topicId} as context.
+  // For mailbox rows persist the first observed ingestedAt across refreshes.
+  function normalize(source, row, context = {}) {
+    if (typeof source === "object") {
+      row = source;
+      source = row.source;
+    }
+    if (!sources.includes(source)) throw new TypeError("Unknown talk source");
+    const nativeId = {board: row.id, chef: row.event_id, exec: row.job_id,
+      mailbox: row.row ?? row.rowNumber ?? row.row_number}[source];
+    let sourceId = String(row.sourceId ?? nativeId ?? row.id ?? "").trim();
+    if (sourceId.startsWith(source + ":")) sourceId = sourceId.slice(source.length + 1);
+    if (!sourceId) throw new TypeError("Missing " + source + " sourceId");
+    const id = source + ":" + sourceId;
+    const seq = Number(row.seq ?? row.sequence ?? (source === "chef" ? sourceId.replace(/^evt-/, "") :
+      source === "mailbox" ? sourceId : 0));
+    const thread = {board: row.topic_id || row.topicId || context.topicId || sourceId,
+      chef: row.job_id || context.jobId || sourceId, exec: sourceId, mailbox: "main"}[source];
+    const created = millis(row.createdAt ?? row.created_at ?? row.at ?? row.timestamp ?? row.server_time);
+    const received = millis(row.ingestedAt ?? row.ingested_at ?? context.ingestedAt);
+    const createdMs = Number.isFinite(created) ? created : received;
+    if (!Number.isFinite(createdMs)) throw new TypeError("Missing talk time: " + id);
+    const ingestedMs = Number.isFinite(received) ? received : createdMs;
+    const clockSkew = Math.abs(createdMs - ingestedMs) > 300000;
+    const media = Array.isArray(row.media) ? row.media.slice() : row.media ? [row.media] : [];
+    const {author, trusted} = identity(source, row);
+    const reply = row.replyTo || row.reply_to;
+    return {
+      id, source, sourceId, seq: Number.isSafeInteger(seq) ? seq : 0,
+      threadKey: row.threadKey || source + ":" + thread,
+      clientMessageId: String(row.clientMessageId || row.idempotency_key || "") || null,
+      author, kind: messageKind(source, row, trusted, media),
+      text: String(row.text ?? row.body ?? row.message ?? row.topic ?? row.title ?? ""), media,
+      createdAt: new Date(createdMs).toISOString(), ingestedAt: new Date(ingestedMs).toISOString(),
+      replyTo: reply ? (qualified.test(reply) ? String(reply) : source + ":" + reply) : null,
+      trusted, syncState: ["sending", "queued_retry", "failed"].includes(row.syncState)
+        ? row.syncState : "synced", schemaVersion,
+      clockSkew, timeLabel: clockSkew ? "시각 불일치" : "",
+      ...(row.origin_uid && {origin_uid: String(row.origin_uid)}),
+      ...(row.status && {status: String(row.status)}),
+      ...(trusted && row.approval_id && {approval_id: String(row.approval_id)})
+    };
+  }
+
+  function time(row) {
+    return Date.parse(row.clockSkew ? row.ingestedAt : row.createdAt);
+  }
+  function compare(a, b) {
+    return time(a) - time(b) || sources.indexOf(a.source) - sources.indexOf(b.source) ||
+      a.seq - b.seq || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  }
+
+  function prefer(a, b) {
+    if (a.syncState !== b.syncState) {
+      if (a.syncState === "synced") return a;
+      if (b.syncState === "synced") return b;
+    }
+    if (a.trusted !== b.trusted) return a.trusted ? a : b;
+    return compare(a, b) <= 0 ? a : b;
+  }
+
+  // Input: mixed source-tagged rows, or {board: [...], chef: [...], ...}.
+  function merge(input) {
+    const rows = Array.isArray(input) ? input.map(row => normalize(row)) :
+      sources.flatMap(source => (input[source] || []).map(row => normalize(source, row)));
+    const byId = new Map();
+    for (const row of rows) {
+      const old = byId.get(row.id);
+      byId.set(row.id, old ? prefer(old, row) : row);
+    }
+    const originals = new Map();
+    for (const row of byId.values()) {
+      const origin = row.origin_uid;
+      const key = !origin ? row.id : qualified.test(origin) ? origin : "board:" + origin;
+      const old = originals.get(key);
+      if (!old || row.id === key || (old.id !== key && prefer(old, row) === row)) {
+        originals.set(key, row);
+      }
+    }
+    const result = [], echoes = new Map();
+    for (const row of [...originals.values()].sort(compare)) {
+      const key = row.clientMessageId;
+      const index = key && echoes.get(key);
+      if (key && index !== undefined && time(row) - time(result[index]) <= 60000) {
+        result[index] = prefer(result[index], row);
+      } else {
+        if (key) echoes.set(key, result.length);
+        result.push(row);
+      }
+    }
+    return result.sort(compare);
+  }
+
+  function inTab(row, tab) {
+    if (row.status === "superseded") return false;
+    switch (tab) {
+      case "all": return true;
+      case "crew": return ["board", "chef", "exec"].includes(row.source);
+      case "muse": return row.source === "mailbox" || row.author.role === "muse";
+      case "user": return row.author.role === "user";
+      case "approval": return row.kind === "approval" && row.status === "pending";
+      default: return false;
+    }
+  }
+
+  // Reply context and explicit recipient chips take precedence over text.
+  function route(text, reply, choice) {
+    if (reply) return reply.source === "exec" ? "chef" : reply.source;
+    if (["board", "chef", "mailbox", "both"].includes(choice)) return choice;
+    if (/(?:^|\s)@(?![\p{L}\p{N}_-])/u.test(text)) return null;
+    const tags = Array.from(text.toLowerCase().matchAll(/(?:^|[^\p{L}\p{N}_.])@([\p{L}\p{N}_-]+)/gu), m => m[1]);
+    const targets = new Set();
+    for (const tag of tags) {
+      if (/^(말랑이?|뮤즈|muse)$/.test(tag)) targets.add("mailbox");
+      else if (/^(셰프|chef)$/.test(tag)) targets.add("chef");
+      else if (/^(4대장|전체|덱스|코덱스|클로드|로두|제미나이|나이|그록|록|codex|claude|gemini|grok)$/.test(tag)) targets.add("board");
+      else return null;
+    }
+    if (targets.has("mailbox")) return targets.size > 1 ? "both" : "mailbox";
+    return targets.has("chef") ? "chef" : "board";
+  }
+
+  const api = Object.freeze({schemaVersion, normalize, compare, merge, inTab, route});
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else globalThis.OfficeTalk = api;
+})();
+/* 승계 아카이브(P2-S8 동등) — ai-office-mini/chef.js 의 seriesKey/supersededMap 포팅. 서버 무수정.
+   후속 간선 old→new: new 가 더 최신이고 (1) new.goal/title 이 old job_id 를 언급하거나
+   (2) 'N차'·'마무리 N차' 접미를 뗀 시리즈 접두가 같다(4자 이상).
+   실패·반려류 회차에서 간선을 따라 done 회차에 닿으면 그 회차는 "승계 완료". */
+(function () {
+  "use strict";
+  const SUPERSEDABLE = ["needs_human", "failed", "rejected", "stalled", "timeout", "expired", "unverified"];
+  function seriesKey(title) {
+    let t = String(title || "").replace(/\s+/g, " ").trim().toLowerCase(), prev;
+    do {
+      prev = t;
+      t = t.replace(/[\s·\-—:(\[]*(마무리|재시도|이어달리기|재개)?\s*\d+\s*(차|회차)\s*[)\]]?\s*$/, "")
+        .replace(/[\s·\-—:(\[]*(마무리|재시도|이어달리기|재개)\s*[)\]]?\s*$/, "").trim();
+    } while (t !== prev);
+    return t.length >= 4 ? t : "";
+  }
+  function stamp(value) {
+    if (typeof value === "number") return value < 1e11 ? value * 1000 : value;
+    if (!value) return 0;
+    const s = String(value).trim();
+    const ms = Date.parse(/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(s)
+      ? s.replace(" ", "T") + "Z" : s);
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  // {옛 job_id: 마감한 done job_id}
+  function supersededMap(jobs) {
+    // 서버는 최신순으로 준다 → created_at 이 없거나 같으면 목록 역순이 오래된 순이다.
+    const rows = (Array.isArray(jobs) ? jobs : []).filter(j => j && j.job_id)
+      .map((j, i) => ({j, i, at: stamp(j.created_at)}))
+      .sort((a, b) => (a.at && b.at && a.at !== b.at) ? a.at - b.at : b.i - a.i).map(r => r.j);
+    const keys = rows.map(j => seriesKey(j.title));
+    const refs = rows.map(j => (String(j.goal || "") + " " + String(j.title || "")).match(/job_[0-9a-f]{12}/g) || []);
+    const memo = {}, out = {};
+    function doneHeir(k) {
+      if (k in memo) return memo[k];
+      memo[k] = null;
+      for (let n = k + 1; n < rows.length; n++) {
+        if (!(refs[n].includes(rows[k].job_id) || (keys[k] && keys[k] === keys[n]))) continue;
+        const heir = rows[n].status === "done" ? rows[n].job_id : doneHeir(n);
+        if (heir) { memo[k] = heir; break; }
+      }
+      return memo[k];
+    }
+    rows.forEach((j, k) => {
+      if (!SUPERSEDABLE.includes(j.status)) return;
+      const heir = doneHeir(k);
+      if (heir) out[j.job_id] = heir;
+    });
+    return out;
+  }
+  function rowJobId(row) {
+    if (!row) return "";
+    if (row.source === "exec") return row.sourceId || "";
+    if (row.source === "chef" && row.threadKey && row.threadKey.startsWith("chef:")) {
+      return row.threadKey.slice(5);
+    }
+    return "";
+  }
+  function isSupersededRow(row, map) {
+    if (!row) return false;
+    if (row.status === "superseded") return true;
+    const key = rowJobId(row);
+    return Boolean(key && map && map[key]);
+  }
+  // office.talk.v1 행에서 승계 완료 회차의 작업·셰프 행을 '승계 완료' 상태 행으로 내린다.
+  // 탭 개수·배지는 이 결과로만 센다.
+  function demote(rows, map) {
+    return rows.map(row => {
+      const key = rowJobId(row);
+      if (!key || !map || !map[key]) return row;
+      if (row.source !== "exec" && row.source !== "chef") return row;
+      return {
+        ...row,
+        kind: (row.source === "exec" || (row.kind === "approval" && row.status === "pending")) ? "status" : row.kind,
+        status: "superseded",
+        supersededBy: map[key]
+      };
+    });
+  }
+  const api = Object.freeze({SUPERSEDABLE, seriesKey, supersededMap, isSupersededRow, demote});
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else globalThis.OfficeTalkArchive = api;
+})();
   /* ---------- 총괄셰프 · 기존 사무실과 분리한 선택·구독 상태 ---------- */
   state.chef={
     mode:'normal', motion:'full', jobId:null, threadId:null, project:null, projects:[],
@@ -9797,6 +10308,7 @@ function ogxTickTicker(){
       if(idx<0) chef.jobs.unshift(job);
       else chef.jobs[idx]=job;
     }
+    if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs);
     renderPitwall();
     renderTalkroom(snapshot);
     renderKitchen(snapshot);
@@ -9831,7 +10343,8 @@ function ogxTickTicker(){
     $('#pw-chef').title=primary?'작업 총괄셰프':'총괄셰프 기본 설정';
     const backups=(Array.isArray(lead?.backups)&&lead.backups.length?lead.backups:[]).filter(a=>a!==primary);
     setText('#pw-reserve',backups.length?'예비 '+backups.map(a=>names[a]||a).join(' → '):'예비 —');
-    const pending=snap?.approvals?.filter(a=>a.status==='pending').length;
+    // 승계 완료 회차에 남은 옛 승인은 대기로 세지 않는다.
+    const pending=utIsSuperseded(job?.job_id)?0:snap?.approvals?.filter(a=>a.status==='pending').length;
     renderChefQueue(snap?.queue?.length ?? chef.health?.queue);
     setText('#pw-approvals',pending==null?'승인 —':'승인 대기 '+pending+'건');
     renderChefSignal();
@@ -9898,6 +10411,7 @@ function ogxTickTicker(){
     if(!chefSession) return;
     chef.health=null;
     suspendTalkroom();
+    if(typeof utStop==='function') utStop();
     if(typeof abortChefQuick==='function') abortChefQuick('session');
     closeChefFeed();
     chefSession.ctrl.abort();
@@ -9933,7 +10447,7 @@ function ogxTickTicker(){
     chef.sse.boot=health.boot_id;
     session.clock=setInterval(renderChefSignal,1000);
     loadChefProjects();
-    if(result.ok) chef.jobs=result.jobs;
+    if(result.ok){ chef.jobs=result.jobs; if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs); }
     else toast(result.message);
     if(!chefFeed){
       const previous=chef.jobs.find(job=>job.job_id===chef.jobId);
@@ -9950,9 +10464,11 @@ function ogxTickTicker(){
       session.listBusy=false;
       if(session!==chefSession || !current || !list.ok) return;
       chef.jobs=list.jobs;
+      if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs);
       if(!chef.jobId && chef.jobs.length) selectChefJob(chef.jobs[0].job_id);
       // 대화만 오면 jobs는 같아도 목록의 미리보기와 안 읽은 수가 달라진다.
-      else if(!chef.threadId) renderTalkroom(chef.lastState);
+      // 주방 뷰 등 패널이 숨겨진 상태에서는 기존 스레드 목록 요청을 중단하고 jobs·health 만 유지한다.
+      else if(!chef.threadId && (typeof tpPanelVisible!=='function' || tpPanelVisible())) renderTalkroom(chef.lastState);
     },15000);
   }
   function restartChef(){
@@ -9964,6 +10480,7 @@ function ogxTickTicker(){
     if(chefFeed && chef.jobId===jobId) return refreshChefState();
     closeChefFeed();
     chef.jobId=jobId;
+    if(typeof utJobChanged==='function') utJobChanged(jobId);
     chef.sse={ok:false,lastEventId:'',boot:chef.health.boot_id};
     const feed=chefFeed={ctrl:new AbortController(),failures:0,version:0,jobId,events:[]};
     // 첫 조회와 구독 사이에 생긴 이벤트는 같은 커서부터 SSE가 이어 받는다.
@@ -9986,6 +10503,7 @@ function ogxTickTicker(){
     }
     if(snapshot.jobs){
       chef.jobs=snapshot.jobs;
+      if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs);
       if(chef.jobs.length) return selectChefJob(chef.jobs[0].job_id);
     }
     applyChefState(snapshot.job?snapshot:null);
@@ -10063,6 +10581,7 @@ function ogxTickTicker(){
       acceptChefEvent(id);
       if(row.jobs){
         chef.jobs=row.jobs;
+        if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs);
         if(row.jobs.length) selectChefJob(row.jobs[0].job_id);
         else applyChefState(null);
       }else applyChefState(row);
@@ -11005,17 +11524,19 @@ function ogxTickTicker(){
 
   // 목록·스레드·필터를 바꿀 때마다 새 보기로 교체해 늦게 온 응답을 버린다.
   function tpResetView(id, boundary=tpLastRead(id), markRead=false){
+    tp.view?.ctrl?.abort();
     tpReleaseMedia(tp.view);
     state.chef.threadId=id;
-    tp.view={id,boundary,markRead,seen:new Set(),after:'',divider:false,boot:state.chef.health?.boot_id};
+    tp.view={id,boundary,markRead,seen:new Set(),after:'',divider:false,boot:state.chef.health?.boot_id,ctrl:null};
     $('#tp-back').hidden=$('#tp-thread').hidden=!id;
-    $('#tp-threads').hidden=!!id;
+    $('#tp-threads').hidden=true;
     $('#tp-empty').hidden=$('#tp-more').hidden=true;
     $('#tp-task-filter').hidden=true;
     $('#tp-timeline').replaceChildren();
     $('#tp-threads').replaceChildren();
     $('#tp-sub').textContent=id?'작업 대화':'작업 스레드';
     $('#tp-status').textContent='조회 중';
+    if(typeof utSyncPane==='function') utSyncPane();
   }
   function tpChangeThread(id){
     if(tp.view){
@@ -11060,7 +11581,8 @@ function ogxTickTicker(){
     const filter=$('#tp-task-filter');
     filter.hidden=!view.taskId;
     if(view.taskId) filter.textContent='#'+view.taskId+' · 필터 해제';
-    $('#tp-status').textContent=tpLabel(job?.status);
+    const superseded=typeof utIsSuperseded==='function' && utIsSuperseded(view.id);
+    $('#tp-status').textContent=superseded?'승계 완료':tpLabel(job?.status);
     // 중단·재개 — 톡방에서 바로 engine.stop/resume 으로 이어지게 한다.
     const state=job?.status || '';
     const stopBtn=$('#tp-stop'), resumeBtn=$('#tp-resume');
@@ -11078,6 +11600,28 @@ function ogxTickTicker(){
     }
     view.filtered=!!view.taskId || params.has('agent') || params.has('kind') || params.has('errors');
     return '/api/chef/talk?'+params;
+  }
+  function tpPanelVisible(){
+    if(document.hidden || state.chef.mode!=='chef') return false;
+    const app=$('#app');
+    if(app?.dataset.chefView && app.dataset.chefView!=='talk') return false;
+    if(state.chef.view && state.chef.view!=='talk') return false;
+    const panel=$('#chef-panel');
+    if(!panel || panel.hidden) return false;
+    const rect=panel.getBoundingClientRect();
+    return rect.width>0 && rect.height>0;
+  }
+  function tpSyncVisibility(){
+    if(state.chef.mode!=='chef') return;
+    if(!tpPanelVisible()){
+      if(tp.view?.ctrl){ tp.view.ctrl.abort(); tp.view.ctrl=null; tp.view.loading=false; }
+      tp.stale=true;
+      return;
+    }
+    if(tp.stale && tp.view && tpCurrent(tp.view)){
+      tp.stale=false;
+      renderTalkroom(state.chef.lastState);
+    }
   }
   function tpCurrent(view){
     return tp.view===view && !view.suspended && state.chef.mode==='chef' &&
@@ -11127,11 +11671,13 @@ function ogxTickTicker(){
   }
   async function tpLoad(view){
     if(!tpCurrent(view)) return;
+    if(!tpPanelVisible()){ tp.stale=true; return; }
     if(view.loading){ view.again=true; return; }
     view.queried=view.loading=true;
+    const ctrl=view.ctrl=new AbortController();
     try{
-      const data=await chefGet(view.id?tpTimelineUrl(view):'/api/chef/talk/threads');
-      if(!tpCurrent(view)) return;
+      const data=await chefGet(view.id?tpTimelineUrl(view):'/api/chef/talk/threads',ctrl.signal);
+      if(!tpCurrent(view) || view.ctrl!==ctrl || !tpPanelVisible()) return;
       if(!data.ok){
         $('#tp-status').textContent='조회 실패';
         if(!view.id) tpEmpty(tpError(data));
@@ -11149,25 +11695,28 @@ function ogxTickTicker(){
       }
       else{
         const threads=data.threads || [];
-        $('#tp-status').textContent=threads.length+'개';
+        // 승계 완료 회차는 세지 않는다. 목록은 왼쪽 단(#ut-threads)이 그린다.
+        $('#tp-status').textContent=utSetThreads(threads)+'개';
         if(!threads.length) tpEmpty('아직 작업이 없습니다. 아래에 첫 지시를 입력해 주세요.');
         else{
-          $('#tp-empty').hidden=true; $('#tp-threads').hidden=false;
-          const signature=JSON.stringify(threads.map(t=>[t,tpJob(t.job_id)?.title,tpJob(t.job_id)?.status]));
-          if(signature!==view.signature){
-            $('#tp-threads').replaceChildren(...threads.map(tpCard));
-            view.signature=signature;
-          }
+          $('#tp-empty').hidden=true;
         }
       }
     }finally{
-      view.loading=false;
-      if(view.again && tpCurrent(view)){ view.again=false; tpLoad(view); }
+      if(view.ctrl===ctrl){
+        view.ctrl=null;
+        view.loading=false;
+        if(view.again && tpCurrent(view) && tpPanelVisible()){ view.again=false; tpLoad(view); }
+      }
     }
   }
   function suspendTalkroom(){
     if(!tp.view) return;
+    tp.view.ctrl?.abort();
+    tp.view.ctrl=null;
+    tp.view.loading=false;
     tp.view.suspended=true;
+    tp.stale=false;
     tpReleaseMedia(tp.view);
     tpCloseMentions();
     $('#tp-thread').hidden=$('#tp-back').hidden=true;
@@ -11175,6 +11724,7 @@ function ogxTickTicker(){
     $('#tp-timeline').replaceChildren();
     $('#tp-status').textContent='대기';
     tpEmpty('총괄셰프 연결을 확인하고 있습니다.');
+    if(typeof utSyncPane==='function') utSyncPane();
     tpLock(tp.busy);
   }
   function renderTalkroom(snapshot){
@@ -11193,6 +11743,8 @@ function ogxTickTicker(){
     tpLock(tp.busy);
     if(tp.view.id && chef.jobId && chef.jobId!==tp.view.id && !tp.busy) tpChangeThread(chef.jobId);
     if(tp.view.id) tpThreadHeader(tp.view,snapshot);
+    if(!tpPanelVisible()){ tp.stale=true; return; }
+    tp.stale=false;
     return tpLoad(tp.view);
   }
 
@@ -11437,7 +11989,8 @@ function ogxTickTicker(){
     $('#tp-kind').addEventListener('change',tpFilter);
     $('#tp-more').addEventListener('click',()=>tpLoad(tp.view));
     $('#tp-timeline').addEventListener('scroll',tpMarkRead);
-    document.addEventListener('visibilitychange',tpMarkRead);
+    document.addEventListener('visibilitychange',()=>{ tpMarkRead(); tpSyncVisibility(); });
+    window.addEventListener('chef:view',()=>setTimeout(tpSyncVisibility));
     input.addEventListener('input',()=>{ tpSuggest(); tpPreview(); });
     input.addEventListener('click',tpSuggest);
     input.addEventListener('keydown',tpKey);
@@ -11448,6 +12001,697 @@ function ogxTickTicker(){
     fileInput.addEventListener('change',()=>{ tpAttach(fileInput.files); fileInput.value=''; });
     wireChefQuick();
   }
+  /* ---------- 통합 톡방(S3) — 5탭 · office.talk.v1 · 쓰기 라우팅 · 승계 아카이브 ----------
+     읽기: 소스별 독립 폴링(패널이 보일 때만). 쓰기: 전송 대기 큐 하나(localStorage)에 넣고 같은 멱등 키로 재시도. */
+  const UT_TABS={all:'전체',crew:'4대장',muse:'말랑이',user:'내 지시',approval:'승인대기'};
+  const UT_PLACES={board:'4대장 보드',mailbox:'말랑이 우체통',chef:'셰프',both:'보드+우체통'};
+  const UT_SENT={board:'4대장 보드에 보냈습니다',mailbox:'말랑이 우체통 전송 대기에 넣었습니다',
+    chef:'셰프에게 보냈습니다',both:'4대장 보드에 보내고 말랑이 우체통 전송 대기에 넣었습니다'};
+  const UT_SOURCE={board:'보드',chef:'셰프',exec:'작업',mailbox:'우체통'};
+  const UT_MENTIONS=[
+    {tag:'말랑이',alias:['말랑','말랑이','뮤즈','muse']},
+    {tag:'4대장',alias:['4대장','전체']},
+    {tag:'셰프',alias:['셰프','chef']},
+    {tag:'코덱스',alias:['코덱스','덱스','codex']},
+    {tag:'클로드',alias:['클로드','로두','claude']},
+    {tag:'제미나이',alias:['제미나이','나이','gemini']},
+    {tag:'그록',alias:['그록','록','grok']}
+  ];
+  const UT_QUEUE_KEY='office.talk.v1.pending';
+  const UT_PERMANENT=/^(auth|topic_closed|topic_not_found|bad_reply_to|forbidden_role|idempotency_conflict|bad_message|bad_target)$/;
+  const UT_DELAYS=[5,15,45,120,300];
+  const ut={tab:'all',topic:'',job:'',selfIds:new Set(['mungchi','pc']),reply:null,choice:null,composing:false,active:false,epoch:0,
+    channels:new Map(),errors:new Map(),issue:'',queue:[],draining:false,retryAt:0,attempts:0,
+    parts:{board:[],detail:[],mail:[],queued:[],sent:[]},jobsRaw:[],threads:[],rows:[],counts:{},
+    signature:'',threadSig:'',archOpen:false,buttons:new Map()};
+  state.chef.superseded={};
+  tpLabels.superseded='승계 완료';
+
+  function utIsSuperseded(jobId){ return !!(jobId && state.chef.superseded?.[jobId]); }
+  function utSyncJobs(jobs){
+    const list=Array.isArray(jobs)?jobs:[];
+    if(list.length) ut.jobsRaw=list;
+    const source=ut.jobsRaw.length ? ut.jobsRaw : list;
+    state.chef.superseded=window.OfficeTalkArchive.supersededMap(source);
+    if(ut.active) utRender();
+  }
+  function utJobChanged(jobId){
+    const next=jobId || '';
+    if(ut.job===next) return;
+    ut.job=next;
+    ut.parts.detail=[];
+    if(ut.reply && (ut.reply.source==='chef' || ut.reply.source==='exec')) ut.reply=null;
+    const detail=ut.channels.get('detail');
+    if(detail){
+      detail.abort();
+      detail.due=0;
+      if(ut.active) detail.poll(true);
+    }
+    if(ut.active) utRender(true);
+  }
+  function utSyncPane(){
+    const panel=$('#chef-panel');
+    if(!panel) return;
+    panel.dataset.pane=$('#tp-thread')?.hidden ? 'unified' : 'thread';
+  }
+  function utVisible(){
+    const app=$('#app'), panel=$('#chef-panel');
+    if(document.hidden || state.chef.mode!=='chef' || !panel || panel.hidden) return false;
+    if(app?.dataset.chefView && app.dataset.chefView!=='talk') return false;
+    if(state.chef.view && state.chef.view!=='talk') return false;
+    const rect=panel.getBoundingClientRect();
+    return rect.width>0 && rect.height>0;
+  }
+  function utBackoff(n,res){
+    const value=res?.headers.get('Retry-After');
+    if(value){
+      const ms=/^\d+$/.test(value)?Number(value)*1000:Date.parse(value)-Date.now();
+      if(Number.isFinite(ms)) return Math.max(100,ms);
+    }
+    return UT_DELAYS[Math.min(n,4)]*(800+Math.random()*400);
+  }
+  // api() 는 HTTP 상태를 버리므로 영구 오류(4xx) 판정을 위해 직접 부른다. 인증 헤더는 같은 것을 쓴다.
+  async function utRequest(path,body,signal){
+    if(authBlocked) throw Object.assign(new Error('토큰이 필요합니다'),{permanent:false});
+    const timeout=AbortSignal.timeout?.(15000);
+    const reqSignal=signal && timeout && AbortSignal.any ? AbortSignal.any([signal,timeout]) : (signal || timeout);
+    const res=await fetch(path,{cache:'no-store',signal:reqSignal,
+      headers:{...(body?{'Content-Type':'application/json'}:{}),...authHeaders()},
+      ...(body && {method:'POST',body:JSON.stringify(body)})});
+    const data=await res.json().catch(()=>null);
+    if(res.status===401){
+      showTokenGate(CFG.local?undefined:'이 화면은 원격입니다. PC 사무실의 토큰(또는 ?t=토큰 주소)이 필요합니다.');
+    }
+    if(res.status===429 && data?.code==='too_many_auth_failures'){
+      showTokenGate('토큰 오류가 반복되었습니다. 올바른 토큰을 넣으면 바로 풀립니다.');
+    }
+    if(!res.ok || !data || data.ok===false){
+      const code=String(data?.error || data?.code || data?.reason || '');
+      const reason=data?.message || data?.detail || code || 'HTTP '+res.status;
+      throw Object.assign(new Error(String(reason)),{res,data,
+        permanent:(res.status>=400 && res.status<500 && ![401,408,429].includes(res.status)) ||
+          UT_PERMANENT.test(code)});
+    }
+    return data;
+  }
+  function utNormalize(source,items,context){
+    const result=[];
+    for(const raw of items){
+      try{ result.push(window.OfficeTalk.normalize(source,raw,context)); }
+      catch{ /* 깨진 행 하나만 버리고 소스 전체는 살린다 */ }
+    }
+    return result;
+  }
+  function utQueued(item){
+    return window.OfficeTalk.normalize('mailbox',{...item,author:{id:'user',role:'user'},syncState:'queued_retry'});
+  }
+
+  /* ---------- 읽기 채널 ---------- */
+  function utPreferApproval(a,b){
+    const ta=Date.parse(a.createdAt) || 0, tb=Date.parse(b.createdAt) || 0;
+    if(tb!==ta) return tb>ta ? b : a;
+    if(b.seq!==a.seq) return b.seq>a.seq ? b : a;
+    if(a.status==='pending' && b.status!=='pending') return b;
+    if(b.status==='pending' && a.status!=='pending') return a;
+    return b;
+  }
+  function utBuildDetail(talk,events,snap,job){
+    const rows=[], talkIds=new Set();
+    for(const m of talk?.messages || []){
+      if(m?.event_id) talkIds.add(String(m.event_id));
+      rows.push(m);
+    }
+    for(const e of events?.events || []){
+      if(!e || (e.event_id && talkIds.has(String(e.event_id)))) continue;
+      const evType=String(e.event_type || e.type || '');
+      const isAp=e.kind==='approval' || evType.startsWith('approval.');
+      const apId=e.approval_id || e.payload?.approval_id || '';
+      const status=e.status || e.payload?.status || (evType.includes('.') ? evType.split('.').pop() : undefined);
+      rows.push({...e,kind:isAp?'approval':(e.kind || 'status'),
+        ...(apId && {approval_id:apId}),...(status && {status}),
+        text:e.text || e.payload?.message || e.payload?.summary || evType || e.type});
+    }
+    const normalized=utNormalize('chef',rows,{jobId:job});
+    const plain=[], byApproval=new Map();
+    for(const row of normalized){
+      if(row.approval_id){
+        const prev=byApproval.get(row.approval_id);
+        if(!prev || utPreferApproval(prev,row)===row) byApproval.set(row.approval_id,row);
+      }else{
+        plain.push(row);
+      }
+    }
+    // /api/chef/state.approvals 의 최종 상태를 최우선으로 반영해 이미 처리된 승인이 pending 으로 남지 않게 한다.
+    for(const a of snap?.approvals || []){
+      if(!a || !a.approval_id) continue;
+      const apId=String(a.approval_id);
+      const authStatus=String(a.status || 'pending');
+      const existing=byApproval.get(apId);
+      if(existing){
+        byApproval.set(apId,{...existing,kind:'approval',approval_id:apId,status:authStatus,
+          text:existing.text || a.summary || a.title || '작업 승인 요청'});
+      }else{
+        const at=a.decided_at || a.at || a.created_at || a.requested_at ||
+          snap.job?.updated_at || snap.job?.created_at || Date.now();
+        const made=utNormalize('chef',[{...a,event_id:'approval-'+apId,approval_id:apId,
+          kind:'approval',status:authStatus,author:a.decided_by || 'chef',
+          text:a.summary || a.title || '작업 승인 요청',at}],{jobId:job});
+        if(made[0]) byApproval.set(apId,made[0]);
+      }
+    }
+    return [...plain,...byApproval.values()];
+  }
+  function utChannel(name,interval,read){
+    const c={due:0,failures:0,seq:0,ctrl:null,loading:false,timer:null};
+    ut.channels.set(name,c);
+    c.abort=()=>{
+      clearTimeout(c.timer);
+      c.seq++;
+      c.ctrl?.abort();
+      c.ctrl=null;
+      c.loading=false;
+    };
+    c.poll=async(force=false)=>{
+      clearTimeout(c.timer);
+      if(!ut.active) return;
+      if(c.loading){
+        if(!force) return;
+        c.abort();
+      }
+      const wait=c.due-Date.now();
+      if(!force && wait>0){ c.timer=setTimeout(()=>c.poll(false),wait); return; }
+      const epoch=ut.epoch, seq=++c.seq;
+      const ctrl=c.ctrl=new AbortController();
+      c.loading=true;
+      try{
+        const apply=await read(ctrl.signal);
+        if(epoch!==ut.epoch || seq!==c.seq || !ut.active) return;
+        apply();
+        ut.errors.delete(name); c.failures=0; c.due=Date.now()+interval;
+      }catch(error){
+        if(epoch!==ut.epoch || seq!==c.seq || ctrl.signal.aborted) return;
+        ut.errors.set(name,error.message);
+        c.due=Date.now()+utBackoff(c.failures++,error.res);
+      }finally{
+        if(seq===c.seq){
+          c.loading=false;
+          c.ctrl=null;
+          if(ut.active){ utRender(); c.timer=setTimeout(()=>c.poll(false),Math.max(0,c.due-Date.now())); }
+        }
+      }
+    };
+  }
+  utChannel('jobs',20000,async(signal)=>{
+    const data=await utRequest('/api/chef/jobs?limit=50',null,signal);
+    return ()=>{ ut.jobsRaw=data.jobs || []; };
+  });
+  utChannel('threads',15000,async(signal)=>{
+    const data=await utRequest('/api/chef/talk/threads?limit=50',null,signal);
+    return ()=>{ ut.threads=data.threads || []; };
+  });
+  utChannel('detail',10000,async(signal)=>{
+    const job=state.chef.jobId || '';
+    if(!job) return ()=>{ if(!(state.chef.jobId || '')){ ut.job=''; ut.parts.detail=[]; } };
+    const query='job_id='+encodeURIComponent(job);
+    const [talk,events,snap]=await Promise.all([utRequest('/api/chef/talk?'+query+'&limit=200',null,signal),
+      utRequest('/api/chef/events?'+query,null,signal),utRequest('/api/chef/state?'+query,null,signal)]);
+    return ()=>{
+      if((state.chef.jobId || '')!==job) return;
+      if(snap?.job?.job_id===job){
+        const idx=ut.jobsRaw.findIndex(j=>j.job_id===job);
+        if(idx>=0) ut.jobsRaw[idx]={...ut.jobsRaw[idx],...snap.job};
+      }
+      ut.job=job;
+      ut.parts.detail=utBuildDetail(talk,events,snap,job);
+    };
+  });
+  utChannel('board',15000,async(signal)=>{
+    const requestedTopic=ut.topic;
+    const list=await utRequest('/api/board?status=open',null,signal);
+    const topics=(list.topics || []).filter(t=>t.status!=='closed');
+    // 고른 안건이 없으면 가장 최근에 움직인 열린 안건을 본다.
+    const pick=topics.some(t=>t.id===requestedTopic) ? requestedTopic :
+      topics.slice().sort((a,b)=>String(b.updated_at || '').localeCompare(String(a.updated_at || '')))[0]?.id || '';
+    const board=pick ? await utRequest('/api/board/'+encodeURIComponent(pick),null,signal) : {};
+    return ()=>{
+      if(ut.topic!==requestedTopic) return;
+      ut.topic=pick;
+      const select=$('#ut-topic');
+      select.replaceChildren();
+      if(!topics.length) select.add(new Option('열린 안건 없음',''));
+      for(const t of topics) select.add(new Option(clip(tpLine(t.title) || t.id,40),t.id));
+      select.value=pick;
+      ut.parts.board=utNormalize('board',(board.topic?.messages || []).map(m=>
+        ut.selfIds.has(m.author?.id) ? {...m,role:'user'} : m),{topicId:pick});
+    };
+  });
+  utChannel('mail',20000,async(signal)=>{
+    const data=await utRequest('/api/talk/mailbox',null,signal);
+    return ()=>{ ut.parts.mail=utNormalize('mailbox',data.rows || []); };
+  });
+  utChannel('outbox',15000,async(signal)=>{
+    const data=await utRequest('/api/talk/outbox',null,signal);
+    return ()=>{ ut.parts.queued=(data.items || []).map(utQueued); };
+  });
+
+  /* ---------- 왼쪽: 작업 스레드 목록(승계 완료는 접는다) ---------- */
+  function utUnread(thread){
+    const unread=Number(thread.unread);
+    return unread>0 && (!thread.last_event_id || tpNewer(thread.last_event_id,tpLastRead(thread.job_id))) ? unread : 0;
+  }
+  function utCard(thread){
+    const card=tpCard(thread);
+    if(thread.job_id===state.chef.threadId) card.setAttribute('aria-current','true');
+    card.addEventListener('click',()=>setTimeout(utRenderThreads));
+    return card;
+  }
+  function utRenderThreads(){
+    const map=state.chef.superseded || {};
+    const live=ut.threads.filter(t=>!map[t.job_id]), arch=ut.threads.filter(t=>map[t.job_id]);
+    const sig=JSON.stringify([ut.threads.map(t=>[t,tpJob(t.job_id)?.title,tpJob(t.job_id)?.status,
+      map[t.job_id],utUnread(t)]),state.chef.threadId]);
+    if(sig!==ut.threadSig){
+      ut.threadSig=sig;
+      const nodes=live.map(utCard);
+      if(!ut.threads.length){
+        if($('#tp-empty').hidden && state.chef.health?.enabled){
+          $('#tp-empty').textContent='아직 작업이 없습니다. 아래 ⚡ 빠른 전략으로 시작해 보세요.';
+          $('#tp-empty').hidden=false;
+        }
+      }else{
+        $('#tp-empty').hidden=true;
+        if(!live.length) nodes.push(tpNode('p','tp-notice','살아 있는 작업 스레드가 없습니다.'));
+      }
+      if(arch.length){
+        const fold=tpNode('details','tp-arch');
+        fold.open=ut.archOpen;
+        fold.addEventListener('toggle',()=>{ ut.archOpen=fold.open; });
+        fold.append(tpNode('summary','','승계 완료 '+arch.length+'건 · 후속 회차가 마감 · 펼쳐 보기'));
+        for(const thread of arch){
+          const card=utCard(thread), chip=$('.tp-chip',card);
+          chip.textContent='승계 완료'; chip.dataset.status='superseded';
+          $('.tp-unread',card)?.remove();
+          card.append(tpNode('span','tp-arch-note','후속 회차 '+map[thread.job_id]+' 가 완료로 마감했습니다.'));
+          fold.append(card);
+        }
+        nodes.push(fold);
+      }
+      $('#ut-threads').replaceChildren(...nodes);
+    }
+    const unread=live.reduce((sum,t)=>sum+utUnread(t),0);
+    $('#ut-live').textContent='작업 스레드 '+live.length+'개';
+    $('#ut-unread').textContent='안읽음 '+unread;
+    $('#ut-unread').hidden=!unread;
+    if(!state.chef.threadId && state.chef.health?.enabled && ut.threads.length) $('#tp-status').textContent=live.length+'개';
+    return live.length;
+  }
+  // chef-talkroom.js 의 스레드 조회 결과도 같은 목록으로 그린다. 반환값 = 살아 있는 스레드 수.
+  function utSetThreads(threads){
+    ut.threads=threads;
+    return utRenderThreads();
+  }
+
+  /* ---------- 오른쪽: 피드 ---------- */
+  function utBubble(row){
+    const mine=row.author.role==='user';
+    const node=tpNode('article','ut-bubble'+(mine?' ut-own':''));
+    node.dataset.id=row.id; node.dataset.source=row.source;
+    const meta=tpNode('div','ut-meta'), author=tpNode('b','',row.author.name);
+    author.style.color='var('+row.author.colorToken+', var(--chef-paper))';
+    meta.append(author,tpNode('span','ut-src',UT_SOURCE[row.source]));
+    if(!row.trusted) meta.append(tpNode('span','ut-ext','외부 · 미검증'));
+    const date=new Date(row.createdAt), time=tpNode('time','',
+      date.toLocaleTimeString('ko-KR',{hour12:false,hour:'2-digit',minute:'2-digit',timeZone:'Asia/Seoul'}));
+    time.dateTime=row.createdAt; time.title=date.toLocaleString('ko-KR',{timeZone:'Asia/Seoul'});
+    meta.append(time);
+    node.append(meta);
+    const job=state.chef.jobId || '';
+    if(row.status==='superseded'){
+      node.classList.add('ut-arch');
+      node.append(tpNode('strong','ut-flag','승계 완료'));
+    }else if(row.kind==='approval' && row.status==='pending'){
+      node.classList.add('ut-pending');
+      node.append(tpNode('strong','ut-flag',
+        row.threadKey==='chef:'+job || row.id==='exec:'+job ? '현재 작업 · 승인 대기' : '승인 대기'));
+    }else if((row.source==='exec' || row.kind==='approval') && row.status) node.append(tpChip(row.status));
+    if(row.replyTo) node.append(tpNode('small','ut-quote','답장 · '+
+      (clip(tpLine(ut.rows.find(x=>x.id===row.replyTo)?.text),40) || '이전 대화')));
+    node.append(tpNode('div','ut-body',row.text || (row.media.length?'첨부 파일':UT_SOURCE[row.source])));
+    const foot=tpNode('div','ut-foot');
+    if(row.supersededBy) foot.append(tpNode('span','','후속 회차 '+row.supersededBy+' 가 완료로 마감했습니다.'));
+    if(row.clockSkew) foot.append(tpNode('span','ut-warn','시각 불일치'));
+    const sync={queued_retry:'전송 대기',sending:'보내는 중',failed:'전송 실패'}[row.syncState];
+    if(sync) foot.append(tpNode('span','ut-warn',sync));
+    const queued=ut.queue.find(q=>(row.clientMessageId && q.id===row.clientMessageId) ||
+      (q.origin_uid && q.origin_uid===row.id));
+    const queuedSending=!!(queued && ut.draining && ut.sending===queued.id);
+    if(row.syncState==='synced'){
+      // 보드+우체통 전송 중 보드만 성공하고 우체통이 큐에 남은 경우, 큐 기준으로 상태와 재시도 버튼을 노출한다.
+      if(queued){
+        foot.append(tpNode('span','ut-warn',
+          queuedSending?'우체통 보내는 중':queued.tries?'우체통 전송 실패':'우체통 전송 대기'));
+        if(!queuedSending){
+          const retry=tpNode('button','','다시 보내기');
+          retry.type='button';
+          retry.addEventListener('click',()=>{ ut.retryAt=0; ut.attempts=0; utDrain(); });
+          foot.append(retry);
+        }
+      }
+      const button=tpNode('button','','답장');
+      button.type='button';
+      button.addEventListener('click',()=>{
+        ut.reply=row; ut.choice=null; utToggleChoices(false); utUpdateTarget(); $('#ut-input').focus();
+      });
+      foot.append(button);
+    }else if(!queuedSending && queued){
+      const button=tpNode('button','','다시 보내기');
+      button.type='button';
+      button.addEventListener('click',()=>{ ut.retryAt=0; ut.attempts=0; utDrain(); });
+      foot.append(button);
+    }
+    node.append(foot);
+    return node;
+  }
+  function utNotice(){
+    const lines=[];
+    if(ut.errors.has('mail') || ut.errors.has('outbox')) lines.push('말랑이 우체통 연결 지연 · 자동으로 다시 시도합니다');
+    if(ut.errors.has('board')) lines.push('4대장 보드 연결 지연 · 자동으로 다시 시도합니다');
+    if(['jobs','threads','detail'].some(key=>ut.errors.has(key))) lines.push('셰프 대화 연결 지연 · 자동으로 다시 시도합니다');
+    if(ut.issue) lines.push(ut.issue);
+    const bar=$('#ut-notice');
+    bar.textContent=lines.join('\n');
+    bar.hidden=!lines.length;
+  }
+  function utRender(force=false){
+    const schema=window.OfficeTalk, archive=window.OfficeTalkArchive;
+    const jobsRaw=ut.jobsRaw.length ? ut.jobsRaw : state.chef.jobs || [];
+    const map=state.chef.superseded=archive.supersededMap(jobsRaw);
+    const job=state.chef.jobId || '';
+    const jobs=utNormalize('exec',jobsRaw.map(j=>({...j,author:'chef',
+      kind:j.status==='approval_pending'?'approval':'status',
+      status:j.status==='approval_pending'?'pending':j.status})));
+    const detail=[], byApproval=new Map(), seenApprovals=new Set();
+    for(const row of ut.parts.detail){
+      if(row.approval_id){
+        seenApprovals.add(row.approval_id);
+        const prev=byApproval.get(row.approval_id);
+        if(!prev || utPreferApproval(prev,row)===row) byApproval.set(row.approval_id,row);
+      }else{
+        detail.push(row);
+      }
+    }
+    detail.push(...byApproval.values());
+    // 현재 작업의 승인은 상세 행 하나만 남긴다(작업 요약 행과 이중 집계 금지).
+    const exec=jobs.filter(r=>!(r.approval_id && seenApprovals.has(r.approval_id)) &&
+      !(r.sourceId===job && r.kind==='approval' && detail.some(x=>schema.inTab(x,'approval'))));
+    const pending=ut.queue.map(q=>schema.normalize(q.route==='both'?'board':q.route,
+      {sourceId:q.origin_uid?.slice(6) || 'local-'+q.id,clientMessageId:q.id,author:{id:'user',role:'user'},
+        text:q.text,createdAt:q.at,replyTo:q.reply,
+        syncState:ut.draining && ut.sending===q.id ? 'sending' : q.tries ? 'failed' : 'queued_retry'}));
+    const sent=ut.parts.sent.filter(r=>r.threadKey==='board:'+ut.topic || r.threadKey==='chef:'+job);
+    // 승계 완료 회차(exec.sourceId / chef.threadKey)는 탭 개수·배지·피드에서 제외한다(왼쪽 접힘 목록은 유지).
+    ut.rows=archive.demote(schema.merge([...ut.parts.board,...exec,...detail,...ut.parts.mail,
+      ...ut.parts.queued,...sent,...pending]),map);
+    const liveRows=ut.rows.filter(r=>!archive.isSupersededRow(r,map));
+    for(const [key,button] of ut.buttons){
+      ut.counts[key]=liveRows.filter(r=>schema.inTab(r,key)).length;
+      button.setAttribute('aria-selected',String(key===ut.tab));
+      button.tabIndex=key===ut.tab?0:-1;
+      $('.ut-count',button).textContent=ut.counts[key];
+    }
+    const badge=$('#ut-pending');
+    badge.textContent='승인대기 '+ut.counts.approval;
+    badge.dataset.count=ut.counts.approval;
+    const filtered=liveRows.filter(r=>schema.inTab(r,ut.tab));
+    const queueSig=ut.queue.map(q=>[q.id,q.tries || 0,q.origin_uid || '',ut.draining && ut.sending===q.id]);
+    const next=ut.tab+JSON.stringify(filtered)+JSON.stringify(queueSig);
+    if(force || next!==ut.signature){
+      ut.signature=next;
+      const feed=$('#ut-feed');
+      const tail=force || feed.scrollHeight-feed.clientHeight-feed.scrollTop<60;
+      // shortcut: 최근 200행만 그린다(가상 스크롤 없음), 더 긴 기록 탐색이 필요해지면 창 이동을 붙인다.
+      const nodes=filtered.slice(-200).map(utBubble);
+      if(filtered.length>200) nodes.unshift(tpNode('p','tp-notice','최근 200건만 표시합니다 · 이전 '+(filtered.length-200)+'건'));
+      if(!filtered.length) nodes.push(tpNode('p','tp-notice',ut.tab==='approval'?'대기 중인 승인이 없습니다.':
+        ut.tab==='muse'?'말랑이와 나눈 대화가 아직 없습니다.':ut.tab==='user'?'내가 보낸 지시가 아직 없습니다.':
+        '표시할 대화가 없습니다. 아래에서 첫 메시지를 보내 보세요.'));
+      feed.replaceChildren(...nodes);
+      if(tail) feed.scrollTop=feed.scrollHeight;
+    }
+    utRenderThreads();
+    utUpdateTarget();
+    utNotice();
+    if(typeof renderPitwall==='function' && state.chef.mode==='chef') renderPitwall();
+  }
+
+  /* ---------- 작성기 · 라우팅 ---------- */
+  function utDestination(){
+    const route=window.OfficeTalk.route($('#ut-input').value,ut.reply,ut.choice);
+    const key=ut.reply?.threadKey;
+    const id=key ? key.slice(key.indexOf(':')+1) : route==='chef' ? state.chef.jobId || '' : ut.topic;
+    if(!route || (route!=='mailbox' && !id)) return null;
+    return {route,id};
+  }
+  function utToggleChoices(show){
+    $('#ut-choices').hidden=!show;
+    $('#ut-target').setAttribute('aria-expanded',String(show));
+    for(const button of $('#ut-choices').children){
+      const key=button.dataset.place;
+      button.disabled=key==='chef' ? !state.chef.jobId : key!=='mailbox' && !ut.topic;
+      button.title=button.disabled ? (key==='chef'?'선택된 작업이 없습니다':'열린 보드 안건이 없습니다') : '';
+    }
+  }
+  function utUpdateTarget(){
+    const dest=utDestination(), text=$('#ut-input').value.trim();
+    $('#ut-target').textContent='받는 곳: '+(dest?UT_PLACES[dest.route]:'대상 선택')+
+      (ut.reply?' · '+ut.reply.author.name+'에게 답장':' ▾');
+    $('#ut-cancel').hidden=!ut.reply;
+    $('#ut-send').disabled=!text;
+  }
+  function utSuggest(){
+    const input=$('#ut-input'), menu=$('#ut-mentions');
+    menu.replaceChildren();
+    const match=input.value.slice(0,input.selectionStart).match(/(?:^|[^\p{L}\p{N}_.])@([\p{L}\p{N}_-]*)$/u);
+    if(!match || input.selectionStart!==input.selectionEnd) return;
+    const start=input.selectionStart-match[1].length-1;
+    const query=match[1].toLowerCase();
+    for(const item of UT_MENTIONS.filter(m=>!query || m.alias.some(a=>a.startsWith(query)))){
+      const button=tpNode('button','','@'+item.tag);
+      button.type='button'; button.setAttribute('role','option');
+      button.addEventListener('pointerdown',event=>event.preventDefault());
+      button.addEventListener('click',()=>{
+        input.setRangeText('@'+item.tag+' ',start,input.selectionStart,'end');
+        menu.replaceChildren(); utUpdateTarget(); input.focus();
+      });
+      menu.append(button);
+    }
+  }
+  function utSaveQueue(){
+    try{ localStorage.setItem(UT_QUEUE_KEY,JSON.stringify(ut.queue)); }
+    catch{ ut.issue='기기 저장소에 전송 대기를 저장하지 못했습니다 · 이 화면을 닫으면 대기 중인 글이 사라집니다.'; }
+  }
+  function utLoadQueue(){
+    try{
+      const saved=JSON.parse(localStorage.getItem(UT_QUEUE_KEY) || '[]');
+      ut.queue=(Array.isArray(saved)?saved:[]).filter(q=>q && typeof q.id==='string' &&
+        typeof q.text==='string' && Object.hasOwn(UT_PLACES,q.route));
+    }catch{ ut.queue=[]; }
+  }
+  async function utDeliver(q){
+    if(q.route==='chef'){
+      const result=await utRequest('/api/chef/talk',{job_id:q.to,text:q.text,idempotency_key:q.id});
+      return result.event_id || result.message?.event_id || '';
+    }
+    if(q.route!=='mailbox' && !q.origin_uid){
+      const result=await utRequest('/api/board/'+encodeURIComponent(q.to)+'/messages',
+        {text:q.text,clientMessageId:q.id,...(q.reply?.startsWith('board:') && {reply_to:q.reply.slice(6)})});
+      const id=result.message?.id;
+      if(q.route==='board') return id;
+      if(!id) throw new Error('보드 원본 확인 대기');
+      q.origin_uid='board:'+id; // 재시도 때 보드에 다시 쓰지 않는다
+      utSaveQueue();
+    }
+    const data=await utRequest('/api/talk/outbox',{target:'mailbox',text:q.text,idempotency_key:q.id,
+      ...(q.reply && {reply_to:q.reply}),...(q.origin_uid && {origin_uid:q.origin_uid})});
+    if(data.item) ut.parts.queued.push(utQueued(data.item));
+    return q.origin_uid?.slice(6);
+  }
+  async function utDrain(){
+    if(!ut.active || ut.draining) return;
+    clearTimeout(ut.retryTimer);
+    if(Date.now()<ut.retryAt){ ut.retryTimer=setTimeout(utDrain,ut.retryAt-Date.now()); return; }
+    ut.draining=true;
+    try{
+      while(ut.active && ut.queue.length){
+        const q=ut.queue[0];
+        ut.sending=q.id;
+        utRender();
+        try{
+          const id=await utDeliver(q);
+          if(id){
+            const source=q.route==='chef'?'chef':'board';
+            ut.parts.sent.push(window.OfficeTalk.normalize(source,{sourceId:id,threadKey:source+':'+q.to,
+              createdAt:q.at,author:{id:'user',role:'user'},text:q.text,clientMessageId:q.id,replyTo:q.reply}));
+            ut.parts.sent=ut.parts.sent.slice(-40);
+          }
+          ut.queue=ut.queue.filter(item=>item.id!==q.id);
+          utSaveQueue();
+          ut.attempts=ut.retryAt=0; ut.issue='';
+          toast(UT_SENT[q.route]);
+          const targets=q.route==='chef'?['detail']:q.route==='board'?['board']:
+            q.route==='mailbox'?['outbox']:['board','outbox'];
+          for(const key of targets){
+            const c=ut.channels.get(key);
+            if(c){ c.due=0; c.poll(); }
+          }
+          utRefresh(false);
+        }catch(error){
+          if(error.permanent){
+            // 닫힌 안건·권한 없음 같은 영구 오류는 재시도해도 같으므로 큐에서 빼고 글은 입력창에 돌려준다.
+            ut.queue=ut.queue.filter(item=>item.id!==q.id);
+            utSaveQueue();
+            ut.issue='전송 실패 · '+UT_PLACES[q.route]+' · '+error.message+' · 대기열에서 뺐습니다.';
+            toast(ut.issue);
+            const input=$('#ut-input');
+            if(!input.value) input.value=q.text;
+            continue;
+          }
+          q.tries=(q.tries || 0)+1; // 같은 q.id(멱등 키)로 다시 보낸다
+          utSaveQueue();
+          ut.retryAt=Date.now()+utBackoff(ut.attempts++,error.res);
+          ut.issue='전송 대기 '+ut.queue.length+'건 · 연결되면 자동으로 다시 보냅니다 · “다시 보내기”로 바로 재시도';
+          ut.retryTimer=setTimeout(utDrain,ut.retryAt-Date.now());
+          break;
+        }
+      }
+    }finally{
+      ut.draining=false; ut.sending='';
+      utRender();
+    }
+  }
+  function utSubmit(){
+    const input=$('#ut-input'), text=input.value.trim();
+    if(ut.composing || !text) return;
+    const dest=utDestination();
+    if(!dest){
+      const route=window.OfficeTalk.route(text,ut.reply,ut.choice);
+      ut.issue=!route ? '전송 보류 · 알 수 없는 @ 대상입니다. 받는 곳을 골라 주세요.' :
+        route==='chef' ? '전송 보류 · 선택된 작업이 없어 셰프에게 보낼 수 없습니다. 왼쪽에서 작업을 고르거나 새 작업을 만드세요.' :
+        '전송 보류 · 열린 보드 안건이 없습니다. 말랑이 우체통을 고르거나 보드 안건을 먼저 여세요.';
+      utToggleChoices(true); utNotice();
+      return;
+    }
+    if(dest.route==='chef' && Array.from(text).length>3800){
+      ut.issue='셰프 지시는 3,800자까지 입력하세요.'; utNotice();
+      return;
+    }
+    // 멱등 키는 전송 전에 한 번만 만든다 — 재시도해도 보드·우체통·셰프에 1건만 남는다.
+    ut.queue.push({id:tpUuid(),route:dest.route,to:dest.id,at:Date.now(),text,reply:ut.reply?.id});
+    ut.issue='';
+    utSaveQueue();
+    input.value='';
+    ut.choice=ut.reply=null;
+    $('#ut-mentions').replaceChildren();
+    utToggleChoices(false);
+    utRender(true);
+    utDrain();
+  }
+
+  /* ---------- 켜고 끄기 ---------- */
+  function utRefresh(drain=true){
+    if(!ut.active) return;
+    for(const c of ut.channels.values()){
+      if(!c.failures) c.due=0;
+      c.poll();
+    }
+    if(drain) utDrain();
+  }
+  function utStop(){
+    ut.active=false; ut.epoch++;
+    clearTimeout(ut.retryTimer);
+    for(const c of ut.channels.values()) c.abort();
+  }
+  function utCheck(){
+    if(ut.active===utVisible()) return;
+    if(ut.active) return utStop();
+    ut.active=true;
+    const currentJob=state.chef.jobId || '';
+    if(ut.job!==currentJob){
+      ut.job=currentJob;
+      ut.parts.detail=[];
+    }
+    utRender(true);
+    utRefresh();
+  }
+  function utSetTab(key){
+    ut.tab=key;
+    utRender(true);
+  }
+  (function utWire(){
+    const keys=Object.keys(UT_TABS);
+    for(const key of keys){
+      const button=tpNode('button','',UT_TABS[key]+' ');
+      button.type='button'; button.id='ut-tab-'+key;
+      button.setAttribute('role','tab'); button.setAttribute('aria-controls','ut-feed');
+      button.append(tpNode('span','ut-count'+(key==='approval'?' ut-badge':''),'0'));
+      button.addEventListener('click',()=>utSetTab(key));
+      button.addEventListener('keydown',event=>{
+        if(!['ArrowLeft','ArrowRight'].includes(event.key)) return;
+        event.preventDefault();
+        utSetTab(keys[(keys.indexOf(key)+(event.key==='ArrowLeft'?keys.length-1:1))%keys.length]);
+        ut.buttons.get(ut.tab).focus();
+      });
+      ut.buttons.set(key,button);
+      $('#ut-tabs').append(button);
+    }
+    for(const [key,name] of Object.entries(UT_PLACES)){
+      const button=tpNode('button','',name);
+      button.type='button'; button.dataset.place=key;
+      button.addEventListener('click',()=>{
+        ut.choice=key; ut.issue=''; utToggleChoices(false); utUpdateTarget(); utNotice(); $('#ut-input').focus();
+      });
+      $('#ut-choices').append(button);
+    }
+    const input=$('#ut-input'), panel=$('#chef-panel');
+    $('#ut-target').addEventListener('click',()=>{ if(!ut.reply) utToggleChoices($('#ut-choices').hidden); });
+    $('#ut-cancel').addEventListener('click',()=>{ ut.reply=null; utUpdateTarget(); });
+    $('#ut-topic').addEventListener('change',event=>{
+      ut.topic=event.target.value; ut.parts.board=[];
+      utStop(); utCheck();
+    });
+    input.addEventListener('compositionstart',()=>{ ut.composing=true; });
+    input.addEventListener('compositionend',()=>{ ut.composing=false; });
+    input.addEventListener('keydown',event=>{
+      // 한글 조합 중 Enter 는 글자 확정이다 — 전송하지 않는다.
+      if(ut.composing || event.isComposing || event.keyCode===229) return;
+      const first=$('#ut-mentions').firstElementChild;
+      if(event.key==='Tab' && first){ event.preventDefault(); first.click(); }
+      else if(event.key==='Escape') $('#ut-mentions').replaceChildren();
+      else if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); utSubmit(); }
+    });
+    input.addEventListener('input',()=>{
+      if(!input.value){ ut.choice=null; utToggleChoices(false); }
+      utSuggest(); utUpdateTarget();
+    });
+    input.addEventListener('click',utSuggest);
+    input.addEventListener('blur',()=>$('#ut-mentions').replaceChildren());
+    $('#ut-send').addEventListener('click',utSubmit);
+    // 새 작업 지시·첨부·⚡ 빠른 전략은 기존 작성기(#tp-composer)가 그대로 맡는다.
+    $('#ut-newjob').addEventListener('click',()=>{ panel.dataset.compose='job'; $('#tp-input').focus(); });
+    $('#ut-unified').addEventListener('click',()=>{
+      if(state.chef.threadId) $('#tp-back').click();
+      panel.dataset.compose='unified';
+      input.focus();
+    });
+    $('#tp-back').addEventListener('click',()=>setTimeout(()=>{ utSyncPane(); utRenderThreads(); }));
+    utLoadQueue();
+    utSyncPane();
+    new ResizeObserver(utCheck).observe(panel);
+    document.addEventListener('visibilitychange',utCheck);
+    window.addEventListener('chef:view',()=>setTimeout(utCheck));
+    window.addEventListener('online',()=>utRefresh());
+    utUpdateTarget();
+  })();
   /* ---------- 빠른 전략 모듈 ---------- */
   const qp={
     ctrl:null, timer:null, tick:null, reqId:0, abortReason:'', ticket:'',
