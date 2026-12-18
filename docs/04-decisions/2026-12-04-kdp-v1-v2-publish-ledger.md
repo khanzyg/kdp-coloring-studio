@@ -2,8 +2,8 @@
 date: 2026-12-04
 agent: mungchi
 topic: KDP 출판 원장 — 1권 《One Bloom at a Time》·2권 《One Wish at a Time》 제출 기록
-status: submitted
-book_status: In review (2권 모두)
+status: live (2권) · 1권 미확인
+book_status: 2권 Live (2026-12-07 08:16 KST 확인) · 1권 확인 안 함
 kind: ledger
 sources:
   - KDP Bookshelf 화면 (2026-12-04 23:35 KST, 두 권 Paperback In review)
@@ -226,12 +226,34 @@ Source(HTML) 모드로 첫 줄 `<b>` + 불릿 6개 `<ul><li>` 입력, 렌더 확
 - 심사 안내(제출 다이얼로그): 최대 72시간(저콘텐츠는 최대 10 영업일) 후 판매 개시, 통과 시 이메일 통지. **심사 중에는 책 수정 불가.**
 - 두 권 제출 간격이 20분이라 함께 통과·라이브 전환될 가능성이 높다.
 
+## 라이브 확인 — 2권 (2026-12-07 08:16 KST)
+
+2권이 심사를 통과해 아마존 미국 상품 페이지가 열렸다. `https://www.amazon.com/dp/B0HV27C198`.
+
+| 항목 | 확인값 |
+| --- | --- |
+| 제목 | One Wish at a Time: Bold & Easy Christmas and Winter Coloring Book |
+| 저자 | Warm Page Press |
+| ASIN | **B0HV27C198** |
+| ISBN-13 | 979-8148701293 (원장 기재값과 일치) |
+| 형식 · 쪽수 | Paperback · 88 pages |
+| 판형 | 8.5 × 0.2 × 11 in |
+| 발행일 | December 4, 2026 |
+| 상태 | In Stock (한국 배송 기준 표시) · 리뷰 0개 |
+| 카테고리 경로 | Books › Crafts, Hobbies & Home › Crafts & Hobbies › Coloring Books for Grown-Ups › Religious & Inspirational |
+| 페이지 표시가 | KRW 13,125 (한국 배송·환율 반영 표시가, 미국 정가는 $9.99 유지) |
+
+- 상품 설명 6개 불릿이 원장 기재 문구 그대로 노출된다.
+- 표지 이미지(`m.media-amazon.com/images/I/71TzEowb0YL`)가 v2 표지와 일치한다.
+- 1권은 이번 확인에 넣지 않았다. 아마존 검색에서 1권 상품이 잡히지 않아 라이브 여부는 `확인 필요`다.
+- 근거 화면: `browser/kdp-2-live-amazon-2026-12-07-081655.png`
+
 ## 이 원장에 담지 않은 것 (공개 레포 기준)
 
 계정 자격 정보, 본인인증·세금(W-8BEN/TIN), 정산 계좌, 주소, 전화번호, 비밀번호는 이 문서와 공개 레포 어디에도 기록하지 않았다. 이 원장은 서지 정보(제목·ISBN·카테고리·키워드·설명·사양·가격·상태)만 담는다.
 
 ## 다음 할 일
 
-1. 라이브 전환 확인 → 아마존 상세 페이지 URL 2건을 이 원장에 추가.
+1. ~~라이브 전환 확인 → 아마존 상세 페이지 URL 2건을 이 원장에 추가.~~ → 2권 완료(2026-12-07, 위 절). **1권 남음**.
 2. 심사 반려 시 사유와 재제출 시각을 같은 표에 기록.
 3. 표지·내지 수정이 필요해지면 심사 종료 후 새 판(2nd edition) 여부를 결정.
