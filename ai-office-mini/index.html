@@ -1699,6 +1699,7 @@ html[data-theme="abyss-lumen"] .abyss{display:block}
     border-radius:22px;border:1px solid var(--line2);
     transform:translate(-50%,-46%) scale(.98);opacity:0;
     transition:transform .3s cubic-bezier(.22,1,.36,1),opacity .24s;}
+  .sheet:not(.open){pointer-events:none}
   .sheet.open{transform:translate(-50%,-50%) scale(1);opacity:1}
   .grab{display:none}
 }
@@ -1722,7 +1723,7 @@ html[data-theme="abyss-lumen"] .abyss{display:block}
 html[data-theme="kenshi-dojo"] body.v5{--holo:#FFB27A;--holo-rgb:255,178,122;--holo-deep:#3A1620;--gold:#FFC46B}
 html[data-theme="kenshi-dojo"] #kenCanvas{display:block}
 html[data-theme="kenshi-dojo"] #holoCanvas,
-html[data-theme="kenshi-dojo"] #holoFallback,
+html[data-theme="kenshi-dojo"] #room25dHost,
 html[data-theme="kenshi-dojo"] .holo .scan,
 html[data-theme="kenshi-dojo"] .holo .sweep,
 html[data-theme="kenshi-dojo"] .hud-env,
@@ -1799,7 +1800,30 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
 }
 </style>
 <link rel="stylesheet" href="v5.css?v=4">
-<link rel="stylesheet" href="chef.css?v=4">
+<link rel="stylesheet" href="chef.css?v=5">
+<link rel="stylesheet" href="room25d.css?v=1">
+<link rel="stylesheet" href="talkroom.css?v=1">
+<!-- Warm the offline room before a context loss interrupts rendering. -->
+<link rel="preload" as="image" href="assets/room25d/av-claude.webp">
+<link rel="preload" as="image" href="assets/room25d/av-codex.webp">
+<link rel="preload" as="image" href="assets/room25d/av-gemini.webp">
+<link rel="preload" as="image" href="assets/room25d/av-grok.webp">
+<link rel="preload" as="image" href="assets/room25d/av-mungchi.webp">
+<link rel="preload" as="image" href="assets/room25d/av-muse.webp">
+<link rel="preload" as="image" href="assets/room25d/layer-backdrop.webp">
+<link rel="preload" as="image" href="assets/room25d/layer-far.webp">
+<link rel="preload" as="image" href="assets/room25d/layer-near.webp">
+<link rel="preload" as="image" href="assets/room25d/layer-shell.webp">
+<style>
+  #room25dHost { position:absolute; inset:44px 0 40px; isolation:isolate }
+  .holo.in-room { touch-action:pan-y; background:var(--bg-canvas) }
+  .in-room .hpill, .in-room + .holo-sheet,
+  body.v5:has(.holo.in-room) :is(.dock5,.pcbar) {
+    -webkit-backdrop-filter:none; backdrop-filter:none
+  }
+  .in-room :is(.scan,.sweep,.hud-env,.hud-act,.hud-side,#holoHint),
+  .holo:not(.in-room) .room-hint { display:none }
+</style>
 </head>
 <body class="v5" data-tab="ops">
 
@@ -1831,8 +1855,7 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
 
   <section class="stage" id="stage" aria-label="3D 자비스 홀로그램 작전실">
     <div class="holo" id="holo">
-      <canvas id="holoCanvas" aria-label="3D 작전실 홀로그램"></canvas>
-      <canvas id="holoFallback" hidden aria-label="작전실 2D 폴백"></canvas>
+      <div id="room25dHost" hidden aria-label="2.5D 입체 작전실"></div>
       <canvas id="kenCanvas" aria-label="검객 무대"></canvas>
       <div class="ken-title" id="kenTitle" aria-hidden="true">
         <em aria-hidden="true">斬</em>
@@ -1867,6 +1890,7 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
           </div>
         </div>
         <div class="hud-foot">
+          <span class="hud-hint room-hint">2.5D · 캐릭터 탭</span>
           <span class="hud-hint" id="holoHint">드래그 회전 · 핀치 확대 · 캐릭터 탭</span>
           <span class="hud-live" id="holoLive" hidden><b id="holoLiveTxt"></b></span>
         </div>
@@ -1888,7 +1912,7 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
       <ul class="hs-log" id="hsLog"></ul>
       <div class="hs-act">
         <a class="hs-go pri" data-k="mungchi" href="prompt:AI 협업 사무실 작전실에서 뭉치에게 지금 맡은 일 다음 순서를 진행해줘">빠른 지시</a>
-        <a class="hs-go pri" data-k="muse" hidden href="prompt:AI 협업 사무실 작전실에서 뮤즈에게 방송국 컨페티 연출 다음 순서를 맡겨줘">빠른 지시</a>
+        <a class="hs-go pri" data-k="muse" hidden href="prompt:AI 협업 사무실 작전실에서 말랑이에게 방송국 컨페티 연출 다음 순서를 맡겨줘">빠른 지시</a>
         <a class="hs-go pri" data-k="codex" hidden href="prompt:AI 협업 사무실 작전실에서 코덱스에게 다음 코드 작업을 맡겨줘">빠른 지시</a>
         <a class="hs-go pri" data-k="claude" hidden href="prompt:AI 협업 사무실 작전실에서 클로드에게 문서 검토와 정리를 맡겨줘">빠른 지시</a>
         <a class="hs-go pri" data-k="gemini" hidden href="prompt:AI 협업 사무실 작전실에서 제미나이에게 다음 이미지·영상 시안을 맡겨줘">빠른 지시</a>
@@ -1914,7 +1938,7 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
 
   <div class="holo-now" id="holoNow" role="status" aria-live="polite">
     <span class="en" aria-hidden="true">🛰</span>
-    <div class="bx"><b id="holoNowTopic">PC 대기 중</b><small id="holoNowSub">4대장 · 뮤즈 · 뭉치 홀로그램 데스크</small></div>
+    <div class="bx"><b id="holoNowTopic">PC 대기 중</b><small id="holoNowSub">4대장 · 말랑이 · 뭉치 홀로그램 데스크</small></div>
     <span class="tm" id="holoNowTm"></span>
   </div>
 
@@ -2349,7 +2373,7 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
       }
     }
     function burst(fx, fy, color, n){
-      if (reduce) return;
+      if (!cv.isConnected || reduce) return;
       var x = fx * W, y = fy * H;
       n = n || 26;
       for (var i = 0; i < n; i++){
@@ -2384,10 +2408,29 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
       }
       raf = requestAnimationFrame(frame);
     }
-    function start(){ if (reduce || raf !== null) return; last = 0; raf = requestAnimationFrame(frame); }
+    function start(){ if (!cv.isConnected || reduce || raf !== null) return; last = 0; raf = requestAnimationFrame(frame); }
     function stop(){ if (raf !== null){ cancelAnimationFrame(raf); raf = null; } }
     return { resize:resize, start:start, stop:stop, burst:burst, isReduce:function(){ return reduce; } };
   })();
+
+  // Preserve the existing Ken input bindings. Neither auxiliary canvas belongs in Room25D.
+  var kenSurface = el("kenCanvas"), fxSurface = el("fx");
+  function restoreKenSurface(){
+    if (!kenSurface.isConnected) el("holo").appendChild(kenSurface);
+  }
+  el("holo").addEventListener("holo:state", function(e){
+    if (e.detail.fallback) {
+      FX.stop();
+      fxSurface.remove();
+      kenSurface.remove();
+    } else {
+      restoreKenSurface();
+      if (!fxSurface.isConnected) {
+        el("stage").appendChild(fxSurface);
+        if (!document.hidden && !window.OFFICE_LIFE.paused) { FX.resize(); FX.start(); }
+      }
+    }
+  });
 
   /* ================= 사무실 방 ================= */
   var ROOM_FX = {
@@ -4429,6 +4472,7 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
     var t = themeById(id);
     themeNow = t.id;
     document.documentElement.setAttribute("data-theme", t.id);
+    if (t.id === "kenshi-dojo") restoreKenSurface();
     if (window.KEN && window.KEN.onTheme) window.KEN.onTheme(t.id);
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", t.id === "night-studio" ? "#06070B" : t.sw[0]);
@@ -5154,9 +5198,12 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
 })();
 
 </script>
-<script src="webgl-diag.js"></script>
-<script src="v5.js?v=8"></script>
+<script src="webgl-diag.js?v=2"></script>
+<script src="talk-schema.js?v=1"></script>
+<script src="room25d.js?v=1"></script>
+<script src="talkroom.js?v=1"></script>
+<script src="v5.js?v=9"></script>
 <script src="ken.js?v=1"></script>
-<script src="chef.js?v=5"></script>
+<script src="chef.js?v=6"></script>
 </body>
 </html>

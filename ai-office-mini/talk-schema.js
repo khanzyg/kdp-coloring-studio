@@ -145,7 +145,35 @@
     return result.sort(compare);
   }
 
-  const api = Object.freeze({schemaVersion, normalize, compare, merge});
+  function inTab(row, tab) {
+    switch (tab) {
+      case "all": return true;
+      case "crew": return ["board", "chef", "exec"].includes(row.source);
+      case "muse": return row.source === "mailbox" || row.author.role === "muse";
+      case "user": return row.author.role === "user";
+      case "approval": return row.kind === "approval" && row.status === "pending";
+      default: return false;
+    }
+  }
+
+  // Reply context and explicit recipient chips take precedence over text.
+  function route(text, reply, choice) {
+    if (reply) return reply.source === "exec" ? "chef" : reply.source;
+    if (["board", "chef", "mailbox", "both"].includes(choice)) return choice;
+    if (/(?:^|\s)@(?![\p{L}\p{N}_-])/u.test(text)) return null;
+    const tags = Array.from(text.toLowerCase().matchAll(/(?:^|[^\p{L}\p{N}_.])@([\p{L}\p{N}_-]+)/gu), m => m[1]);
+    const targets = new Set();
+    for (const tag of tags) {
+      if (/^(말랑이?|뮤즈|muse)$/.test(tag)) targets.add("mailbox");
+      else if (/^(셰프|chef)$/.test(tag)) targets.add("chef");
+      else if (/^(4대장|전체|덱스|코덱스|클로드|로두|제미나이|나이|그록|록|codex|claude|gemini|grok)$/.test(tag)) targets.add("board");
+      else return null;
+    }
+    if (targets.has("mailbox")) return targets.size > 1 ? "both" : "mailbox";
+    return targets.has("chef") ? "chef" : "board";
+  }
+
+  const api = Object.freeze({schemaVersion, normalize, compare, merge, inTab, route});
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else globalThis.OfficeTalk = api;
 })();

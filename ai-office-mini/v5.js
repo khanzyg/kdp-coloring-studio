@@ -1,7 +1,7 @@
 /* ============================================================
    AI 협업 사무실 v5 — 3D 자비스 홀로그램 작전실
-   - Three.js(로컬 vendor) 3D 무대 + 2D 캔버스 폴백
-   - 6인 홀로그램 데스크: 🐶 뭉치 · 🤖 뮤즈 · ⚙️ 코덱스 · 🧠 클로드 · ✨ 제미나이 · ⚡ 그록
+   - Three.js(로컬 vendor) 3D 무대 + Room25D 입체방
+   - 6인 홀로그램 데스크: 🐶 뭉치 · 🤖 말랑이 · ⚙️ 코덱스 · 🧠 클로드 · ✨ 제미나이 · ⚡ 그록
    - api/pc/live · api/pc/ext 결과를 그대로 받아 상태·데이터 스트림·배지를 갱신
    - 하단 탭 셸(작전실 / 회의·지시 / 공유 안건 / 수익 관제)
    ============================================================ */
@@ -15,12 +15,12 @@
   var ENV_KEY = "office.env.v1";
 
   var ROSTER = [
-    { key: "mungchi", name: "뭉치", en: "MUNCHI", emoji: "🐶", role: "총괄 MC", color: 0xffb347, hex: "#FFB347" },
-    { key: "muse",    name: "뮤즈",  en: "MUSE",    emoji: "🤖", role: "방송국 연출", color: 0x8b9dff, hex: "#8B9DFF" },
-    { key: "codex",   name: "코덱스", en: "CODEX",  emoji: "⚙️", role: "코드·제작", color: 0x7bd88f, hex: "#7BD88F" },
-    { key: "claude",  name: "클로드", en: "CLAUDE", emoji: "🧠", role: "문서·기획", color: 0xff8f70, hex: "#FF8F70" },
-    { key: "gemini",  name: "제미나이", en: "GEMINI", emoji: "✨", role: "이미지·영상", color: 0xa78bfa, hex: "#A78BFA" },
-    { key: "grok",    name: "그록",  en: "GROK",    emoji: "⚡", role: "리서치·팩폭", color: 0x38bdf8, hex: "#38BDF8" }
+    { key: "mungchi", name: "뭉치", en: "MUNCHI", emoji: "🐶", role: "총괄 MC", color: 0x38bdf8, hex: "#38bdf8" },
+    { key: "muse",    name: "말랑이",  en: "MUSE",    emoji: "🤖", role: "방송국 연출", color: 0xff7ac8, hex: "#ff7ac8" },
+    { key: "codex",   name: "코덱스", en: "CODEX",  emoji: "⚙️", role: "코드·제작", color: 0x2dd4a7, hex: "#2dd4a7" },
+    { key: "claude",  name: "클로드", en: "CLAUDE", emoji: "🧠", role: "문서·기획", color: 0xfb923c, hex: "#fb923c" },
+    { key: "gemini",  name: "제미나이", en: "GEMINI", emoji: "✨", role: "이미지·영상", color: 0x7c9dff, hex: "#7c9dff" },
+    { key: "grok",    name: "그록",  en: "GROK",    emoji: "⚡", role: "리서치·팩폭", color: 0xc084fc, hex: "#c084fc" }
   ];
   var ENVS = {
     solar:  { name: "낮", en: "SOLAR", bg: 0x140e06, grid: 0x8a5a1f, core: 0xffc46b,
@@ -43,7 +43,7 @@
     sel: null, views: [], job: null,
     tab: body.getAttribute("data-tab") || "ops",
     vcAgent: "codex",
-    ready: false, fallback: false, phase: "idle", settingsAt: ""
+    ready: false, fallback: false, phase: "probe", settingsAt: ""
   };
   var LAST_JOB = null;
   var camSaveTimer = 0;
@@ -144,7 +144,6 @@
       try { localStorage.setItem(ENV_KEY, b.getAttribute("data-env")); } catch (err) {}
       applyEnv(b.getAttribute("data-env"));
       saveSetting({ env: state.env });   /* 노하우 #10 — 테마는 서버에 */
-      if (window.HOLO && state.fallback) draw2D();
     });
     var act = $("holoAct");
     if (act) act.addEventListener("click", function (e) {
@@ -228,7 +227,7 @@
       var id = String(r.id || "").toLowerCase();
       var nm = String(r.name || "");
       if (id.indexOf(key) >= 0) return r;
-      if (key === "muse" && /뮤즈|muse/i.test(nm)) return r;
+      if (key === "muse" && /말랑이|뮤즈|muse/i.test(nm)) return r;
     }
     return null;
   }
@@ -250,7 +249,7 @@
         v.cls = run ? "run" : "idle";
         v.label = run ? "지휘" : "대기";
         v.now = run ? ((jb.kind || "작업") + " · " + (jb.topic || "작전 지휘 중"))
-                    : "총괄 MC · 4대장과 뮤즈를 지휘합니다.";
+                    : "총괄 MC · 4대장과 말랑이를 지휘합니다.";
         v.model = "MUNCHI · MC";
         v.seconds = run ? (Number(jb.elapsed) || 0) : 0;
         v.line = run ? "CONDUCTING" : "ON WATCH";
@@ -368,7 +367,7 @@
         if (nowT) nowT.textContent = dur(j.elapsed);
       } else {
         if (nowB) nowB.textContent = d && d.online ? "PC 대기 중 — 다음 지시를 기다려요" : "PC 오프라인 · 폰 단독 모드";
-        if (nowS) nowS.textContent = d && d.online ? "4대장 · 뮤즈 · 뭉치 홀로그램 데스크" : "PC를 켜면 실시간으로 붙습니다";
+        if (nowS) nowS.textContent = d && d.online ? "4대장 · 말랑이 · 뭉치 홀로그램 데스크" : "PC를 켜면 실시간으로 붙습니다";
         if (nowT) nowT.textContent = "";
       }
     }
@@ -396,7 +395,7 @@
      ============================================================ */
   var PROMPT_OF = {
     mungchi: "AI 협업 사무실 작전실에서 뭉치에게 지금 맡은 일 다음 순서를 진행해줘",
-    muse: "AI 협업 사무실 작전실에서 뮤즈에게 방송국 컨페티 연출 다음 순서를 맡겨줘",
+    muse: "AI 협업 사무실 작전실에서 말랑이에게 방송국 컨페티 연출 다음 순서를 맡겨줘",
     codex: "AI 협업 사무실 작전실에서 코덱스에게 다음 코드 작업을 맡겨줘",
     claude: "AI 협업 사무실 작전실에서 클로드에게 문서 검토와 정리를 맡겨줘",
     gemini: "AI 협업 사무실 작전실에서 제미나이에게 다음 이미지·영상 시안을 맡겨줘",
@@ -439,7 +438,7 @@
       if (d && d.timeline) {
         rows = d.timeline.filter(function (t) {
           if (!t) return false;
-          return t.agent === v.name || (v.key === "mungchi" && /뭉치/.test(t.agent || ""));
+          return t.agent === v.name || (v.key === "muse" && t.agent === "뮤즈") || (v.key === "mungchi" && /뭉치/.test(t.agent || ""));
         }).slice(-4).reverse();
       }
       log.innerHTML = rows.map(function (t) {
@@ -458,7 +457,7 @@
     if (state.ready && !state.fallback) {
       if (key) focusSeat(key); else resetView(false);
     }
-    if (state.fallback) draw2D();
+    renderRoom();
     void focusCam;
   }
 
@@ -537,11 +536,12 @@
 
   /* P1-S2 · webgl-diag.js가 THREE 생성자와 내부 canvas의 getContext를 감싼다.
      생성 실패 시에도 원래 webglcontextcreationerror.statusMessage가 시도별로 남는다. */
-  var diag = { attempts: [], reason: "", statusMessage: "", losses: 0, restored: 0, ua: "" };
+  var diag = { attempts: [], backoff: [], reason: "", statusMessage: "", losses: 0, restored: 0, ua: "" };
   try { diag.ua = String(navigator.userAgent || ""); } catch (e) {}
 
   var suspended = false, pageHidden = false, stageFrame = 0;
   var retryTimer = 0, retryAt = 0, retryStep = 0;
+  var exhausted = false, releaseFrame = 0;
   var retryDelays = [5000, 15000, 45000, 120000];
   // index.html의 3D 무대만 허용한다. kenshi-dojo와 미등록 테마는 컨텍스트를 만들지 않는다.
   var holoThemes = ["night-studio", "org-command", "codex", "claude", "gemini", "grok",
@@ -560,19 +560,21 @@
     var rect = host.getBoundingClientRect();
     if (!(rect.width >= 2 && rect.height >= 2)) return null;
     for (var el = host; el; el = el.parentElement) {
-      if (getComputedStyle(el).display === "none") return null;
+      var style = getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden") return null;
     }
     return host;
   }
 
   function setStagePhase(phase) {
-    if (state.phase === phase) return;
-    state.phase = phase;
     var host = $("holo");
+    if (host && host.dataset.phase === phase && host.dataset.fallback === String(state.fallback)) return;
+    state.phase = phase;
+    if (host) { host.dataset.phase = phase; host.dataset.fallback = String(state.fallback); }
     if (host) host.dispatchEvent(new CustomEvent("holo:state", {
       bubbles: true,
       detail: { phase: phase, fallback: state.fallback, reason: diag.reason,
-                statusMessage: diag.statusMessage, retryAt: retryAt }
+                statusMessage: diag.statusMessage, retryAt: retryAt, retryStep: retryStep }
     }));
   }
 
@@ -592,10 +594,16 @@
     clearTimeout(retryTimer);
     retryTimer = 0;  // 숨긴 동안 예약만 해제한다. 탭 왕복으로 백오프를 건너뛰지 않는다.
     teardown3D();
-    state.fallback = false;
-    var f = $("holoFallback");
-    if (f) f.hidden = true;
-    setStagePhase("suspended");
+    closeRoom();
+    setStagePhase(exhausted ? "giveup" : "probe");
+  }
+
+  function retry3D() {
+    if (!exhausted || !visibleHost()) return;
+    exhausted = false;
+    retryStep = 0;
+    setStagePhase("probe");
+    requestStage();
   }
 
   function requestStage() {
@@ -607,12 +615,17 @@
     stageFrame = 0;
     var host = visibleHost();
     if (!host) return parkStage();
-    if (state.ready) return resize();
-    if (retryAt > Date.now()) return showFallback();
+    if (state.ready) {
+      try { resize(); } catch (error) { degrade("resize — " + String(error)); }
+      return;
+    }
+    if (exhausted || retryAt > Date.now()) return showRoom();
+    if (releaseFrame) teardown3D();
+    setStagePhase("probe");
     clearTimeout(retryTimer);
     retryTimer = 0;
     retryAt = 0;
-    diag.reason = diag.statusMessage = "";
+    diag.statusMessage = "";
     setStagePhase("boot");
     if (visibleHost() !== host) return parkStage();
     buildScene(host);
@@ -661,7 +674,6 @@
       renderer.domElement.setAttribute("aria-label", "3D 작전실 홀로그램");
       renderer.domElement.addEventListener("webglcontextlost", onContextLost);
       host.appendChild(renderer.domElement);
-      state.fallback = false;
       buildWorld();
       renderFrame();
       var gl = renderer.getContext();
@@ -669,9 +681,10 @@
     } catch (error) {
       return degrade((renderer ? "world" : "renderer") + " — " + String(error));
     }
+    if (state.fallback) diag.restored++;
+    closeRoom();
     retryStep = 0;
-    var f = $("holoFallback");
-    if (f) f.hidden = true;
+    diag.reason = "";
     if (!raf) raf = requestAnimationFrame(loop);
     setStagePhase("live");
   }
@@ -684,18 +697,67 @@
   }
 
   function degrade(reason) {
-    teardown3D();
+    // A driver can block forceContextLoss while a live GPU queue drains.
+    // Stop drawing immediately and let the room paint before releasing that queue.
+    var pending = false;
+    try { pending = renderer && !renderer.getContext().isContextLost(); } catch (e) {}
+    if (pending) {
+      stopLoop();
+      renderer.domElement.removeEventListener("webglcontextlost", onContextLost);
+      renderer.domElement.style.display = "none";
+      releaseFrame = requestAnimationFrame(function () {
+        releaseFrame = requestAnimationFrame(teardown3D);
+      });
+    } else teardown3D();
     diag.reason = reason;
-    retryAt = Date.now() + retryDelays[retryStep];
-    retryStep = Math.min(retryStep + 1, retryDelays.length - 1);
+    var now = Date.now();
+    exhausted = retryStep >= retryDelays.length;
+    retryAt = exhausted ? 0 : now + retryDelays[retryStep++];
+    diag.backoff.push({ time: new Date(now).toISOString(), step: retryStep,
+      delayMs: exhausted ? null : retryAt - now, reason: reason, statusMessage: diag.statusMessage });
+    if (diag.backoff.length > 20) diag.backoff.shift();
     if (!visibleHost()) return parkStage();
-    showFallback();
+    showRoom(true);
   }
 
-  function teardown3D() {
+  function showRoom(failed) {
+    if (!state.fallback) {
+      var host = $("room25dHost");
+      host.hidden = false;
+      $("holo").classList.add("in-room");
+      state.fallback = window.Room25D.mount(host, { onSelect: select });
+      renderRoom();
+    }
+    if (failed) setStagePhase("degraded");
+    if (!state.fallback) return; // A state listener may already have suspended the stage.
+    clearTimeout(retryTimer);
+    if (!exhausted) retryTimer = setTimeout(requestStage, Math.max(0, retryAt - Date.now()));
+    setStagePhase(exhausted ? "giveup" : "cooldown");
+  }
+
+  function renderRoom() {
+    if (state.fallback) window.Room25D.render({ agents: state.views, sel: state.sel });
+  }
+
+  function closeRoom() {
+    if (!state.fallback) return;
+    window.Room25D.destroy();
+    $("room25dHost").hidden = true;
+    $("holo").classList.remove("in-room");
+    state.fallback = false;
+  }
+
+  function stopLoop() {
     state.ready = false;
     try { if (raf) cancelAnimationFrame(raf); } catch (e) {}
     raf = 0;
+  }
+
+  function teardown3D() {
+    if (releaseFrame) cancelAnimationFrame(releaseFrame);
+    releaseFrame = 0;
+    stopLoop();
+    frameFence = null;
     releaseRenderer(renderer);
     try {
       if (scene) scene.traverse(function (o) {
@@ -929,7 +991,7 @@
         ang: ang, sig: "", phase: Math.random() * Math.PI * 2
       };
 
-      /* 뮤즈 데스크만의 표식 — 방송국 컨페티 */
+      /* 말랑이 데스크만의 표식 — 방송국 컨페티 */
       if (a.key === "muse") {
         var cn = 56, carr = new Float32Array(cn * 3), ccol = new Float32Array(cn * 3);
         var palette = [0xff7aa8, 0x5fe7ff, 0xffc46b, 0xa78bfa, 0x7bf2c0];
@@ -1198,6 +1260,7 @@
     }, 3300);
   }
   function cheer() {
+    if (state.fallback) return;
     confettiDOM();
     confetti3D();
     var st = $("stage");
@@ -1248,7 +1311,6 @@
   }
 
   function resize() {
-    if (state.fallback) return draw2DResize();
     if (!state.ready || !renderer) return;
     var el = $("holo");
     if (!el) return;
@@ -1267,7 +1329,6 @@
     camGoal.theta = 0.12; camGoal.phi = 1.02; camGoal.radius = 12.9;
     camGoal.tx = 0; camGoal.ty = 1.55; camGoal.tz = 0;
     if (!animate) { cam.theta = camGoal.theta; cam.phi = camGoal.phi; cam.radius = camGoal.radius; cam.tx = 0; cam.ty = 1.55; cam.tz = 0; }
-    if (state.fallback) draw2D();
   }
   function focusSeat(key) {
     var s = null;
@@ -1301,7 +1362,7 @@
   /* ---- 입력 (iOS WKWebView 터치/핀치 + 데스크톱 마우스 분리) ---- */
   var drag = null, pinch0 = 0, lastTouch = null;
   function isHudCtrl(target) {
-    return target && target.closest && !!target.closest("button,a,.holo-sheet");
+    return state.fallback || target && target.closest && !!target.closest("button,a,.holo-sheet");
   }
   function bindInput() {
     var el = $("holo");
@@ -1398,24 +1459,29 @@
   }
 
   /* ---- 매 프레임 ---- */
-  var tickSig = 0;
+  var tickSig = 0, frameFence = null;
   function chefPaused() { return !!(document.body && document.body.classList.contains("chef-on")); }
   function loop() {
     raf = 0;
     /* 총괄셰프 화면이 떠 있는 동안은 3D 무대를 아예 멈춘다 — 숨은 캔버스가 GPU를 쓰지 않게 */
     /* 검객 작업실 테마가 켜져 있으면 3D 루프를 쉰다 — 캔버스 2D 무대만 돈다(발열·프레임 예산) */
     if (!stageEnabled()) return parkStage();
-    if (state.fallback) {
-      if (!fbCtx) return;
-      draw2D();
-    } else if (state.ready) {
+    if (state.ready) {
       try { renderFrame(); }
       catch (error) { return degrade("render — " + String(error)); }
     } else return;
-    raf = requestAnimationFrame(loop);
+    if (state.ready) raf = requestAnimationFrame(loop);
   }
 
   function renderFrame() {
+    // Leave the compositor room to switch surfaces on slow WebGL2 devices.
+    // Poll once per frame without waiting. WebGL1 keeps its normal render path.
+    var gl = renderer.getContext();
+    if (frameFence) {
+      if (gl.clientWaitSync(frameFence, 0, 0) === gl.TIMEOUT_EXPIRED) return;
+      gl.deleteSync(frameFence);
+      frameFence = null;
+    }
     var now = performance.now();
     var dt = tPrev ? Math.min(0.05, (now - tPrev) / 1000) : 0.016;
     tPrev = now;
@@ -1538,389 +1604,7 @@
 
     if (stars) stars.rotation.y += dt * 0.006;
     renderer.render(scene, camera);
-  }
-
-  /* ============================================================
-     2D 폴백
-     ============================================================ */
-  var fbCtx = null, fbW = 0, fbH = 0, fbSel = null, fbDpr = 1;
-
-  /* 2D 폴백 사유 한 줄 — diag.reason(초기화 실패 이유)을 짧게 줄인다. */
-  function fallbackWhy() {
-    var r = (diag && diag.reason) || "";
-    if (!r && diag && diag.attempts && diag.attempts.length) {
-      r = String(diag.attempts[diag.attempts.length - 1] || "");
-    }
-    return String(r || "").replace(/\s+/g, " ").trim();
-  }
-
-  // P2의 2.5D 화면은 holo:state의 degraded 전환에 연결한다. 그전에는 기존 화면을 유지한다.
-  function showFallback() {
-    state.fallback = true;
-    clearTimeout(retryTimer);
-    retryTimer = setTimeout(requestStage, Math.max(0, retryAt - Date.now()));
-    var f = $("holoFallback");
-    if (f) f.hidden = false;
-    draw2DResize();
-    if (f && !f.__fbTap) {
-      f.__fbTap = 1;
-      f.addEventListener("pointerup", function (e) {
-        var r = f.getBoundingClientRect();
-        fbTap(e.clientX - r.left, e.clientY - r.top);
-      });
-    }
-    if (fbCtx && !raf) raf = requestAnimationFrame(loop);
-    setStagePhase("degraded");
-  }
-  function draw2DResize() {
-    var f = $("holoFallback");
-    if (!f) return;
-    var el = $("holo");
-    var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    fbDpr = dpr;
-    fbW = (el && el.clientWidth) || 360; fbH = (el && el.clientHeight) || 420;
-    if (fbW < 2) fbW = 360;
-    if (fbH < 2) fbH = 420;
-    f.width = Math.round(fbW * dpr); f.height = Math.round(fbH * dpr);
-    f.style.width = fbW + "px"; f.style.height = fbH + "px";
-    if (fcCtx(f)) fbCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-  function fcCtx(f) { fbCtx = f.getContext("2d"); return !!fbCtx; }
-  function fbLayout() {
-    var cx = fbW / 2, cy = fbH * 0.545;
-    var rx = Math.min(fbW * 0.355, 155), ry = rx * 0.60;
-    return { cx: cx, cy: cy, rx: rx, ry: ry, u: Math.min(fbW / 13.5, fbH / 10.5) };
-  }
-  /* 좌석 배치 — 그리기와 탭 판정이 같은 좌표를 쓰도록 한 곳에서 계산 */
-  function fbSeats(L) {
-    return state.views.map(function (v, i) {
-      var ang = i * (Math.PI / 3) - Math.PI / 6 + 0.4;
-      return { v: v, i: i, ang: ang,
-               px: L.cx + Math.sin(ang) * L.rx,
-               py: L.cy + Math.cos(ang) * L.ry };
-    });
-  }
-  function fbTap(x, y) {
-    var L = fbLayout(), list = fbSeats(L);
-    var best = null, bd = 1e9;
-    list.forEach(function (s) {
-      var d = Math.hypot(x - s.px, y - (s.py + 10));
-      if (d < bd) { bd = d; best = s.v.key; }
-    });
-    if (bd < 54) { fbSel = best; select(best); }
-  }
-
-  /* 아이소메트릭 바닥 격자 — 3D 바닥을 옆에서 본 느낌 */
-  function isoPt(cx, cy, i, j, u) {
-    return { x: cx + (i - j) * u * 0.74, y: cy + (i + j) * u * 0.40 };
-  }
-  function drawIsoFloor(g, L, rgb) {
-    var u = L.u, N = 7, baseY = L.cy + u * 0.55;
-    for (var j = -N; j <= N; j++) {
-      for (var i = -N; i <= N; i++) {
-        var d = (Math.abs(i) + Math.abs(j)) / (2 * N);
-        if (d > 1) continue;
-        var a = 0.34 * Math.pow(1 - d, 1.5);
-        if (a < 0.006) continue;
-        g.strokeStyle = "rgba(" + rgb + "," + a.toFixed(3) + ")";
-        g.lineWidth = 1;
-        var p0 = isoPt(L.cx, baseY, i, j, u);
-        var p1 = isoPt(L.cx, baseY, i + 1, j, u);
-        var p2 = isoPt(L.cx, baseY, i, j + 1, u);
-        g.beginPath(); g.moveTo(p0.x, p0.y); g.lineTo(p1.x, p1.y); g.stroke();
-        g.beginPath(); g.moveTo(p0.x, p0.y); g.lineTo(p2.x, p2.y); g.stroke();
-      }
-    }
-    /* 중앙 원형 패드 */
-    g.strokeStyle = "rgba(" + rgb + ",.42)"; g.lineWidth = 1.4;
-    g.beginPath(); g.ellipse(L.cx, L.cy + u * 0.2, u * 2.1, u * 0.86, 0, 0, Math.PI * 2); g.stroke();
-    g.globalAlpha = 0.5;
-    g.beginPath(); g.ellipse(L.cx, L.cy + u * 0.2, u * 1.4, u * 0.58, 0, 0, Math.PI * 2); g.stroke();
-    g.globalAlpha = 1;
-  }
-
-  function drawCore2D(g, L, rgb, t) {
-    var pr = Math.max(16, Math.min(fbW, fbH) * 0.055);
-    var cy = L.cy - pr * 0.35;
-
-    /* 바닥에 떨어지는 빛 — 타원 발광 */
-    var pad = g.createRadialGradient(L.cx, L.cy + pr * 0.7, 2, L.cx, L.cy + pr * 0.7, pr * 3.4);
-    pad.addColorStop(0, "rgba(" + rgb + ",.40)");
-    pad.addColorStop(0.5, "rgba(" + rgb + ",.13)");
-    pad.addColorStop(1, "rgba(" + rgb + ",0)");
-    g.fillStyle = pad;
-    g.beginPath(); g.ellipse(L.cx, L.cy + pr * 0.7, pr * 3.1, pr * 1.1, 0, 0, Math.PI * 2); g.fill();
-
-    /* 회전 궤도 링 3겹 */
-    for (var k = 0; k < 3; k++) {
-      var ph = t * (0.42 + k * 0.2) + k * 1.2;
-      var rr = pr * (1.45 + k * 0.40);
-      g.save();
-      g.translate(L.cx, cy);
-      g.rotate(Math.sin(ph * 0.6) * 0.35 + k * 0.6);
-      g.strokeStyle = "rgba(" + rgb + "," + (0.46 - k * 0.11).toFixed(3) + ")";
-      g.lineWidth = k === 0 ? 1.6 : 1;
-      g.beginPath();
-      g.ellipse(0, 0, rr, rr * (0.28 + k * 0.13), 0, 0, Math.PI * 2);
-      g.stroke();
-      g.restore();
-    }
-
-    /* 회전하는 다각형 외곽선 (홀로그램 구체) */
-    g.save();
-    g.translate(L.cx, cy);
-    g.rotate(t * 0.34);
-    g.strokeStyle = "rgba(" + rgb + ",.55)";
-    g.lineWidth = 1.1;
-    g.beginPath();
-    for (var n = 0; n <= 6; n++) {
-      var a = (n / 6) * Math.PI * 2;
-      var px = Math.cos(a) * pr * 0.92, py = Math.sin(a) * pr * 0.92;
-      if (n === 0) g.moveTo(px, py); else g.lineTo(px, py);
-    }
-    g.stroke();
-    g.globalAlpha = 0.45;
-    g.beginPath();
-    for (var n2 = 0; n2 <= 6; n2++) {
-      var a2 = (n2 / 6) * Math.PI * 2 + 0.52;
-      var qx = Math.cos(a2) * pr * 0.6, qy = Math.sin(a2) * pr * 0.6;
-      if (n2 === 0) g.moveTo(qx, qy); else g.lineTo(qx, qy);
-    }
-    g.stroke();
-    g.restore();
-    g.globalAlpha = 1;
-
-    /* 별가루 */
-    for (var s = 0; s < 16; s++) {
-      var sa = t * (0.5 + (s % 5) * 0.14) + s * 0.7;
-      var sr = pr * (0.75 + ((s * 37) % 100) / 100 * 1.15);
-      var sx = L.cx + Math.cos(sa) * sr;
-      var sy = cy + Math.sin(sa * 1.4) * sr * 0.42;
-      g.fillStyle = "rgba(" + rgb + "," + (0.35 + 0.4 * Math.abs(Math.sin(sa * 2))).toFixed(2) + ")";
-      g.beginPath(); g.arc(sx, sy, 1.1, 0, Math.PI * 2); g.fill();
-    }
-
-    /* 코어 글로우 */
-    var pulse = 1 + Math.sin(t * 2.05) * 0.07;
-    var halo = g.createRadialGradient(L.cx, cy, 1, L.cx, cy, pr * 2.5 * pulse);
-    halo.addColorStop(0, "rgba(255,255,255,.97)");
-    halo.addColorStop(0.18, "rgba(" + rgb + ",.92)");
-    halo.addColorStop(0.48, "rgba(" + rgb + ",.30)");
-    halo.addColorStop(1, "rgba(" + rgb + ",0)");
-    g.fillStyle = halo;
-    g.beginPath(); g.arc(L.cx, cy, pr * 2.5 * pulse, 0, Math.PI * 2); g.fill();
-
-    /* 유리 구체 + 하이라이트 */
-    g.fillStyle = "rgba(7,13,21,.62)";
-    g.beginPath(); g.arc(L.cx, cy, pr, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = "rgba(" + rgb + ",.9)"; g.lineWidth = 1.5;
-    g.beginPath(); g.arc(L.cx, cy, pr, 0, Math.PI * 2); g.stroke();
-    var hi = g.createRadialGradient(L.cx - pr * 0.35, cy - pr * 0.4, 1, L.cx - pr * 0.3, cy - pr * 0.35, pr * 0.9);
-    hi.addColorStop(0, "rgba(255,255,255,.55)");
-    hi.addColorStop(1, "rgba(255,255,255,0)");
-    g.fillStyle = hi;
-    g.beginPath(); g.arc(L.cx, cy, pr, 0, Math.PI * 2); g.fill();
-  }
-
-  /* 좌석 하나 — 데스크 슬래브 + 유리 스크린 + 캐릭터 */
-  function drawDesk2D(g, s, L, t) {
-    var v = s.v, px = s.px, py = s.py;
-    var off = v.cls === "off";
-    var run = v.cls === "run";
-    var hex = hexRgb(v.hex);
-    var w = Math.max(34, Math.min(48, L.rx * 0.31)), h = w * 0.30;
-    var back = py + h * 0.6;
-    var rr = run ? 13 + Math.sin(t * 6) * 1.6 : 11.5;
-    var cy = back - h * 0.85 - rr * 1.15;
-
-    /* 바닥 그림자 */
-    var sh = g.createRadialGradient(px, back + 3, 2, px, back + 3, w * 0.62);
-    sh.addColorStop(0, "rgba(0,0,0,.55)");
-    sh.addColorStop(1, "rgba(0,0,0,0)");
-    g.fillStyle = sh;
-    g.beginPath(); g.ellipse(px, back + 3, w * 0.62, h * 0.80, 0, 0, Math.PI * 2); g.fill();
-
-    /* 데스크에서 캐릭터로 올라가는 홀로그램 콘 */
-    var cone = g.createLinearGradient(0, back, 0, cy - rr);
-    cone.addColorStop(0, "rgba(" + hex + "," + (off ? 0.05 : run ? 0.30 : 0.17) + ")");
-    cone.addColorStop(1, "rgba(" + hex + ",0)");
-    g.fillStyle = cone;
-    g.beginPath();
-    g.moveTo(px - w * 0.26, back - h * 0.1);
-    g.lineTo(px + w * 0.26, back - h * 0.1);
-    g.lineTo(px + rr * 0.92, cy + rr * 0.4);
-    g.lineTo(px - rr * 0.92, cy + rr * 0.4);
-    g.closePath(); g.fill();
-    if (run) {
-      var sy = back - ((t * 26) % Math.max(12, back - cy));
-      g.fillStyle = "rgba(" + hex + ",.30)";
-      g.fillRect(px - w * 0.26, sy, w * 0.52, 1.2);
-    }
-
-    /* 아이소 데스크 상판 */
-    g.beginPath();
-    g.moveTo(px, back - h); g.lineTo(px + w / 2, back); g.lineTo(px, back + h); g.lineTo(px - w / 2, back);
-    g.closePath();
-    var grd = g.createLinearGradient(px - w / 2, back - h, px + w / 2, back + h);
-    grd.addColorStop(0, "rgba(32,46,62,.96)");
-    grd.addColorStop(0.55, "rgba(14,22,33,.96)");
-    grd.addColorStop(1, "rgba(6,11,18,.96)");
-    g.fillStyle = grd; g.fill();
-    g.globalAlpha = off ? 0.30 : 0.85;
-    g.strokeStyle = v.hex; g.lineWidth = 1.3; g.stroke();
-    g.globalAlpha = 1;
-
-    /* 상판 안쪽 테두리 (표면감) */
-    g.globalAlpha = off ? 0.10 : 0.30;
-    g.lineWidth = 1;
-    g.beginPath();
-    g.moveTo(px, back - h * 0.66); g.lineTo(px + w * 0.32, back);
-    g.lineTo(px, back + h * 0.66); g.lineTo(px - w * 0.32, back);
-    g.closePath(); g.stroke();
-    g.globalAlpha = 1;
-
-    /* 코어로 이어지는 데이터 빔 */
-    if (run) {
-      g.strokeStyle = v.hex; g.globalAlpha = 0.30 + Math.sin(t * 5) * 0.12; g.lineWidth = 1.4;
-      g.beginPath(); g.moveTo(px, cy - rr);
-      g.quadraticCurveTo((px + L.cx) / 2, Math.min(py, L.cy) - 34, L.cx, L.cy - h * 0.6);
-      g.stroke(); g.globalAlpha = 1;
-    }
-
-    /* 캐릭터 */
-    var glow = g.createRadialGradient(px, cy, 2, px, cy, rr * 2.2);
-    glow.addColorStop(0, "rgba(" + hex + "," + (off ? 0.16 : 0.46) + ")");
-    glow.addColorStop(1, "rgba(" + hex + ",0)");
-    g.fillStyle = glow;
-    g.beginPath(); g.arc(px, cy, rr * 2.2, 0, Math.PI * 2); g.fill();
-
-    var body = g.createRadialGradient(px - rr * 0.3, cy - rr * 0.35, 1, px, cy, rr);
-    body.addColorStop(0, "rgba(46,64,84,.98)");
-    body.addColorStop(1, "rgba(6,11,18,.98)");
-    g.fillStyle = body;
-    g.beginPath(); g.arc(px, cy, rr, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = v.hex; g.lineWidth = run ? 2.2 : 1.4;
-    g.globalAlpha = off ? 0.35 : 0.95;
-    g.beginPath(); g.arc(px, cy, rr, 0, Math.PI * 2); g.stroke();
-    g.globalAlpha = 1;
-
-    /* 상태 점 */
-    g.fillStyle = off ? "rgba(150,165,180,.5)" : run ? "#FFE9A8" : v.hex;
-    g.beginPath(); g.arc(px + rr * 0.72, cy - rr * 0.72, 2.6, 0, Math.PI * 2); g.fill();
-
-    g.textAlign = "center";
-    g.font = '800 ' + Math.round(rr * 1.12) + 'px Pretendard,"Noto Sans CJK KR","Noto Color Emoji",sans-serif';
-    g.fillStyle = "#F2FBFF";
-    g.fillText(v.emoji, px, cy + rr * 0.42);
-
-    /* 이름 · 상태 */
-    var label = v.name;
-    g.font = '800 10px Pretendard,"Noto Sans CJK KR",sans-serif';
-    var tw = g.measureText(label).width;
-    var pillY = back + h + 5;
-    g.fillStyle = "rgba(4,9,15,.72)";
-    roundRect(g, px - tw / 2 - 6, pillY, tw + 12, 14, 7); g.fill();
-    g.fillStyle = off ? "rgba(200,214,228,.6)" : "#EAF7FE";
-    g.fillText(label, px, pillY + 10.5);
-    if (run) {
-      var secs = Math.round(elapsedOf(v));
-      g.font = '700 9px "JetBrains Mono",monospace';
-      g.fillStyle = v.hex;
-      g.fillText(secs + "S", px, pillY + 25);
-    }
-  }
-
-  function roundRect(g, x, y, w, h, r) {
-    var rr = Math.min(r, h / 2, w / 2);
-    g.beginPath();
-    g.moveTo(x + rr, y);
-    g.lineTo(x + w - rr, y);
-    g.quadraticCurveTo(x + w, y, x + w, y + rr);
-    g.lineTo(x + w, y + h - rr);
-    g.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
-    g.lineTo(x + rr, y + h);
-    g.quadraticCurveTo(x, y + h, x, y + h - rr);
-    g.lineTo(x, y + rr);
-    g.quadraticCurveTo(x, y, x + rr, y);
-    g.closePath();
-  }
-
-  function draw2D() {
-    if (!state.fallback || !fbCtx) return;
-    if (!fbW || !fbH) draw2DResize();
-    var g = fbCtx, L = fbLayout(), t = performance.now() / 1000;
-    var e = ENVS[state.env] || ENVS.jarvis;
-    var rgb = hexRgb(e.css);
-    g.clearRect(0, 0, fbW, fbH);
-
-    /* 1) 바닥 발광 + 비네트 */
-    var bg = g.createRadialGradient(L.cx, L.cy - fbH * 0.05, 6, L.cx, L.cy, Math.max(fbW, fbH) * 0.8);
-    bg.addColorStop(0, "rgba(" + rgb + ",.20)");
-    bg.addColorStop(0.42, "rgba(10,17,26,.44)");
-    bg.addColorStop(1, "rgba(3,6,11,.92)");
-    g.fillStyle = bg; g.fillRect(0, 0, fbW, fbH);
-
-    /* 2) 아이소메트릭 홀로그램 바닥 */
-    drawIsoFloor(g, L, rgb);
-
-    /* 3) 위쪽 별가루 */
-    for (var s = 0; s < 26; s++) {
-      var sx = ((s * 137.5) % fbW);
-      var sy = (s * 89.7) % (fbH * 0.52);
-      var al = 0.10 + 0.22 * Math.abs(Math.sin(t * 0.7 + s));
-      g.fillStyle = "rgba(226,240,255," + al.toFixed(2) + ")";
-      g.beginPath(); g.arc(sx, sy, 0.9, 0, Math.PI * 2); g.fill();
-    }
-
-    /* 4) 코어에서 올라오는 빛기둥 */
-    var beamTop = L.cy - fbH * 0.46;
-    var beam = g.createLinearGradient(0, L.cy, 0, beamTop);
-    beam.addColorStop(0, "rgba(" + rgb + ",.26)");
-    beam.addColorStop(1, "rgba(" + rgb + ",0)");
-    g.fillStyle = beam;
-    g.beginPath();
-    g.moveTo(L.cx - 12, L.cy);
-    g.lineTo(L.cx + 12, L.cy);
-    g.lineTo(L.cx + 44, beamTop);
-    g.lineTo(L.cx - 44, beamTop);
-    g.closePath(); g.fill();
-
-    /* 5) 코어 */
-    drawCore2D(g, L, rgb, t);
-
-    /* 6) 데스크 6 — 뒤에서 앞으로 그려 겹침을 자연스럽게 */
-    var list = fbSeats(L);
-    list.slice().sort(function (a, b) { return a.py - b.py; }).forEach(function (s) {
-      drawDesk2D(g, s, L, t);
-    });
-
-    /* 7) 모드 라벨 */
-    g.textAlign = "left";
-    var tag = "2D 모드";
-    g.font = '800 9px "JetBrains Mono",Pretendard,sans-serif';
-    var tw = g.measureText(tag).width;
-    var chipY = fbH - 46;
-    g.fillStyle = "rgba(4,9,15,.72)";
-    roundRect(g, 10, chipY, tw + 22, 16, 8); g.fill();
-    g.fillStyle = "rgba(" + rgb + ",.9)";
-    g.beginPath(); g.arc(18, chipY + 8, 2.4, 0, Math.PI * 2); g.fill();
-    g.fillStyle = "rgba(214,230,244,.85)";
-    g.fillText(tag, 24, chipY + 11.5);
-
-    /* 2D 폴백 사유 — 아이폰 실기기에서 왜 3D가 안 떴는지 배지 옆에 한 줄로 보여 준다 */
-    var why = fallbackWhy();
-    if (why && fbW > 160) {
-      g.font = '600 8px "JetBrains Mono",Pretendard,sans-serif';
-      var wtxt = why.length > 44 ? why.slice(0, 43) + "…" : why;
-      var ww = g.measureText(wtxt).width;
-      var wx = 10 + tw + 22 + 6;
-      if (wx + ww + 14 <= fbW - 6) {
-        g.fillStyle = "rgba(4,9,15,.72)";
-        roundRect(g, wx, chipY, ww + 14, 16, 8); g.fill();
-        g.fillStyle = "rgba(255,196,120,.92)";
-        g.fillText(wtxt, wx + 7, chipY + 11.5);
-      }
-    }
+    if (gl.fenceSync) frameFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   }
 
   /* ============================================================
@@ -1928,6 +1612,7 @@
      ============================================================ */
   function applyLive() {
     compose();
+    renderRoom();
     paintHud();
     if (state.sel) paintSheet();
   }
@@ -1945,7 +1630,6 @@
     }
     applyLive();
     checkJobEnd();
-    if (state.fallback) draw2D();
   }
 
   function HOLO_ext(d) {
@@ -2095,8 +1779,7 @@
     buildCmd();
     initEnv();
     initAction();
-    var host = $("holo"), placeholder = $("holoCanvas");
-    if (placeholder && placeholder.parentNode === host) placeholder.remove();
+    var host = $("holo");
     if (host && "ResizeObserver" in window) {
       new ResizeObserver(requestStage).observe(host);
     }
@@ -2112,6 +1795,7 @@
     bindInput();
     resetView(false);
     compose(); paintHud(); applyEnv(state.env);
+    setStagePhase("probe");
     setTab(state.tab, true);
     /* 서버에 저장된 설정(테마·카메라·행동·음소거)을 덮어 적용 — 노하우 #10 */
     loadSettings();
@@ -2134,7 +1818,7 @@
   }
   /* 외부(기존 v4 코드)에서 부르는 훅 */
   window.HOLO = {
-    build: "v5-2026-12-17-p1-s2",
+    build: "v5-2026-12-18-p2-s7",
     live: HOLO_live,
     ext: HOLO_ext,
     setTab: setTab,
@@ -2143,6 +1827,7 @@
     /* 총괄셰프 모드 ↔ 일반 모드에서 3D 루프와 컨텍스트를 함께 관리한다. */
     suspend: suspend,
     resume: resume,
+    retry: retry3D,
     action: function () { return state.action; },
     cam: function () { return { theta: camGoal.theta, phi: camGoal.phi, radius: camGoal.radius }; },
     env: function () { return state.env; },
@@ -2165,6 +1850,7 @@
     get state() { return state; },
     diag: function () {
       return { fallback: state.fallback, ready: state.ready, phase: state.phase, retryAt: retryAt,
+               retryStep: retryStep, backoff: diag.backoff.slice(),
                attempts: diag.attempts.slice(), reason: diag.reason, statusMessage: diag.statusMessage,
                losses: diag.losses, restored: diag.restored, ua: diag.ua };
     }

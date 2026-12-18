@@ -39,6 +39,7 @@
         <button id="copy" type="button">전체 복사</button>
         <button id="close" type="button">접기</button>
       </header>
+      <button id="retry" type="button" hidden>3D 다시 시도</button>
       <div id="feedback" role="status"></div>
       <pre tabindex="0" aria-label="진단 원문"></pre>
     </dialog>`;
@@ -46,6 +47,14 @@
   const toggle = ui.querySelector("#toggle");
   const output = ui.querySelector("pre");
   const feedback = ui.querySelector("#feedback");
+  const retry = ui.querySelector("#retry");
+  retry.onclick = () => window.HOLO?.retry();
+  const phases = [];
+  document.addEventListener("holo:state", e => {
+    phases.push(e.detail.phase);
+    if (phases.length > 32) phases.shift();
+    refresh();
+  });
   const attempts = [];
   const canvasAttempts = new WeakMap();
   const observed = new WeakMap();
@@ -81,12 +90,23 @@
   }
 
   function render() {
+    const d = window.HOLO?.diag();
+    retry.hidden = d?.phase !== "giveup" || !d.fallback;
     const summary = [
+      "무대  " + (d?.phase || "probe") + (d?.fallback ? " · 2.5D" : ""),
+      "최근 전이  " + phases.join(" / "),
+      "reason  " + (d?.reason || "없음"),
+      "statusMessage  " + (d?.statusMessage || "아래 시도별 기록 참조"),
       "활성 WebGL 컨텍스트  " + liveCount() + (canTrackGC ? " (페이지 관측)" : " (이벤트 기준)"),
       "마지막 시도  " + (attempts.length ? attempts[0].time : "아직 없음")
     ];
     if (!attempts.length) {
       summary.push("THREE.REVISION  " + (window.THREE?.REVISION ?? "미로드"), "렌더러 생성 대기 중");
+    }
+    for (const b of d?.backoff || []) {
+      const delay = b.delayMs == null ? "giveup" : b.delayMs / 1000 + "s";
+      summary.push(b.time + " 백오프 " + b.step + "단계 " + delay + " · " + b.reason);
+      if (b.statusMessage) summary.push("statusMessage  " + b.statusMessage);
     }
     const text = [summary.join("\n"), ...attempts.map(describe)].join("\n\n");
     if (output.textContent !== text) output.textContent = text;
@@ -168,7 +188,7 @@
         const opts = args[0] || {};
         const a = snapshot(name, opts);
         attempts.unshift(a);
-        if (attempts.length > 4) attempts.pop(); // One complete v5 retry ladder.
+        if (attempts.length > 10) attempts.pop(); // One complete v5 retry ladder.
         const previous = active;
         active = a;
         // v5 temporarily mutes these lines. Forward to its handler unchanged.

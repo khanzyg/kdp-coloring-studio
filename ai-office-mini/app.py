@@ -4,6 +4,11 @@
 """
 
 import json
+import math
+import random
+import threading
+import uuid
+from contextlib import closing
 import os
 import re
 import sqlite3
@@ -3959,3 +3964,158 @@ def api_orch_summary():
     if not isinstance(results, list):
         results = []
     return jsonify(orchestrate_summary(prompt[:1200], results, body.get("mode")))
+
+
+# S9. The mini app has read-only Sheets access. Only the external consumer delivers.
+_MAIL_SHEET = "1MCGlmIuceGQ_dS_d2VZfVLvWmb6RHoF5O1VIYoyyGrI"
+_mail_lock = threading.Lock()
+_mail = dict(rows=[], synced=0, next_try=0, failures=0, code=0)
+
+
+def _mail_rows(values, now):
+    if not values:
+        return []
+    header = [str(v).strip().lower() for v in values[0]]
+
+    def column(pattern, default):
+        return next((i for i, h in enumerate(header) if re.search(pattern, h)), default)
+
+    body = column(r"본문|내용|메시지|message|body|text", None)
+    sender = column(r"발신|보낸|보내는|작성자|sender|^from$", 1)
+    stamp = column(r"시간|시각|일시|날짜|timestamp|created|^at$", 0)
+    origin = column(r"^origin_uid$", None)
+    seen = {r["seq"]: r["ingestedAt"] for r in _mail["rows"]}
+    rows = []
+    size = 0
+    for index in range(len(values) - 1, 0 if body is not None else -1, -1):
+        cells = [str(v).strip() for v in values[index]]
+        def cell(i):
+            return cells[i] if i is not None and i < len(cells) else ""
+        text = cell(body if body is not None else 3)
+        if not text:
+            continue
+        seq = index + 1
+        ingested = datetime.fromisoformat(seen[seq]) if seq in seen else now
+        try:
+            created = datetime.fromisoformat(cell(stamp).replace("Z", "+00:00"))
+            if not created.tzinfo:
+                created = created.replace(tzinfo=KST)
+        except ValueError:
+            created = ingested
+        skew = abs((created - ingested).total_seconds()) > 300
+        name = cell(sender)[:40] or "말랑이"
+        mungchi = name.lower() in ("뭉치", "mungchi")
+        author = "mungchi" if mungchi else "muse"
+        row = dict(schemaVersion="office.talk.v1", id=f"mailbox:{seq}", source="mailbox",
+                   sourceId=str(seq), seq=seq, threadKey="mailbox:main", clientMessageId=None,
+                   author=dict(id=author, name=name if _safe(name) else "외부",
+                               role="agent" if mungchi else "muse", colorToken="--id-" + author),
+                   kind="chat", text=text[:2000] if _safe(text) else "민감한 내용 숨김", media=[],
+                   createdAt=created.isoformat(), ingestedAt=ingested.isoformat(),
+                   clockSkew=skew, timeLabel="시각 불일치" if skew else "",
+                   replyTo=None, trusted=False, syncState="synced")
+        if re.fullmatch(r"(?:board:)?bm_[a-zA-Z0-9_-]{1,60}", cell(origin)):
+            row["origin_uid"] = cell(origin)
+        size += len(json.dumps(row).encode())
+        if size > 170000:
+            break
+        rows.append(row)
+    return rows[::-1]
+
+
+@app.get("/api/talk/mailbox")
+def api_talk_mailbox():
+    with _mail_lock:
+        if time.time() >= _mail["next_try"]:
+            data, error = _run(["gog", "--readonly", "sheets", "get", _MAIL_SHEET,
+                                "'우체통'!A:F", "--json"], timeout=7)
+            if isinstance(data, dict):
+                data = data.get("data", data.get("result", data))
+            values = data.get("values") if isinstance(data, dict) else data
+            if isinstance(values, list) and all(isinstance(r, list) for r in values):
+                rows = _mail_rows(values, datetime.now(KST))
+                now = time.time()
+                _mail.update(rows=rows, synced=now, next_try=now + 90, failures=0, code=0)
+            else:
+                detail = str(error or data)
+                retry = re.search(r"retry[-_ ]?after\D{0,8}(\d+)", detail, re.I)
+                delay = (int(retry[1]) if retry else
+                         (5, 15, 45, 120, 300)[min(_mail["failures"], 4)] * random.uniform(.8, 1.2))
+                _mail.update(next_try=time.time() + max(1, delay), failures=_mail["failures"] + 1,
+                             code=429 if re.search("429|quota|resource_exhausted", detail, re.I) else 503)
+        response = jsonify(ok=not _mail["code"], rows=_mail["rows"], syncedAt=_mail["synced"])
+        if _mail["code"]:
+            response.headers["Retry-After"] = str(max(1, math.ceil(_mail["next_try"] - time.time())))
+        return response, _mail["code"] or 200
+
+
+def _outbox_db():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(DATA_DIR / "talk-outbox.sqlite3")
+    db.row_factory = sqlite3.Row
+    db.execute("""CREATE TABLE IF NOT EXISTS outbox (
+        id TEXT PRIMARY KEY, idempotency_key TEXT UNIQUE NOT NULL, target TEXT NOT NULL,
+        text TEXT NOT NULL, reply_to TEXT, origin_uid TEXT, created_at TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'queued')""")
+    return db
+
+
+@app.post("/api/talk/outbox")
+def api_talk_enqueue():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or body.get("target", "mailbox") != "mailbox":
+        return jsonify(ok=False, reason="bad_target"), 400
+    key = body.get("idempotency_key") or body.get("clientMessageId")
+    text = body.get("text")
+    reply, origin = body.get("reply_to"), body.get("origin_uid")
+    if (not isinstance(key, str) or not re.fullmatch(r"[\w:.-]{1,120}", key)
+            or not isinstance(text, str) or not 0 < len(text.strip()) <= 8000
+            or any(v is not None and (not isinstance(v, str) or len(v) > 160)
+                   for v in (reply, origin))):
+        return jsonify(ok=False, reason="bad_message"), 400
+    with closing(_outbox_db()) as db, db:
+        db.execute("""INSERT INTO outbox(id,idempotency_key,target,text,reply_to,origin_uid,created_at)
+                      VALUES(?,?,'mailbox',?,?,?,?) ON CONFLICT(idempotency_key) DO NOTHING""",
+                   (uuid.uuid4().hex, key, text.strip(), reply, origin, _now_iso()))
+        item = dict(db.execute("SELECT * FROM outbox WHERE idempotency_key=?", (key,)).fetchone())
+        if (item["text"], item["reply_to"], item["origin_uid"]) != (text.strip(), reply, origin):
+            return jsonify(ok=False, reason="idempotency_conflict"), 409
+    return jsonify(ok=True, item=item)
+
+
+@app.get("/api/talk/outbox")
+def api_talk_outbox():
+    with closing(_outbox_db()) as db:
+        items = []
+        size = 0
+        for row in db.execute("SELECT * FROM outbox WHERE status='queued' ORDER BY rowid DESC LIMIT 100"):
+            item = dict(row)
+            size += len(json.dumps(item).encode())
+            if size > 170000:
+                break
+            items.append(item)
+    return jsonify(ok=True, items=items[::-1])
+
+
+@app.get("/api/chef/jobs")
+def api_talk_jobs():
+    try:
+        data = _pc_http("/api/chef/jobs", timeout=4.5, allow=_chef_allow_get)
+    except BridgeOffline as exc:
+        return _chef_fail(exc)
+    return jsonify(ok=True, jobs=[_chef_job(j) for j in (data.get("jobs") or [])[:CHEF_JOBS_MAX]])
+
+
+@app.get("/api/chef/events")
+def api_talk_events():
+    job = request.args.get("job_id", "")
+    if not re.fullmatch(r"[0-9A-Za-z_-]{1,40}", job):
+        return jsonify(ok=False, code="bad_request"), 400
+    path = f"/api/chef/events?job_id={job}&limit={CHEF_EVENTS_MAX}"
+    try:
+        data = _pc_http(path, timeout=4.5, allow=_chef_allow_get)
+        state = _pc_http("/api/chef/state?job_id=" + job, timeout=4.5, allow=_chef_allow_get)
+    except BridgeOffline as exc:
+        return _chef_fail(exc)
+    return jsonify(ok=True, events=[_chef_event(e) for e in (data.get("events") or [])[-CHEF_EVENTS_MAX:]],
+                   approvals=[_chef_approval(a) for a in (state.get("approvals") or [])[:6]])

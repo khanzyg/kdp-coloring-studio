@@ -1,0 +1,408 @@
+{
+ "loss-390": {
+  "errors": [],
+  "chefBoot": {
+   "chefOn": true,
+   "phase": "probe",
+   "holoCanvas": 0
+  },
+  "boot": {
+   "phase": "live",
+   "chefOn": false,
+   "tab": "ops",
+   "phases": [
+    "probe",
+    "boot",
+    "live"
+   ],
+   "rev": "160",
+   "canvases": 3,
+   "holoCanvas": 1
+  },
+  "loss": {
+   "domMs": 16,
+   "shownMs": 85.40000000596046,
+   "imgs": 10,
+   "phase": "cooldown",
+   "canvasesNow": 0
+  },
+  "afterLoss": {
+   "canvases": 0,
+   "phases": [
+    "probe@529#0",
+    "boot@2612#0",
+    "live@2901#0",
+    "degraded@5433#1",
+    "cooldown@5433#1"
+   ]
+  },
+  "room": {
+   "host": [
+    364,
+    420.390625
+   ],
+   "scale": 0.8125,
+   "hits": {
+    "codex": {
+     "w": 44,
+     "h": 44,
+     "err": 0.013243512562743942,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "codex",
+     "z": "-360",
+     "zExpect": -360
+    },
+    "claude": {
+     "w": 44,
+     "h": 44,
+     "err": 0.006373774391962888,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "claude",
+     "z": "80",
+     "zExpect": 80
+    },
+    "gemini": {
+     "w": 44,
+     "h": 44,
+     "err": 0.009560661587986137,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "gemini",
+     "z": "-80",
+     "zExpect": -80
+    },
+    "grok": {
+     "w": 44,
+     "h": 44,
+     "err": 0.005896238207537546,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "grok",
+     "z": "360",
+     "zExpect": 360
+    },
+    "muse": {
+     "w": 44,
+     "h": 44,
+     "err": 0.010625000000002877,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "muse",
+     "z": "260",
+     "zExpect": 260
+    },
+    "mungchi": {
+     "w": 44,
+     "h": 44,
+     "err": 0.00762909725984176,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "mungchi",
+     "z": "-260",
+     "zExpect": -260
+    }
+   },
+   "layers": [
+    "1344x1002",
+    "1344x1002",
+    "1344x1002",
+    "1344x1002"
+   ],
+   "dataLayers": "1234567",
+   "canvasInRoom": 0,
+   "canvasesDoc": 0,
+   "ringColors": [
+    "codex:rgb(45, 212, 167)",
+    "claude:rgb(251, 146, 60)",
+    "gemini:rgb(124, 157, 255)",
+    "grok:rgb(192, 132, 252)",
+    "muse:rgb(255, 122, 200)",
+    "mungchi:rgb(56, 189, 248)"
+   ],
+   "backdrop": []
+  },
+  "bubbles": [
+   {
+    "k": "codex",
+    "w": 174.59999084472656,
+    "left": 73.88749694824219,
+    "rightGap": 115.51251220703125,
+    "top": 76.98733520507812,
+    "headGap": 12.140625,
+    "headToTop": 79.93453979492188
+   },
+   {
+    "k": "claude",
+    "w": 174.59999084472656,
+    "left": 178.6999969482422,
+    "rightGap": 10.70001220703125,
+    "top": 154.98733520507812,
+    "headGap": -8.65625,
+    "headToTop": 59.137664794921875
+   }
+  ],
+  "clickSel": "grok"
+ },
+ "nogl-390": {
+  "errors": [],
+  "chefBoot": {
+   "chefOn": true,
+   "phase": "probe",
+   "holoCanvas": 0
+  },
+  "boot": {
+   "phase": "cooldown",
+   "chefOn": false,
+   "tab": "ops",
+   "phases": [
+    "probe",
+    "boot",
+    "degraded",
+    "cooldown"
+   ],
+   "rev": "160",
+   "canvases": 0,
+   "holoCanvas": 0
+  },
+  "room": {
+   "host": [
+    364,
+    420.390625
+   ],
+   "scale": 0.8125,
+   "hits": {
+    "codex": {
+     "w": 44,
+     "h": 44,
+     "err": 0.013243512562743942,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "codex",
+     "z": "-360",
+     "zExpect": -360
+    },
+    "claude": {
+     "w": 44,
+     "h": 44,
+     "err": 0.006373774391962888,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "claude",
+     "z": "80",
+     "zExpect": 80
+    },
+    "gemini": {
+     "w": 44,
+     "h": 44,
+     "err": 0.009560661587986137,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "gemini",
+     "z": "-80",
+     "zExpect": -80
+    },
+    "grok": {
+     "w": 44,
+     "h": 44,
+     "err": 0.005896238207537546,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "grok",
+     "z": "360",
+     "zExpect": 360
+    },
+    "muse": {
+     "w": 44,
+     "h": 44,
+     "err": 0.010625000000002877,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "muse",
+     "z": "260",
+     "zExpect": 260
+    },
+    "mungchi": {
+     "w": 44,
+     "h": 44,
+     "err": 0.00762909725984176,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "mungchi",
+     "z": "-260",
+     "zExpect": -260
+    }
+   },
+   "layers": [
+    "1344x1002",
+    "1344x1002",
+    "1344x1002",
+    "1344x1002"
+   ],
+   "dataLayers": "1234567",
+   "canvasInRoom": 0,
+   "canvasesDoc": 0,
+   "ringColors": [
+    "codex:rgb(45, 212, 167)",
+    "claude:rgb(251, 146, 60)",
+    "gemini:rgb(124, 157, 255)",
+    "grok:rgb(192, 132, 252)",
+    "muse:rgb(255, 122, 200)",
+    "mungchi:rgb(56, 189, 248)"
+   ],
+   "backdrop": []
+  },
+  "bubbles": [
+   {
+    "k": "codex",
+    "w": 174.59999084472656,
+    "left": 73.88749694824219,
+    "rightGap": 115.51251220703125,
+    "top": 76.98733520507812,
+    "headGap": 12.140625,
+    "headToTop": 79.93453979492188
+   },
+   {
+    "k": "claude",
+    "w": 174.59999084472656,
+    "left": 178.6999969482422,
+    "rightGap": 10.70001220703125,
+    "top": 154.98733520507812,
+    "headGap": -8.65625,
+    "headToTop": 59.137664794921875
+   }
+  ],
+  "clickSel": "grok"
+ },
+ "nogl-1440": {
+  "errors": [],
+  "chefBoot": {
+   "chefOn": true,
+   "phase": "probe",
+   "holoCanvas": 0
+  },
+  "boot": {
+   "phase": "cooldown",
+   "chefOn": false,
+   "tab": "ops",
+   "phases": [
+    "probe",
+    "boot",
+    "degraded",
+    "cooldown"
+   ],
+   "rev": "160",
+   "canvases": 0,
+   "holoCanvas": 0
+  },
+  "room": {
+   "host": [
+    878,
+    472
+   ],
+   "scale": 1.4131556919642858,
+   "hits": {
+    "codex": {
+     "w": 44,
+     "h": 44,
+     "err": 0.006199181552478677,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "codex",
+     "z": "-360",
+     "zExpect": -360
+    },
+    "claude": {
+     "w": 44,
+     "h": 44,
+     "err": 0.017081512409801332,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "claude",
+     "z": "80",
+     "zExpect": 80
+    },
+    "gemini": {
+     "w": 44,
+     "h": 44,
+     "err": 0.008818807729959842,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "gemini",
+     "z": "-80",
+     "zExpect": -80
+    },
+    "grok": {
+     "w": 44,
+     "h": 44,
+     "err": 0.011875970229160756,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "grok",
+     "z": "360",
+     "zExpect": 360
+    },
+    "muse": {
+     "w": 44,
+     "h": 44,
+     "err": 0.007188756337127149,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "muse",
+     "z": "260",
+     "zExpect": 260
+    },
+    "mungchi": {
+     "w": 44,
+     "h": 44,
+     "err": 0.01938086555895978,
+     "topIsHit": true,
+     "topTag": "r25d-hit",
+     "hitTest": "mungchi",
+     "z": "-260",
+     "zExpect": -260
+    }
+   },
+   "layers": [
+    "1344x1002",
+    "1344x1002",
+    "1344x1002",
+    "1344x1002"
+   ],
+   "dataLayers": "1234567",
+   "canvasInRoom": 0,
+   "canvasesDoc": 0,
+   "ringColors": [
+    "codex:rgb(45, 212, 167)",
+    "claude:rgb(251, 146, 60)",
+    "gemini:rgb(124, 157, 255)",
+    "grok:rgb(192, 132, 252)",
+    "muse:rgb(255, 122, 200)",
+    "mungchi:rgb(56, 189, 248)"
+   ],
+   "backdrop": []
+  },
+  "bubbles": [
+   {
+    "k": "codex",
+    "w": 232.800048828125,
+    "left": 286.3968505859375,
+    "rightGap": 358.8031005859375,
+    "top": 72.99984741210938,
+    "headGap": 18.328125,
+    "headToTop": 70.35952758789062
+   },
+   {
+    "k": "claude",
+    "w": 232.800048828125,
+    "left": 485.3968505859375,
+    "rightGap": 159.8031005859375,
+    "top": 172.40609741210938,
+    "headGap": 18.40625,
+    "headToTop": 70.43765258789062
+   }
+  ],
+  "clickSel": "grok"
+ }
+}

@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Room25D Avatar Baker — 6 Atelier Capybaras (512x768 RGBA)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  canvas { display: block; width: 512px; height: 768px; }
+</style>
+<script src="../../vendor/three.min.js"></script>
+</head>
+<body>
+<script>
+(function () {
+  "use strict";
+
+  var W = 512;
+  var H = 768;
+
+  // Orthographic studio camera framing height y in [-0.04, 1.72] (feet pivot y=0 near bottom)
+  // Aspect 512/768 = 2/3 -> world height = 1.76m, world width = 1.1733m
+  var worldH = 1.76;
+  var worldW = worldH * (W / H);
+  var camY = 0.84;
+  var camera = new THREE.OrthographicCamera(
+    -worldW / 2, worldW / 2,
+    worldH / 2, -worldH / 2,
+    0.1, 30
+  );
+  // Slight 3/4 isometric studio angle matching the room camera feel
+  camera.position.set(1.9, camY + 0.52, 4.4);
+  camera.lookAt(0, camY, 0);
+  camera.updateMatrixWorld(true);
+
+  var renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: true,
+    preserveDrawingBuffer: true
+  });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.setClearColor(0x000000, 0);
+  if ("toneMapping" in renderer && THREE.ACESFilmicToneMapping !== undefined) {
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+  }
+  if ("outputColorSpace" in renderer && THREE.SRGBColorSpace !== undefined) {
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+  } else if ("outputEncoding" in renderer && THREE.sRGBEncoding !== undefined) {
+    renderer.outputEncoding = THREE.sRGBEncoding;
+  }
+  document.body.appendChild(renderer.domElement);
+
+  function seededRand(seed) {
+    var s = seed >>> 0;
+    return function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  function makeFurTex(baseHex, darkHex, lightHex, seed) {
+    var c = document.createElement("canvas");
+    c.width = 256; c.height = 256;
+    var ctx = c.getContext("2d");
+    var rnd = seededRand(seed);
+    var g = ctx.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0, lightHex);
+    g.addColorStop(0.55, baseHex);
+    g.addColorStop(1, darkHex);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+    for (var i = 0; i < 2400; i++) {
+      var x = rnd() * 256, y = rnd() * 256;
+      ctx.strokeStyle = rnd() > 0.45 ? "rgba(255,224,185,0.16)" : "rgba(48,26,12,0.18)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + (rnd() - 0.5) * 2, y + 4 + rnd() * 6);
+      ctx.stroke();
+    }
+    var tex = new THREE.CanvasTexture(c);
+    if ("colorSpace" in tex && THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace;
+    else if ("encoding" in tex && THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  function makeKnitTex(mainHex, darkHex) {
+    var c = document.createElement("canvas");
+    c.width = 256; c.height = 256;
+    var ctx = c.getContext("2d");
+    ctx.fillStyle = mainHex;
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = darkHex;
+    for (var x = 0; x < 256; x += 10) {
+      ctx.globalAlpha = 0.22;
+      ctx.fillRect(x, 0, 4, 256);
+    }
+    for (var y = 0; y < 256; y += 8) {
+      ctx.globalAlpha = 0.12;
+      ctx.fillRect(0, y, 256, 2);
+    }
+    var tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    if ("colorSpace" in tex && THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace;
+    else if ("encoding" in tex && THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  var furTex = makeFurTex("#a56c42", "#6c4226", "#c48a5c", 777);
+  var matFur = new THREE.MeshStandardMaterial({ map: furTex, roughness: 0.78, metalness: 0.02 });
+  var matSnout = new THREE.MeshStandardMaterial({ color: 0x5d3922, roughness: 0.72, metalness: 0.04 });
+  var matNose = new THREE.MeshStandardMaterial({ color: 0x2b1910, roughness: 0.35, metalness: 0.08 });
+  var matEye = new THREE.MeshStandardMaterial({ color: 0x0b0a0c, roughness: 0.08, metalness: 0.25 });
+  var matCatch = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  var matPaw = new THREE.MeshStandardMaterial({ color: 0x6f462a, roughness: 0.78, metalness: 0.02 });
+  var matSilver = new THREE.MeshStandardMaterial({ color: 0xd8e0e6, roughness: 0.24, metalness: 0.85 });
+  var matCopper = new THREE.MeshStandardMaterial({ color: 0xd47d42, roughness: 0.32, metalness: 0.78 });
+  var matDarkMetal = new THREE.MeshStandardMaterial({ color: 0x182126, roughness: 0.35, metalness: 0.65 });
+  var matIvory = new THREE.MeshStandardMaterial({ color: 0xf4efe6, roughness: 0.65, metalness: 0.02 });
+
+  var AVATARS = {
+    codex: {
+      hex: "#2dd4a7",
+      outfitColor: 0x2f4739,
+      pantsColor: 0x1c2829,
+      shoeColor: 0x243436,
+      style: "codex"
+    },
+    claude: {
+      hex: "#fb923c",
+      outfitColor: 0xc85d2d,
+      pantsColor: 0x262e35,
+      shoeColor: 0x4b2f20,
+      style: "claude"
+    },
+    gemini: {
+      hex: "#7c9dff",
+      outfitColor: 0x5c68b8,
+      pantsColor: 0x202c3a,
+      shoeColor: 0x2e3547,
+      style: "gemini"
+    },
+    grok: {
+      hex: "#c084fc",
+      outfitColor: 0x1f222c,
+      pantsColor: 0x151820,
+      shoeColor: 0x221d2d,
+      style: "grok"
+    },
+    mungchi: {
+      hex: "#38bdf8",
+      outfitColor: 0x252e38,
+      pantsColor: 0x182028,
+      shoeColor: 0x243442,
+      style: "mungchi"
+    },
+    muse: {
+      hex: "#ff7ac8",
+      outfitColor: 0x3b283b,
+      pantsColor: 0x261d2c,
+      shoeColor: 0x5c304e,
+      style: "muse"
+    }
+  };
+
+  function buildCapybara(cfg) {
+    var root = new THREE.Group();
+    var accentHex = cfg.hex;
+    var accentColor = new THREE.Color(accentHex);
+    var matAccent = new THREE.MeshStandardMaterial({
+      color: accentColor, emissive: accentColor, emissiveIntensity: 0.22,
+      roughness: 0.40, metalness: 0.15
+    });
+    var matOutfit = cfg.style === "claude"
+      ? new THREE.MeshStandardMaterial({ map: makeKnitTex("#cf6432", "#8e3c18"), roughness: 0.85, metalness: 0.02 })
+      : new THREE.MeshStandardMaterial({ color: cfg.outfitColor, roughness: 0.72, metalness: 0.05 });
+    var matPants = new THREE.MeshStandardMaterial({ color: cfg.pantsColor, roughness: 0.78, metalness: 0.04 });
+    var matShoes = new THREE.MeshStandardMaterial({ color: cfg.shoeColor, roughness: 0.55, metalness: 0.10 });
+
+    // ---- Shoes & Legs (pivot y=0 at soles!) ----
+    [-0.14, 0.14].forEach(function (sx) {
+      // Shoe
+      var shoe = new THREE.Mesh(new THREE.SphereGeometry(0.115, 20, 14), matShoes);
+      shoe.scale.set(0.95, 0.55, 1.38);
+      shoe.position.set(sx, 0.062, 0.04);
+      root.add(shoe);
+      // Sole accent stripe
+      var sole = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.11, 0.025, 18), matIvory);
+      sole.scale.set(0.95, 1, 1.32);
+      sole.position.set(sx, 0.015, 0.04);
+      root.add(sole);
+      // Leg
+      var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.082, 0.34, 18), matPants);
+      leg.position.set(sx, 0.25, 0);
+      root.add(leg);
+    });
+
+    // ---- Torso / Outfit ----
+    var torso = new THREE.Mesh(new THREE.SphereGeometry(0.32, 28, 22), matOutfit);
+    torso.scale.set(1.06, 1.24, 0.92);
+    torso.position.set(0, 0.68, 0);
+    root.add(torso);
+
+    // Lower hem band
+    var hem = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.29, 0.12, 24), matOutfit);
+    hem.position.set(0, 0.44, 0);
+    root.add(hem);
+
+    // Inner shirt / V-neck detail (cleanly sculpted front collar panel, zero z-clipping)
+    if (cfg.style === "claude" || cfg.style === "gemini" || cfg.style === "muse") {
+      var shirt = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.055, 0.24, 18), matIvory);
+      shirt.scale.set(1.0, 1.0, 0.35);
+      shirt.position.set(0, 0.84, 0.255);
+      shirt.rotation.x = -0.18;
+      root.add(shirt);
+    }
+
+    // Accent badge / stripe on torso
+    var badge = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.032, 0.03), matAccent);
+    badge.position.set(0.15, 0.78, 0.295);
+    badge.rotation.y = 0.32;
+    root.add(badge);
+
+    // Hoodie hood collar (codex & mungchi)
+    if (cfg.style === "codex" || cfg.style === "mungchi") {
+      var collar = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.068, 14, 24), matOutfit);
+      collar.rotation.x = Math.PI / 2 + 0.18;
+      collar.position.set(0, 0.98, -0.02);
+      root.add(collar);
+      // Drawstrings in identity color
+      [-0.08, 0.08].forEach(function (dx) {
+        var str = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.22, 8), matAccent);
+        str.position.set(dx, 0.84, 0.295);
+        str.rotation.z = dx > 0 ? -0.08 : 0.08;
+        root.add(str);
+      });
+    }
+
+    // ---- Arms & Paws (rounded shoulder joints + smooth cuffs) ----
+    [-1, 1].forEach(function (side) {
+      var armG = new THREE.Group();
+      armG.position.set(side * 0.285, 0.83, 0.02);
+      armG.rotation.z = side * 0.24;
+      armG.rotation.x = -0.20;
+      var shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.092, 18, 14), matOutfit);
+      shoulder.position.set(0, 0.01, 0);
+      armG.add(shoulder);
+      var sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.086, 0.072, 0.33, 18), matOutfit);
+      sleeve.position.y = -0.155;
+      armG.add(sleeve);
+      var cuff = new THREE.Mesh(new THREE.SphereGeometry(0.073, 16, 12), matOutfit);
+      cuff.scale.set(1, 0.45, 1);
+      cuff.position.y = -0.32;
+      armG.add(cuff);
+      var paw = new THREE.Mesh(new THREE.SphereGeometry(0.068, 16, 12), matPaw);
+      paw.scale.set(0.95, 0.85, 1.15);
+      paw.position.set(0, -0.37, 0.02);
+      armG.add(paw);
+      root.add(armG);
+    });
+
+    // ---- Sculpted Capybara Head ----
+    var headG = new THREE.Group();
+    headG.position.set(0, 1.19, 0.03);
+    headG.rotation.y = -0.16; // warm 3/4 glance toward viewer
+
+    // Cranium + elongated gentle capybara muzzle
+    var cranium = new THREE.Mesh(new THREE.SphereGeometry(0.245, 28, 22), matFur);
+    cranium.scale.set(0.96, 0.96, 1.08);
+    headG.add(cranium);
+
+    var muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.20, 26, 20), matFur);
+    muzzle.scale.set(0.94, 0.84, 1.18);
+    muzzle.position.set(0, -0.045, 0.165);
+    headG.add(muzzle);
+
+    // Velvety dark capybara snout tip
+    var snout = new THREE.Mesh(new THREE.SphereGeometry(0.125, 22, 16), matSnout);
+    snout.scale.set(1.06, 0.78, 0.72);
+    snout.position.set(0, -0.025, 0.325);
+    headG.add(snout);
+
+    // Nostrils
+    [-0.048, 0.048].forEach(function (nx) {
+      var nst = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 10), matNose);
+      nst.scale.set(0.85, 1.1, 0.6);
+      nst.position.set(nx, -0.005, 0.402);
+      headG.add(nst);
+    });
+
+    // Cute rounded capybara ears
+    [-1, 1].forEach(function (side) {
+      var ear = new THREE.Mesh(new THREE.SphereGeometry(0.068, 16, 12), matFur);
+      ear.scale.set(0.55, 0.95, 0.78);
+      ear.position.set(side * 0.21, 0.175, -0.04);
+      ear.rotation.z = -side * 0.35;
+      headG.add(ear);
+      var earIn = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), matSnout);
+      earIn.scale.set(0.45, 0.85, 0.65);
+      earIn.position.set(side * 0.215, 0.172, -0.015);
+      earIn.rotation.z = -side * 0.35;
+      headG.add(earIn);
+    });
+
+    // Expressive dark glossy eyes + white catchlight
+    [-1, 1].forEach(function (side) {
+      var eye = new THREE.Mesh(new THREE.SphereGeometry(0.042, 16, 12), matEye);
+      eye.position.set(side * 0.148, 0.065, 0.185);
+      headG.add(eye);
+      var gl = new THREE.Mesh(new THREE.SphereGeometry(0.014, 10, 8), matCatch);
+      gl.position.set(side * 0.158, 0.082, 0.22);
+      headG.add(gl);
+    });
+
+    // ---- Signature Per-Agent Accessories ----
+    if (cfg.style === "codex") {
+      // Bucket hat (positioned cleanly over ears)
+      var hatMat = new THREE.MeshStandardMaterial({ color: 0x3b4a36, roughness: 0.80, metalness: 0.04 });
+      var crown = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.26, 0.17, 24), hatMat);
+      crown.position.set(0, 0.255, -0.01);
+      headG.add(crown);
+      var brim = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.35, 0.06, 28, 1, true), hatMat);
+      brim.position.set(0, 0.16, -0.01);
+      brim.material.side = THREE.DoubleSide;
+      headG.add(brim);
+      var hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.262, 0.032, 24), matAccent);
+      hatBand.position.set(0, 0.195, -0.01);
+      headG.add(hatBand);
+      // Round wire-rim glasses (cleanly clear of muzzle)
+      [-0.125, 0.125].forEach(function (gx) {
+        var rim = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.010, 10, 22), matCopper);
+        rim.position.set(gx, 0.068, 0.278);
+        rim.rotation.y = gx > 0 ? 0.24 : -0.24;
+        headG.add(rim);
+      });
+      var bridge = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.12, 8), matCopper);
+      bridge.rotation.z = Math.PI / 2;
+      bridge.position.set(0, 0.074, 0.295);
+      headG.add(bridge);
+      // Mini glowing code slate held cleanly in front
+      var tablet = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.18, 0.022), matDarkMetal);
+      tablet.position.set(0.18, 0.56, 0.36);
+      tablet.rotation.set(-0.32, -0.28, 0.10);
+      root.add(tablet);
+      var tScr = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.14), new THREE.MeshBasicMaterial({ color: 0x2dd4a7 }));
+      tScr.position.set(0.184, 0.566, 0.374);
+      tScr.rotation.set(-0.32, -0.28, 0.10);
+      root.add(tScr);
+    }
+
+    if (cfg.style === "claude") {
+      // Pocket notebook & silver pen on cardigan
+      var nb = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.028), matDarkMetal);
+      nb.position.set(-0.17, 0.65, 0.305);
+      nb.rotation.set(-0.10, -0.38, 0.08);
+      root.add(nb);
+      var pen = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 8), matSilver);
+      pen.position.set(-0.125, 0.68, 0.32);
+      pen.rotation.z = -0.14;
+      root.add(pen);
+      // Warm ceramic mug in right paw
+      var mug = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.054, 0.12, 18), matIvory);
+      mug.position.set(0.34, 0.55, 0.22);
+      root.add(mug);
+      var mugBand = new THREE.Mesh(new THREE.CylinderGeometry(0.063, 0.058, 0.04, 18), matAccent);
+      mugBand.position.set(0.34, 0.52, 0.22);
+      root.add(mugBand);
+    }
+
+    if (cfg.style === "gemini") {
+      // Silver ear ring
+      var ring = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.008, 8, 16), matSilver);
+      ring.position.set(-0.24, 0.135, 0.01);
+      ring.rotation.y = Math.PI / 2;
+      headG.add(ring);
+      // Vintage silver camera hanging around neck
+      var strap = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.014, 8, 22), matSnout);
+      strap.rotation.x = Math.PI / 2 + 0.55;
+      strap.position.set(0, 0.85, 0.14);
+      root.add(strap);
+      var camBody = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.125, 0.075), matSilver);
+      camBody.position.set(0.02, 0.66, 0.335);
+      root.add(camBody);
+      var camGrip = new THREE.Mesh(new THREE.BoxGeometry(0.215, 0.075, 0.078), matDarkMetal);
+      camGrip.position.set(0.02, 0.645, 0.335);
+      root.add(camGrip);
+      var lens = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.050, 0.06, 20), matDarkMetal);
+      lens.rotation.x = Math.PI / 2;
+      lens.position.set(0.03, 0.66, 0.385);
+      root.add(lens);
+      var lensGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.012, 18), matAccent);
+      lensGlass.rotation.x = Math.PI / 2;
+      lensGlass.position.set(0.03, 0.66, 0.417);
+      root.add(lensGlass);
+    }
+
+    if (cfg.style === "grok") {
+      // Black knit beanie
+      var beanieMat = new THREE.MeshStandardMaterial({ color: 0x16181f, roughness: 0.88, metalness: 0.03 });
+      var dome = new THREE.Mesh(new THREE.SphereGeometry(0.25, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.58), beanieMat);
+      dome.position.set(0, 0.12, -0.02);
+      headG.add(dome);
+      var cuffB = new THREE.Mesh(new THREE.TorusGeometry(0.235, 0.054, 12, 24), beanieMat);
+      cuffB.rotation.x = Math.PI / 2 - 0.14;
+      cuffB.position.set(0, 0.155, -0.01);
+      headG.add(cuffB);
+      // Cool dark sunglasses with violet rim accent
+      var shadeMat = new THREE.MeshStandardMaterial({ color: 0x090b12, roughness: 0.10, metalness: 0.65 });
+      [-0.12, 0.12].forEach(function (sx) {
+        var lensG = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.088, 0.025), shadeMat);
+        lensG.position.set(sx, 0.072, 0.275);
+        lensG.rotation.y = sx > 0 ? 0.22 : -0.22;
+        headG.add(lensG);
+        var frame = new THREE.Mesh(new THREE.BoxGeometry(0.158, 0.018, 0.028), matAccent);
+        frame.position.set(sx, 0.118, 0.276);
+        frame.rotation.y = sx > 0 ? 0.22 : -0.22;
+        headG.add(frame);
+      });
+      var bar = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.020, 0.024), matDarkMetal);
+      bar.position.set(0, 0.102, 0.288);
+      headG.add(bar);
+    }
+
+    if (cfg.style === "mungchi") {
+      // Round sunglasses perched on forehead
+      var glassMat = new THREE.MeshStandardMaterial({ color: 0x101822, roughness: 0.12, metalness: 0.55 });
+      [-0.105, 0.105].forEach(function (sx) {
+        var disc = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.018, 20), glassMat);
+        disc.rotation.x = Math.PI / 2 - 0.48;
+        disc.position.set(sx, 0.235, 0.095);
+        headG.add(disc);
+        var rim = new THREE.Mesh(new THREE.TorusGeometry(0.070, 0.010, 10, 20), matCopper);
+        rim.rotation.x = -0.48;
+        rim.position.set(sx, 0.235, 0.098);
+        headG.add(rim);
+      });
+      // Studio headphones around neck
+      var hpBand = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.028, 12, 24, Math.PI * 1.15), matDarkMetal);
+      hpBand.rotation.x = Math.PI / 2 + 0.18;
+      hpBand.rotation.z = Math.PI * 0.92;
+      hpBand.position.set(0, 0.94, 0.04);
+      root.add(hpBand);
+      [-0.19, 0.19].forEach(function (hx) {
+        var cup = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.065, 20), matDarkMetal);
+        cup.rotation.z = Math.PI / 2;
+        cup.rotation.y = hx > 0 ? -0.45 : 0.45;
+        cup.position.set(hx, 0.91, 0.21);
+        root.add(cup);
+        var ringH = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.011, 10, 20), matAccent);
+        ringH.rotation.y = Math.PI / 2 + (hx > 0 ? -0.45 : 0.45);
+        ringH.position.set(hx + (hx > 0 ? 0.028 : -0.028), 0.91, 0.225);
+        root.add(ringH);
+      });
+    }
+
+    if (cfg.style === "muse") {
+      // Chic rose-pink beret tilted on head
+      var beretMat = new THREE.MeshStandardMaterial({ color: 0xe668b3, roughness: 0.78, metalness: 0.04 });
+      var beret = new THREE.Mesh(new THREE.SphereGeometry(0.25, 26, 18), beretMat);
+      beret.scale.set(1.12, 0.44, 1.08);
+      beret.position.set(-0.04, 0.245, -0.01);
+      beret.rotation.z = 0.22;
+      headG.add(beret);
+      var stem = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.06, 8), beretMat);
+      stem.position.set(-0.06, 0.35, -0.01);
+      stem.rotation.z = 0.24;
+      headG.add(stem);
+      // Cozy pink studio scarf around neck
+      var scarf = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.062, 14, 24), matAccent);
+      scarf.rotation.x = Math.PI / 2 + 0.15;
+      scarf.position.set(0, 0.96, 0.02);
+      root.add(scarf);
+      // Director clapperboard held cleanly forward
+      var clap = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.17, 0.022), matDarkMetal);
+      clap.position.set(0.23, 0.56, 0.35);
+      clap.rotation.set(-0.18, -0.35, -0.10);
+      root.add(clap);
+      var clapTop = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.036, 0.025), matIvory);
+      clapTop.position.set(0.23, 0.65, 0.355);
+      clapTop.rotation.set(-0.18, -0.35, 0.06);
+      root.add(clapTop);
+    }
+
+    root.add(headG);
+    return root;
+  }
+
+  window.renderAvatar = function (key) {
+    var cfg = AVATARS[key];
+    if (!cfg) throw new Error("Unknown avatar key: " + key);
+    var scene = new THREE.Scene();
+
+    // 3-point warm studio lighting + crisp per-agent identity rim light
+    scene.add(new THREE.HemisphereLight(0xd8e8ff, 0x3b2619, 1.05));
+    var keyL = new THREE.DirectionalLight(0xffe6cc, 1.85);
+    keyL.position.set(2.8, 3.8, 3.6);
+    scene.add(keyL);
+    var fillL = new THREE.DirectionalLight(0xaac8ff, 0.72);
+    fillL.position.set(-3.2, 1.6, 2.2);
+    scene.add(fillL);
+    var rimL = new THREE.DirectionalLight(new THREE.Color(cfg.hex), 2.1);
+    rimL.position.set(-2.4, 2.8, -3.2);
+    scene.add(rimL);
+
+    var charMesh = buildCapybara(cfg);
+    scene.add(charMesh);
+
+    renderer.clear();
+    renderer.render(scene, camera);
+    return renderer.domElement.toDataURL("image/png");
+  };
+
+  window.AVATAR_KEYS = Object.keys(AVATARS);
+  window.AVATAR_BAKER_READY = true;
+})();
+</script>
+</body>
+</html>

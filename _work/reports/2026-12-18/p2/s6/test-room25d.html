@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Room25D Standalone Verification (P2-S6)</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/ai-office-mini/tokens.css">
+<link rel="stylesheet" href="/ai-office-mini/room25d.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg-canvas);
+    color: var(--fg-primary);
+    font-family: var(--font-sans);
+    min-height: 100dvh;
+  }
+  .shell {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 12px;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 40px;
+    margin-bottom: 10px;
+    padding: 0 12px;
+    border-radius: var(--radius-md);
+    background: var(--bg-panel);
+    border: 1px solid var(--border-subtle);
+    font-size: var(--text-13);
+  }
+  .bar b { color: var(--fg-primary); }
+  .bar span { color: var(--fg-muted); font-family: var(--font-mono); font-size: var(--text-12); }
+  .stage-wrap {
+    position: relative;
+    width: 100%;
+    height: clamp(420px, 60svh, 560px);
+    border-radius: 20px;
+    border: 1px solid var(--border-subtle);
+    overflow: hidden;
+    background: var(--bg-canvas);
+  }
+  #holo {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  #hiddenHost {
+    display: none;
+    width: 390px;
+    height: 420px;
+    position: relative;
+  }
+</style>
+</head>
+<body>
+  <div class="shell">
+    <div class="bar">
+      <b>AI 협업 사무실 · 2.5D 아틀리에 (P2-S6)</b>
+      <span id="selStatus">SEL: none</span>
+    </div>
+    <section class="stage-wrap" id="stage">
+      <div id="holo" class="holo"></div>
+    </section>
+    <div id="hiddenHost"></div>
+  </div>
+<script src="/ai-office-mini/room25d.js"></script>
+<script>
+(function () {
+  "use strict";
+  window.__EVENTS = [];
+  window.__SAMPLE_VIEW = {
+    sel: "codex",
+    agents: [
+      { key: "codex",   name: "코덱스",   hex: "#2dd4a7", cls: "run",   label: "작업", line: "WORKING",    now: "2.5D 폴백 연결 준비", bubble: "P2-S7 폴백 머신 연결 대기 중입니다!" },
+      { key: "claude",  name: "클로드",   hex: "#fb923c", cls: "done",  label: "완료", line: "DONE",       now: "셰프 6종 컴포넌트 완료", bubble: "오픈키친 6종 토큰 검수 완료" },
+      { key: "gemini",  name: "제미나이", hex: "#7c9dff", cls: "run",   label: "작업", line: "WORKING",    now: "2.5D 아틀리에 렌더",   bubble: "Warm Midnight Atelier 4레이어 굽기 완료!" },
+      { key: "grok",    name: "그록",     hex: "#c084fc", cls: "block", label: "막힘", line: "BLOCKED",    now: "우체통 429 재시도",    bubble: "우체통 429 백오프 대기 중" },
+      { key: "muse",    name: "말랑이",   hex: "#ff7ac8", cls: "idle",  label: "대기", line: "STANDBY",    now: "스튜디오 게스트 대기", bubble: "" },
+      { key: "mungchi", name: "뭉치",     hex: "#38bdf8", cls: "idle",  label: "지휘", line: "ON WATCH",   now: "4대장 총괄 지휘",      bubble: "" }
+    ]
+  };
+
+  var holo = document.getElementById("holo");
+  window.__FIRST_MOUNT = window.Room25D.mount(holo, {
+    assetBase: "/ai-office-mini/assets/room25d/",
+    onSelect: function (key) {
+      window.__EVENTS.push(key);
+      var st = document.getElementById("selStatus");
+      if (st) st.textContent = "SEL: " + (key || "none");
+    }
+  });
+  window.__DUP_MOUNT = window.Room25D.mount(holo, {
+    assetBase: "/ai-office-mini/assets/room25d/"
+  });
+  window.Room25D.render(window.__SAMPLE_VIEW);
+})();
+</script>
+</body>
+</html>
