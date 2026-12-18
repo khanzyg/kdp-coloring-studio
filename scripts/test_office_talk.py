@@ -80,6 +80,21 @@ class StoreTests(unittest.TestCase):
         talk.sync_mailbox(self.store, [row])
         self.error("bad_rows", talk.sync_mailbox, [row] * 35)
 
+    def test_mailbox_prose_mentioning_credentials_words_is_stored(self):
+        # 2026-12-18 실서버: 'Bearer fetch' 한 줄 때문에 75행 배치 전체가 400 bad_rows 였다.
+        rows = [dict(ROW, id="mailbox:158",
+                     text="원격 미디어는 URL 직접 삽입 금지·Bearer fetch→blob 경로로 가야 한다"),
+                dict(ROW, id="mailbox:214", text="Token = 헤더로 보낸다, password=없음")]
+        self.assertEqual(talk.sync_mailbox(self.store, rows)["count"], 2)
+        self.assertEqual(talk.get_mailbox(self.store)["rows"], rows)
+
+    def test_mailbox_still_rejects_credential_keys_and_secret_values(self):
+        for extra in ({"author": {"apiKey": "x"}}, {"Authorization": "x"},
+                      {"meta": [{"refresh_token": "x"}]}, {"text": "키는 sk-" + "a" * 24}):
+            self.error("bad_rows", talk.sync_mailbox, [dict(ROW, **extra)])
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.error("bad_message", talk.enqueue_outbox, dict(MSG, text="Bearer fetch 경로"))
+
     def test_enqueue_fifo_and_limit(self):
         first = talk.enqueue_outbox(self.store, MSG)["item"]
         self.assertRegex(first["id"], "^tout_[a-f0-9]{12}$")

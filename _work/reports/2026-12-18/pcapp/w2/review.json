@@ -1,0 +1,36 @@
+{
+  "verdict": "pass",
+  "issues": [
+    {
+      "severity": "non-blocking",
+      "category": "unverified",
+      "location": "scripts/office_talk.py:115-120",
+      "summary": "실서버(8765) 재시작 금지 및 실제 폰 우체통 75행 원본 부재로 라이브 75행 재전송 200 실측은 미확인. 서버 재기동 후 실제 75행 동기화 확인 필요."
+    },
+    {
+      "severity": "non-blocking",
+      "category": "recommendation",
+      "location": "scripts/office_talk.py:18-25",
+      "summary": "MAILBOX_CREDENTIAL은 자격증명 키 구조와 sk- 비밀값(16자+)을 차단하고 pc_office_server.py:3583-3587이 브리지 자체 토큰 유입을 차단하지만, 우체통 본문에 제3자 JWT(eyJ...) 등 다른 접두사 토큰이 들어오는 경우는 허용됨. 필요 시 후속 작업에서 고정밀 토큰 패턴만 보강 검토 가능."
+    },
+    {
+      "severity": "non-blocking",
+      "category": "recommendation",
+      "location": "scripts/test_office_talk.py:83-97",
+      "summary": "신규 회귀 테스트가 StoreTests(직접 호출)에 추가되었고 BridgeTests(HTTP POST /api/talk/mailbox/sync)에는 자연어 Bearer 허용 케이스가 없음. 다만 검수 시 임시 OfficeBridgeServer로 HTTP 200 라운드트립을 직접 검증 완료."
+    }
+  ],
+  "evidence": [
+    "git rev-parse --short HEAD -> 653b9d6; git status --short -> M scripts/office_talk.py, M scripts/test_office_talk.py (pc_office_server.py diff 0줄)",
+    "scripts/office_talk.py:18-27 -> _KEY_OR_SECRET / MAILBOX_CREDENTIAL / CREDENTIAL 분리 확인(CREDENTIAL 매칭 집합 기존과 동일, (?i) 전역 적용)",
+    "scripts/office_talk.py:41-48,68-69,115-119,134,146,172 -> sync_mailbox만 MAILBOX_CREDENTIAL 사용, outbox 경로는 기본값 CREDENTIAL 유지 확인",
+    "scripts/pc_office_server.py:3580-3588 -> _handle_talk에서 서버 토큰 및 요청 Authorization 헤더 토큰 본문 포함 시 sync/outbox 모두 400 거절 유지 확인",
+    "python -B -m unittest discover -s scripts -p 'test_office_talk.py' -v -> Ran 26 tests in 11.214s, OK (신규 2건 및 test_no_credentials_in_files_responses_or_logs 포함)",
+    "python -B scripts/test_office_routes.py -v -> Ran 6 tests, OK",
+    "python -B scripts/test_office_hardening.py -v -> Ran 16 tests, OK",
+    "python -B scripts/test_office_ui_build.py -v -> Ran 4 tests, OK",
+    "tempfile + python -B 직접 검증 -> 75행 배치(Bearer fetch->blob, Token=, password=, 이스케이프 JSON 문장 포함) HTTP POST /api/talk/mailbox/sync 200 저장 및 GET 라운드트립 일치; 기존 CREDENTIAL 매칭(구 오탐 재현) vs MAILBOX_CREDENTIAL 미매칭 확인",
+    "tempfile + python -B 보안 검증 -> 메일박스 자격증명 키 8종(author.apiKey, Authorization, refresh_token 등) 400 bad_rows; 비밀값 4종(sk-16, SK-24, sk-proj, 서버 auth 토큰) 400 bad_rows; 아웃박스 6종(Bearer+marker, auth, Bearer fetch->blob, token=, api_key=, sk-) 400 bad_message; 파일·응답·로그에 marker/auth 미노출 확인",
+    "__pycache__ / *.pyc 전수 스캔 -> 0건"
+  ]
+}
