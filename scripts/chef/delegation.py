@@ -65,9 +65,9 @@ def staff_models(output: str) -> list[str]:
     while start >= 0:
         try:
             value, _ = decoder.raw_decode(text, start)
-        except ValueError:
+        except (ValueError, RecursionError):
             value = None
-        staff = value.get("staff") if isinstance(value, dict) else None
+        staff =value.get("staff") if isinstance(value, dict) else None
         for item in staff if isinstance(staff, list) else ():
             model = item.get("model") if isinstance(item, dict) else None
             if (isinstance(model, str) and re.fullmatch(_MODEL_ID, model)

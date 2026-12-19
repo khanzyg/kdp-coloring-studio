@@ -641,6 +641,8 @@ def _plan_tasks_from_dispatch(body, prompt, title, agent, action_type, job_id, c
         outputs = [p for p in _safe_paths(item.get("outputs"), 99)
                    if any(PureWindowsPath(p).is_relative_to(s) for s in scope)][:8]
         phase = item.get("phase")
+        if phase in ("assemble", "review") and not outputs:
+            phase = "work"  # 산출물 없는 조립·검수는 실행 뒤 outputs_missing 으로 실패하므로 낮춘다.
         item_title = item.get("title")
         done = quickplan._texts(item.get("done_criteria"), 6)
         deps = quickplan._texts(item.get("depends_on"), 8)

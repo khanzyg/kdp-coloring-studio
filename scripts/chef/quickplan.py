@@ -135,7 +135,8 @@ def _parse_proposal(raw: str, text: str, agent: str) -> dict:
     if proposal["agent"] not in AGENTS:
         proposal["agent"] = agent
     proposal["degraded"] = False
-    proposal["tasks"] = _clean_tasks(parsed.get("tasks"), agent, proposal["method"])
+    # 기본 팀은 분석 호출자가 아니라 추천 대장이다(폴백 단일 작업이 엉뚱한 팀으로 가지 않게).
+    proposal["tasks"] = _clean_tasks(parsed.get("tasks"), proposal["agent"], proposal["method"])
     return proposal
 
 

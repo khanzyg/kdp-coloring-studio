@@ -127,6 +127,15 @@ class _ModelScan:
         self.tail = window[window.rfind("\n") + 1:][-65536:]
         if "\n" in window:
             window = window[:window.rfind("\n") + 1]
+        self._scan(window)
+
+    def flush(self):
+        """스트림이 개행 없이 끝났을 때 보류해 둔 마지막 줄을 한 번 스캔한다."""
+        window, self.tail = self.tail, ""
+        if self.notify and window:
+            self._scan(window + "\n")  # _MODEL_LINE 은 줄 끝 개행을 요구한다.
+
+    def _scan(self, window):
         for pattern in (_MODEL_JSON, _MODEL_KEYS, _MODEL_LINE):
             for match in pattern.finditer(window):
                 self._offer(match.group(1))
@@ -196,6 +205,7 @@ def _capture(proc, prompt, timeout, log, on_activity, stop_timeout, cancel_event
         if proc.poll() is None:
             office_loop.stop_process("exec", proc)
             proc.wait(timeout=stop_timeout)
+    scanner.flush()
     return tuple(data.decode("utf-8", errors="replace").strip() for data in streams)
 
 
@@ -392,6 +402,7 @@ class SubprocessExecutor:
         reply = council.run_cli(request.agent, spec, request.prompt, "", request.timeout_s,
                                 request.cwd, cancel_event=request.cancel_event,
                                 on_spawn=spawned, on_chunk=received)
+        scanner.flush()
         result.status = {"ok": "done", "canceled": "canceled",
                          "timeout": "timeout"}.get(reply["status"], "failed")
         result.output, result.error = reply["output"], reply["error"]

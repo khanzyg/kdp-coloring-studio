@@ -53,6 +53,15 @@ class ModelScanTests(unittest.TestCase):
         many = "".join(f'{{"model":"staff-{i}"}}\n' for i in range(9)).encode()
         self.assertEqual(self.feed(many, 4096), [f"staff-{i}" for i in range(8)])
 
+    def test_flush_scans_last_line_without_newline(self):
+        seen = []
+        scan = _ModelScan(seen.append)
+        scan.feed(b'log\n{"model":"tail-model-9"}')
+        self.assertEqual(seen, [])
+        scan.flush()
+        scan.flush()
+        self.assertEqual((seen, scan.tail), (["tail-model-9"], ""))
+
 
 class QuickplanTasksTests(unittest.TestCase):
     def test_tasks_are_normalized(self):
@@ -67,7 +76,7 @@ class QuickplanTasksTests(unittest.TestCase):
         self.assertEqual(tasks[0], dict(task_id="core", title="코어", team="claude", phase="work",
                                         write_scope=["scripts/"], outputs=["scripts/a.py"], depends_on=[],
                                         done_criteria=["테스트 통과"]))
-        self.assertEqual(tasks[1], dict(task_id="ui", title="작업 2", team="codex", phase="work",
+        self.assertEqual(tasks[1], dict(task_id="ui", title="작업 2", team="claude", phase="work",
                                         write_scope=[], outputs=[], depends_on=["core"], done_criteria=[]))
         self.assertEqual([(t["task_id"], t["team"]) for t in tasks[2:]], [("t5", "grok")])
 
@@ -75,7 +84,7 @@ class QuickplanTasksTests(unittest.TestCase):
         single = dict(task_id="t1", team="gemini", phase="work", write_scope=[], outputs=[],
                       depends_on=[], done_criteria=[])
         parsed = quickplan._parse_proposal('{"method":"한 번에","agent":"claude"}', "요청", "gemini")
-        self.assertEqual(parsed["tasks"], [dict(single, title="한 번에")])
+        self.assertEqual(parsed["tasks"], [dict(single, title="한 번에", team="claude")])
         self.assertEqual(parsed["agent"], "claude")
         broken = quickplan._parse_proposal("JSON 아님", "원문 요청", "gemini")
         self.assertTrue(broken["degraded"])
@@ -151,6 +160,15 @@ class DispatchTasksTests(unittest.TestCase):
         ]))
         state = self.wait_for(f"/state?job_id={res['job_id']}", lambda s: s["job"]["status"] == "done")
         self.assertEqual([(t["task_id"], t["agent"]) for t in state["tasks"]], [("t1", "codex")])
+
+    def test_review_phase_without_outputs_runs_as_work(self):
+        self.start(attempts=[dict(status="done", output="완료")])
+        res = self.request("/dispatch", dict(prompt="새 초안 파일 만들기", agent="claude", idempotency_key="dt-3", tasks=[
+            dict(task_id="rv", team="claude", phase="review", write_scope=["docs/rv/"], outputs=[]),
+        ]))
+        state = self.wait_for(f"/state?job_id={res['job_id']}", lambda s: s["job"]["status"] == "done")
+        self.assertEqual([(t["task_id"], t["phase"], t["status"]) for t in state["tasks"]],
+                         [("rv", "work", "done")])
 
 
 if __name__ == "__main__":

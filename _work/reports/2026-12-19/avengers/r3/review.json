@@ -1,0 +1,13 @@
+{
+  "verdict": "pass",
+  "issues": [],
+  "evidence": [
+    "scripts/chef/quickplan.py:94-106,126-140 — _parse_proposal이 정상 JSON에서 _clean_tasks(parsed.get('tasks'), proposal['agent'], proposal['method'])로 추천 대장을 기본 team으로 전달하고, 깨진 JSON은 _fallback(text, agent)로 호출자 agent 유지 확인",
+    "scripts/chef/api.py:641-645 — _plan_tasks_from_dispatch에서 scope 내 유효 outputs 필터링 후 phase in ('assemble', 'review') and not outputs이면 phase='work' 강하 확인 (scripts/chef/engine.py:657-658,858-864의 outputs_missing/assembly_missing 조건 회피)",
+    "scripts/chef/executor.py:118-141,208,405 — _ModelScan._scan 분리 및 flush()가 보류 tail에 개행 붙여 1회 스캔 후 tail 초기화; _capture EOF(208줄)와 SubprocessExecutor._acp run_cli 직후(405줄)에서 호출 확인",
+    "scripts/chef/delegation.py:66-69 — staff_models에서 except (ValueError, RecursionError) 처리 확인",
+    "python -B -m unittest discover -s scripts -p \"test_chef_*.py\" -v -> Ran 190 tests in 83.040s, OK (exit code 0, 신규 테스트 2건 포함)",
+    "직접 실행 확인(python -B -c): 1500중첩 JSON + staff JSON -> staff_models 반환 ['claude-haiku-4-5'] (0.218s); _ModelScan.flush()로 개행 없는 'model: tail-line-1' 수집 확인; _capture 실제 서브프로세스 EOF에서 개행 없는 JSON 모델 'eof-proc-model' 수집 확인; _plan_tasks_from_dispatch에서 assemble+빈 outputs->work, review+범위밖 outputs->work, review+유효 outputs->review 확인",
+    "__pycache__ 미생성 확인 및 코드 파일 미수정 확인"
+  ]
+}
