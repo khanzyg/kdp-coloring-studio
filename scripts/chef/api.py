@@ -394,7 +394,7 @@ def _post(api, route, body, *, actor, channel, human):
         backups = [a for a in api.cfg.get("default_agent_order", list(quickplan.AGENTS)) if a != agent]
         action_type = approvals.classify_action(prompt)
         risk = "normal" if action_type in approvals.AUTO_ACTIONS else "high"
-        plan = {
+        plan = _plan_tasks_from_dispatch(body, prompt, title, agent, action_type, job_id, api.cfg) or {
             "version": 1,
             "goal": prompt,
             "chef": {"primary": agent, "backups": backups},
@@ -601,6 +601,87 @@ def _post(api, route, body, *, actor, channel, human):
             raise error
     result = engine.decide_approval(requested or approval_id, action, actor, channel, key)
     return _public_approval(result)
+
+
+_DONE_DEFAULT = "요청 결과를 확인한다."
+
+
+def _safe_paths(values, limit=8):
+    """안전한 상대 경로 문자열만 남긴다."""
+    kept = []
+    for value in values if isinstance(values, list) else []:
+        try:
+            dag._path(value)
+        except ChefError:
+            continue
+        kept.append(value)
+    return kept[:limit]
+
+
+def _plan_tasks_from_dispatch(body, prompt, title, agent, action_type, job_id, cfg):
+    """1단 총괄셰프가 분배한 tasks 로 다중 팀 작업표를 만든다. 쓸 수 없으면 None(단일 작업 폴백)."""
+    raw = body.get("tasks")
+    if not isinstance(raw, list) or not raw:
+        return None
+    tasks, seen = [], set()
+    for i, item in enumerate(raw[:8], 1):
+        if not isinstance(item, dict):
+            continue
+        team = str(item.get("team") or "").strip().lower()
+        if team not in quickplan.AGENTS:
+            continue  # 잘못된 팀은 다른 대장에게 떠넘기지 않고 버린다.
+        tid = item.get("task_id")
+        if not (isinstance(tid, str) and re.fullmatch(r"[\w-]+", tid)
+                and not PureWindowsPath(tid).is_reserved()):
+            tid = f"t{i}"
+        if tid.casefold() in seen:
+            continue
+        seen.add(tid.casefold())
+        scope = _safe_paths(item.get("write_scope")) or [f"_work/chef/outbox/{job_id}/{tid}/"]
+        outputs = [p for p in _safe_paths(item.get("outputs"), 99)
+                   if any(PureWindowsPath(p).is_relative_to(s) for s in scope)][:8]
+        phase = item.get("phase")
+        item_title = item.get("title")
+        done = quickplan._texts(item.get("done_criteria"), 6)
+        deps = quickplan._texts(item.get("depends_on"), 8)
+        tasks.append({
+            "task_id": tid,
+            "title": item_title.strip()[:80] if isinstance(item_title, str) and item_title.strip() else title,
+            "phase": phase if phase in dag.PHASES else "work",
+            "action_type": action_type,
+            "assignee": {"agent": team,
+                         "model": (cfg.get("agents", {}).get(team, {}).get("model")
+                                   or local_council.TOP_MODEL_IDS.get(team) or "default")},
+            "input": {"spec": prompt, "refs": []},
+            "depends_on": deps,
+            "write_scope": scope,
+            "outputs": outputs,
+            "done_criteria": done or [_DONE_DEFAULT],
+            "timeout_s": 900,
+            "max_attempts": 3,
+            "phone_ai": False,
+        })
+    if not tasks:
+        return None
+    ids = {t["task_id"] for t in tasks}
+    for task in tasks:
+        task["depends_on"] = list(dict.fromkeys(
+            d for d in task["depends_on"] if d in ids and d != task["task_id"]))
+    acceptance = list(dict.fromkeys(d for t in tasks for d in t["done_criteria"]))[:8]
+    plan = {
+        "version": 1,
+        "goal": prompt,
+        "chef": {"primary": agent,
+                 "backups": [a for a in cfg.get("default_agent_order", list(quickplan.AGENTS)) if a != agent]},
+        "risk": "normal" if action_type in approvals.AUTO_ACTIONS else "high",
+        "acceptance": acceptance or [_DONE_DEFAULT],
+        "tasks": tasks,
+    }
+    try:
+        dag.validate_plan(plan)
+    except ChefError:
+        return None  # 겹침·순환·중복 출력은 오류 대신 기존 단일 작업으로 물러난다.
+    return plan
 
 
 def dispatch(api, method, path, query, body, *, caller_id=None, caller_role=None,

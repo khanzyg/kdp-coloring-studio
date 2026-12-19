@@ -1,0 +1,42 @@
+{
+  "verdict": "pass",
+  "issues": [
+    {
+      "severity": "low",
+      "blocking": false,
+      "location": "scripts/chef/quickplan.py:138",
+      "summary": "_parse_proposal 이 tasks 폴백 시 추천된 proposal['agent'] 대신 분석을 수행한 호출자 agent 를 기본 team 으로 넘긴다.",
+      "suggestion": "단일 작업 폴백이나 team 누락 시 분석 대장보다 추천 대장이 실행되도록 _clean_tasks(parsed.get('tasks'), proposal['agent'], proposal['method']) 로 맞추는 편이 자연스럽다(연관 테스트 test_chef_delegation.py:76-80 함께 조정)."
+    },
+    {
+      "severity": "low",
+      "blocking": false,
+      "location": "scripts/chef/api.py:640-648",
+      "summary": "_plan_tasks_from_dispatch 에서 phase 가 assemble/review 인데 outputs 가 비어(또는 범위 밖이라 걸러져) 남아도 dag.validate_plan 을 통과해 실행 뒤 engine.py:861-866 에서 assembly_missing/outputs_missing 으로 실패할 수 있다.",
+      "suggestion": "phase in ('assemble', 'review') 이면서 outputs 가 비었으면 phase 를 'work' 로 낮추거나 None 으로 단일 작업 폴백하는 방어를 추가하면 좋다."
+    },
+    {
+      "severity": "low",
+      "blocking": false,
+      "location": "scripts/chef/executor.py:126-132",
+      "summary": "_ModelScan 은 스트림 중간에 줄바꿈이 있고 마지막 줄이 개행 없이 EOF 로 끝날 때(예: 'hello\\n{\"model\":\"m\"}') self.tail 에 남은 마지막 줄을 flush 하지 않아 로그 관측에서 놓칠 수 있다(단, staff JSON 은 done 시 delegation.staff_models 폴백이 보완).",
+      "suggestion": "_ModelScan.flush() 를 추가해 _capture/_acp 종료 직전에 남은 tail 을 1회 스캔하면 개행 없는 마지막 줄의 일반 모델 로그도 잡힌다."
+    },
+    {
+      "severity": "low",
+      "blocking": false,
+      "location": "scripts/chef/delegation.py:68",
+      "summary": "staff_models 의 decoder.raw_decode 가 ValueError 만 잡고 RecursionError 는 잡지 않는다(engine._review_verdict:67 과 차이).",
+      "suggestion": "except (ValueError, RecursionError): 로 통일해 비정상 중첩 입력에도 방어력을 맞출 수 있다."
+    }
+  ],
+  "evidence": [
+    "1단 분배 확인: scripts/chef/quickplan.py:23-31(_FIELDS 9필드 보존, _SCHEMA 에 tasks 추가), L34-48(_build_prompt 에 1단 총괄셰프 분배 및 '하위 모델 ID 는 적지 마라' 지시 명시), L58-87(_clean_tasks 정규화·폴백), L90-105(_fallback), L124-139(_parse_proposal).",
+    "2단 위임 확인: scripts/chef/engine.py:750-761(_prompt JSON 에 delegation{tier,leader,team,plan_approved,skills,route_preview,rules} 주입), scripts/chef/delegation.py:34-54(rules_for 에 핵심 설계·검수 대장, 같은 회사 적정 하위 모델 adaptive 고용, 단독 책임 write_scope 꼬임 방지, 추가 승인 대기 금지, staff JSON 보고 명시).",
+    "관측 모델 확인: scripts/chef/executor.py:103-144(_ModelScan keep=8, tail 65536자, _MODEL_JSON/_MODEL_KEYS/_MODEL_LINE, _NOT_MODEL 에 unknown/auto 추가), scripts/chef/delegation.py:57-77(staff_models), scripts/chef/engine.py:217(_chef_view MAX_OBSERVED=8), L873-876(done 시 staff_models -> _observe_model source='staff'), L945-974(_observe_model MAX_OBSERVED=8 및 observed_source 이벤트 기록).",
+    "승인 흐름·경로 방어 확인: scripts/chef/api.py:397-436(dispatch 가 _plan_tasks_from_dispatch 결과를 받아 step1_spec 승인 1건만 생성·처리), L609-684(_safe_paths -> dag._path 로 절대경로/UNC/../:/예약어/제어문자/와일드카드 차단, 겹침·순환·중복출력·불량팀 시 None 으로 단일 t1 폴백). 추가 프로브(python -B -c)로 악성 경로 17종 차단 및 overlap/cycle/dup_output/bad_team/reverse_phase 폴백 동작 직접 검증 완료(ALL_PROBES_OK).",
+    "회귀 테스트 실측: 저장소 루트에서 `python -B -m unittest discover -s scripts -p \"test_chef_*.py\" -v` 실행 -> `Ran 188 tests in 81.314s` / `OK` (실패·오류 0건). 신규 테스트 단독 실행 `python -B -m unittest discover -s scripts -p \"test_chef_delegation.py\" -v` -> `Ran 11 tests in 1.247s` / `OK`.",
+    "기존 테스트 무결성·위생 확인: `git diff scripts/test_chef_quickplan.py scripts/test_chef_engine.py scripts/test_chef_api.py scripts/test_chef_execution.py scripts/test_chef_dag.py` 출력 비어 있음(기존 테스트 미수정), `scripts/` 하위 `__pycache__` 0건.",
+    "미확인 항목: 실제 CLI(codex/claude/gemini/grok) 실호출을 통한 2단 직원 고용·로그 관측, 그리고 ~/.agents/skills/* 파일 실존 여부(dotfiles 접근 금지 규칙 준수)."
+  ]
+}

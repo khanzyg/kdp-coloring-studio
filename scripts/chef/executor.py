@@ -100,13 +100,15 @@ _MODEL_JSON = re.compile(r'"model"\s*:\s*"([A-Za-z0-9][A-Za-z0-9._:/+-]{2,60})"'
 _MODEL_LINE = re.compile(
     r"(?im)^[ \t]*(?:model|Model|모델)[ \t]*(?::|=)[ \t]*([A-Za-z0-9][A-Za-z0-9._:/+-]{2,60})[ \t]*\r?\n")
 # 모델 이름처럼 보이지만 모델이 아닌 값들(그대로 두면 대장 모델을 덮어쓴다)
-_NOT_MODEL = {"model", "models", "default", "none", "null", "true", "false", "high", "low", "max"}
+_MODEL_KEYS = re.compile(r'"(?:model_name|model_id|modelId)"\s*:\s*"([A-Za-z0-9][A-Za-z0-9._:/+-]{2,60})"')
+_NOT_MODEL = {"model", "models", "default", "none", "null", "true", "false", "high", "low", "max",
+              "unknown", "auto"}
 
 
 class _ModelScan:
     """출력 조각에서 모델 이름을 찾아 새 값만 알린다(부하 서브에이전트 관측)."""
 
-    def __init__(self, notify=None, keep=5):
+    def __init__(self, notify=None, keep=8):
         self.notify = notify
         self.keep = keep
         self.seen = []
@@ -121,10 +123,11 @@ class _ModelScan:
             return
         window = self.tail + text
         # 줄이 잘린 채 끝나면 모델명도 잘릴 수 있으므로 마지막 줄은 다음 조각까지 보류한다.
-        self.tail = window[window.rfind("\n") + 1:][-400:]
+        # 긴 JSON 한 줄의 앞쪽 "model" 을 놓치지 않게 줄이 끝날 때까지 넉넉히 들고 있는다.
+        self.tail = window[window.rfind("\n") + 1:][-65536:]
         if "\n" in window:
             window = window[:window.rfind("\n") + 1]
-        for pattern in (_MODEL_JSON, _MODEL_LINE):
+        for pattern in (_MODEL_JSON, _MODEL_KEYS, _MODEL_LINE):
             for match in pattern.finditer(window):
                 self._offer(match.group(1))
 

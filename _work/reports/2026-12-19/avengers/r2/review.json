@@ -1,0 +1,52 @@
+{
+  "verdict": "pass",
+  "reviewer": {"agent": "claude", "model": "claude-fable-5-2"},
+  "target": "t2 (gemini) — ai-office-mini/app.py, ai-office-mini/chef.js, scripts/office_ui/js/chef-quick.js, scripts/pc_office_ui.html, scripts/test_office_ui_delegation.py",
+  "issues": [
+    {
+      "severity": "low",
+      "blocking": false,
+      "file": "ai-office-mini/chef.js:1566-1567",
+      "problem": "역 스테이션 모델 칸은 관측 모델이 있으면 대장(배정) 모델을 지우고 관측 모델만 보여 준다. 대장 모델과 직원 모델이 한 칸에서 구분되지 않는다(직원 줄 1581-1585·DAG 1333-1345·트리 1461-1469 는 '배정 · 관측 …' 으로 둘 다 표시).",
+      "fix": "put(model, (current.model || modelOf(a)) + (seen.length ? ' · 관측 ' + seen.join(' · ') : '')) 로 다른 세 곳과 같은 표기로 맞춘다."
+    },
+    {
+      "severity": "low",
+      "blocking": false,
+      "file": "ai-office-mini/app.py:3288-3290 ↔ scripts/chef/api.py:630-636",
+      "problem": "인앱은 잘못된 team 을 빈 문자열로 넘기고 PC 는 그 작업을 버린다. task_id 도 인앱은 40자 자르기만, PC 는 [\\w-]+ 가 아니면 t{i} 로 바꾼다. 그 경우 다른 작업의 depends_on 이 조용히 빠져(api.py:666-669) 화면 제안 카드와 실제 작업표가 달라질 수 있다. 오류는 나지 않는다(전부 버려지면 단일 작업 폴백 api.py:664-665).",
+      "fix": "인앱 _chef_plan_tasks 에서 team 이 비면 항목을 건너뛰고 task_id 를 같은 정규식으로 맞추거나, PC 응답의 실제 작업 수를 출동 결과 문구에 표시한다."
+    },
+    {
+      "severity": "low",
+      "blocking": false,
+      "file": "ai-office-mini/app.py:3382-3383",
+      "problem": "_chef_task 의 observed_models 는 80자·8개로 자르지만 _chef_event 와 달리 _redact 를 거치지 않는다. 값이 CLI 출력에서 뽑은 모델명이라 위험은 낮다.",
+      "fix": "_clip(_redact(x, ''), 80) 로 이벤트 쪽과 같은 정리를 쓴다."
+    },
+    {
+      "severity": "low",
+      "blocking": false,
+      "file": "ai-office-mini/chef.js:1642",
+      "problem": "타임라인은 observed_model 만 보여 주고 observed_source 는 app.py:3435 에서 넘어오지만 화면에 쓰이지 않는다.",
+      "fix": "필요하면 detail 에 출처를 덧붙인다(요구사항은 '유지'까지라 차단 아님)."
+    }
+  ],
+  "evidence": [
+    "python -B scripts/build_office_ui.py --check → '[같음] 조각 조립 결과가 pc_office_ui.html 과 같습니다.' (종료코드 0)",
+    "node --check ai-office-mini/chef.js → 종료코드 0",
+    "node --check scripts/office_ui/js/chef-quick.js → 종료코드 0",
+    "python -B -m unittest discover -s scripts -p \"test_office_ui_*.py\" → 'Ran 19 tests in 1.326s / OK'",
+    "초점1: app.py:3382-3383 _chef_task 가 observed_models 전달 / app.py:3277-3311 _chef_plan_tasks(최대 8개·dict 만·팀/단계 허용목록·길이 제한) → 3321 clean['tasks'] / app.py:3768-3772 api_chef_dispatch 가 정리된 tasks 를 payload 에 실어 /api/chef/dispatch 로 전달 / app.py:3435 _chef_event 가 observed_model·observed_source 유지(_redact+200자)",
+    "초점2: chef.js 스테이션 1566-1567·직원 줄 1576-1585, DAG 1324·1333-1345, 트리 1450·1461-1469 에 관측 모델 표시(서명에도 포함돼 갱신됨) / 제안 카드 2597-2612 팀·제목·쓰기 범위·의존성 표시(esc 처리) / dispatch 2637 → 2659-2665 body.tasks, 멱등 서명 2660 에 tasks 포함 / tasks 없는 호출은 body 에 키가 안 실려 기존 동작 유지",
+    "초점3: chef-quick.js:233-248 팀별 분배 표시(esc 처리), 284-291 서명에 tasks 포함·payload.tasks 전달",
+    "초점5: app.py 가 넘기는 키 task_id/title/team/phase/write_scope/outputs/depends_on/done_criteria 가 api.py:621-684 _plan_tasks_from_dispatch 가 읽는 키와 일치. 단계 허용값 work/assemble/review 는 PC 쪽에서 dag.PHASES 로 다시 검증",
+    "git status --short: 검수 대상·코어 파일 외 변경 없음, 검수자는 r2/ 보고서 2개만 작성"
+  ],
+  "unverified": [
+    "실제 브라우저 화면 렌더(인앱·PC) 및 스크린샷 — 미확인(코드·문법·단위 테스트만 확인)",
+    ".qp-tasks 전용 CSS 유무와 좁은 화면 줄바꿈 — 미확인",
+    "scripts/test_office_ui_delegation.py 의 단언 내용 자체는 읽지 않고 실행 결과만 확인",
+    "실제 PC 브리지(8765) 왕복 출동 — 미실행(서버 접근 금지)"
+  ]
+}
