@@ -3271,6 +3271,46 @@ def _quick_async_mark():
         pass
 
 
+CHEF_TASK_PHASES = ("work", "assemble", "review")
+
+
+def _chef_plan_tasks(raw):
+    """1단 전략 제안·출동의 tasks 배열을 정리한다(최대 8개, dict 항목만)."""
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for i, t in enumerate(raw[:8], 1):
+        if not isinstance(t, dict):
+            continue
+        tid = _chef_text(t.get("task_id"), 40) or f"t{i}"
+        title = _chef_text(t.get("title"), 120)
+        team = str(t.get("team") or "").strip().lower()
+        if team not in CHEF_AGENTS:
+            team = ""
+        phase = str(t.get("phase") or "").strip().lower()
+        if phase not in CHEF_TASK_PHASES:
+            phase = "work"
+        scope = [_chef_text(x, 120) for x in (t.get("write_scope") or [])
+                 if isinstance(x, str) and x.strip()][:8] if isinstance(t.get("write_scope"), list) else []
+        outputs = [_chef_text(x, 120) for x in (t.get("outputs") or [])
+                   if isinstance(x, str) and x.strip()][:8] if isinstance(t.get("outputs"), list) else []
+        deps = [_chef_text(x, 40) for x in (t.get("depends_on") or [])
+                if isinstance(x, str) and x.strip()][:8] if isinstance(t.get("depends_on"), list) else []
+        criteria = [_chef_text(x, 200) for x in (t.get("done_criteria") or [])
+                    if isinstance(x, str) and x.strip()][:6] if isinstance(t.get("done_criteria"), list) else []
+        out.append({
+            "task_id": tid,
+            "title": title,
+            "team": team,
+            "phase": phase,
+            "write_scope": [x for x in scope if x],
+            "outputs": [x for x in outputs if x],
+            "depends_on": [x for x in deps if x],
+            "done_criteria": [x for x in criteria if x],
+        })
+    return out
+
+
 def _chef_plan_payload(out, pending=False):
     """PC 응답 하나를 화면이 쓰는 모양으로 — 동기·비동기 티켓·결과가 같은 문장을 쓴다."""
     proposal = out.get("proposal") if isinstance(out.get("proposal"), dict) else {}
@@ -3278,6 +3318,7 @@ def _chef_plan_payload(out, pending=False):
     for key in ("method", "reason", "alternative", "risk", "cost", "time", "agent", "skill", "prompt"):
         clean[key] = _chef_text(proposal.get(key), 2000 if key == "prompt" else 300, lines=key == "prompt")
     clean["degraded"] = bool(proposal.get("degraded"))
+    clean["tasks"] = _chef_plan_tasks(proposal.get("tasks"))
     return jsonify(ok=True, pending=bool(pending), proposal=clean, source=str(out.get("source") or ""),
                    elapsed_s=out.get("elapsed_s"), remaining_s=out.get("remaining_s"),
                    agents={k: CHEF_AGENT_NAMES[k] for k in CHEF_AGENTS})
@@ -3338,6 +3379,8 @@ def _chef_task(task):
         "phase": str(task.get("phase") or "work"),
         "agent": str(task.get("agent") or assignee.get("agent") or ""),
         "model": str(task.get("model") or assignee.get("model") or ""),
+        "observed_models": [str(x)[:80] for x in (task.get("observed_models") or [])
+                            if isinstance(x, str)][:8] if isinstance(task.get("observed_models"), list) else [],
         "attempt_no": task.get("attempt_no"), "attempt_id": str(task.get("attempt_id") or ""),
         "started_at": str(task.get("started_at") or ""),
         "finished_at": str(task.get("finished_at") or ""),
@@ -3389,7 +3432,7 @@ def _chef_event(row):
     payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
     keep = {}
     for key in ("agent", "previous_agent", "reason", "message", "summary", "signal", "status",
-                "target", "caption", "decided_by", "decision"):
+                "target", "caption", "decided_by", "decision", "observed_model", "observed_source"):
         if key in payload and isinstance(payload.get(key), (str, int, float)):
             keep[key] = _clip(_redact(str(payload[key]), ""), 200)
     return {
@@ -3722,6 +3765,11 @@ def api_chef_dispatch():
     title = str(body.get("title") or "").strip()
     if title:
         payload["title"] = title[:80]
+    raw_tasks = body.get("tasks")
+    if isinstance(raw_tasks, list) and raw_tasks:
+        clean_tasks = _chef_plan_tasks(raw_tasks)
+        if clean_tasks:
+            payload["tasks"] = clean_tasks
     try:
         out = _pc_http("/api/chef/dispatch", timeout=8.0, method="POST", payload=payload,
                        allow=_chef_allow_post)

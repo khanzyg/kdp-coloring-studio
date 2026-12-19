@@ -12951,6 +12951,22 @@ function ogxTickTicker(){
       (proposal.degraded===true
         ? '<div class="qp-degraded" role="status">모델 응답을 해석하지 못해 원문만 정리했습니다</div>'
         : '');
+    const tasks=Array.isArray(proposal.tasks) ? proposal.tasks : [];
+    const tasksHtml=tasks.length
+      ? '<div class="qp-plabel">팀별 분배 <small>'+tasks.length+'개 파트</small></div>'+
+        '<ul class="qp-rows qp-tasks">'+tasks.map((t, i)=>{
+          const tid=t && t.task_id ? String(t.task_id) : 't'+(i+1);
+          const teamKey=t && t.team ? String(t.team) : '';
+          const teamName=QP_AGENTS[teamKey]?.name || teamKey || '미정';
+          const titleText=t && t.title ? String(t.title).trim() : '';
+          const scope=Array.isArray(t?.write_scope) ? t.write_scope.filter(x=>typeof x==='string' && x.trim()) : [];
+          const scopeText='쓰기 '+scope.length+'곳'+(scope.length ? '('+scope.join(', ')+')' : '');
+          const deps=Array.isArray(t?.depends_on) ? t.depends_on.filter(x=>typeof x==='string' && x.trim()) : [];
+          const depText=deps.length ? '← '+deps.join(', ') : '';
+          const detail=[teamName, titleText, scopeText, depText].filter(Boolean).join(' · ');
+          return '<li><span>#'+esc(tid)+'</span><b>'+esc(detail)+'</b></li>';
+        }).join('')+'</ul>'
+      : '';
     box.innerHTML=
       '<div class="qp-head"><b>⚡ 전략 제안</b><small>'+esc(headMeta)+'</small>'+
       '<button class="qp-x" type="button" aria-label="닫기">✕</button></div>'+
@@ -12964,7 +12980,7 @@ function ogxTickTicker(){
         '<li><span>시간</span><b>'+qpVal(proposal.time)+'</b></li>'+
         '<li><span>추천 AI</span><b>'+qpVal(qpAgentText(proposal.agent))+'</b></li>'+
         '<li><span>추천 스킬</span><b>'+qpVal(proposal.skill)+'</b></li>'+
-      '</ul>'+
+      '</ul>'+tasksHtml+
       '<label class="qp-plabel" for="qp-prompt-input">완성 프롬프트 <small>고쳐서 보낼 수 있어요</small></label>'+
       '<textarea id="qp-prompt-input" class="qp-prompt" rows="4"></textarea></div>'+
       '<div class="qp-actions">'+
@@ -12986,12 +13002,15 @@ function ogxTickTicker(){
       const prompt=ta.value.trim();
       const agent=AGENT_KEYS.includes(proposal.agent) ? proposal.agent : 'codex';
       const phone_ai=state.chef.phoneAi || 'none';
-      const signature=JSON.stringify([prompt,agent,phone_ai]);
+      const tasks=Array.isArray(proposal.tasks) ? proposal.tasks : [];
+      const signature=JSON.stringify([prompt,agent,phone_ai,tasks]);
       if(signature!==previousPayload){
         qp.idemKey='prop-'+tpUuid();
         previousPayload=signature;
       }
-      return {prompt,agent,phone_ai,idempotency_key:qp.idemKey};
+      const out={prompt,agent,phone_ai,idempotency_key:qp.idemKey};
+      if(tasks.length) out.tasks=tasks;
+      return out;
     }
     dispatchPayload();
     tpResult('빠른 전략 · 제안 도착');

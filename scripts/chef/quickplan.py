@@ -1,9 +1,11 @@
 """단일 요청에 대한 4대장 전략 제안과 실행 프롬프트를 생성한다."""
 
 import json
+import re
 import threading
 import time
 import uuid
+from pathlib import PureWindowsPath
 
 import local_council
 
@@ -21,8 +23,12 @@ _TICKET_LOCK = threading.Lock()
 _FIELDS = ("method", "reason", "alternative", "risk", "cost", "time", "agent", "skill", "prompt")
 _SCHEMA = (
     '{"method":"","reason":"1줄","alternative":"","risk":"","cost":"",'
-    '"time":"","agent":"codex|claude|gemini|grok","skill":"","prompt":"완성 프롬프트"}'
+    '"time":"","agent":"codex|claude|gemini|grok","skill":"","prompt":"완성 프롬프트",'
+    '"tasks":[{"task_id":"t1","title":"","team":"codex|claude|gemini|grok","phase":"work",'
+    '"write_scope":["경로/"],"outputs":["경로/파일"],"depends_on":[],"done_criteria":[""]}]}'
 )
+_PHASES = ("work", "assemble", "review")
+_MAX_TASKS = 8
 
 
 def _build_prompt(text: str) -> str:
@@ -30,10 +36,56 @@ def _build_prompt(text: str) -> str:
     return (
         "아래 JSON 객체 하나만 출력. 설명·코드펜스 금지.\n"
         f"스키마: {_SCHEMA}\n"
-        "추천 agent는 그 일에 가장 강한 4대장 중 하나. "
-        "prompt는 그 agent에게 바로 보낼 실제 지시문(존댓말 금지, 명령형).\n\n"
+        "너는 1단 총괄셰프다. 일을 팀(대장: codex|claude|gemini|grok) 단위로 쪼개서 분배만 정한다.\n"
+        "tasks 에 팀별 작업을 쓰고, team 은 그 일에 가장 강한 대장 한 명, write_scope·outputs 는 "
+        "서로 겹치지 않는 그 작업의 단독 소유 범위로 정한다(꼬임 방지). "
+        "의존하는 작업은 depends_on 에 task_id 로 적는다.\n"
+        "하위 모델 ID 는 적지 마라 — 2단 대장이 자기 회사 적정 모델 직원을 골라 고용한다. "
+        "대장(팀) 모델은 시스템이 그 팀의 최상위 모델로 지정한다.\n"
+        "추천 agent 는 대표 팀(그 일에 가장 강한 4대장 중 하나). "
+        "prompt 는 그 agent 에게 바로 보낼 실제 지시문(존댓말 금지, 명령형).\n\n"
         f"요청:\n{text}"
     )
+
+
+def _texts(value, limit: int) -> list:
+    """비어 있지 않은 문자열만 남긴 목록(아니면 빈 목록)."""
+    if not isinstance(value, list):
+        return []
+    return [v for v in value if isinstance(v, str) and v.strip()][:limit]
+
+
+def _clean_tasks(raw, agent: str, method_text: str) -> list:
+    """1단 분배 tasks 를 정규화하고, 쓸 만한 게 없으면 단일 작업으로 돌려준다."""
+    tasks, seen = [], set()
+    for i, item in enumerate((raw if isinstance(raw, list) else [])[:_MAX_TASKS], 1):
+        if not isinstance(item, dict):
+            continue
+        tid = item.get("task_id")
+        if not (isinstance(tid, str) and re.fullmatch(r"[\w-]+", tid)
+                and not PureWindowsPath(tid).is_reserved()):
+            tid = f"t{i}"
+        if tid.casefold() in seen:
+            continue
+        seen.add(tid.casefold())
+        title = item.get("title")
+        team = item.get("team")
+        phase = item.get("phase")
+        tasks.append({
+            "task_id": tid,
+            "title": title.strip()[:120] if isinstance(title, str) and title.strip() else f"작업 {i}",
+            "team": team if team in AGENTS else agent,
+            "phase": phase if phase in _PHASES else "work",
+            "write_scope": _texts(item.get("write_scope"), 8),
+            "outputs": _texts(item.get("outputs"), 8),
+            "depends_on": _texts(item.get("depends_on"), 8),
+            "done_criteria": _texts(item.get("done_criteria"), 6),
+        })
+    ids = {t["task_id"] for t in tasks}
+    for task in tasks:
+        task["depends_on"] = [d for d in task["depends_on"] if d in ids and d != task["task_id"]]
+    return tasks or [{"task_id": "t1", "title": method_text[:80] or "요청", "team": agent, "phase": "work",
+                      "write_scope": [], "outputs": [], "depends_on": [], "done_criteria": []}]
 
 
 def _fallback(text: str, agent: str) -> dict:
@@ -49,6 +101,7 @@ def _fallback(text: str, agent: str) -> dict:
         "skill": "",
         "prompt": text,
         "degraded": True,
+        "tasks": _clean_tasks(None, agent, text[:120]),
     }
 
 
@@ -82,6 +135,7 @@ def _parse_proposal(raw: str, text: str, agent: str) -> dict:
     if proposal["agent"] not in AGENTS:
         proposal["agent"] = agent
     proposal["degraded"] = False
+    proposal["tasks"] = _clean_tasks(parsed.get("tasks"), agent, proposal["method"])
     return proposal
 
 

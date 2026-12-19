@@ -12,7 +12,7 @@ from pathlib import Path
 import local_council
 import office_permissions
 
-from . import ChefError, dag, new_attempt_id, talkroom, watchdog, worktree
+from . import ChefError, dag, delegation, new_attempt_id, talkroom, watchdog, worktree
 from .approvals import Idempotency, action_requires_approval, delegated_steps, job_delegation
 from .executor import AttemptRequest, AttemptResult
 from .redact import mask_payload
@@ -214,7 +214,7 @@ class ChefEngine:
                          if t.get("agent") == current and t.get("observed_models")), [])
             observed = list(seen or []) if isinstance(seen, list) else []
         return dict(primary=primary or current, current=current, model=model,
-                    observed=observed[:5], backups=list(dict.fromkeys(backups))[:3])
+                    observed=observed[:delegation.MAX_OBSERVED], backups=list(dict.fromkeys(backups))[:3])
 
     def _phone_view(self, job):
         """폰·PC 시계 차이에 기대지 않게 남은 초를 서버 기준으로 붙인다."""
@@ -753,7 +753,12 @@ class ChefEngine:
         instructions = talkroom.consume_instructions(self.store, job["job_id"], task["task_id"])
         return json.dumps(dict(goal=job["plan"]["goal"], task=assigned,
                                forbidden=job["plan"].get("forbidden", []), handoff=packet,
-                               instructions=instructions), ensure_ascii=False)
+                               instructions=instructions,
+                               delegation=dict(
+                                   tier=2, leader=task["agent"], team=task["agent"], plan_approved=True,
+                                   skills=delegation.skill_paths(),
+                                   route_preview=delegation.route_preview_path(),
+                                   rules=delegation.rules_for(task["agent"]))), ensure_ascii=False)
 
     def _run_attempt(self, running, attempt_no):
         """작업 스레드에서 결과 처리에 실패해도 실행 중 상태를 방치하지 않는다."""
@@ -865,6 +870,10 @@ class ChefEngine:
                             details["verdict"] = rejection
                         elif not passed:
                             job["unreviewed"] = True
+            if result.status == "done":
+                # 로그에서 못 잡은 직원 모델은 대장이 남긴 staff JSON 으로 보충한다.
+                for model in delegation.staff_models(result.output):
+                    self._observe_model(running, model, source="staff")
             self._active.pop(aid)
             # 실행기의 stdout과 stderr 원문은 시도별 비공개 로그에만 남긴다.
             error = _short(result.error)
@@ -933,7 +942,7 @@ class ChefEngine:
         self._outputs[cache_key] = text
         return text
 
-    def _observe_model(self, running, model):
+    def _observe_model(self, running, model, source="log"):
         """실행 로그에서 발견한 부하 모델을 과제에 남기고 새 값만 이벤트로 알린다.
 
         실행 중단은 엔진 잠금을 잡은 채 시도 종료를 기다린다. 관측 콜백이 같은 잠금을
@@ -952,10 +961,10 @@ class ChefEngine:
             if not isinstance(task, dict):
                 return False
             seen = task.setdefault("observed_models", [])
-            if model in seen or len(seen) >= 5:
+            if model in seen or len(seen) >= delegation.MAX_OBSERVED:
                 return True
             try:
-                self._emit(job, "task.model", task, observed_model=model)
+                self._emit(job, "task.model", task, observed_model=model, observed_source=source)
             except Exception as exc:  # noqa: BLE001 - 관측 실패가 실행을 막으면 안 된다
                 # 알림이 실패하면 기록하지 않아 다음 조각에서 다시 시도한다.
                 self._system_error("system.tick_error", exc, req.job_id, attempt_id=req.attempt_id)

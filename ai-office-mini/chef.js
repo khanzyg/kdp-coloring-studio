@@ -114,7 +114,7 @@
     "task.assigned": "배정", "task.hired": "고용", "worker.hired": "고용", "task.started": "조리 시작",
     "task.progress": "진행", "task.notice": "진척 확인 필요", "task.stalled": "정체 감지",
     "task.checkpoint": "이어갈 위치 저장", "task.retry": "다시 시도", "task.failed": "조리 실패",
-    "task.done": "완료 · 결과 전달", "task.delivered": "결과 전달", "task.rejected": "반려",
+    "task.done": "완료 · 결과 전달", "task.delivered": "결과 전달", "task.model": "부하 모델 관측", "task.rejected": "반려",
     "task.handed_off": "승계", "review.rejected": "검수 반려", "review.passed": "검수 통과",
     "attempt.stale": "이전 시도 응답 제외", "approval.pending": "승인 요청",
     "approval.granted": "승인됨", "approval.auto_granted": "자동 승인됨",
@@ -1321,7 +1321,7 @@
     var tasks = S.tasks || [];
     var sig = tasks.map(function (t) {
       return [t.task_id, t.status, t.agent, t.title, arr(t.depends_on).length, arr(t.write_scope).length,
-        t.model, t.timeout_s, t.max_attempts].join("~");
+        t.model, arr(t.observed_models).join(","), t.timeout_s, t.max_attempts].join("~");
     }).join("|");
     var box = $("#ckDag", ROOT);
     if (box.dataset.sig !== sig) {
@@ -1330,6 +1330,8 @@
       box.dataset.sig = sig;
       box.innerHTML = tasks.map(function (t, idx) {
         var deps = arr(t.depends_on), scope = arr(t.write_scope), criteria = arr(t.done_criteria);
+        var seen = arr(t.observed_models);
+        var seenText = seen.length ? " · 관측 " + seen.join(" · ") : "";
         var limits = join(t.timeout_s > 0 && "제한 " + (t.timeout_s % 60 ? t.timeout_s + "초" : t.timeout_s / 60 + "분"),
           t.max_attempts > 0 && "최대 " + t.max_attempts + "회");
         var tone = toneOf(t.status);
@@ -1340,7 +1342,7 @@
           '<button class="ord-open" type="button" aria-label="#' + esc(t.task_id) + " " + esc(t.title) + ' — 톡방에서 보기">' +
           "<i>#" + esc(t.task_id) + "</i><b>" + esc(t.title || "—") + "</b>" +
           chipHtml(t.status, taskLabel(t.status)) + "</button>" +
-          '<p class="ord-meta">담당 ' + esc(ASHORT[t.agent] || t.agent || "미정") + " · " + esc(t.model || modelOf(t.agent)) + "</p>" +
+          '<p class="ord-meta">담당 ' + esc(ASHORT[t.agent] || t.agent || "미정") + " · " + esc(t.model || modelOf(t.agent)) + esc(seenText) + "</p>" +
           '<p class="ord-scope">' + esc(join(deps.length ? "← " + deps.join(", ") : "의존 없음", "쓰기 " + scope.length + "곳")) + "</p>" +
           "<details><summary>완료 기준</summary><p>" +
           esc((criteria.length ? criteria.join("\n") : "지정된 기준 없음") + (limits ? "\n" + limits : "")) + "</p></details></li>";
@@ -1444,7 +1446,9 @@
     if (!box) return;
     var tasks = (S.tasks || []).filter(function (t) { return t.agent; });
     box.hidden = !tasks.length;
-    var sig = tasks.map(function (t) { return [t.task_id, t.agent, t.model, t.status, t.title].join("~"); }).join("|");
+    var sig = tasks.map(function (t) {
+      return [t.task_id, t.agent, t.model, arr(t.observed_models).join(","), t.status, t.title].join("~");
+    }).join("|");
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
     var groups = {}, order = [];
@@ -1454,8 +1458,15 @@
     });
     box.innerHTML = order.map(function (a) {
       var rows = groups[a], model = rows[0].model || modelOf(a);
+      var obs = [], obsSeen = {};
+      rows.forEach(function (t) {
+        arr(t.observed_models).forEach(function (m) {
+          if (m && !obsSeen[m]) { obsSeen[m] = 1; obs.push(m); }
+        });
+      });
+      var modelLabel = model + (obs.length ? " · 관측 " + obs.join(" · ") : "");
       return '<li data-agent="' + esc(a) + '"><div class="tr-row"><span class="tr-dot" aria-hidden="true"></span><b>' +
-        esc(ASHORT[a] || a) + '</b><small>' + esc(model) + '</small><span class="ck-chip mono">' + modelTier(model) + "</span></div><ul>" +
+        esc(ASHORT[a] || a) + '</b><small>' + esc(modelLabel) + '</small><span class="ck-chip mono">' + modelTier(model) + "</span></div><ul>" +
         rows.slice(0, TREE_MAX).map(function (t) {
           return '<li><div class="tr-row" data-tone="' + toneOf(t.status) + '"><i>#' + esc(t.task_id) + "</i><span>" +
             esc(t.title || "—") + "</span><small>" + esc(taskLabel(t.status)) + "</small></div></li>";
@@ -1552,7 +1563,8 @@
       var model = $(".stn-model", card), task = $(".stn-task", card), meta = $(".stn-meta", card);
       var plate = $(".stn-plate", card);
       model.hidden = task.hidden = meta.hidden = !current;
-      put(model, current ? (current.model || modelOf(a)) : "");
+      var seen = arr(current && current.observed_models);
+      put(model, current ? (seen.length ? seen.join(" · ") : (current.model || modelOf(a))) : "");
       put(task, current ? (current.title || current.task_id) : "");
       plate.hidden = tone !== "done";
 
@@ -1560,12 +1572,16 @@
       var workers = aRows.filter(function (t) {
         return ["running", "assigned", "pending", "reviewing", "failed", "rejected", "done", "stopped"].indexOf(t.status) >= 0;
       }).slice(-3);
-      var crewSig = workers.map(function (t) { return [t.task_id, t.status, t.model, t.title].join("~"); }).join("|");
+      var crewSig = workers.map(function (t) {
+        return [t.task_id, t.status, t.model, arr(t.observed_models).join(","), t.title].join("~");
+      }).join("|");
       if (crew.dataset.sig !== crewSig) {
         crew.dataset.sig = crewSig;
         crew.innerHTML = workers.map(function (t) {
+          var tSeen = arr(t.observed_models);
+          var seenPart = tSeen.length ? " · 관측 " + clip(tSeen.join(" · "), 28) : "";
           return '<li data-state="' + esc(t.status) + '" data-tone="' + toneOf(t.status) + '">' +
-            esc(clip(t.model || "모델 미제공", 16)) + " · " +
+            esc(clip(t.model || "모델 미제공", 16)) + esc(seenPart) + " · " +
             esc(clip(t.title, 18)) + " · " + esc(taskLabel(t.status)) + "</li>";
         }).join("");
       }
@@ -1623,7 +1639,7 @@
         ? (ASHORT[p.previous_agent] || p.previous_agent) + " → " + (ASHORT[p.agent] || p.agent || "?")
         : (p.agent ? (ASHORT[p.agent] || p.agent) : "");
       var reason = p.reason ? label(REASON, p.reason, "") : "";
-      var detail = p.message || p.summary || p.caption || "";
+      var detail = p.message || p.summary || p.caption || p.observed_model || "";
       var text = join(who, e.task_id ? "#" + e.task_id : "", label(CAPTION, e.type, e.type), clip(detail, 70), reason);
       var at = stamp(e.at);
       var prev = grouped[grouped.length - 1];
@@ -2578,13 +2594,29 @@
     var rows = [["이유", p.reason], ["대안", p.alternative], ["리스크", p.risk], ["비용", p.cost],
                 ["시간", p.time], ["추천 AI", (ASHORT[p.agent] ? ASHORT[p.agent] + " · " : "") + (AMODEL[p.agent] || p.agent || "")],
                 ["스킬", p.skill]];
+    var pTasks = arr(p.tasks);
+    var tasksHtml = pTasks.length
+      ? '<div class="qp-plabel" style="margin-top:8px">팀별 분배 <small>· ' + pTasks.length + '개 파트</small></div>' +
+        '<ul class="qp-rows qp-tasks">' + pTasks.map(function (t, i) {
+          var tid = (t && t.task_id) ? String(t.task_id) : ("t" + (i + 1));
+          var teamKey = t && t.team ? String(t.team) : "";
+          var teamLabel = ASHORT[teamKey] ? (ASHORT[teamKey] + "(" + (ANAME[teamKey] || teamKey) + ")") : (teamKey || "미정");
+          var scope = arr(t && t.write_scope);
+          var scopeText = "쓰기 " + scope.length + "곳" + (scope.length ? "(" + clip(scope.join(", "), 60) + ")" : "");
+          var deps = arr(t && t.depends_on);
+          var depText = deps.length ? "← " + deps.join(", ") : "";
+          var titleText = t && t.title ? clip(t.title, 40) : "";
+          return "<li><span>#" + esc(tid) + "</span><b>" +
+            esc(join(teamLabel, titleText, scopeText, depText)) + "</b></li>";
+        }).join("") + "</ul>"
+      : "";
     card.innerHTML =
       '<div class="qp-head"><b>⚡ 전략 제안</b><small>' + esc(head || "—") + "</small></div>" +
       (p.degraded ? '<div class="qp-degraded">모델 응답을 해석하지 못해 원문만 정리했어요</div>' : "") +
       '<p class="qp-method">' + esc(p.method || "—") + "</p>" +
       '<ul class="qp-rows">' + rows.map(function (r) {
         return "<li><span>" + r[0] + "</span><b>" + esc(oneLine(r[1]) || "—") + "</b></li>";
-      }).join("") + "</ul>" +
+      }).join("") + "</ul>" + tasksHtml +
       '<label class="qp-plabel" for="qpPrompt">완성 프롬프트 <small>· 고쳐서 보낼 수 있어요</small></label>' +
       '<textarea id="qpPrompt" rows="5"></textarea>' +
       '<div class="qp-acts">' +
@@ -2602,7 +2634,7 @@
       var prompt = $("#qpPrompt", ROOT).value.trim();
       if (!prompt) { put($("#qpFoot", ROOT), "프롬프트를 적어 주세요"); $("#qpFoot", ROOT).dataset.error = "true"; return; }
       var agent = AGENTS.indexOf(p.agent) >= 0 ? p.agent : "codex";
-      dispatch({ prompt: prompt, agent: agent, title: clip(p.method || prompt, 60) });
+      dispatch({ prompt: prompt, agent: agent, title: clip(p.method || prompt, 60), tasks: p.tasks });
     });
     $("#qpCopy", ROOT).addEventListener("click", function () {
       var ta = $("#qpPrompt", ROOT), foot = $("#qpFoot", ROOT);
@@ -2624,11 +2656,13 @@
     var card = $("#qpCard", ROOT);
     var foot = $("#qpFoot", ROOT);
     if (S.qp.dispatching) return;
-    var sig = JSON.stringify([payload.prompt, payload.agent, S.phone]);
+    var tasks = Array.isArray(payload.tasks) && payload.tasks.length ? payload.tasks : null;
+    var sig = JSON.stringify([payload.prompt, payload.agent, S.phone, tasks || []]);
     if (sig !== S.qp.sig || !S.qp.idem) { S.qp.sig = sig; S.qp.idem = "prop-" + uuid(); }
     S.qp.dispatching = true;
     var body = { prompt: payload.prompt, agent: payload.agent, phone_ai: S.phone,
                  idempotency_key: S.qp.idem, title: payload.title || clip(payload.prompt, 60) };
+    if (Array.isArray(payload.tasks) && payload.tasks.length) body.tasks = payload.tasks;
     if (foot) { foot.dataset.error = "false"; foot.textContent = "출동 요청 보내는 중…"; }
     var go = $("#qpGo", ROOT);
     if (go) { go.disabled = true; go.textContent = "전송 중…"; }
