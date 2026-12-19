@@ -18,7 +18,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from flask import Flask, jsonify, request
 
@@ -3278,15 +3278,24 @@ def _chef_plan_tasks(raw):
     """1단 전략 제안·출동의 tasks 배열을 정리한다(최대 8개, dict 항목만)."""
     if not isinstance(raw, list):
         return []
-    out = []
+    out, seen = [], set()
     for i, t in enumerate(raw[:8], 1):
         if not isinstance(t, dict):
             continue
-        tid = _chef_text(t.get("task_id"), 40) or f"t{i}"
-        title = _chef_text(t.get("title"), 120)
         team = str(t.get("team") or "").strip().lower()
         if team not in CHEF_AGENTS:
-            team = ""
+            continue
+        raw_tid = t.get("task_id")
+        cand = _redact(raw_tid, "") if isinstance(raw_tid, str) else ""
+        if (cand and len(cand) <= 40 and re.fullmatch(r"[\w-]+", cand)
+                and not PureWindowsPath(cand).is_reserved() and _safe(cand)):
+            tid = cand
+        else:
+            tid = f"t{i}"
+        if tid.casefold() in seen:
+            continue
+        seen.add(tid.casefold())
+        title = _chef_text(t.get("title"), 120)
         phase = str(t.get("phase") or "").strip().lower()
         if phase not in CHEF_TASK_PHASES:
             phase = "work"
@@ -3308,6 +3317,10 @@ def _chef_plan_tasks(raw):
             "depends_on": [x for x in deps if x],
             "done_criteria": [x for x in criteria if x],
         })
+    ids = {item["task_id"] for item in out}
+    for item in out:
+        item["depends_on"] = list(dict.fromkeys(
+            d for d in item["depends_on"] if d in ids and d != item["task_id"]))
     return out
 
 
@@ -3372,6 +3385,7 @@ def _chef_task(task):
     scope = task.get("write_scope") if isinstance(task.get("write_scope"), list) else []
     deps = task.get("depends_on") if isinstance(task.get("depends_on"), list) else []
     criteria = task.get("done_criteria") if isinstance(task.get("done_criteria"), list) else []
+    obs = task.get("observed_models") if isinstance(task.get("observed_models"), list) else []
     return {
         "task_id": str(task.get("task_id") or ""),
         "title": _chef_text(task.get("title"), 160),
@@ -3379,8 +3393,8 @@ def _chef_task(task):
         "phase": str(task.get("phase") or "work"),
         "agent": str(task.get("agent") or assignee.get("agent") or ""),
         "model": str(task.get("model") or assignee.get("model") or ""),
-        "observed_models": [str(x)[:80] for x in (task.get("observed_models") or [])
-                            if isinstance(x, str)][:8] if isinstance(task.get("observed_models"), list) else [],
+        "observed_models": [m for m in (_clip(_redact(str(x), ""), 80)
+                                        for x in obs if isinstance(x, str)) if m][:8],
         "attempt_no": task.get("attempt_no"), "attempt_id": str(task.get("attempt_id") or ""),
         "started_at": str(task.get("started_at") or ""),
         "finished_at": str(task.get("finished_at") or ""),

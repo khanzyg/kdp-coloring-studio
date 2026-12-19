@@ -1564,7 +1564,7 @@
       var plate = $(".stn-plate", card);
       model.hidden = task.hidden = meta.hidden = !current;
       var seen = arr(current && current.observed_models);
-      put(model, current ? (seen.length ? seen.join(" · ") : (current.model || modelOf(a))) : "");
+      put(model, current ? ((current.model || modelOf(a)) + (seen.length ? " · 관측 " + seen.join(" · ") : "")) : "");
       put(task, current ? (current.title || current.task_id) : "");
       plate.hidden = tone !== "done";
 

@@ -1,0 +1,42 @@
+{
+  "verdict": "pass",
+  "reviewer": {"agent": "claude", "model": "claude-fable-5-2"},
+  "target": "f2 (gemini) — ai-office-mini/app.py, ai-office-mini/chef.js, scripts/test_office_ui_delegation.py",
+  "issues": [
+    {
+      "severity": "low",
+      "blocking": false,
+      "where": "ai-office-mini/app.py:3277-3324 (_chef_plan_tasks)",
+      "what": "PC(scripts/chef/api.py:633-636)보다 task_id 규칙이 더 엄격하다(40자 초과·_redact 변형·BLOCK_WORDS 포함 id 도 t{i} 로 보정). 이 경우 그 id 를 가리키던 다른 작업의 depends_on 은 조용히 빠진다.",
+      "suggest": "앱이 정리본을 PC 로 넘기므로 결과는 일관됨. 필요해지면 보정 전→후 id 매핑으로 depends_on 을 따라 고치면 된다. 지금은 조치 불필요."
+    },
+    {
+      "severity": "low",
+      "blocking": false,
+      "where": "ai-office-mini/app.py:3388-3397 (_chef_task observed_models)",
+      "what": "_redact/_clip 은 적용됐으나 _chef_text 와 달리 _safe(BLOCK_WORDS) 검사는 없다. 모델명 칸이라 실해는 낮음.",
+      "suggest": "통일하려면 _chef_text(x, 80) 재사용. 선택 사항."
+    },
+    {
+      "severity": "low",
+      "blocking": false,
+      "where": "ai-office-mini/chef.js:1566",
+      "what": "관측 모델이 배정 모델과 같으면 '모델 · 관측 모델'로 같은 이름이 두 번 보일 수 있다(중복 제거 없음). 실제 화면 미확인.",
+      "suggest": "seen 에서 배정 모델과 같은 값은 빼고 표시. 선택 사항."
+    }
+  ],
+  "evidence": [
+    {"check": "① 스테이션 배정+관측 병기", "result": "ok", "ref": "ai-office-mini/chef.js:1566 — put(model, current ? ((current.model || modelOf(a)) + (seen.length ? \" · 관측 \" + seen.join(\" · \") : \"\")) : \"\")  (이전: 관측이 있으면 배정 모델을 덮어씀)"},
+    {"check": "② _chef_plan_tasks PC 정합", "result": "ok", "ref": "app.py:3277-3324 vs scripts/chef/api.py:627-639,668-671 — 잘못된 team continue / task_id ^[\\w-]+$·예약어 제외 아니면 t{i} / casefold 중복 컷 / 남은 id 집합으로 depends_on 필터(자기참조·중복 제거, dict.fromkeys) 모두 같은 순서·같은 인덱스(enumerate(raw[:8],1))"},
+    {"check": "③ observed_models redact/clip", "result": "ok", "ref": "app.py:3388,3396-3397 — _clip(_redact(str(x), \"\"), 80), 빈 값 제외, 최대 8개. _redact(app.py:1309-1315)는 키 조각을 *** 로, _clip(app.py:2421-2425)은 공백 정리+말줄임"},
+    {"cmd": "node --check ai-office-mini/chef.js", "exit": 0, "output": "(출력 없음)"},
+    {"cmd": "python -B scripts/build_office_ui.py --check", "exit": 0, "output": "[같음] 조각 조립 결과가 pc_office_ui.html 과 같습니다."},
+    {"cmd": "python -B -m unittest discover -s scripts -p \"test_office_ui_*.py\"", "exit": 0, "output": "Ran 21 tests in 1.668s / OK"},
+    {"check": "코드 미수정", "result": "ok", "ref": "git status --short: 변경 목록은 f1·f2 가 만든 M 8건 그대로, r4 는 보고서 폴더만 씀"}
+  ],
+  "unverified": [
+    "실제 브라우저/미니앱 화면에서 .stn-model 줄바꿈·넘침 (서버 무접촉 조건, 스크린샷 없음)",
+    "Flask 런타임·8765/8770 실서버 왕복",
+    "f1(코어) 변경분은 이 검수 대상 아님"
+  ]
+}
