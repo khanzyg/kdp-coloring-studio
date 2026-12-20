@@ -50,6 +50,7 @@ class OfficeUiLiveBoardStaticTests(unittest.TestCase):
         cls.kitchen_css = KITCHEN_CSS.read_text(encoding="utf-8")
         cls.mini_js = (MINI_DIR / "chef.js").read_text(encoding="utf-8")
         cls.mini_css = (MINI_DIR / "chef.css").read_text(encoding="utf-8")
+        cls.mini_app = (MINI_DIR / "app.py").read_text(encoding="utf-8")
 
     def test_project_switch_markers(self) -> None:
         for token in ("switchOfficeProjectByName", "findOfficeProjectByName",
@@ -98,6 +99,32 @@ class OfficeUiLiveBoardStaticTests(unittest.TestCase):
                       ".f1-proj.is-temp", ".f1-proj-name"):
             with self.subTest(file="ai-office-mini/chef.css", token=token):
                 self.assertIn(token, self.mini_css)
+
+    def test_chef_exec_live_markers(self) -> None:
+        for token in ("chefExecJobsFromLive", "chefExecForAgent", "chefExecRowState",
+                      "pollChefLive", "단건 실행", "/api/live"):
+            with self.subTest(file="chef-core.js", token=token):
+                self.assertIn(token, self.core)
+                self.assertIn(token, self.html)
+        for token in ("단건 조리 중", "단건 대기", "execMeta", "dataset.exec"):
+            with self.subTest(file="chef-kitchen.js", token=token):
+                self.assertIn(token, self.kitchen)
+                self.assertIn(token, self.html)
+        for token in ("data-exec", "data-state=queued"):
+            with self.subTest(file="open-kitchen.css", token=token):
+                self.assertIn(token, self.kitchen_css)
+                self.assertIn(token, self.html)
+        for token in ("liveExecProjectState", "liveExecForAgent", "단건 조리 중",
+                      "단건 대기", "live_rev", "live_boot"):
+            with self.subTest(file="ai-office-mini/chef.js", token=token):
+                self.assertIn(token, self.mini_js)
+        for token in (".f1-badge-run", ".f1-badge-wait", ".f1-proj.is-running",
+                      'data-exec="queued"'):
+            with self.subTest(file="ai-office-mini/chef.css", token=token):
+                self.assertIn(token, self.mini_css)
+        for token in ("live_exec", "live_rev", "live_unchanged", "/api/live"):
+            with self.subTest(file="ai-office-mini/app.py", token=token):
+                self.assertIn(token, self.mini_app)
 
 
 @unittest.skipUnless(NODE, "node runtime required for JS syntax/unit tests")
@@ -192,6 +219,51 @@ console.log(JSON.stringify({{
                                          ["위키", "ck-link", "https://example.org/A_(B)"]],
                          "괄호까지 온 http(s) 링크만 새 탭 링크 — 700자에서 잘린 주소는 링크로 만들지 않고 균형 괄호는 유지한다")
         self.assertTrue(any("avengers" in s for s in out["strong"]) or out["links"], "링크 렌더링")
+
+    def test_chef_exec_live_helpers(self) -> None:
+        src = CHEF_CORE_JS.read_text(encoding="utf-8")
+        start_marker = "/* [chef-exec-live] helpers"
+        end_marker = "/* [/chef-exec-live] helpers */"
+        start = src.index(start_marker)
+        end = src.index(end_marker) + len(end_marker)
+        snippet = src[start:end]
+        code = snippet + """
+const data={ok:true,jobs:[
+ {job_id:'job_a',kind:'exec',status:'running',topic:'[초짜 운전석] 나머지 마무리\\n\\n본문',project_id:'',
+  caller:{id:'muse',name:'MUSE'},agents:[{key:'claude',label:'클로드',status:'running'}],started_at:'2026-12-20T14:25:49+09:00',elapsed:451.0,queue_position:null},
+ {job_id:'job_b',kind:'exec',status:'queued',topic:'표지 수정',project_id:'antigravity-beginner',
+  caller:{id:'mungchi',name:'뭉치'},agents:[{key:'codex',label:'코덱스',status:'pending'}],started_at:null,elapsed:0,queue_position:2},
+ {job_id:'job_c',kind:'run',status:'running',topic:'회의',project_id:'',caller:{name:'뭉치'},agents:[{key:'grok'}]},
+ {job_id:'job_d',kind:'exec',status:'done',topic:'끝',project_id:'',caller:{name:'MUSE'},agents:[{key:'gemini'}]},
+ {job_id:'job_e',kind:'exec',status:'running',topic:'대기보다 실행 우선',project_id:'',caller:{id:'muse',name:'MUSE'},agents:[{key:'claude'}]}
+]};
+const projects=[{id:'kdp-coloring-studio',label:'kdp-coloring-studio',dir_name:'kdp-coloring-studio'},{id:'antigravity-beginner',label:'antigravity-beginner',dir_name:'antigravity-beginner'}];
+const exec=chefExecJobsFromLive(data);
+const byAgent=chefExecForAgent(exec);
+console.log(JSON.stringify({ids:exec.map(j=>j.jobId), agentByJob:exec.map(j=>j.agent), callers:exec.map(j=>j.callerName),
+  first:exec[0], queued:exec[1],
+  claude:byAgent.claude&&byAgent.claude.jobId, codex:byAgent.codex&&byAgent.codex.jobId, grok:byAgent.grok||null,
+  defRun:chefExecRowState('kdp-coloring-studio',exec,projects,'kdp-coloring-studio',''),
+  otherRun:chefExecRowState('antigravity-beginner',exec,projects,'kdp-coloring-studio',''),
+  none:chefExecRowState('muse-warubashi-studio',exec,projects,'kdp-coloring-studio',''),
+  queuedOnly:chefExecRowState('antigravity-beginner',[exec[1]],projects,'kdp-coloring-studio','')}));
+"""
+        out = _run_node(code)
+        self.assertEqual(out["ids"], ["job_a", "job_b", "job_e"])
+        self.assertEqual(out["agentByJob"], ["claude", "codex", "claude"])
+        self.assertEqual(out["callers"], ["MUSE", "뭉치", "MUSE"])
+        self.assertEqual(out["first"]["topic"], "[초짜 운전석] 나머지 마무리\n\n본문")
+        self.assertEqual(out["first"]["startedAt"], "2026-12-20T14:25:49+09:00")
+        self.assertEqual(out["first"]["elapsed"], 451)
+        self.assertEqual(out["queued"]["projectId"], "antigravity-beginner")
+        self.assertEqual(out["queued"]["queuePosition"], 2)
+        self.assertEqual(out["claude"], "job_a")
+        self.assertEqual(out["codex"], "job_b")
+        self.assertIsNone(out["grok"])
+        self.assertEqual(out["defRun"], "run")
+        self.assertEqual(out["otherRun"], "wait")
+        self.assertEqual(out["none"], "")
+        self.assertEqual(out["queuedOnly"], "wait")
 
 
 if __name__ == "__main__":

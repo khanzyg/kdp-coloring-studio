@@ -634,6 +634,26 @@ body.chef-on main > *:not(#chefRoot) { display: none !important; }
   width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto;
   background: var(--tone-running); box-shadow: 0 0 8px var(--tone-running);
 }
+#chefRoot .f1-badge-run,
+#chefRoot .f1-badge-wait {
+  color: var(--tone-running);
+  background: color-mix(in srgb, var(--tone-running) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tone-running) 55%, transparent);
+}
+#chefRoot .f1-badge-run i,
+#chefRoot .f1-badge-wait i {
+  width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto;
+  background: var(--tone-running); box-shadow: 0 0 8px var(--tone-running);
+}
+#chefRoot .f1-proj.is-running {
+  border-color: color-mix(in srgb, var(--tone-running) 72%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tone-running) 16%, var(--bg-panel)), var(--bg-panel));
+}
+#chefRoot .f1-proj.is-waiting { border-color: color-mix(in srgb, var(--tone-running) 45%, var(--border-subtle)); }
+#chefRoot[data-motion="full"] .f1-proj.is-running { animation: f1ProjPulse 1.9s ease-in-out infinite; }
+#chefRoot[data-motion="full"] .f1-badge-run i { animation: f1DotPulse 1.3s ease-in-out infinite; }
+#chefRoot .stn[data-exec="queued"] { border-style: dashed; border-color: color-mix(in srgb, var(--tone-running) 45%, var(--border-subtle)); }
+#chefRoot[data-motion="full"] .stn[data-exec="running"] { animation: f1ProjPulse 1.9s ease-in-out infinite; }
 #chefRoot .f1-badge-temp {
   color: var(--fg-muted);
   background: color-mix(in srgb, var(--fg-muted) 14%, transparent);
@@ -671,8 +691,12 @@ body.chef-on main > *:not(#chefRoot) { display: none !important; }
 #chefRoot .f1-pop small { display: block; margin-top: 4px; color: var(--fg-muted); }
 #chefRoot .f1-pop .f1-pop-state { display: flex; align-items: center; gap: 6px; margin: 4px 0 6px; font-weight: 700; color: var(--fg-primary); }
 #chefRoot .f1-pop .f1-pop-state i { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; background: var(--tone-idle); }
-#chefRoot .f1-pop .f1-pop-state[data-state="dirty"] { color: var(--tone-running); }
-#chefRoot .f1-pop .f1-pop-state[data-state="dirty"] i { background: var(--tone-running); box-shadow: 0 0 8px var(--tone-running); }
+#chefRoot .f1-pop .f1-pop-state[data-state="dirty"],
+#chefRoot .f1-pop .f1-pop-state[data-state="running"],
+#chefRoot .f1-pop .f1-pop-state[data-state="waiting"] { color: var(--tone-running); }
+#chefRoot .f1-pop .f1-pop-state[data-state="dirty"] i,
+#chefRoot .f1-pop .f1-pop-state[data-state="running"] i,
+#chefRoot .f1-pop .f1-pop-state[data-state="waiting"] i { background: var(--tone-running); box-shadow: 0 0 8px var(--tone-running); }
 #chefRoot .f1-pop .f1-pop-note { color: var(--tone-approval); }
 #chefRoot .f1-pop .f1-pop-hint { color: var(--tone-reviewing); font-weight: 700; }
 
