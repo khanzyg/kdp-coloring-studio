@@ -614,10 +614,16 @@
         else if(m[2]!=null) root.append(node('code','',m[2]));
         else{
           const label=m[3], url=m[4] || '';
+          // 700자에서 잘린 주소는 링크로 만들지 않는다 — 괄호까지 온 http(s) 주소만 새 탭 링크.
+          const closed=src[m.index+m[0].length-1]===')';
           if(/^https?:\/\//i.test(url)){
-            const a=node('a','ck-link',label);
-            a.href=url; a.target='_blank'; a.rel='noopener noreferrer';
-            root.append(a);
+            if(closed){
+              const a=node('a','ck-link',label);
+              a.href=url; a.target='_blank'; a.rel='noopener noreferrer';
+              root.append(a);
+            }else{
+              push(m[0]);
+            }
           }else{
             const badge=node('span','ck-file','📎 '+label);
             badge.title=url || label;

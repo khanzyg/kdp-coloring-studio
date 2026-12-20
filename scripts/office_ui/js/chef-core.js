@@ -125,7 +125,17 @@
 
   /* ---------- Git 프로젝트 전광판 — 작업 중인 프로젝트를 맨 앞에, 클릭하면 전환 ---------- */
   const CHEF_JOB_CLOSED=['done','stopped','failed','needs_human','stalled','paused','rejected','expired','canceled','cancelled','error'];
+  const CHEF_JOB_RUNNING=['running','assembling','reviewing','resuming'];
   function chefJobActive(job){ return !!(job && !CHEF_JOB_CLOSED.includes(job.status)); }
+  // 선택한 작업만이 아니라 목록의 모든 작업을 본다(다른 작업이 돌고 있어도 작업 중 표시).
+  function chefProjectRunState(){
+    const jobs=[];
+    if(chef.lastState && chef.lastState.job) jobs.push(chef.lastState.job);
+    for(const j of (chef.jobs||[])) if(j && !jobs.some(x=>x.job_id===j.job_id)) jobs.push(j);
+    const active=jobs.filter(chefJobActive);
+    if(!active.length) return '';
+    return active.some(j=>CHEF_JOB_RUNNING.includes(j.status))?'run':'wait';
+  }
   // 릴리스·검토·작업 단계용 임시 워크트리/복사본으로 보이는 이름.
   const CHEF_TEMP_PATTERNS=[/(^|[-_])deploy([-_]|$)/i,/^wt[-_]/i,/[-_]wt$/i,/(^|[-_])(review|step\d+)([-_]|$)/i];
   function chefProjectIsTemp(name){ return CHEF_TEMP_PATTERNS.some(re=>re.test(String(name||''))); }
@@ -142,11 +152,12 @@
     const currentName=officeProjectTag(current).toLowerCase();
     const def=registered.find(p=>p.is_default) || current;
     const defName=officeProjectTag(def).toLowerCase();
-    const busy=chefJobActive(chef.lastState && chef.lastState.job);
+    const runState=chefProjectRunState();
     const rows=list.map((p,index)=>{
       const name=String(p && p.name || '').toLowerCase();
+      const mine=!!runState && !!name && name===defName;
       return {project:p,index,active:!!currentName && name===currentName && !!currentName,
-        running:busy && !!name && name===defName, dirty:!!(p && p.dirty), temp:chefProjectIsTemp(p && p.name)};
+        running:mine, runState:mine?runState:'', dirty:!!(p && p.dirty), temp:chefProjectIsTemp(p && p.name)};
     });
     const rank=row=>row.temp && !row.active && !row.running ? 4
       : (row.active || row.running) ? 0 : row.dirty ? 1 : 2;
@@ -172,12 +183,13 @@
     const minutes=Math.floor((Date.now()-Date.parse(project.last_commit_at))/60000);
     const ago=Number.isFinite(minutes)?' · '+Math.max(0,minutes)+'분 전':'';
     const descr=project.description_source==='commit'?'README 설명 없음':project.description;
-    const stateText=row.running?'작업 중 — 총괄셰프가 이 저장소에서 일하는 중입니다.'
+    const stateText=row.runState==='run'?'작업 중 — 총괄셰프가 이 저장소에서 일하는 중입니다.'
+      :row.runState==='wait'?'작업 대기 — 총괄셰프 작업이 이 저장소 차례를 기다리는 중입니다.'
       :row.dirty?'작업 중 — 커밋하지 않은 변경이 있습니다.'
       :row.active?'현재 프로젝트입니다.':'변경 없음';
     pop.innerHTML='<strong>'+esc(project.name)+'</strong>'
       +(project.branch?'<span class="pw-pop-branch">'+esc(project.branch)+'</span>':'')
-      +'<p class="pw-pop-state" data-state="'+(row.running?'running':row.dirty?'dirty':row.active?'active':'idle')+'">'
+      +'<p class="pw-pop-state" data-state="'+(row.runState==='run'?'running':row.runState==='wait'?'waiting':row.dirty?'dirty':row.active?'active':'idle')+'">'
       +'<i></i>'+esc(stateText)+'</p>'
       +'<p>'+esc(descr || '설명 없음')+'</p>'
       +'<small>최근 커밋: '+esc(project.commit_subject || '—')+ago+'</small>'
@@ -197,30 +209,35 @@
       return;
     }
     const rows=chefProjectRows();
-    const sig=rows.map(r=>r.project.name+'|'+[r.index,r.active?'a':'',r.running?'r':'',r.dirty?'d':'',r.temp?'t':''].join('')).join('§');
+    const sig=rows.map(r=>r.project.name+'|'+[r.index,r.active?'a':'',r.runState,r.dirty?'d':'',r.temp?'t':''].join('')).join('§');
     if(!force && sig===(chef.projectsSig||'')) return;
     chef.projectsSig=sig;
     const scroll=track.scrollLeft;
+    const activeRow=rows.find(r=>r.active);
+    const activeName=activeRow?activeRow.project.name:'';
     track.innerHTML=rows.map(r=>{
       const p=r.project, cls=['pw-chip','pw-proj-chip'];
       // '작업 중' 맥박은 지금 일하는 한 칸(실행 중이거나 현재 프로젝트의 변경)에만. 나머지 변경은 '변경' 배지로 차분히.
-      const working=r.running || (r.active && r.dirty);
+      const working=r.runState==='run' || (r.active && r.dirty);
       if(r.active) cls.push('is-active');
-      if(r.running) cls.push('is-running');
+      if(r.runState) cls.push(r.runState==='run'?'is-running':'is-waiting');
       if(r.dirty) cls.push('is-dirty');
       if(working) cls.push('is-working');
       if(r.temp) cls.push('is-temp');
-      const badges=(r.running?'<span class="pw-badge-run"><i></i>작업 중</span>'
+      const badges=(r.runState==='run'?'<span class="pw-badge-run"><i></i>작업 중</span>'
+          :r.runState==='wait'?'<span class="pw-badge-wait"><i></i>대기 중</span>'
           :(r.active && r.dirty)?'<span class="pw-badge-work"><i></i>작업 중</span>'
           :r.dirty?'<span class="pw-badge-change"><i></i>변경</span>':'')
         +(r.active?'<span class="pw-badge-cur">현재</span>':'')
         +(r.temp?'<span class="pw-badge-temp">임시</span>':'');
-      const label=[p.name,r.active?'현재 프로젝트':'',r.running?'총괄셰프 작업 중':(r.dirty?'변경 있음':''),r.temp?'임시 폴더로 보임':''].filter(Boolean).join(', ');
+      const label=[p.name,r.active?'현재 프로젝트':'',r.runState==='run'?'총괄셰프 작업 중':r.runState==='wait'?'총괄셰프 작업 대기':(r.dirty?'변경 있음':''),r.temp?'임시 폴더로 보임':''].filter(Boolean).join(', ');
       return '<div class="pw-item" role="listitem"><button type="button" class="'+cls.join(' ')+'" data-index="'+r.index+
         '" aria-label="'+esc(label)+'"'+(r.active?' aria-current="true"':'')+'>'
         +'<span class="pw-proj-name">'+esc(p.name)+'</span>'+badges+'</button></div>';
     }).join('');
-    track.scrollLeft=scroll;
+    // 전환이나 재정렬로 현재 프로젝트가 바뀌면 맨 앞으로 보이게 스크롤을 되돌린다.
+    track.scrollLeft=(activeName && activeName!==chef.projectsActiveName)?0:scroll;
+    chef.projectsActiveName=activeName;
   }
   async function loadChefProjects(refresh=false){
     const session=chefSession;

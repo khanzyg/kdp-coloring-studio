@@ -278,9 +278,11 @@
   function findOfficeProjectByName(name){
     const want=String(name||'').trim().toLowerCase();
     if(!want) return null;
-    return state.projects.find(p=>String(p.id||'').toLowerCase()===want
-      || String(p.label||'').toLowerCase()===want
-      || officeProjectName(p).toLowerCase()===want) || null;
+    // 전광판 이름은 폴더명이다 — 폴더명 일치를 먼저, 그다음 라벨·id 순으로 찾는다.
+    return state.projects.find(p=>officeProjectName(p).toLowerCase()===want)
+      || state.projects.find(p=>String(p.label||'').toLowerCase()===want)
+      || state.projects.find(p=>String(p.id||'').toLowerCase()===want)
+      || null;
   }
   function officeProjectParentDirs(){
     const dirs=[];
@@ -315,6 +317,11 @@
         const res=await api('/api/projects',{method:'POST',body:JSON.stringify({label:name,path:joinFsPath(dir,name)})});
         if(res && res.project){
           await refreshProjects();
+          // 목록 재조회가 실패해도 방금 등록한 프로젝트로는 전환되게 목록에 합쳐 둔다.
+          if(!findOfficeProjectByName(name)){
+            state.projects=(state.projects||[]).concat([Object.assign({canonical_root:res.project.root},res.project)]);
+            renderProjects();
+          }
           switchProject(res.project.id);
           return {ok:true,project:res.project,registered:true};
         }
