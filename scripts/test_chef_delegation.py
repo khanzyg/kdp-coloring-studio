@@ -22,6 +22,20 @@ class DelegationRulesTests(unittest.TestCase):
         self.assertEqual(delegation.MAX_OBSERVED, 8)
         self.assertEqual(delegation.LEADERS, quickplan.AGENTS)
 
+    def test_single_command_rules_are_exec_scoped_and_default_is_unchanged(self):
+        default = delegation.rules_for("claude")
+        self.assertIn("이 작업표(plan)는 사용자가 이미 승인했다.", default)
+        self.assertNotIn("단순 1회 조회·답변", default)
+        single = delegation.rules_for("claude", single_command=True)
+        for needle in ("[claude] 팀의 대장", "이 단건 지시(/exec)는 사용자가 이미 실행 위임했다",
+                       "단순 1회 조회·답변(읽기 전용·파일 수정 금지 등)이면 대장인 네가 바로 답하고",
+                       "파일 수정·구현·반복 작업이 포함되면 반드시 하위 모델 직원에게",
+                       "단독 책임(꼬임 방지)", "avengers/SKILL.md", delegation.ROUTE_PREVIEW,
+                       '{"staff":[{"role"'):
+            self.assertIn(needle, single)
+        self.assertNotIn("이 작업표(plan)는 사용자가 이미 승인했다", single)
+        self.assertNotIn("write_scope 안 파일만", single)
+
     def test_staff_models_keeps_valid_models_in_order(self):
         text = ('작업 끝.\n```json\n{"staff":[{"model":"claude-haiku-4-5"},{"model":"bad model"},'
                 '{"model":"claude-sonnet-4-5"},{"model":"auto"},{"model":7},"x"]}\n```\n'
