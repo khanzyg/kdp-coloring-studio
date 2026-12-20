@@ -79,14 +79,55 @@
   .pw-ticker:has(.pw-empty) .pw-track{padding-block:1px}
   .pw-empty{min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;
     font-size:12px;line-height:1.15}
-  #app #pitwall .pw-proj-chip{max-width:180px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;
-    border-radius:16px;padding-inline:10px}
-  .pw-dirty{float:right;margin-left:6px;color:var(--chef-warn)}
+  #app #pitwall .pw-proj-chip{display:inline-flex;align-items:center;gap:6px;max-width:260px;
+    border-radius:16px;padding:4px 11px;vertical-align:middle}
+  #app #pitwall .pw-proj-chip .pw-proj-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #app #pitwall .pw-proj-chip :is(.pw-badge-run,.pw-badge-work,.pw-badge-change,.pw-badge-cur,.pw-badge-temp){
+    display:inline-flex;align-items:center;gap:4px;flex:none;font-size:11px;font-weight:800;line-height:1.2;
+    padding:2px 7px;border-radius:999px;border:1px solid transparent;letter-spacing:-.1px}
+  #app #pitwall .pw-proj-chip :is(.pw-badge-run,.pw-badge-work){color:#ffe0b6;background:rgba(255,180,84,.18);border-color:rgba(255,180,84,.55)}
+  #app #pitwall .pw-proj-chip :is(.pw-badge-run,.pw-badge-work) i{width:6px;height:6px;border-radius:50%;flex:none;
+    background:#ffb454;box-shadow:0 0 8px #ffb454}
+  #app #pitwall .pw-proj-chip .pw-badge-change{color:#d8c6a6;background:rgba(255,180,84,.10);border-color:rgba(255,180,84,.3);font-weight:700}
+  #app #pitwall .pw-proj-chip .pw-badge-change i{width:5px;height:5px;border-radius:50%;flex:none;background:#d9a04f;opacity:.85}
+  #app #pitwall .pw-proj-chip .pw-badge-cur{color:#c8f6ff;background:rgba(94,231,255,.16);border-color:rgba(94,231,255,.6)}
+  #app #pitwall .pw-proj-chip .pw-badge-temp{color:#c3d2dc;background:rgba(148,163,184,.16);border-color:rgba(148,163,184,.4)}
+  #app #pitwall .pw-proj-chip.is-active{border-color:rgba(94,231,255,.88);color:#effcff;
+    background:linear-gradient(180deg,rgba(94,231,255,.2),rgba(94,231,255,.07));
+    box-shadow:0 0 0 1px rgba(94,231,255,.28),0 0 14px rgba(94,231,255,.22)}
+  #app #pitwall .pw-proj-chip.is-dirty:not(.is-active){border-color:rgba(255,180,84,.45)}
+  #app #pitwall .pw-proj-chip.is-active.is-dirty{border-color:rgba(94,231,255,.9);
+    background:linear-gradient(180deg,rgba(94,231,255,.18),rgba(255,180,84,.08));color:#fff8ec}
+  #app #pitwall .pw-proj-chip.is-running{border-color:#ffb454;color:#fff6e6;
+    background:linear-gradient(180deg,rgba(255,180,84,.28),rgba(255,150,60,.1))}
+  #app #pitwall .pw-proj-chip.is-running.is-active{border-color:#ffb454;
+    box-shadow:0 0 0 1px rgba(94,231,255,.45),0 0 16px rgba(255,180,84,.35)}
+  #app #pitwall .pw-proj-chip.is-temp{border-style:dashed;opacity:.82}
+  #app #pitwall .pw-proj-chip[aria-busy="true"]{opacity:.65;cursor:progress}
+  @keyframes pw-proj-pulse{0%,100%{box-shadow:0 0 0 0 rgba(255,180,84,0)}50%{box-shadow:0 0 18px 2px rgba(255,180,84,.5)}}
+  @keyframes pw-dot-pulse{0%,100%{transform:scale(.8);opacity:.55}50%{transform:scale(1.15);opacity:1}}
+  @media (prefers-reduced-motion:no-preference){
+    #app[data-motion=full] #pitwall .pw-proj-chip.is-working{animation:pw-proj-pulse 1.9s ease-in-out infinite}
+    #app[data-motion=full] #pitwall .pw-proj-chip.is-running{animation-duration:1.25s}
+    #app[data-motion=full] #pitwall .pw-proj-chip :is(.pw-badge-run,.pw-badge-work) i{animation:pw-dot-pulse 1.3s ease-in-out infinite}
+  }
   #app #pitwall :is(.pw-nav,.pw-refresh){font-size:18px;line-height:1;min-width:30px}
-  .pw-pop{position:fixed;z-index:1;width:min(320px,calc(100vw - 16px));padding:12px 14px;
+  .pw-pop{position:fixed;z-index:1;width:min(330px,calc(100vw - 16px));padding:12px 14px;
     border-radius:12px;border:1px solid var(--chef-copper);background:var(--chef-ink);
     white-space:normal;overflow-wrap:anywhere;box-shadow:0 6px 18px #0004}
+  .pw-pop strong{display:block;font-size:14px;color:var(--chef-paper)}
+  .pw-pop .pw-pop-branch{display:block;margin-top:1px;font-size:11.5px;color:var(--chef-steel);
+    font-family:ui-monospace,Menlo,Consolas,monospace}
   .pw-pop p{margin:6px 0;max-height:24dvh;overflow:auto}
+  .pw-pop .pw-pop-state{display:flex;align-items:center;gap:6px;margin:8px 0 4px;max-height:none;overflow:visible;
+    font-size:12.5px;font-weight:750;color:var(--chef-paper)}
+  .pw-pop .pw-pop-state i{width:8px;height:8px;border-radius:50%;flex:none;background:var(--chef-steel)}
+  .pw-pop .pw-pop-state[data-state=active]{color:#bff3ff}
+  .pw-pop .pw-pop-state[data-state=active] i{background:#5ee7ff;box-shadow:0 0 8px #5ee7ff}
+  .pw-pop .pw-pop-state[data-state=dirty],.pw-pop .pw-pop-state[data-state=running]{color:#ffe0b6}
+  .pw-pop .pw-pop-state[data-state=dirty] i,.pw-pop .pw-pop-state[data-state=running] i{background:#ffb454;box-shadow:0 0 8px #ffb454}
+  .pw-pop .pw-pop-note{display:block;margin-top:6px;color:var(--chef-warn)}
+  .pw-pop .pw-pop-hint{display:block;margin-top:8px;color:#7fe7ff;font-weight:750}
 
   /* 목록과 대화만 스크롤하고 입력부는 두 화면에서 공유한다. */
   #chef-panel,#tp-thread{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow-wrap:anywhere}

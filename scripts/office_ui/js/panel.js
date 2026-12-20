@@ -268,6 +268,60 @@
     sel.innerHTML='<option value="">최신 회의</option>'+opts;
     sel.value=state.viewJobId||'';
   }
+  /* 프로젝트 이름·경로 → 등록 프로젝트 찾기. 전광판(chef)에서도 같은 규칙을 쓴다. */
+  function officeProjectName(p){
+    if(!p) return '';
+    const root=String(p.canonical_root || p.root || '').replace(/[\\/]+$/,'');
+    if(root) return root.split(/[\\/]/).pop() || p.label || p.id || '';
+    return p.label || p.id || '';
+  }
+  function findOfficeProjectByName(name){
+    const want=String(name||'').trim().toLowerCase();
+    if(!want) return null;
+    return state.projects.find(p=>String(p.id||'').toLowerCase()===want
+      || String(p.label||'').toLowerCase()===want
+      || officeProjectName(p).toLowerCase()===want) || null;
+  }
+  function officeProjectParentDirs(){
+    const dirs=[];
+    state.projects.forEach(p=>{
+      const root=String(p && (p.canonical_root || p.root) || '').replace(/[\\/]+$/,'');
+      const cut=root.lastIndexOf(root.includes('\\')?'\\':'/');
+      if(cut>0){ const dir=root.slice(0,cut); if(!dirs.includes(dir)) dirs.push(dir); }
+    });
+    return dirs;
+  }
+  function joinFsPath(dir,name){
+    const sep=String(dir).includes('\\')?'\\':'/';
+    return String(dir).replace(/[\\/]+$/,'')+sep+String(name);
+  }
+  function notifyProjectsChanged(){
+    try{ window.dispatchEvent(new CustomEvent('office:projects')); }catch(e){}
+  }
+  /* 상단 전광판의 Git 프로젝트를 현재 프로젝트로 바꾼다.
+     등록된 프로젝트면 바로 전환하고, Desktop 같은 이웃 폴더의 Git 저장소면
+     PC 로컬 화면에서만 그 폴더를 프로젝트로 등록한 뒤 전환한다. */
+  async function switchOfficeProjectByName(name){
+    const existing=findOfficeProjectByName(name);
+    if(existing){ switchProject(existing.id); return {ok:true,project:existing,registered:false}; }
+    if(!CFG.local){
+      return {ok:false,message:'다른 Git 프로젝트로 바꾸려면 PC 화면(127.0.0.1)에서 열어 주세요.'};
+    }
+    const dirs=officeProjectParentDirs();
+    if(!dirs.length) return {ok:false,message:'등록된 프로젝트 경로를 알 수 없어 이 프로젝트를 등록하지 못했습니다.'};
+    let lastError=null;
+    for(const dir of dirs){
+      try{
+        const res=await api('/api/projects',{method:'POST',body:JSON.stringify({label:name,path:joinFsPath(dir,name)})});
+        if(res && res.project){
+          await refreshProjects();
+          switchProject(res.project.id);
+          return {ok:true,project:res.project,registered:true};
+        }
+      }catch(e){ lastError=e; }
+    }
+    return {ok:false,message:(lastError && lastError.message) || '이 프로젝트를 사무실에 등록하지 못했습니다.'};
+  }
   function switchProject(id){
     if(id===state.projectId) return;
     state.drafts[state.projectId||'']=$('#chat-input').value;   // 프로젝트별 안건 초안
@@ -288,6 +342,7 @@
     closeProjMenu();
     loadContext(true);
     poll();
+    notifyProjectsChanged();
   }
   function openProjMenu(){
     $('#proj-menu').hidden=false;
@@ -302,6 +357,7 @@
       state.projects=d.projects||state.projects;
       if(!state.projectId) state.projectId=d.default_id||null;
       renderProjects();
+      notifyProjectsChanged();
     }catch(e){ /* 목록은 라이브 폴링에서도 온다 */ }
   }
   async function registerProject(){

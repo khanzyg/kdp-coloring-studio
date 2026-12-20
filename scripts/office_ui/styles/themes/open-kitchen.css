@@ -1,4 +1,5 @@
-  /* 오픈키친. 기존 사무실 테마와 관제바의 색상 토큰은 유지한다.
+  /* 오픈키친 — 총괄셰프 관제 무대.
+     살아 있는 대시보드: 작업 중=호박색 맥박·스캔라인, 완료=에메랄드 배지·체크, 대기=차분한 딥 글라스.
      총괄셰프 모드는 상단 뷰 전환 탭(#chef-view-tabs)으로 오픈키친/통합 톡방을 전환한다. */
   #app[data-chef="on"]{--ck-talk-width:clamp(320px,25vw,388px);--ck-view-gutter:12px}
 
@@ -44,7 +45,7 @@
   #app[data-chef="on"] #ck-guests #guest-dock .gd-title{
     flex:none;font-size:12px;font-weight:650;line-height:1.3;padding:5px 10px;
     border-radius:999px;background:var(--chef-deep);border:1px solid var(--chef-line);
-    color:var(--ck-muted);cursor:pointer;user-select:none;box-shadow:none;transform:none}
+    color:var(--ck-muted,#a8c0c4);cursor:pointer;user-select:none;box-shadow:none;transform:none}
   #app[data-chef="on"] #ck-guests #guest-dock .gd-seat{
     flex:none;width:auto;display:flex;align-items:center;gap:6px;padding:4px 10px 4px 6px;
     border-radius:999px;background:var(--chef-deep);border:1px solid var(--chef-line);
@@ -58,9 +59,9 @@
   #app[data-chef="on"] #ck-guests #guest-dock .gd-seat .nm{
     font-size:12px;font-weight:700;max-width:110px;color:var(--chef-paper)}
   #app[data-chef="on"] #ck-guests #guest-dock .gd-seat .st{
-    font-size:11.5px;color:var(--ck-muted)}
+    font-size:11.5px;color:var(--ck-muted,#a8c0c4)}
   #app[data-chef="on"] #ck-guests #guest-dock .gd-seat.online .av{border-color:var(--chef-ok)}
-  #app[data-chef="on"] #ck-guests #guest-dock .gd-seat.online .st{color:var(--ck-good)}
+  #app[data-chef="on"] #ck-guests #guest-dock .gd-seat.online .st{color:var(--ck-good,#57ecb4)}
   #app[data-chef="on"] #ck-guests #guest-dock .gd-seat.seen .av{border-color:var(--chef-copper)}
   #app[data-chef="on"] #ck-guests #guest-dock .gd-seat.registered{opacity:.85}
   #app[data-chef="on"] #ck-guests #guest-dock .gd-seat.disabled{opacity:.45}
@@ -68,23 +69,50 @@
     position:static;min-width:18px;height:18px;padding:0 5px;border-radius:999px;
     background:var(--chef-warn);color:var(--chef-ink);font-size:11px;font-weight:800;line-height:18px}
 
+  /* ================= 오픈키친 무대 ================= */
   #app[data-chef="on"] #stage > .chef-stage[data-chef-stage]:not([hidden]){
     display:flex;flex-direction:column}
   #app .chef-stage[hidden],#app .chef-stage [hidden]{display:none!important}
   .chef-stage{
-    --ck-gap:12px;--ck-muted:#b9cccd;--ck-light:#ffc18b;--ck-good:#82e8bf;--ck-danger:#ffad98;
-    --ck-slate:#41585b;--ck-surface:#123238;--ck-rule:1px solid var(--chef-line);
+    --ck-gap:12px;
+    --ck-muted:#a9c2c6; --ck-dim:#7f9a9f; --ck-light:#ffcf96; --ck-good:#57ecb4; --ck-danger:#ff8f7c;
+    --ck-amber:#ffb454; --ck-cyan:#5ee7ff; --ck-violet:#b79cff;
+    --ck-surface:#0c262e; --ck-surface-hi:#12343e; --ck-ink:#f2f8f6;
+    --ck-line:rgba(150,205,215,.15); --ck-line-strong:rgba(150,205,215,.34);
+    --ck-rule:1px solid var(--ck-line);
     --ck-trim:linear-gradient(90deg,#8b4827,var(--chef-copper) 15%,#ffdda8 46%,#cd7a41 76%,#8b4827);
     --ck-steel:linear-gradient(107deg,#5d767a,var(--chef-steel) 17%,#d0dbda 39%,#81989d 67%,#b1bebf 92%,#6f8386);
     position:relative;isolation:isolate;container:kitchen / inline-size;
     width:100%;height:100%;min-width:0;min-height:0;overflow:auto;gap:var(--ck-gap);padding:var(--ck-gap);
-    background:radial-gradient(ellipse at 50% 0%,#173c40,transparent 70%),var(--chef-ink);
-    color-scheme:dark;color:var(--chef-paper);font-size:14px;line-height:1.5;
+    background:
+      radial-gradient(1100px 420px at 50% -12%,rgba(255,180,84,.13),transparent 62%),
+      radial-gradient(900px 520px at 6% 112%,rgba(94,231,255,.08),transparent 62%),
+      radial-gradient(900px 520px at 94% 112%,rgba(62,226,164,.07),transparent 62%),
+      #051319;
+    color-scheme:dark;color:var(--ck-ink);font-size:14px;line-height:1.5;
     font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere;letter-spacing:normal;
-    scrollbar-color:var(--chef-steel) var(--chef-ink)}
+    scrollbar-color:var(--chef-steel) transparent}
+
+  /* 은은한 격자 + 천천히 내려오는 스캔 빛 — 동작 줄이기·모션 끄기에서는 멈춘다. */
+  .chef-stage::before{content:"";position:absolute;inset:0;z-index:-2;pointer-events:none;opacity:.55;
+    background:
+      linear-gradient(90deg,rgba(150,205,215,.055) 1px,transparent 1px) 0 0/44px 44px,
+      linear-gradient(rgba(150,205,215,.04) 1px,transparent 1px) 0 0/44px 44px;
+    -webkit-mask-image:radial-gradient(ellipse 86% 76% at 50% 34%,#000 30%,transparent 88%);
+    mask-image:radial-gradient(ellipse 86% 76% at 50% 34%,#000 30%,transparent 88%)}
+  .chef-stage::after{content:"";position:absolute;left:0;right:0;top:-38%;height:36%;z-index:-1;pointer-events:none;
+    opacity:0;background:linear-gradient(180deg,transparent,rgba(255,190,110,.075) 55%,rgba(255,190,110,.14),transparent)}
+  @media (prefers-reduced-motion:no-preference){
+    #app[data-chef="on"][data-motion="full"] .chef-stage::after{opacity:1;animation:ck-scan 10s linear infinite}
+  }
+  @keyframes ck-scan{0%{transform:translateY(0)}100%{transform:translateY(360%)}}
+  @keyframes ck-pulse{0%,100%{box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 0 0 1px rgba(255,180,84,.25),0 0 10px rgba(255,180,84,.18)}50%{box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 0 0 1px rgba(255,180,84,.8),0 0 26px 2px rgba(255,180,84,.5)}}
+  @keyframes ck-sweep{0%{transform:translateX(-110%)}100%{transform:translateX(110%)}}
+  @keyframes ck-breathe{0%,100%{filter:drop-shadow(0 0 0 rgba(62,226,164,0))}50%{filter:drop-shadow(0 0 8px rgba(62,226,164,.55))}}
+
   .chef-stage *{min-width:0;scrollbar-width:thin}
   .chef-stage :is(h3,p,ol,ul,pre){margin:0;padding:0;list-style:none}
-  .chef-stage small{font-size:13px;font-weight:500;color:var(--ck-muted)}
+  .chef-stage small{font-size:12.5px;font-weight:500;color:var(--ck-muted)}
   .chef-stage :is(button,summary){
     cursor:pointer;touch-action:manipulation;user-select:none;min-height:36px;
     align-content:center;scroll-margin:6px;-webkit-tap-highlight-color:transparent}
@@ -92,7 +120,7 @@
     font:inherit;overflow-wrap:anywhere;white-space:normal;transform:none;transition:none}
   .chef-stage :disabled{cursor:default}
   .chef-stage :focus-visible{outline:2px solid var(--ck-light);outline-offset:-2px}
-  .chef-stage :is(.ck-order,.ap-main) :focus-visible{outline-color:#884411}
+  .chef-stage :is(.ck-order,.ap-main) :focus-visible{outline-color:#ffcf8f}
   .chef-stage :is(button:enabled,summary):active{box-shadow:inset 0 0 0 2px currentColor}
   @media (hover:hover) and (pointer:fine){
     .chef-stage :is(button:enabled,summary):hover{text-decoration:underline;text-underline-offset:3px}
@@ -101,240 +129,353 @@
     .chef-stage :is(button,summary){min-height:44px}
   }
 
-  /* 단계 번호와 작업 상태는 한 줄에, 긴 제목은 잘라내지 않고 별도 행으로. */
+  /* ---- 공통 상태 색 — 작업 중=호박색, 완료=에메랄드, 실패=붉음, 대기=차분한 회청색 ---- */
+  .chef-stage :is([data-state=active],[data-state=running],[data-status=running],
+    [data-status=assembling],[data-status=reviewing]){
+    --ck-symbol:"▶";--ck-tag:#ffe0b6;--ck-edge:rgba(255,180,84,.85);--ck-fill:rgba(255,180,84,.15)}
+  .chef-stage :is([data-state=done],[data-status=done],[data-risk=low]){
+    --ck-symbol:"✓";--ck-tag:#8df5cb;--ck-edge:rgba(62,226,164,.72);--ck-fill:rgba(62,226,164,.14)}
+  .chef-stage :is([data-state=failed],[data-state=stopped],[data-status=failed],[data-status=stopped],
+    [data-status=needs_human],[data-status=stalled],[data-status=paused],[data-risk=high],[data-risk=critical],
+    [data-status=rejected],[data-state=rejected],[data-status=expired],[data-stale=true]){
+    --ck-symbol:"!";--ck-tag:#ffb0a3;--ck-edge:rgba(255,122,107,.78);--ck-fill:rgba(255,122,107,.15)}
+  .chef-stage :is([data-state=pending],[data-status=pending],[data-status=approval_pending],
+    [data-status=phone_ai_wait],[data-status=draft],[data-risk=normal]){
+    --ck-symbol:"◇";--ck-tag:#ffe3a8;--ck-edge:rgba(255,205,110,.62);--ck-fill:rgba(255,205,110,.12)}
+  .chef-stage :is([data-status=queued],[data-status=ready],[data-status=resuming]){
+    --ck-symbol:"…";--ck-tag:#a9ecff;--ck-edge:rgba(94,231,255,.62);--ck-fill:rgba(94,231,255,.12)}
+  .chef-stage [data-status=idle]{--ck-symbol:"○";--ck-tag:#b7cdd0;--ck-edge:rgba(150,205,215,.32);--ck-fill:rgba(255,255,255,.045)}
+
+  /* ---- 카드 껍데기 ---- */
   .ck-topbar,.ck-bottom,.ck-dag,.ck-feed,.ck-kitchen{
-    border:var(--ck-rule);border-radius:12px;background:var(--chef-deep);
-    box-shadow:inset 0 1px 0 #ffffff0b,inset 0 -2px 0 #0002}
-  .ck-topbar,.ck-bottom{flex:none}
-  .ck-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px}
+    border:1px solid var(--ck-line);border-radius:16px;
+    background:linear-gradient(180deg,rgba(15,44,53,.92),rgba(7,25,31,.95));
+    box-shadow:0 14px 34px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.07)}
+  .ck-topbar,.ck-bottom{flex:none;overflow:hidden}
+
+  /* ---- 4단계 진행표 ---- */
+  .ck-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0}
   .ck-steps li,.ck-job,.ck-bottom,.ck-reserve,.ck-station header,.ck-crew,.ap-acts{
     display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
-  .ck-steps li{position:relative;justify-content:center;padding:10px 6px;color:var(--ck-muted)}
+  .ck-steps li{position:relative;justify-content:center;padding:9px 8px;color:var(--ck-muted);font-weight:700}
   .ck-steps li + li{border-inline-start:var(--ck-rule)}
   .ck-steps i,.ck-badge,.ck-plate{
     display:grid;place-items:center;border-radius:50%;flex:none;line-height:1;font-style:normal}
-  .ck-steps i{width:25px;height:25px;font-size:13px;border:1px solid var(--chef-steel)}
-  .ck-steps [data-state=active]{background:linear-gradient(transparent,#c9743a20);
-    color:var(--ck-light);box-shadow:inset 0 -2px var(--chef-copper)}
-  .ck-steps [data-state=active] i{background:var(--ck-light);border-color:transparent;color:var(--chef-ink)}
-  .ck-steps [data-state=done],.ck-steps [data-state=done] small{color:var(--ck-good)}
+  .ck-steps i{width:26px;height:26px;font-size:13px;font-weight:800;
+    border:1.5px solid rgba(150,205,215,.36);color:var(--ck-muted);background:rgba(255,255,255,.035)}
+  .ck-steps li b{font-size:14px;letter-spacing:-.1px}
+  .ck-steps small{flex-basis:100%;text-align:center;margin-top:-2px}
+  .ck-steps [data-state=active]{
+    color:#ffe2bb;background:linear-gradient(180deg,rgba(255,180,84,.17),rgba(255,180,84,.02));
+    box-shadow:inset 0 -3px 0 var(--ck-amber)}
+  .ck-steps [data-state=active] i{
+    background:linear-gradient(180deg,#ffd395,#ff9c46);border-color:transparent;color:#1c1204;
+    box-shadow:0 0 18px rgba(255,170,80,.55)}
+  .ck-steps [data-state=done]{color:#9ff3d2;background:linear-gradient(180deg,rgba(62,226,164,.09),transparent)}
+  .ck-steps [data-state=done] i{font-size:0;background:rgba(62,226,164,.16);border-color:rgba(62,226,164,.66)}
+  .ck-steps [data-state=done] i::after{content:"✓";font-size:15px;font-weight:900;color:#8df5cb}
+  .ck-steps [data-state=done] small{color:#8fd9bd}
   .ck-steps [data-state=stopped],.ck-steps [data-state=stopped] small{color:var(--ck-danger)}
-  .ck-job{padding:9px 14px;border-top:var(--ck-rule);background:#0002;border-radius:0 0 12px 12px}
-  #ck-job-title{font-size:16px;flex:1 1 200px}
+  .ck-steps [data-state=stopped] i{border-color:rgba(255,122,107,.7);background:rgba(255,122,107,.14);color:#ffb0a3}
+  @media (prefers-reduced-motion:no-preference){
+    #app[data-chef="on"][data-motion="full"] .ck-steps [data-state=active] i{animation:ck-glow 1.8s ease-in-out infinite}
+  }
+  @keyframes ck-glow{0%,100%{box-shadow:0 0 10px rgba(255,170,80,.35)}50%{box-shadow:0 0 24px rgba(255,170,80,.8)}}
+
+  /* ---- 작업 머리줄 ---- */
+  .ck-job{padding:8px 16px 9px;border-top:var(--ck-rule);background:rgba(0,0,0,.22);border-radius:0 0 15px 15px}
+  #ck-job-title{font-size:18px;font-weight:800;letter-spacing:-.2px;flex:1 1 240px;color:#fff}
   .ck-live,.ck-life,.ck-chip,.ck-emp,.ck-model,.ck-meta,.ck-scope,.ck-reserve,.ck-handoffs,
   .ck-empty,.ck-bottom,.ck-flight,.ck-task-id,.ck-feed-list time{font-size:13px}
   .ck-live,.ck-reserve,.ck-handoffs,.ck-empty,.ck-bottom,.ck-feed-list time{color:var(--ck-muted)}
   .ck-chip,.ck-life,.ck-emp,.ck-reserve span{
-    display:inline-flex;align-items:center;justify-content:center;gap:5px;max-width:100%;font-weight:650;
-    padding:3px 9px;border:var(--ck-rule);border-radius:7px;background:var(--chef-ink);color:var(--chef-paper)}
+    display:inline-flex;align-items:center;justify-content:center;gap:5px;max-width:100%;
+    font-size:12.5px;font-weight:750;line-height:1.35;padding:3px 10px;border-radius:999px;
+    border:1px solid var(--ck-edge,var(--ck-line-strong));
+    background:var(--ck-fill,rgba(255,255,255,.05));color:var(--ck-tag,var(--ck-ink))}
   .ck-life::before,.ck-station .ck-chip::before,.ck-order .ck-chip::before,
   #ck-job-status::before,.ck-emp::before,#ap-risk::before{content:var(--ck-symbol,"○") / "";flex:none}
-  .chef-stage :is([data-state=active],[data-state=running],[data-status=running],
-    [data-status=assembling],[data-status=reviewing]){
-    --ck-symbol:"▶";--ck-tag:var(--ck-light);--ck-edge:var(--chef-copper)}
-  .chef-stage :is([data-state=done],[data-status=done],[data-risk=low]){
-    --ck-symbol:"✓";--ck-tag:var(--ck-good);--ck-edge:var(--chef-ok)}
-  .chef-stage :is([data-state=failed],[data-state=stopped],[data-status=failed],[data-status=stopped],
-    [data-status=needs_human],[data-risk=high],[data-risk=critical],[data-status=rejected],[data-state=rejected],[data-stale=true]){
-    --ck-symbol:"!";--ck-tag:var(--ck-danger);--ck-edge:var(--chef-bad)}
-  .chef-stage :is([data-state=pending],[data-status=pending],[data-status=approval_pending],[data-risk=normal]){
-    --ck-symbol:"◇";--ck-tag:#ffd88c;--ck-edge:var(--chef-warn)}
-  .chef-stage :is(.ck-chip,.ck-life,.ck-emp,.ck-reserve span){color:var(--ck-tag,var(--chef-paper))}
-  .chef-stage #ck-warn,.chef-stage .ck-life[data-stale=true]{color:var(--ck-danger)}
-  .ck-chef[data-stale=true] .ck-podium{box-shadow:inset 0 0 0 2px var(--chef-bad)}
-  .ck-live::before{content:"○ " / ""}
-  .ck-live[data-state=on]{color:var(--ck-good)}
-  .ck-live[data-state=on]::before{content:"● " / ""}
-  .ck-live[data-state=poll]{color:var(--ck-light)}
+  #ck-job-status{font-weight:800}
+  .ck-job .ck-chip{font-size:12.5px;padding:3px 11px}
+  #ck-job-elapsed{display:inline-flex;align-items:center;padding:3px 11px;border-radius:999px;
+    border:1px solid var(--ck-line-strong);background:rgba(255,255,255,.05);color:#e3f1f0;
+    font-weight:750;font-family:ui-monospace,Menlo,Consolas,monospace}
+  .ck-live{display:inline-flex;align-items:center;gap:6px;font-weight:700}
+  .ck-live::before{content:"○ " / "";color:var(--ck-muted)}
+  .ck-live[data-state=on]{color:#8df5cb}
+  .ck-live[data-state=on]::before{content:"● " / "";color:#3ee2a4}
+  .ck-live[data-state=poll]{color:#ffd7a3}
   .ck-live[data-state=poll]::before{content:"↻ " / ""}
+  .ck-live[data-state=off]{color:var(--ck-danger)}
+  .ck-stage,.chef-stage #ck-warn,.chef-stage .ck-life[data-stale=true]{color:var(--ck-danger)}
+  .chef-stage .ck-life[data-stale=true]{font-weight:750}
+  .ck-chef[data-stale=true] .ck-podium{box-shadow:inset 0 0 0 2px var(--chef-bad),0 14px 34px rgba(0,0,0,.35)}
 
-  /* 좁은 무대에서 주문서는 가로로 넘긴다. 시각 순서와 탭 순서를 일치시킨다. */
+  /* ---- 주문 목록(파트 분배표) ---- */
   .ck-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--ck-gap);flex:none}
   .ck-grid > section{min-height:0}
-  .chef-stage h3{display:flex;align-items:center;gap:10px;font-size:16px;line-height:1.4}
-  .ck-dag h3,.ck-feed summary{padding:11px 14px;min-height:48px;border-bottom:var(--ck-rule)}
+  .chef-stage h3{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:800;line-height:1.4;color:#eef8f6;letter-spacing:-.1px}
+  .ck-dag h3,.ck-feed summary{padding:12px 15px;min-height:50px;border-bottom:var(--ck-rule)}
   .ck-feed summary{display:flex;align-items:center;justify-content:space-between}
   .ck-feed summary::-webkit-details-marker{display:none}
   .ck-feed summary::after{content:"＋" / "";color:var(--ck-light);font-size:16px}
   .ck-feed [open] summary::after{content:"−" / ""}
   .ck-feed details:not([open]) summary{border-bottom:0}
-  .ck-dag{display:flex;flex-direction:column}
+  .ck-dag{display:flex;flex-direction:column;overflow:hidden}
   .ck-dag h3{flex:none}
-  #ck-dag-count{margin-inline-start:auto;font-weight:700;color:var(--ck-light)}
-  .ck-dag::before{content:"";order:0;height:4px;margin:0 12px;background:var(--ck-trim);flex:none}
+  #ck-dag-count{margin-inline-start:auto;font-weight:800;color:#1c1204;background:var(--ck-amber);
+    min-width:24px;padding:1px 8px;border-radius:999px;font-size:12.5px;text-align:center}
+  .ck-dag::before{content:"";order:0;height:4px;margin:0 12px;background:var(--ck-trim);flex:none;border-radius:99px}
   .ck-dag h3{order:-1}
   .ck-dag .ck-dag-list{display:grid;grid-auto-flow:column;grid-auto-columns:min(86%,300px);
-    gap:10px;padding:10px;align-items:start;min-height:0;overflow:auto;
-    scroll-snap-type:x proximity;scroll-padding:10px}
+    gap:10px;padding:11px;align-items:start;min-height:0;overflow:auto;
+    scroll-snap-type:x proximity;scroll-padding:11px}
   .ck-dag-list:has(> .ck-empty:only-child){grid-auto-columns:100%;align-items:center;flex:1}
   .ck-dag .ck-empty,.ck-feed-list .ck-empty{text-align:center;padding:22px 12px}
   .ck-order{
-    scroll-snap-align:start;border-radius:4px;padding:10px 12px;overflow-wrap:anywhere;
-    color:var(--chef-ink);background:linear-gradient(160deg,#fffbf2,var(--chef-paper));
-    box-shadow:inset 3px 0 var(--ck-edge,var(--chef-steel));color-scheme:light}
+    scroll-snap-align:start;border-radius:14px;padding:12px 14px;overflow-wrap:anywhere;
+    color:var(--ck-ink);border:1px solid var(--ck-line-strong);
+    border-left:4px solid var(--ck-edge,var(--ck-line-strong));
+    background:linear-gradient(160deg,rgba(20,54,63,.96),rgba(8,27,33,.97));
+    box-shadow:0 10px 24px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.07);color-scheme:dark}
   .ck-order-open{
-    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;align-items:center;text-align:left;
-    width:100%;border:0;background:transparent;color:inherit;padding:3px 0}
-  .ck-title{grid-column:1/-1;grid-row:2;font-size:15px}
-  .ck-task-id,.ck-meta,.ck-scope,.ck-model{color:var(--ck-slate)}
-  .ck-order :is(.ck-meta,.ck-scope){margin-top:4px}
-  .ck-order details{margin-top:7px;border-top:1px dashed #799092;font-size:13px}
-  .ck-order summary,.ap-main summary{font-weight:650}
-  .ck-order details p{padding-bottom:6px;white-space:pre-wrap}
+    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;text-align:left;
+    width:100%;border:0;background:transparent;color:inherit;padding:2px 0}
+  .ck-title{grid-column:1/-1;grid-row:2;font-size:16px;font-weight:800;line-height:1.4;color:#fff}
+  .ck-task-id,.ck-meta,.ck-scope,.ck-model{color:var(--ck-muted)}
+  .ck-task-id{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;color:#ffd9a6}
+  .ck-order :is(.ck-meta,.ck-scope){margin-top:5px;line-height:1.5}
+  .ck-order details{margin-top:9px;border-top:1px dashed rgba(150,205,215,.3);font-size:13px}
+  .ck-order summary,.ap-main summary{font-weight:750;color:#e3f1f0}
+  .ck-order details p{padding:4px 0 6px;white-space:pre-wrap;color:#d6e7e8;line-height:1.6}
   .ck-order :is(.ck-meta,.ck-scope){cursor:pointer}
   .ck-order:focus-within,.ck-order:has([aria-pressed=true]){outline:2px solid var(--ck-light);outline-offset:2px}
 
-  /* 타일 벽과 두 개의 구리 펜던트. 대기 중에는 고정된 환경광만 보인다. */
+  /* ---- 조리대(총괄셰프 + 4대장 스테이션) ---- */
   .ck-kitchen{display:flex;flex-direction:column;overflow:auto;background:
-    radial-gradient(ellipse at 50% 0%,#254548,transparent 72%),
-    linear-gradient(90deg,#03171b55,transparent 25% 75%,#03171b55),var(--chef-deep)}
+    radial-gradient(ellipse at 50% 0%,rgba(52,96,102,.32),transparent 70%),
+    linear-gradient(180deg,rgba(11,36,44,.86),rgba(5,20,26,.9));
+    box-shadow:0 14px 34px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.06)}
   .ck-chef{
     position:relative;display:grid;justify-items:center;align-content:center;flex:1 0 auto;
-    gap:10px;min-height:144px;padding:22px 12px 14px;text-align:center;
+    gap:5px;min-height:116px;padding:16px 12px 7px;text-align:center;
     background:
-      linear-gradient(#c5906a,#c5906a) 12% top / 1px 18px no-repeat,
-      linear-gradient(#c5906a,#c5906a) 88% top / 1px 18px no-repeat,
-      radial-gradient(ellipse 15% 95px at 12% 36px,#ffc78036,transparent),
-      radial-gradient(ellipse 15% 95px at 88% 36px,#ffc78036,transparent),
-      linear-gradient(90deg,#bdd4d30b 1px,transparent 1px) center top / 48px 24px,
-      linear-gradient(#bdd4d30b 1px,transparent 1px) center top / 48px 24px;
-    box-shadow:inset 0 12px 16px -11px #05191c}
+      radial-gradient(ellipse 22% 90px at 14% 30px,rgba(255,190,110,.26),transparent 72%),
+      radial-gradient(ellipse 22% 90px at 86% 30px,rgba(255,190,110,.26),transparent 72%)}
+  /* 펜던트 조명 두 개 — 살짝 내려오는 램프 갓과 빛 번짐 */
   .ck-chef::before,.ck-chef::after{
-    content:"";position:absolute;top:16px;width:10%;height:18px;border-radius:50% 50% 2px 2px;
-    background:var(--ck-trim);box-shadow:inset 0 -2px #ffe5be,inset 0 -4px #72371b;pointer-events:none}
-  .ck-chef::before{left:7%}
-  .ck-chef::after{right:7%}
+    content:"";position:absolute;top:8px;width:66px;height:14px;border-radius:50% 50% 6px 6px;
+    background:linear-gradient(180deg,#ffd9a0,#c9743a 60%,#7b3d1c);
+    box-shadow:0 10px 34px rgba(255,176,88,.45),inset 0 -2px 0 rgba(255,231,190,.7);pointer-events:none}
+  .ck-chef::before{left:6%}
+  .ck-chef::after{right:6%}
   .ck-podium{
-    display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:2px 12px;text-align:left;
-    max-width:72%;padding:10px 20px 13px;
-    background:var(--ck-trim) center bottom / 100% 4px no-repeat,linear-gradient(160deg,#17363a,var(--chef-ink));
-    border-radius:10px 10px 4px 4px;box-shadow:inset 0 0 0 1px #f4efe629}
+    display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:3px 14px;text-align:left;
+    max-width:min(78%,520px);padding:9px 22px 11px;border-radius:18px;
+    background:linear-gradient(160deg,rgba(22,60,70,.98),rgba(7,26,32,.98));
+    border:1px solid rgba(255,180,84,.5);
+    box-shadow:0 14px 34px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.1),0 0 26px rgba(255,180,84,.16)}
   .ck-badge{
-    width:52px;height:52px;grid-row:1/4;font-size:27px;
-    background:radial-gradient(circle,#fdf7e9 59%,#8a4825 61%,transparent 64%),var(--ck-trim)}
-  #ck-chef-name{font-size:19px;line-height:1.25}
-  .ck-life{padding:0;justify-self:start;background:none;border:0;font-weight:500}
+    width:50px;height:50px;grid-row:1/4;font-size:26px;
+    background:radial-gradient(circle at 35% 28%,#fff6e2 0 38%,#f3c98d 55%,#a3582a 78%,#5f2e13 100%);
+    box-shadow:0 0 0 3px rgba(255,190,120,.25),0 0 22px rgba(255,170,80,.4)}
+  #ck-chef-name{font-size:19px;font-weight:800;line-height:1.25;color:#fff;letter-spacing:-.2px}
+  #ck-chef-model{color:#c6d9db;font-size:13px}
+  .ck-life{padding:0;justify-self:start;background:none;border:0;font-weight:650;font-size:12.5px;color:#bcd2d5}
+  .ck-life::before{content:"●" / "";font-size:9px;color:#57ecb4}
+  .ck-life[data-stale=true]::before{color:var(--ck-danger)}
   .ck-reserve{justify-content:center;gap:6px}
-  .ck-reserve::before{content:"예비";margin-right:3px}
-  .ck-reserve span{padding:2px 10px;background:#0a2227b8}
-  .ck-reserve [data-state=active]{border-color:var(--ck-edge)}
+  .ck-reserve::before{content:"예비";margin-right:3px;font-size:12px;color:var(--ck-dim);font-weight:700}
+  .ck-reserve span{padding:2px 11px;background:rgba(4,18,23,.72);font-size:12.5px;border-color:var(--ck-line-strong)}
+  .ck-reserve [data-state=active]{border-color:var(--ck-edge);color:var(--ck-tag);background:var(--ck-fill)}
   .ck-reserve [data-state=active]::before{content:"★" / ""}
   .ck-handoffs:empty,.ck-crew:empty,#ck-warn:empty{display:none}
   .ck-handoffs{max-height:3em;overflow:auto}
-  .ck-chef:has(.ck-handoffs:not(:empty)){padding-block:13px 10px;gap:7px}
+  .ck-chef:has(.ck-handoffs:not(:empty)){padding-block:16px 10px;gap:7px}
   .ck-chef:has(.ck-handoffs:not(:empty)) .ck-podium{
-    grid-template-columns:auto minmax(0,1fr) minmax(0,auto);padding:8px 12px 10px;gap:2px 9px}
-  .ck-chef:has(.ck-handoffs:not(:empty)) .ck-badge{width:42px;height:42px;grid-row:1/3}
+    grid-template-columns:auto minmax(0,1fr) minmax(0,auto);padding:9px 14px 10px;gap:2px 10px}
+  .ck-chef:has(.ck-handoffs:not(:empty)) .ck-badge{width:44px;height:44px;grid-row:1/3;font-size:23px}
   .ck-chef:has(.ck-handoffs:not(:empty)) #ck-chef-model{grid-column:2/4;grid-row:2}
   .ck-chef:has(.ck-handoffs:not(:empty)) .ck-life{grid-row:1;grid-column:3}
   .ck-handoffs time,.ck-textfeed time{margin-inline-end:8px;color:var(--ck-light)}
 
-  /* 두 줄의 작업대는 브러시드 스틸 레일과 흰 상판으로 구분한다. */
   .ck-stations{
     display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;flex:3 0 auto;
-    padding:14px 9px 10px;background:
-      linear-gradient(#223c4180,#f4efe688 3px,#112c32a1 6px,transparent 7px),
-      repeating-linear-gradient(#f4efe610 0 1px,transparent 1px 3px),var(--ck-steel);
-    box-shadow:inset 0 -4px 5px #09262999,inset 0 0 0 1px #e9f1ed33}
+    padding:8px;background:rgba(3,15,19,.42);border-top:1px solid var(--ck-line)}
   .ck-station{
-    position:relative;isolation:isolate;padding:10px;border:1px solid #486162;border-radius:9px;
-    color:var(--chef-ink);background:linear-gradient(135deg,#fffcf5 0%,var(--chef-paper) 58%,#e9e4dc);
-    box-shadow:inset 0 1px #fff,inset 0 -3px #09303720,inset 0 4px var(--ck-edge,transparent)}
-  .ck-station header{justify-content:space-between;gap:5px}
-  .ck-name{font-size:17px;line-height:1.3}
-  .ck-model{padding-block:3px}
-  .ck-current{display:block;padding-block:5px 4px;border-top:1px solid #102e322b;margin-top:3px}
-  .ck-station[data-state=idle]{min-height:134px}
-  .ck-station[data-state=idle] .ck-current{font-weight:500;color:var(--ck-slate)}
-  .ck-station[data-state=idle]::after{
-    content:"";position:absolute;z-index:-1;right:12px;bottom:12px;width:12px;aspect-ratio:1;
-    border-radius:50%;pointer-events:none;background:#ffe0a8;box-shadow:0 0 10px #cb873a85}
-  .chef-stage .ck-meta[data-stale=true]{color:#922e1c;font-weight:700}
-  .ck-meta[data-stale=true]::before{content:"⚠ " / ""}
-  .ck-station .ck-crew{margin-top:6px;gap:5px}
-  .ck-emp{justify-content:flex-start;text-align:left;font-weight:500;padding:5px 8px}
-  .ck-plate{
-    margin:8px 0 0 auto;width:34px;height:34px;font-size:19px;font-weight:800;color:#186345;
-    border:1px solid #9daead;background:radial-gradient(circle,#fff 46%,#c4cec9 49%,#fff 56%,#f9f7f3)}
-  .ck-flight{
-    position:absolute;pointer-events:none;z-index:3;max-width:140px;overflow:hidden;text-overflow:ellipsis;
-    white-space:nowrap;padding:6px 10px;background:var(--ck-light);border:1px solid #6c3e20;
-    color:var(--chef-ink);border-radius:5px;font-weight:700}
+    --agent:#8fb3d9;
+    position:relative;isolation:isolate;overflow:hidden;
+    padding:9px 13px 10px;border:1px solid rgba(150,205,215,.24);border-radius:14px;
+    color:var(--ck-ink);
+    background:linear-gradient(160deg,rgba(19,52,62,.95) 0%,rgba(8,27,34,.97) 100%);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 8px 20px rgba(0,0,0,.25);
+    transition:border-color .2s,box-shadow .2s,background .2s}
+  .ck-station[data-agent=codex]{--agent:#2dd4a7}
+  .ck-station[data-agent=claude]{--agent:#fb923c}
+  .ck-station[data-agent=gemini]{--agent:#8aa6ff}
+  .ck-station[data-agent=grok]{--agent:#c48bff}
+  .ck-station::after{content:"";position:absolute;left:0;right:0;top:0;height:3px;
+    background:linear-gradient(90deg,transparent,var(--agent) 35% 65%,transparent);opacity:.55;pointer-events:none}
+  .ck-station header{justify-content:space-between;gap:6px}
+  .ck-name{display:inline-flex;align-items:center;gap:8px;font-size:17px;font-weight:800;line-height:1.3;color:#fff}
+  .ck-name::before{content:"";width:10px;height:10px;border-radius:50%;flex:none;
+    background:var(--agent);box-shadow:0 0 10px var(--agent)}
+  .ck-model{padding-block:1px;color:#b7cdd0;font-size:12.5px}
+  .ck-current{display:block;padding-block:5px 2px;border-top:1px solid rgba(255,255,255,.1);margin-top:3px;
+    font-size:15.5px;font-weight:750;color:#fff;line-height:1.4}
+  .ck-meta{color:#a9c2c6}
+  .ck-idle{margin-top:6px;padding:8px 10px;border:1px dashed rgba(150,205,215,.22);border-radius:10px;
+    text-align:center;color:var(--ck-dim);font-size:13px;background:rgba(0,0,0,.14)}
+  .ck-station[data-state=idle]{min-height:116px;border-color:rgba(150,205,215,.18);background:linear-gradient(160deg,rgba(13,38,46,.9),rgba(6,22,28,.96))}
+  .ck-station[data-state=idle]::after{opacity:.22}
+  .ck-station[data-state=idle] .ck-name{color:#d6e4e6}
+  .ck-station[data-state=idle]::before{content:"";position:absolute;z-index:-1;right:14px;bottom:14px;width:9px;height:9px;
+    border-radius:50%;pointer-events:none;background:#ffd18a;opacity:.55;box-shadow:0 0 12px rgba(255,170,80,.45)}
 
-  /* 실제 조리 중인 작업대만 강조한다. 위치 이동은 JS가 일회성 이벤트마다 처리한다. */
-  #app:is([data-motion=low],[data-motion=full]) .ck-station[data-state=running]::before{
-    content:"";position:absolute;z-index:-1;pointer-events:none;inset:0;border-radius:inherit;
-    background:radial-gradient(ellipse at top,#ffc97342,transparent 55%);
-    box-shadow:inset 0 0 14px #c9743a8a,inset 0 0 0 2px var(--chef-copper);opacity:.78}
-  @keyframes ck-cook{0%,100%{opacity:.42}50%{opacity:1}}
+  /* 작업 중 — 호박색 테두리·맥박 글로우와 스캔라인 */
+  .ck-station[data-state=running]{
+    border-color:rgba(255,180,84,.85);
+    background:linear-gradient(160deg,rgba(52,48,28,.72),rgba(10,30,36,.96) 55%)}
+  .ck-station[data-state=running]::after{opacity:1}
+  .ck-station[data-state=running]::before{
+    content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;
+    background:linear-gradient(105deg,transparent 32%,rgba(255,208,140,.16) 50%,transparent 68%);
+    transform:translateX(-110%)}
+  #app[data-chef="on"][data-motion=low] .ck-station[data-state=running]{
+    box-shadow:inset 0 0 0 1px rgba(255,180,84,.85),inset 0 0 24px rgba(255,150,60,.25),0 10px 26px rgba(0,0,0,.3)}
+  .ck-station[data-state=running] .ck-name::before{animation:ck-breathe 1.6s ease-in-out infinite}
+  .ck-station[data-state=running] .ck-current{color:#ffe7c4}
   @media (prefers-reduced-motion:no-preference){
+    #app[data-chef="on"][data-motion=full] .ck-station[data-state=running]{
+      animation:ck-pulse 2s ease-in-out infinite}
     #app[data-chef="on"][data-motion=full] .ck-station[data-state=running]::before{
-      animation:ck-cook 2.4s ease-in-out infinite}
-  }
-  @media (prefers-reduced-motion:reduce){
-    #app .chef-stage .ck-station::before{animation:none}
+      animation:ck-sweep 2.4s linear infinite}
   }
 
-  /* 이력은 시각과 메시지를 분리해 여러 줄의 긴 파일명도 모두 읽을 수 있게 한다. */
+  /* 완료 — 선명한 에메랄드 */
+  .ck-station[data-state=done]{
+    border-color:rgba(62,226,164,.72);
+    background:linear-gradient(160deg,rgba(15,58,50,.72),rgba(7,27,33,.96) 58%)}
+  .ck-station[data-state=done]::after{opacity:1}
+  .ck-station[data-state=done] .ck-current{color:#eafff7}
+  .ck-station[data-state=done] .ck-chip{font-weight:800}
+  .ck-station[data-state=failed],.ck-station[data-state=stopped],.ck-station[data-state=stalled]{
+    border-color:rgba(255,122,107,.78);background:linear-gradient(160deg,rgba(58,28,28,.7),rgba(9,27,33,.96) 58%)}
+  .ck-station[data-state=failed]::after,.ck-station[data-state=stopped]::after,.ck-station[data-state=stalled]::after{opacity:1}
+  .chef-stage .ck-meta[data-stale=true]{color:#ffb0a3;font-weight:750}
+  .ck-meta[data-stale=true]::before{content:"⚠ " / ""}
+  .ck-station .ck-crew{margin-top:8px;gap:5px}
+  .ck-emp{justify-content:flex-start;text-align:left;font-weight:500;padding:4px 9px;border-radius:8px;font-size:12.5px}
+  .ck-plate{
+    margin:4px 0 0 auto;width:32px;height:32px;font-size:18px;font-weight:900;color:#062e22;
+    border:1px solid rgba(62,226,164,.8);background:radial-gradient(circle at 35% 28%,#eafff6 0 30%,#7ff0c6 55%,#1f9c72 100%);
+    box-shadow:0 0 18px rgba(62,226,164,.55)}
+  @media (prefers-reduced-motion:no-preference){
+    #app[data-chef="on"][data-motion="full"] .ck-station[data-state=done] .ck-plate{
+      animation:ck-breathe 2.6s ease-in-out infinite}
+  }
+  .ck-flight{
+    position:absolute;pointer-events:none;z-index:3;max-width:150px;overflow:hidden;text-overflow:ellipsis;
+    white-space:nowrap;padding:6px 10px;background:var(--ck-light);border:1px solid #6c3e20;
+    color:var(--chef-ink);border-radius:7px;font-weight:750;box-shadow:0 8px 20px rgba(0,0,0,.35)}
+
+  /* ---- 티키타카 ---- */
   .ck-feed{overflow:hidden}
-  .ck-feed .ck-feed-list{overflow:auto;max-height:36dvh;padding:0 13px;scroll-padding-block:8px}
+  .ck-feed .ck-feed-list{overflow:auto;max-height:36dvh;padding:0 14px;scroll-padding-block:8px}
   .ck-feed-list li[data-type]{
-    display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:12px 0}
+    position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:11px 0 11px 14px}
+  .ck-feed-list li[data-type]::before{content:"";position:absolute;left:0;top:17px;width:6px;height:6px;border-radius:50%;
+    background:rgba(150,205,215,.5)}
   .ck-feed-list li + li{border-top:var(--ck-rule)}
-  .ck-feed-list time{padding-top:1px;white-space:nowrap}
+  .ck-feed-list time{padding-top:1px;white-space:nowrap;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#8fa9ad}
+  .ck-feed-list li[data-type] span{color:#dcebec;line-height:1.5}
+  .ck-feed-list li:is([data-type$=".failed"],[data-type$=".rejected"],[data-type="task.stalled"],[data-type="job.needs_human"])::before{background:#ff7a6b}
   .ck-feed-list li:is([data-type$=".failed"],[data-type$=".rejected"],
-    [data-type="task.stalled"],[data-type="job.needs_human"]) span{color:var(--ck-danger)}
-  .ck-feed-list li:is([data-type="approval.pending"],[data-type="task.handed_off"]) span{color:var(--ck-light)}
-  .ck-feed-list li[data-type$=".done"] span{color:var(--ck-good)}
-  .ck-bottom{padding:9px 14px}
-  #ck-queue{color:var(--chef-paper);font-weight:650}
-  #ck-tick{margin-inline-start:auto}
-  .ck-bottom .ck-textfeed{flex:1 0 100%;padding-top:7px;border-top:var(--ck-rule);
-    max-height:6em;overflow:auto;line-height:1.6}
+    [data-type="task.stalled"],[data-type="job.needs_human"]) span{color:#ffb0a3}
+  .ck-feed-list li:is([data-type="approval.pending"],[data-type$=".stalled"])::before{background:#ffcd6e}
+  .ck-feed-list li:is([data-type="approval.pending"],[data-type="task.handed_off"]) span{color:#ffe0b6}
+  .ck-feed-list li:is([data-type="task.progress"],[data-type="task.started"],[data-type="task.assigned"])::before{background:#5ee7ff}
+  .ck-feed-list li[data-type$=".done"]::before{background:#3ee2a4}
+  .ck-feed-list li[data-type$=".done"] span{color:#8df5cb}
+  .ck-feed-list li:last-child span{font-weight:700}
+  .ck-feed-list li:last-child::before{box-shadow:0 0 10px currentColor}
 
-  /* 승인은 긴 목록보다 먼저 발견되도록 좁은 무대에서 단계표 바로 아래 둔다. */
+  /* ---- 하단 상태줄 ---- */
+  .ck-bottom{padding:7px 15px}
+  #ck-queue{color:#eef8f6;font-weight:750}
+  #ck-warn{color:#ffcd6e;font-weight:750}
+  #ck-tick{margin-inline-start:auto;color:var(--ck-muted)}
+  .ck-bottom .ck-textfeed{flex:1 0 100%;padding-top:7px;border-top:var(--ck-rule);
+    max-height:6em;overflow:auto;line-height:1.6;color:#cfe1e2}
+
+  /* ---- 승인 요청 ---- */
   .ck-topbar{order:-2}
   .ck-approve{
     order:-1;display:flex;align-items:center;flex-wrap:wrap;flex:none;gap:8px 14px;
-    border:1px solid var(--chef-copper);border-radius:10px;padding:12px 14px;
-    color:var(--chef-ink);background:var(--chef-paper);box-shadow:inset 4px 0 var(--chef-copper)}
+    border:1px solid rgba(255,180,84,.7);border-radius:14px;padding:13px 15px;
+    color:#ffe9cc;background:linear-gradient(160deg,rgba(60,40,12,.92),rgba(16,30,34,.96));
+    box-shadow:inset 4px 0 var(--ck-amber),0 12px 28px rgba(0,0,0,.3)}
   .ap-main{flex:1 1 250px}
-  #ap-title{font-size:16px;margin-right:6px}
-  #ap-summary{margin-top:4px;max-height:6em;overflow:auto}
+  #ap-title{font-size:16px;margin-right:6px;color:#fff}
+  #ap-summary{margin-top:4px;max-height:6em;overflow:auto;color:#f0e5d6}
   #ap-detail{font:inherit;white-space:pre-wrap;max-height:24dvh;overflow:auto}
   .ap-acts{flex:0 1 220px}
-  .ap-acts button{min-height:44px;flex:1 0 auto;border-radius:7px;padding:8px 14px;border:1px solid currentColor}
-  .ap-acts .ok{color:#fff;background:#16553f}
-  .ap-acts .bad{background:#fff8f5;color:#8d2f1c}
-  .ap-acts button:disabled{color:#445b5f;background:#e2e4e0}
-  .ap-acts button:focus-visible{outline-offset:2px;outline-color:var(--chef-ink)}
+  .ap-acts button{min-height:44px;flex:1 0 auto;border-radius:10px;padding:8px 14px;border:1px solid currentColor;font-weight:750}
+  .ap-acts .ok{color:#052e22;background:#3ee2a4;border-color:transparent}
+  .ap-acts .bad{background:rgba(255,122,107,.12);color:#ffb0a3;border-color:rgba(255,122,107,.6)}
+  .ap-acts button:disabled{color:#7b8f92;background:rgba(255,255,255,.06);border-color:transparent}
+  .ap-acts button:focus-visible{outline-offset:2px;outline-color:var(--ck-light)}
   .ap-state{flex-basis:100%;font-size:13px;text-align:center}
 
-  /* 폰 AI 입장 대기 — 승인 카드와 같은 자리에 서고, 버튼은 44px 터치 목표를 지킨다. */
+  /* ---- 폰 AI 입장 대기 ---- */
   .ck-phone-panel{
     order:-1;display:flex;align-items:center;flex-wrap:wrap;flex:none;gap:8px 14px;
-    border:1px solid #2f6f8f;border-radius:10px;padding:12px 14px;
-    color:var(--chef-ink);background:#f2fbff;box-shadow:inset 4px 0 #2f6f8f
-  }
-  .ck-phone-panel .ap-acts button{min-height:44px;border-radius:7px;padding:8px 14px;border:1px solid currentColor}
-  .ck-phone-panel .ap-acts .ok{color:#fff;background:#16553f}
-  .ck-phone-panel .ap-acts button:disabled{color:#445b5f;background:#e2e4e0}
+    border:1px solid rgba(94,231,255,.55);border-radius:14px;padding:13px 15px;
+    color:#dff8ff;background:linear-gradient(160deg,rgba(10,46,60,.94),rgba(8,26,34,.96));
+    box-shadow:inset 4px 0 var(--ck-cyan),0 12px 28px rgba(0,0,0,.3)}
+  .ck-phone-panel .ap-acts button{min-height:44px;border-radius:10px;padding:8px 14px;border:1px solid currentColor;font-weight:750}
+  .ck-phone-panel .ap-acts .ok{color:#052e22;background:#3ee2a4;border-color:transparent}
+  .ck-phone-panel .ap-acts button:disabled{color:#7b8f92;background:rgba(255,255,255,.06);border-color:transparent}
   #ck-phone-state{margin-top:4px}
   #ck-phone-clock{font-variant-numeric:tabular-nums}
 
-  /* 출동 결과 요약 — 전문은 시도 로그에 두고, 여기엔 가린 요약만 보인다. */
-  .ck-results{order:-1;flex:none;border:var(--ck-rule);border-radius:10px;padding:10px 14px;
-    background:var(--chef-paper);color:var(--chef-ink);max-height:22dvh;overflow:auto}
-  .ck-results h3{font-size:14px;margin-bottom:6px}
-  .ck-results h3 small{font-weight:500;color:#4b5d60}
-  .ck-results li{padding:6px 0;border-top:var(--ck-rule)}
-  .ck-results li:first-child{border-top:0}
-  .ck-results p{margin-top:3px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+  /* ---- 출동 결과 — 시도 로그의 700자 요약을 읽기 좋은 보고서로 ---- */
+  .ck-results{order:-1;flex:none;border-radius:14px;padding:10px 16px 8px;overflow:auto;
+    max-height:clamp(120px,20dvh,240px);
+    border:1px solid rgba(255,180,84,.4);border-left:4px solid var(--ck-amber);
+    background:linear-gradient(165deg,rgba(20,48,56,.96),rgba(8,25,32,.97));
+    color:var(--ck-ink);box-shadow:0 12px 30px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.07)}
+  .ck-results h3{font-size:15px;font-weight:800;color:#ffd9a6;margin-bottom:4px}
+  .ck-results h3 small{font-weight:500;color:var(--ck-muted)}
+  .ck-result{padding:10px 0 6px;border-top:1px solid var(--ck-line)}
+  .ck-result:first-child{border-top:0}
+  .ck-result-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 10px;margin-bottom:4px}
+  .ck-result-id{font:700 12px ui-monospace,Menlo,Consolas,monospace;color:#ffd9a6;
+    background:rgba(255,180,84,.13);border:1px solid rgba(255,180,84,.32);padding:1px 7px;border-radius:6px}
+  .ck-result-title{font-size:15px;font-weight:800;color:#fff}
+  .ck-result-meta{margin-inline-start:auto;font-size:12px;color:var(--ck-muted)}
+  .ck-result-body{font-size:13.5px;line-height:1.65;color:#dceaea}
+  .ck-md-h{margin:10px 0 4px;font-size:14.5px;font-weight:800;color:#ffe2ba;line-height:1.45}
+  .ck-md-h-t{color:#ffe2ba}
+  .ck-md-p{margin:4px 0;color:#dceaea}
+  .ck-md-list{display:grid;gap:4px;margin:4px 0 6px;padding:0;list-style:none}
+  .ck-md-list li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:baseline;color:#dceaea}
+  .ck-md-list.ck-md-ul li{display:list-item;margin-left:18px;list-style:disc}
+  .ck-md-n{font:800 12.5px ui-monospace,Menlo,Consolas,monospace;color:#ffbf73;min-width:16px;text-align:right}
+  .ck-md-t{min-width:0}
+  .ck-result-body strong{color:#fff;font-weight:750}
+  .ck-result-body code{font:600 .92em ui-monospace,Menlo,Consolas,monospace;color:#bff3ff;
+    background:rgba(94,231,255,.11);border:1px solid rgba(94,231,255,.24);padding:1px 5px;border-radius:5px}
+  .ck-md-h code{font-size:.86em}
+  .ck-link{color:#7fe7ff;text-decoration:underline;text-underline-offset:2px}
+  .ck-link:hover{color:#c4f6ff}
+  .ck-file{color:#ffd9a6;background:rgba(255,180,84,.11);border:1px solid rgba(255,180,84,.26);
+    padding:0 5px;border-radius:5px;white-space:nowrap}
 
-  /* 1280px 이하에서는 피드를 아래로 내리고, 남은 폭이 좁으면 한 열로 접는다. */
+  /* ---- 넓은 화면: 파트 분배표 · 조리대 · 티키타카 3열 ---- */
   @media (min-width:901px){
     @container kitchen (min-width:620px){
-      .ck-grid{grid-template-columns:clamp(260px,30%,300px) minmax(0,1fr);flex:1 0 auto}
+      .ck-grid{grid-template-columns:clamp(270px,30%,310px) minmax(0,1fr);flex:1 0 auto}
       .ck-dag .ck-dag-list{grid-auto-flow:row;grid-auto-columns:100%;align-content:start;
         max-height:max(416px,58dvh);scroll-snap-type:none}
       .ck-dag .ck-dag-list:has(> .ck-empty:only-child){align-content:center}
@@ -342,10 +483,9 @@
     }
   }
   @media (min-width:1281px){
-    /* 열 간격을 뺀 무대 폭에서 주방 55%를 확보한다. */
     @container kitchen (min-width:900px){
       .ck-grid{grid-template-columns:minmax(0,22fr) minmax(0,55fr) minmax(0,23fr);
-        flex:1 0 330px;min-height:0;grid-template-rows:minmax(0,1fr)}
+        flex:1 1 auto;min-height:0;grid-template-rows:minmax(0,1fr)}
       .ck-dag .ck-dag-list{max-height:none}
       .ck-feed{grid-column:auto}
       .ck-feed details[open]{display:flex;flex-direction:column;height:100%}
@@ -359,27 +499,35 @@
     }
     @container kitchen (min-width:900px) and (max-width:1150px){
       .ck-dag .ck-dag-list{padding:8px}
-      .ck-order{padding-inline:9px}
+      .ck-order{padding-inline:10px}
       .ck-order-open{white-space:normal;overflow-wrap:anywhere}
-      .ck-order .ck-chip{padding-inline:5px}
-      .ck-feed-list li[data-type]{grid-template-columns:minmax(0,1fr);gap:3px;padding-block:9px}
+      .ck-order .ck-chip{padding-inline:6px}
+      .ck-feed-list li[data-type]{grid-template-columns:minmax(0,1fr);gap:3px;padding-block:9px 9px}
+      .ck-feed-list li[data-type]::before{top:14px}
     }
   }
+  /* 낮은 화면(노트북 768px 등)에서는 조리대를 잘라 넣지 않고 무대 전체를 스크롤한다. */
+  @media (min-width:1100px) and (max-height:860px){
+    #app[data-chef="on"] .ck-grid{flex:1 0 auto}
+    #app[data-chef="on"] .ck-results{max-height:clamp(104px,17dvh,190px)}
+    #app[data-chef="on"] .ck-feed .ck-feed-list{max-height:min(36dvh,340px)}
+    #app[data-chef="on"] .ck-dag .ck-dag-list{max-height:min(36dvh,340px)}
+  }
   @container kitchen (max-width:810px){
-    .ck-steps li{padding:8px 4px;gap:3px 6px}
+    .ck-steps li{padding:9px 4px;gap:3px 6px}
     .ck-steps small{flex-basis:100%;text-align:center}
   }
   @container kitchen (max-width:560px){
-    .ck-job{padding:9px 10px;gap:6px}
-    #ck-job-title{flex-basis:100%;font-size:15px}
+    .ck-job{padding:9px 11px;gap:6px}
+    #ck-job-title{flex-basis:100%;font-size:16px}
     .ck-live{margin-inline-start:auto}
-    .ck-podium{padding:8px 12px 12px;gap:3px 9px}
-    .ck-station{padding:10px}
-    .ck-station .ck-chip{padding:3px 6px}
-    .ck-name{font-size:15px}
+    .ck-podium{padding:9px 13px 12px;gap:3px 10px;max-width:94%}
+    .ck-station{padding:12px 12px 13px}
+    .ck-station .ck-chip{padding:3px 7px}
+    .ck-name{font-size:16px}
     .ap-acts{flex:1 1 100%}
-    .ck-stations{padding:12px 6px 7px;gap:6px}
-    .ck-bottom{padding:9px 10px}
+    .ck-stations{padding:10px 8px 8px;gap:8px}
+    .ck-bottom{padding:9px 11px}
   }
   @media (max-width:900px){
     /* 무대와 톡방을 한 스크롤 안에 쌓아, 너비 640px 이하의 전체 화면 톡방과 겹치지 않게 한다. */
@@ -407,11 +555,10 @@
     .ck-dag .ck-dag-list:has(> .ck-empty:only-child){grid-auto-columns:100%}
     .ck-steps li{font-size:13px}
     .ck-steps i{width:22px;height:22px}
-    .ck-station{font-size:13px;padding:9px 7px}
+    .ck-station{font-size:13px;padding:10px 9px}
     .ck-station .ck-chip{padding:2px 5px}
-    .ck-badge{width:42px;height:42px;font-size:23px}
+    .ck-badge{width:44px;height:44px;font-size:23px}
     .ck-feed summary{min-height:44px}
-    /* 단계표가 상단 고정 바(pitwall) 뒤로 숨지 않게 여백을 준다. */
     #app[data-chef="on"] .chef-stage{padding-inline:8px}
     #app .ck-steps{padding:4px;gap:3px}
     #app .ck-steps li{grid-template-columns:16px max-content;padding:4px 2px}
@@ -419,21 +566,20 @@
     #app .ck-phone-panel .ap-acts,#app .ck-approve .ap-acts{gap:6px}
     #app .ck-phone-panel .ap-acts button,#app .ck-approve .ap-acts button{min-height:44px;flex:1 1 46%}
   }
-
   @media (max-width:560px){
     #app[data-chef="on"] .chef-stage{overflow:visible}
     #app[data-chef="on"] .ck-topbar{display:contents}
     #app[data-chef="on"] .ck-kitchen{scroll-margin-block-start:76px}
-    #app .ck-job{flex:none;background:var(--chef-deep);border:var(--ck-rule);border-radius:12px}
+    #app .ck-job{flex:none;background:rgba(10,34,42,.92);border:var(--ck-rule);border-radius:14px}
     #app .ck-steps{
       position:sticky;top:calc(var(--chef-top) + 4px);z-index:4;flex:none;display:grid;
       grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(82px,1fr);
-      gap:4px;padding:4px;background:var(--chef-deep);border:var(--ck-rule);border-radius:12px;
+      gap:4px;padding:4px;background:rgba(10,34,42,.95);border:var(--ck-rule);border-radius:14px;
       overflow-x:auto;scroll-snap-type:x proximity;scroll-padding-inline:4px
     }
     #app .ck-steps li{
       display:grid;grid-template-columns:18px max-content;justify-content:center;align-items:center;
-      gap:2px 4px;padding:5px 3px;border:var(--ck-rule);border-radius:8px;
+      gap:2px 4px;padding:5px 3px;border:var(--ck-rule);border-radius:10px;
       scroll-snap-align:start;font-size:12px
     }
     #app .ck-steps li i{width:18px;height:18px;font-size:11px}
