@@ -346,7 +346,7 @@
     mode: "normal", motion: "full", phone: "none", tab: "stage",
     drawerOpen: true, sheetOpen: false, sheetSnap: "half", quickOpen: false,
     jobId: null, jobs: [], job: null, tasks: [], approvals: [], events: [], lastId: "",
-    liveExec: [], liveProjects: [], liveDefaultProjectId: "", liveRev: "", liveBoot: "",
+    liveExec: [], liveProjects: [], liveDefaultProjectId: "", liveRev: "", liveBoot: "", liveAt: 0,
     threads: [], agents: {}, health: {}, queue: null, unreviewed: false,
     fails: 0, lastOk: 0, gen: 0, busy: false, pollTimer: null, tickTimer: null, threadsSig: "",
     syncCtrl: null, syncInFlight: false, syncJobId: "", wasHidden: false, syncPaused: false,
@@ -999,15 +999,18 @@
     S.jobs = Array.isArray(d.jobs) && d.jobs.length ? d.jobs : [];
     S.threads = d.threads || [];
     var liveChanged = false;
-    if (d.live_unchanged) { /* 변경 없음 — 이전 liveExec 유지 */ }
+    if (d.live_unchanged) { S.liveAt = Date.now(); /* 변경 없음 — 이전 liveExec 유지 */ }
     else if (Array.isArray(d.live_exec)) {
       S.liveExec = d.live_exec;
       S.liveProjects = arr(d.live_projects);
       S.liveDefaultProjectId = d.live_default_project_id || "";
+      S.liveAt = Date.now();
       liveChanged = true;
     }
     if (d.live_rev) S.liveRev = String(d.live_rev);
     if (d.live_boot) S.liveBoot = String(d.live_boot);
+    /* 작업을 자동 선택해 아래에서 조기 반환하기 전에라도, 바뀐 단건 상태는 칩에 바로 반영한다. */
+    if (liveChanged && projectsLoaded) renderProjects();
     S.superseded = supersededMap(S.jobs);
     if (S.jobId && (!d.job || (d.job.job_id !== S.jobId && !S.jobs.some(function (j) { return j.job_id === S.jobId; })))) {
       S.jobId = null;
@@ -1038,7 +1041,6 @@
         d.health && d.health.enabled ? ("폴링 " + Math.round(pollDelay() / 1000) + "초") : "셰프 꺼짐");
     }
     renderAll();
-    if (liveChanged && projectsLoaded) renderProjects();
     S.hasSyncedOnce = true;
     mountTalkRoom();
     if (S.trMounted) {
@@ -1203,7 +1205,11 @@
     var pending = S.approvals.filter(function (a) { return a.status === "pending"; }).length;
     var queueLen = S.queue ? S.queue.length : (S.health.queue || 0);
     var queuePos = (S.queue && S.queue.queue_position) || (S.job && S.job.queue_position) || 0;
-    var qTxt = queuePos > 0 ? ("대기 " + queuePos + "번째") : (queueLen ? ("대기열 " + queueLen + "건") : "대기열 없음");
+    var execRun = 0, execWait = 0;
+    liveExecJobs().forEach(function (j) { if (j.status === "running") execRun++; else if (j.status === "queued") execWait++; });
+    var queueTotal = queueLen + execWait;
+    var qTxt = join(execRun ? "단건 실행 " + execRun + "건" : "",
+      queuePos > 0 ? ("대기 " + queuePos + "번째") : (queueTotal ? ("대기열 " + queueTotal + "건") : "대기열 없음"));
     put($("#f1Queue", ROOT), qTxt);
     put($("#f1QueueSheet", ROOT), qTxt);
     put($("#f1Appr", ROOT), pending ? ("승인 " + pending + "건") : "승인 없음");
@@ -1566,7 +1572,8 @@
           (runningEx ? "단건 조리 중 · " : "○ 단건 대기 · ") + callerName);
         modelE.hidden = true; put(modelE, "");
         taskE.hidden = false; put(taskE, execSummary(exec.topic, 120) || "단건 지시");
-        metaE.hidden = false; put(metaE, execMetaMini(exec)); metaE.dataset.stale = "false";
+        var exOld = liveExecStale();
+        metaE.hidden = false; put(metaE, execMetaMini(exec, exOld)); metaE.dataset.stale = String(exOld);
         plateE.hidden = true; crewE.hidden = true;
         return;
       }
@@ -2826,10 +2833,15 @@
     if (started) return Math.max(0, Math.floor((serverNow() - started) / 1000));
     return Math.max(0, Math.floor(Number(exec && exec.elapsed) || 0));
   }
-  function execMetaMini(exec) {
+  function liveExecStale() {
+    return !S.liveAt || Date.now() - S.liveAt >= 15000;
+  }
+  function execMetaMini(exec, stale) {
     if (!exec) return "";
-    if (exec.status === "queued") return join("단건 지시", exec.queue_position ? "대기열 " + exec.queue_position + "번째" : "순서 대기");
-    return join("단건 지시", "경과 " + duration(execElapsedSec(exec)));
+    var base = exec.status === "queued"
+      ? join("단건 지시", exec.queue_position ? "대기열 " + exec.queue_position + "번째" : "순서 대기")
+      : join("단건 지시", "경과 " + duration(execElapsedSec(exec)));
+    return stale ? base + " · 갱신 지연" : base;
   }
   function projectRows() {
     return projects.map(function (p, i) {
@@ -2873,6 +2885,12 @@
       b.addEventListener("click", show);
       b.addEventListener("focus", show);
     });
+    /* 열린 팝오버가 있으면 새 칩 기준으로 다시 그린다(끝난 단건 작업이 실행 중으로 남지 않게). */
+    var pop = $("#f1Pop", ROOT);
+    if (pop && !pop.hidden && pop.dataset.proj != null) {
+      var openBtn = track.querySelector('.f1-proj[data-i="' + pop.dataset.proj + '"]');
+      if (openBtn) showProject(openBtn); else pop.hidden = true;
+    }
   }
   function showProject(btn) {
     var p = projects[Number(btn.dataset.i)];
@@ -2894,6 +2912,7 @@
       (isTempProject(p.name) ? '<small class="f1-pop-note">임시 작업 트리·복사본으로 보입니다 — 전광판 뒤쪽에 모아 둡니다.</small>' : "") +
       '<small class="f1-pop-hint">프로젝트 전환은 PC 오피스 화면에서 클릭해 하세요.</small>';
     pop.hidden = false;
+    pop.dataset.proj = btn.dataset.i;
     var r = btn.getBoundingClientRect();
     pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + "px";
     pop.style.top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - pop.offsetHeight - 8)) + "px";
@@ -2907,7 +2926,7 @@
       if (S.mode !== "chef" || document.hidden) { stopTick(); return; }
       tickDuration();
       var now = Date.now();
-      if (now - lastByTaskRefresh > 1000) {
+      if (now - lastByTaskRefresh >= 900) {
         lastByTaskRefresh = now;
         renderStationMeta();
         renderLife();
@@ -2947,7 +2966,8 @@
       var meta = $(".stn-meta", card);
       var ex = liveExecForAgent()[a];
       if (ex && !(cur && cur.status === "running")) {
-        if (meta) { put(meta, execMetaMini(ex)); meta.dataset.stale = "false"; }
+        var exOld = liveExecStale();
+        if (meta) { put(meta, execMetaMini(ex, exOld)); meta.dataset.stale = String(exOld); }
         return;
       }
       if (!cur || !meta) return;

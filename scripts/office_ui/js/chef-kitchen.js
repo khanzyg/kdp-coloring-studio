@@ -65,10 +65,16 @@
       if(started) return Math.max(0,Math.floor((Date.now()-started)/1000));
       return Math.max(0,Math.floor(Number(job && job.elapsed)||0));
     }
-    function execMeta(job){
+    function execStale(){
+      const at=typeof chef!=='undefined' && chef.live?Number(chef.live.at)||0:0;
+      return !at || Date.now()-at>=15000;
+    }
+    function execMeta(job,stale){
       if(!job) return '';
-      if(job.status==='queued') return join('단건 지시',job.queuePosition?'대기열 '+job.queuePosition+'번째':'순서 대기');
-      return join('단건 지시','경과 '+duration({elapsed:execElapsed(job)}));
+      const base=job.status==='queued'
+        ? join('단건 지시',job.queuePosition?'대기열 '+job.queuePosition+'번째':'순서 대기')
+        : join('단건 지시','경과 '+duration({elapsed:execElapsed(job)}));
+      return stale?base+' · 갱신 지연':base;
     }
 
     let view, decision, timer;
@@ -381,7 +387,8 @@
           put(station.chip,(running?'▶ 단건 조리 중 · ':'○ 단건 대기 · ')+exec.callerName);
           station.model.hidden=true; put(station.model,'');
           station.current.hidden=false; put(station.current,execSummary(exec.topic)||'단건 지시');
-          station.meta.hidden=false; put(station.meta,execMeta(exec)); station.meta.dataset.stale='false';
+          const execOld=execStale();
+          station.meta.hidden=false; put(station.meta,execMeta(exec,execOld)); station.meta.dataset.stale=String(execOld);
           station.idle.hidden=true;
           station.crew.hidden=true;
           station.plate.hidden=true;
@@ -458,8 +465,9 @@
       put(live,sse?.ok?'실시간 연결':sse?.poll?'주기 조회':sse?.failed?'연결 끊김':job?'이벤트 대기':'작업 대기');
       for(const station of stations.values()){
         if(station.exec){
-          put(station.meta,execMeta(station.exec));
-          station.meta.dataset.stale='false';
+          const execOld=execStale();
+          put(station.meta,execMeta(station.exec,execOld));
+          station.meta.dataset.stale=String(execOld);
           continue;
         }
         const task=station.task;
@@ -805,7 +813,7 @@
       if(!full()) cancelMotion();
       if(app.dataset.chef==='off'){
         if(timer){ clearInterval(timer); timer=null; }
-        if(view?.id) render(null);
+        render(null);
       }
     }).observe(app,{attributes:true,attributeFilter:['data-motion','data-chef']});
     reduced?.addEventListener?.('change',cancelMotion);

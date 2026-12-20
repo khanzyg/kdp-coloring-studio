@@ -102,11 +102,12 @@ class OfficeUiLiveBoardStaticTests(unittest.TestCase):
 
     def test_chef_exec_live_markers(self) -> None:
         for token in ("chefExecJobsFromLive", "chefExecForAgent", "chefExecRowState",
-                      "pollChefLive", "단건 실행", "/api/live"):
+                      "pollChefLive", "단건 실행", "/api/live", "execDrives", "openChip"):
             with self.subTest(file="chef-core.js", token=token):
                 self.assertIn(token, self.core)
                 self.assertIn(token, self.html)
-        for token in ("단건 조리 중", "단건 대기", "execMeta", "dataset.exec"):
+        for token in ("단건 조리 중", "단건 대기", "execMeta", "dataset.exec",
+                      "execStale", "갱신 지연"):
             with self.subTest(file="chef-kitchen.js", token=token):
                 self.assertIn(token, self.kitchen)
                 self.assertIn(token, self.html)
@@ -115,7 +116,8 @@ class OfficeUiLiveBoardStaticTests(unittest.TestCase):
                 self.assertIn(token, self.kitchen_css)
                 self.assertIn(token, self.html)
         for token in ("liveExecProjectState", "liveExecForAgent", "단건 조리 중",
-                      "단건 대기", "live_rev", "live_boot"):
+                      "단건 대기", "live_rev", "live_boot", "liveAt", "liveExecStale",
+                      "dataset.proj", "execWait", "갱신 지연"):
             with self.subTest(file="ai-office-mini/chef.js", token=token):
                 self.assertIn(token, self.mini_js)
         for token in (".f1-badge-run", ".f1-badge-wait", ".f1-proj.is-running",

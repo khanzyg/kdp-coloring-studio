@@ -234,11 +234,11 @@
       const name=String(p && p.name || '').toLowerCase();
       const mine=!!runState && !!name && name===defName;
       const execState=chefExecRowState(name,execJobs,liveProjects,liveDefault,defName);
-      let state=execState;
-      if(mine && runState==='run') state='run';
-      else if(!state && mine) state=runState;
+      let state=execState, execDrives=!!execState;
+      if(mine && runState==='run'){ state='run'; execDrives=false; }
+      else if(!state && mine){ state=runState; execDrives=false; }
       return {project:p,index,active:!!currentName && name===currentName && !!currentName,
-        running:!!state, runState:state, exec:!!execState, dirty:!!(p && p.dirty), temp:chefProjectIsTemp(p && p.name)};
+        running:!!state, runState:state, exec:execDrives, dirty:!!(p && p.dirty), temp:chefProjectIsTemp(p && p.name)};
     });
     // 실행·대기 중인 프로젝트를 최우선, 그다음 현재 프로젝트 → 변경 → 나머지 → 임시(맨 뒤).
     const rank=row=>row.temp && !row.active && !row.running ? 5
@@ -323,6 +323,13 @@
     // 전환이나 재정렬로 현재 프로젝트가 바뀌면 맨 앞으로 보이게 스크롤을 되돌린다.
     track.scrollLeft=(activeName && activeName!==chef.projectsActiveName)?0:scroll;
     chef.projectsActiveName=activeName;
+    // 열린 팝오버가 있으면 새 칩 기준으로 다시 그린다(끝난 단건 작업이 실행 중으로 남지 않게).
+    if(chef.project){
+      const openRow=rows.find(r=>r.project===chef.project);
+      const openChip=openRow && track.querySelector('.pw-proj-chip[data-index="'+openRow.index+'"]');
+      if(openChip && Date.now()>=chefProjectQuietUntil) showChefProject(openChip);
+      else if(!openChip) hideChefProject();
+    }
   }
   async function loadChefProjects(refresh=false){
     const session=chefSession;
