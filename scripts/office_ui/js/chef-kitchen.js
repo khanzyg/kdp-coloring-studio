@@ -56,6 +56,20 @@
       const n=Math.max(0,Math.floor(seconds)), pad=x=>String(x).padStart(2,'0');
       return (n>=3600?pad(Math.floor(n/3600))+':':'')+pad(Math.floor(n/60)%60)+':'+pad(n%60);
     }
+    function execSummary(topic,max=120){
+      const line=String(topic||'').replace(/\r/g,'').split('\n').map(s=>s.trim()).find(Boolean)||'';
+      return line.length>max?line.slice(0,max-1)+'…':line;
+    }
+    function execElapsed(job){
+      const started=stamp(job && job.startedAt);
+      if(started) return Math.max(0,Math.floor((Date.now()-started)/1000));
+      return Math.max(0,Math.floor(Number(job && job.elapsed)||0));
+    }
+    function execMeta(job){
+      if(!job) return '';
+      if(job.status==='queued') return join('단건 지시',job.queuePosition?'대기열 '+job.queuePosition+'번째':'순서 대기');
+      return join('단건 지시','경과 '+duration({elapsed:execElapsed(job)}));
+    }
 
     let view, decision, timer;
     const stations=new Map(), orders=new Map(), motions=new Set();
@@ -349,6 +363,7 @@
       }
     }
     function renderStations(tasks,prev){
+      const execMap=typeof chefExecForAgent==='function'?chefExecForAgent(typeof chefExecJobs==='function'?chefExecJobs():[]):{};
       for(const agent of agents){
         const station=stations.get(agent) || createStation(agent);
         stations.set(agent,station);
@@ -356,6 +371,26 @@
         const current=rows.find(t=>t.status==='running') || rows.find(t=>t.status==='failed') ||
           rows.find(t=>t.status==='pending') || rows.at(-1);
         const state=current?.status || 'idle';
+        const exec=execMap[agent];
+        if(exec && !(current && current.status==='running')){
+          const running=exec.status==='running';
+          station.task=current;
+          station.exec=exec;
+          station.item.dataset.state=running?'running':'queued';
+          station.item.dataset.exec=running?'running':'queued';
+          put(station.chip,(running?'▶ 단건 조리 중 · ':'○ 단건 대기 · ')+exec.callerName);
+          station.model.hidden=true; put(station.model,'');
+          station.current.hidden=false; put(station.current,execSummary(exec.topic)||'단건 지시');
+          station.meta.hidden=false; put(station.meta,execMeta(exec)); station.meta.dataset.stale='false';
+          station.idle.hidden=true;
+          station.crew.hidden=true;
+          station.plate.hidden=true;
+          station.start=stamp(exec.startedAt); station.activity=null;
+          continue;
+        }
+        station.exec=null;
+        if(station.item.dataset.exec) delete station.item.dataset.exec;
+        station.crew.hidden=false;
         station.task=current;
         station.item.dataset.state=state;
         put(station.chip,taskStatus(state));
@@ -422,6 +457,11 @@
       live.dataset.state=sse?.ok?'on':sse?.poll?'poll':'off';
       put(live,sse?.ok?'실시간 연결':sse?.poll?'주기 조회':sse?.failed?'연결 끊김':job?'이벤트 대기':'작업 대기');
       for(const station of stations.values()){
+        if(station.exec){
+          put(station.meta,execMeta(station.exec));
+          station.meta.dataset.stale='false';
+          continue;
+        }
         const task=station.task;
         if(!task){ put(station.meta,''); continue; }
         const running=task.status==='running', last=age(station.activity);
@@ -434,9 +474,12 @@
     }
     function renderBottom(snapshot,job,tasks){
       const queue=snapshot?.queue, position=queue?.queue_position ?? job?.queue_position;
-      const count=queue?.length ?? snapshot?.health?.queue ?? (typeof chef!=='undefined'?chef.health?.queue:null);
+      const base=queue?.length ?? snapshot?.health?.queue ?? (typeof chef!=='undefined'?chef.health?.queue:null);
+      const counts=typeof chefExecCounts==='function'?chefExecCounts():{running:0,queued:0};
+      const count=base==null?(counts.queued||null):(base||0)+counts.queued;
       const reason=lookup(reasons,queue?.reason || job?.reason,'');
-      set('ck-queue',join(position>0?'대기열 '+position+'번째'+(count!=null?' / '+count+'건':''):
+      set('ck-queue',join(counts.running?'단건 실행 '+counts.running+'건':'',
+        position>0?'대기열 '+position+'번째'+(count!=null?' / '+count+'건':''):
         count==null?'대기열 —':count?'대기열 '+count+'건':'대기열 없음',reason));
       const warnings=[];
       if(job?.status==='needs_human' || view.latest?.type==='job.needs_human') warnings.push('사람 확인 필요');
@@ -707,8 +750,13 @@
       }));
     }
 
+    function startTimer(){
+      if(timer) return;
+      if((view && view.id) || (typeof chef!=='undefined' && chef.mode==='chef')) timer=setInterval(tick,1000);
+    }
     function reset(id){
       clearInterval(timer);
+      timer=null;
       cancelMotion();
       if(view) for(const li of view.employees.values()) clearTimeout(li.retireTimer);
       for(const station of stations.values()) station.crew.replaceChildren();
@@ -716,11 +764,12 @@
       for(const key of ['ck-dag-list','ck-feed-list','ck-textfeed','ck-handoffs']) byId(key).replaceChildren();
       view={id,employees:new Map()};
       decision=null;
-      if(id) timer=setInterval(tick,1000);
+      startTimer();
     }
     function render(snapshot){
       const job=snapshot?.job, id=job?.job_id || null;
       if(!view || id!==view.id) reset(id);
+      startTimer();
       const prev=view.tasks, prevHandoff=prev?view.handoff?.key || null:undefined;
       view.previous=prev;
       view.flights=[];
@@ -754,7 +803,10 @@
     }
     new MutationObserver(()=>{
       if(!full()) cancelMotion();
-      if(app.dataset.chef==='off' && view?.id) render(null);
+      if(app.dataset.chef==='off'){
+        if(timer){ clearInterval(timer); timer=null; }
+        if(view?.id) render(null);
+      }
     }).observe(app,{attributes:true,attributeFilter:['data-motion','data-chef']});
     reduced?.addEventListener?.('change',cancelMotion);
     window.__chefKitchenRender=render;

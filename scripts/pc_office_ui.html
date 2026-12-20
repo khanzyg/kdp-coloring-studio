@@ -1733,6 +1733,15 @@
       animation:ck-sweep 2.4s linear infinite}
   }
 
+  /* 단건(/exec) 지시 — 실행 중은 위 running 호박색 맥박·스캔라인을 그대로 쓰고, 대기는 차분한 테두리 */
+  .ck-station[data-exec] .ck-chip::before{content:none}
+  .ck-station[data-exec=running] .ck-chip{--ck-tag:#ffe0b6;--ck-edge:rgba(255,180,84,.85);--ck-fill:rgba(255,180,84,.15);font-weight:800}
+  .ck-station[data-exec=queued] .ck-chip{--ck-tag:#ffe3a8;--ck-edge:rgba(255,205,110,.62);--ck-fill:rgba(255,205,110,.12);font-weight:800}
+  .ck-station[data-state=queued]{border-color:rgba(255,205,110,.62);
+    background:linear-gradient(160deg,rgba(46,42,26,.66),rgba(9,29,35,.96) 58%)}
+  .ck-station[data-state=queued]::after{opacity:.85}
+  .ck-station[data-state=queued] .ck-current{color:#ffe9c7}
+
   /* 완료 — 선명한 에메랄드 */
   .ck-station[data-state=done]{
     border-color:rgba(62,226,164,.72);
@@ -10529,10 +10538,78 @@ function ogxTickTicker(){
   /* ---------- 총괄셰프 · 기존 사무실과 분리한 선택·구독 상태 ---------- */
   state.chef={
     mode:'normal', motion:'full', jobId:null, threadId:null, project:null, projects:[],
-    jobs:[], health:null, sse:{ok:false,lastEventId:'',boot:''}, phoneAi:'none', lastState:null
+    jobs:[], health:null, sse:{ok:false,lastEventId:'',boot:''}, phoneAi:'none', lastState:null,
+    live:{ok:false,exec:[],projects:[],defaultProjectId:'',rev:null,bootId:'',at:0}
   };
   const chef=state.chef;
   let chefSession=null, chefFeed=null;
+  let chefLiveBusy=false;
+
+  /* [chef-exec-live] helpers — /api/live 단건(/exec) 추출(순수 함수 · Node 테스트가 그대로 잘라 쓴다) */
+  function chefExecJobsFromLive(data){
+    const out=[], seen=new Set();
+    const rows=data && Array.isArray(data.jobs)?data.jobs:[];
+    for(const row of rows){
+      if(!row || row.kind!=='exec' || (row.status!=='running' && row.status!=='queued')) continue;
+      const id=String(row.job_id||''); if(!id || seen.has(id)) continue;
+      const list=Array.isArray(row.agents)?row.agents:[];
+      const statusKeys=row.agent_status && typeof row.agent_status==='object'?Object.keys(row.agent_status):[];
+      const agent=String((list[0] && list[0].key) || statusKeys[0] || row.agent || '').toLowerCase();
+      if(!['codex','claude','gemini','grok'].includes(agent)) continue;
+      const caller=row.caller && typeof row.caller==='object'?row.caller:{};
+      seen.add(id);
+      out.push({jobId:id, status:row.status, agent:agent,
+        callerName:String(caller.name || caller.id || '외부'), callerId:String(caller.id || ''),
+        topic:String(row.topic || ''), projectId:String(row.project_id || ''),
+        startedAt:String(row.started_at || row.created_at || ''),
+        elapsed:Number.isFinite(Number(row.elapsed))?Number(row.elapsed):0,
+        queuePosition:row.queue_position!=null && Number.isFinite(Number(row.queue_position))?Number(row.queue_position):null});
+    }
+    return out;
+  }
+  function chefExecForAgent(execJobs){
+    const map={};
+    for(const job of (Array.isArray(execJobs)?execJobs:[])){
+      if(!job || !job.agent) continue;
+      const cur=map[job.agent];
+      if(!cur || (cur.status!=='running' && job.status==='running')) map[job.agent]=job;
+    }
+    return map;
+  }
+  function chefExecRowState(name, execJobs, projects, defaultProjectId, defaultName){
+    const target=String(name || '').toLowerCase(); if(!target) return '';
+    const list=Array.isArray(projects)?projects:[];
+    const defaultId=String(defaultProjectId || '').toLowerCase();
+    const defaultKeys=new Set();
+    if(defaultId) defaultKeys.add(defaultId);
+    if(defaultName) defaultKeys.add(String(defaultName).toLowerCase());
+    const addKeys=meta=>{ if(!meta) return; for(const v of [meta.id, meta.label, meta.dir_name]) if(v) defaultKeys.add(String(v).toLowerCase()); };
+    addKeys(list.find(p=>p && String(p.id || '').toLowerCase()===defaultId));
+    let state='';
+    for(const job of (Array.isArray(execJobs)?execJobs:[])){
+      if(!job) continue;
+      let match=false;
+      if(job.projectId){
+        const id=String(job.projectId).toLowerCase();
+        if(id===target) match=true;
+        else {
+          const meta=list.find(p=>p && String(p.id || '').toLowerCase()===id);
+          if(meta) match=[meta.id, meta.label, meta.dir_name].some(v=>v && String(v).toLowerCase()===target);
+        }
+      } else if(defaultKeys.has(target)) match=true;
+      if(!match) continue;
+      if(job.status==='running') return 'run';
+      state='wait';
+    }
+    return state;
+  }
+  /* [/chef-exec-live] helpers */
+  function chefExecJobs(){ return (chef.live && Array.isArray(chef.live.exec))?chef.live.exec:[]; }
+  function chefExecCounts(){
+    let running=0, queued=0;
+    for(const job of chefExecJobs()){ if(job.status==='running') running++; else if(job.status==='queued') queued++; }
+    return {running,queued};
+  }
 
   function chefApi(path,opts){ return api(path,opts); }
   async function chefRequest(path,opts){
@@ -10630,7 +10707,12 @@ function ogxTickTicker(){
     setText('#pw-life-text',age==null?'대기':age+'초 전');
   }
   function renderChefQueue(queue){
-    setText('#pw-queue',queue==null?'대기열 —':'대기열 '+queue+'건');
+    const counts=chefExecCounts();
+    const total=queue==null && !counts.queued?null:(queue||0)+counts.queued;
+    const parts=[];
+    if(counts.running) parts.push('단건 실행 '+counts.running+'건');
+    parts.push(total==null?'대기열 —':'대기열 '+total+'건');
+    setText('#pw-queue',parts.join(' · '));
   }
   function renderPitwall(){
     const snap=chef.lastState, job=snap?.job;
@@ -10682,11 +10764,18 @@ function ogxTickTicker(){
     const def=registered.find(p=>p.is_default) || current;
     const defName=officeProjectTag(def).toLowerCase();
     const runState=chefProjectRunState();
+    const execJobs=chefExecJobs();
+    const liveProjects=chef.live && Array.isArray(chef.live.projects)?chef.live.projects:[];
+    const liveDefault=chef.live?chef.live.defaultProjectId:'';
     const rows=list.map((p,index)=>{
       const name=String(p && p.name || '').toLowerCase();
       const mine=!!runState && !!name && name===defName;
+      const execState=chefExecRowState(name,execJobs,liveProjects,liveDefault,defName);
+      let state=execState;
+      if(mine && runState==='run') state='run';
+      else if(!state && mine) state=runState;
       return {project:p,index,active:!!currentName && name===currentName && !!currentName,
-        running:mine, runState:mine?runState:'', dirty:!!(p && p.dirty), temp:chefProjectIsTemp(p && p.name)};
+        running:!!state, runState:state, exec:!!execState, dirty:!!(p && p.dirty), temp:chefProjectIsTemp(p && p.name)};
     });
     // 실행·대기 중인 프로젝트를 최우선, 그다음 현재 프로젝트 → 변경 → 나머지 → 임시(맨 뒤).
     const rank=row=>row.temp && !row.active && !row.running ? 5
@@ -10713,8 +10802,8 @@ function ogxTickTicker(){
     const minutes=Math.floor((Date.now()-Date.parse(project.last_commit_at))/60000);
     const ago=Number.isFinite(minutes)?' · '+Math.max(0,minutes)+'분 전':'';
     const descr=project.description_source==='commit'?'README 설명 없음':project.description;
-    const stateText=row.runState==='run'?'작업 중 — 총괄셰프가 이 저장소에서 일하는 중입니다.'
-      :row.runState==='wait'?'작업 대기 — 총괄셰프 작업이 이 저장소 차례를 기다리는 중입니다.'
+    const stateText=row.runState==='run'?(row.exec?'작업 중 — 단건(/exec) 지시가 이 저장소에서 실행 중입니다.':'작업 중 — 총괄셰프가 이 저장소에서 일하는 중입니다.')
+      :row.runState==='wait'?(row.exec?'작업 대기 — 단건(/exec) 지시가 이 저장소 차례를 기다리는 중입니다.':'작업 대기 — 총괄셰프 작업이 이 저장소 차례를 기다리는 중입니다.')
       :row.dirty?'작업 중 — 커밋하지 않은 변경이 있습니다.'
       :row.active?'현재 프로젝트입니다.':'변경 없음';
     pop.innerHTML='<strong>'+esc(project.name)+'</strong>'
@@ -10739,7 +10828,7 @@ function ogxTickTicker(){
       return;
     }
     const rows=chefProjectRows();
-    const sig=rows.map(r=>r.project.name+'|'+[r.index,r.active?'a':'',r.runState,r.dirty?'d':'',r.temp?'t':''].join('')).join('§');
+    const sig=rows.map(r=>r.project.name+'|'+[r.index,r.active?'a':'',r.runState,r.exec?'e':'',r.dirty?'d':'',r.temp?'t':''].join('')).join('§');
     if(!force && sig===(chef.projectsSig||'')) return;
     chef.projectsSig=sig;
     const scroll=track.scrollLeft;
@@ -10760,7 +10849,10 @@ function ogxTickTicker(){
           :r.dirty?'<span class="pw-badge-change"><i></i>변경</span>':'')
         +(r.active?'<span class="pw-badge-cur">현재</span>':'')
         +(r.temp?'<span class="pw-badge-temp">임시</span>':'');
-      const label=[p.name,r.active?'현재 프로젝트':'',r.runState==='run'?'총괄셰프 작업 중':r.runState==='wait'?'총괄셰프 작업 대기':(r.dirty?'변경 있음':''),r.temp?'임시 폴더로 보임':''].filter(Boolean).join(', ');
+      const label=[p.name,r.active?'현재 프로젝트':'',
+        r.runState==='run'?(r.exec?'단건 지시 실행 중':'총괄셰프 작업 중')
+        :r.runState==='wait'?(r.exec?'단건 지시 대기':'총괄셰프 작업 대기')
+        :(r.dirty?'변경 있음':''),r.temp?'임시 폴더로 보임':''].filter(Boolean).join(', ');
       return '<div class="pw-item" role="listitem"><button type="button" class="'+cls.join(' ')+'" data-index="'+r.index+
         '" aria-label="'+esc(label)+'"'+(r.active?' aria-current="true"':'')+'>'
         +'<span class="pw-proj-name">'+esc(p.name)+'</span>'+badges+'</button></div>';
@@ -10835,7 +10927,9 @@ function ogxTickTicker(){
     chefSession.ctrl.abort();
     clearInterval(chefSession.clock);
     clearInterval(chefSession.list);
+    clearInterval(chefSession.live);
     chefSession=null;
+    chef.live={ok:false,exec:[],projects:[],defaultProjectId:'',rev:null,bootId:'',at:0};
     hideChefProject();
   }
   async function chefBoot(){
@@ -10848,6 +10942,7 @@ function ogxTickTicker(){
     chef.projectsSig='';
     chef.lastState=null;
     chef.sse={ok:false,lastEventId:'',boot:''};
+    chef.live={ok:false,exec:[],projects:[],defaultProjectId:'',rev:null,bootId:'',at:0};
     const track=$('#pw-ticker-track');
     track.removeAttribute('aria-busy');
     track.textContent='프로젝트 조회 중…';
@@ -10865,6 +10960,8 @@ function ogxTickTicker(){
     chef.health=health;
     chef.sse.boot=health.boot_id;
     session.clock=setInterval(renderChefSignal,1000);
+    session.live=setInterval(pollChefLive,4000);
+    pollChefLive();
     loadChefProjects();
     if(result.ok){ chef.jobs=result.jobs; if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs); renderChefProjects(); }
     else toast(result.message);
@@ -10932,6 +11029,36 @@ function ogxTickTicker(){
   }
 
   /* 스냅샷에는 boot_id가 없다. 재접속과 폴링 전에 현재 서버를 확인한다. */
+  async function pollChefLive(){
+    const session=chefSession;
+    if(!session || !chef.health?.enabled || chef.mode!=='chef' || chefLiveBusy) return;
+    chefLiveBusy=true;
+    try{
+      let path='/api/live';
+      if(chef.live.rev!=null && chef.live.bootId)
+        path+='?boot_id='+encodeURIComponent(chef.live.bootId)+'&rev='+encodeURIComponent(chef.live.rev);
+      const data=await chefGet(path,session.ctrl.signal);
+      if(session!==chefSession) return;
+      if(!data || data.ok===false) return;
+      chef.live.ok=true; chef.live.at=Date.now();
+      if(data.unchanged) return;
+      const exec=chefExecJobsFromLive(data);
+      const projects=Array.isArray(data.projects)?data.projects.map(p=>({
+        id:String(p && p.id || ''), label:String(p && p.label || ''), dir_name:String(p && p.dir_name || '')
+      })).filter(p=>p.id):[];
+      chef.live={ok:true, exec, projects,
+        defaultProjectId:String(data.default_project_id || ''),
+        rev:Number.isFinite(Number(data.rev))?Number(data.rev):null,
+        bootId:String(data.boot_id || ''), at:Date.now()};
+      renderPitwall();
+      renderChefProjects();
+      renderKitchen(chef.lastState);
+    }catch(e){
+      if(session===chefSession) chef.live.ok=false;
+    }finally{
+      chefLiveBusy=false;
+    }
+  }
   async function checkChefBoot(feed){
     const before=chef.lastState;
     const health=await chefGet('/api/chef/health',feed.ctrl.signal);
@@ -11185,6 +11312,20 @@ function ogxTickTicker(){
       if(seconds==null || !Number.isFinite(+seconds)) return '—';
       const n=Math.max(0,Math.floor(seconds)), pad=x=>String(x).padStart(2,'0');
       return (n>=3600?pad(Math.floor(n/3600))+':':'')+pad(Math.floor(n/60)%60)+':'+pad(n%60);
+    }
+    function execSummary(topic,max=120){
+      const line=String(topic||'').replace(/\r/g,'').split('\n').map(s=>s.trim()).find(Boolean)||'';
+      return line.length>max?line.slice(0,max-1)+'…':line;
+    }
+    function execElapsed(job){
+      const started=stamp(job && job.startedAt);
+      if(started) return Math.max(0,Math.floor((Date.now()-started)/1000));
+      return Math.max(0,Math.floor(Number(job && job.elapsed)||0));
+    }
+    function execMeta(job){
+      if(!job) return '';
+      if(job.status==='queued') return join('단건 지시',job.queuePosition?'대기열 '+job.queuePosition+'번째':'순서 대기');
+      return join('단건 지시','경과 '+duration({elapsed:execElapsed(job)}));
     }
 
     let view, decision, timer;
@@ -11479,6 +11620,7 @@ function ogxTickTicker(){
       }
     }
     function renderStations(tasks,prev){
+      const execMap=typeof chefExecForAgent==='function'?chefExecForAgent(typeof chefExecJobs==='function'?chefExecJobs():[]):{};
       for(const agent of agents){
         const station=stations.get(agent) || createStation(agent);
         stations.set(agent,station);
@@ -11486,6 +11628,26 @@ function ogxTickTicker(){
         const current=rows.find(t=>t.status==='running') || rows.find(t=>t.status==='failed') ||
           rows.find(t=>t.status==='pending') || rows.at(-1);
         const state=current?.status || 'idle';
+        const exec=execMap[agent];
+        if(exec && !(current && current.status==='running')){
+          const running=exec.status==='running';
+          station.task=current;
+          station.exec=exec;
+          station.item.dataset.state=running?'running':'queued';
+          station.item.dataset.exec=running?'running':'queued';
+          put(station.chip,(running?'▶ 단건 조리 중 · ':'○ 단건 대기 · ')+exec.callerName);
+          station.model.hidden=true; put(station.model,'');
+          station.current.hidden=false; put(station.current,execSummary(exec.topic)||'단건 지시');
+          station.meta.hidden=false; put(station.meta,execMeta(exec)); station.meta.dataset.stale='false';
+          station.idle.hidden=true;
+          station.crew.hidden=true;
+          station.plate.hidden=true;
+          station.start=stamp(exec.startedAt); station.activity=null;
+          continue;
+        }
+        station.exec=null;
+        if(station.item.dataset.exec) delete station.item.dataset.exec;
+        station.crew.hidden=false;
         station.task=current;
         station.item.dataset.state=state;
         put(station.chip,taskStatus(state));
@@ -11552,6 +11714,11 @@ function ogxTickTicker(){
       live.dataset.state=sse?.ok?'on':sse?.poll?'poll':'off';
       put(live,sse?.ok?'실시간 연결':sse?.poll?'주기 조회':sse?.failed?'연결 끊김':job?'이벤트 대기':'작업 대기');
       for(const station of stations.values()){
+        if(station.exec){
+          put(station.meta,execMeta(station.exec));
+          station.meta.dataset.stale='false';
+          continue;
+        }
         const task=station.task;
         if(!task){ put(station.meta,''); continue; }
         const running=task.status==='running', last=age(station.activity);
@@ -11564,9 +11731,12 @@ function ogxTickTicker(){
     }
     function renderBottom(snapshot,job,tasks){
       const queue=snapshot?.queue, position=queue?.queue_position ?? job?.queue_position;
-      const count=queue?.length ?? snapshot?.health?.queue ?? (typeof chef!=='undefined'?chef.health?.queue:null);
+      const base=queue?.length ?? snapshot?.health?.queue ?? (typeof chef!=='undefined'?chef.health?.queue:null);
+      const counts=typeof chefExecCounts==='function'?chefExecCounts():{running:0,queued:0};
+      const count=base==null?(counts.queued||null):(base||0)+counts.queued;
       const reason=lookup(reasons,queue?.reason || job?.reason,'');
-      set('ck-queue',join(position>0?'대기열 '+position+'번째'+(count!=null?' / '+count+'건':''):
+      set('ck-queue',join(counts.running?'단건 실행 '+counts.running+'건':'',
+        position>0?'대기열 '+position+'번째'+(count!=null?' / '+count+'건':''):
         count==null?'대기열 —':count?'대기열 '+count+'건':'대기열 없음',reason));
       const warnings=[];
       if(job?.status==='needs_human' || view.latest?.type==='job.needs_human') warnings.push('사람 확인 필요');
@@ -11837,8 +12007,13 @@ function ogxTickTicker(){
       }));
     }
 
+    function startTimer(){
+      if(timer) return;
+      if((view && view.id) || (typeof chef!=='undefined' && chef.mode==='chef')) timer=setInterval(tick,1000);
+    }
     function reset(id){
       clearInterval(timer);
+      timer=null;
       cancelMotion();
       if(view) for(const li of view.employees.values()) clearTimeout(li.retireTimer);
       for(const station of stations.values()) station.crew.replaceChildren();
@@ -11846,11 +12021,12 @@ function ogxTickTicker(){
       for(const key of ['ck-dag-list','ck-feed-list','ck-textfeed','ck-handoffs']) byId(key).replaceChildren();
       view={id,employees:new Map()};
       decision=null;
-      if(id) timer=setInterval(tick,1000);
+      startTimer();
     }
     function render(snapshot){
       const job=snapshot?.job, id=job?.job_id || null;
       if(!view || id!==view.id) reset(id);
+      startTimer();
       const prev=view.tasks, prevHandoff=prev?view.handoff?.key || null:undefined;
       view.previous=prev;
       view.flights=[];
@@ -11884,7 +12060,10 @@ function ogxTickTicker(){
     }
     new MutationObserver(()=>{
       if(!full()) cancelMotion();
-      if(app.dataset.chef==='off' && view?.id) render(null);
+      if(app.dataset.chef==='off'){
+        if(timer){ clearInterval(timer); timer=null; }
+        if(view?.id) render(null);
+      }
     }).observe(app,{attributes:true,attributeFilter:['data-motion','data-chef']});
     reduced?.addEventListener?.('change',cancelMotion);
     window.__chefKitchenRender=render;

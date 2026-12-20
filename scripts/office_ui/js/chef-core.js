@@ -1,10 +1,78 @@
   /* ---------- 총괄셰프 · 기존 사무실과 분리한 선택·구독 상태 ---------- */
   state.chef={
     mode:'normal', motion:'full', jobId:null, threadId:null, project:null, projects:[],
-    jobs:[], health:null, sse:{ok:false,lastEventId:'',boot:''}, phoneAi:'none', lastState:null
+    jobs:[], health:null, sse:{ok:false,lastEventId:'',boot:''}, phoneAi:'none', lastState:null,
+    live:{ok:false,exec:[],projects:[],defaultProjectId:'',rev:null,bootId:'',at:0}
   };
   const chef=state.chef;
   let chefSession=null, chefFeed=null;
+  let chefLiveBusy=false;
+
+  /* [chef-exec-live] helpers — /api/live 단건(/exec) 추출(순수 함수 · Node 테스트가 그대로 잘라 쓴다) */
+  function chefExecJobsFromLive(data){
+    const out=[], seen=new Set();
+    const rows=data && Array.isArray(data.jobs)?data.jobs:[];
+    for(const row of rows){
+      if(!row || row.kind!=='exec' || (row.status!=='running' && row.status!=='queued')) continue;
+      const id=String(row.job_id||''); if(!id || seen.has(id)) continue;
+      const list=Array.isArray(row.agents)?row.agents:[];
+      const statusKeys=row.agent_status && typeof row.agent_status==='object'?Object.keys(row.agent_status):[];
+      const agent=String((list[0] && list[0].key) || statusKeys[0] || row.agent || '').toLowerCase();
+      if(!['codex','claude','gemini','grok'].includes(agent)) continue;
+      const caller=row.caller && typeof row.caller==='object'?row.caller:{};
+      seen.add(id);
+      out.push({jobId:id, status:row.status, agent:agent,
+        callerName:String(caller.name || caller.id || '외부'), callerId:String(caller.id || ''),
+        topic:String(row.topic || ''), projectId:String(row.project_id || ''),
+        startedAt:String(row.started_at || row.created_at || ''),
+        elapsed:Number.isFinite(Number(row.elapsed))?Number(row.elapsed):0,
+        queuePosition:row.queue_position!=null && Number.isFinite(Number(row.queue_position))?Number(row.queue_position):null});
+    }
+    return out;
+  }
+  function chefExecForAgent(execJobs){
+    const map={};
+    for(const job of (Array.isArray(execJobs)?execJobs:[])){
+      if(!job || !job.agent) continue;
+      const cur=map[job.agent];
+      if(!cur || (cur.status!=='running' && job.status==='running')) map[job.agent]=job;
+    }
+    return map;
+  }
+  function chefExecRowState(name, execJobs, projects, defaultProjectId, defaultName){
+    const target=String(name || '').toLowerCase(); if(!target) return '';
+    const list=Array.isArray(projects)?projects:[];
+    const defaultId=String(defaultProjectId || '').toLowerCase();
+    const defaultKeys=new Set();
+    if(defaultId) defaultKeys.add(defaultId);
+    if(defaultName) defaultKeys.add(String(defaultName).toLowerCase());
+    const addKeys=meta=>{ if(!meta) return; for(const v of [meta.id, meta.label, meta.dir_name]) if(v) defaultKeys.add(String(v).toLowerCase()); };
+    addKeys(list.find(p=>p && String(p.id || '').toLowerCase()===defaultId));
+    let state='';
+    for(const job of (Array.isArray(execJobs)?execJobs:[])){
+      if(!job) continue;
+      let match=false;
+      if(job.projectId){
+        const id=String(job.projectId).toLowerCase();
+        if(id===target) match=true;
+        else {
+          const meta=list.find(p=>p && String(p.id || '').toLowerCase()===id);
+          if(meta) match=[meta.id, meta.label, meta.dir_name].some(v=>v && String(v).toLowerCase()===target);
+        }
+      } else if(defaultKeys.has(target)) match=true;
+      if(!match) continue;
+      if(job.status==='running') return 'run';
+      state='wait';
+    }
+    return state;
+  }
+  /* [/chef-exec-live] helpers */
+  function chefExecJobs(){ return (chef.live && Array.isArray(chef.live.exec))?chef.live.exec:[]; }
+  function chefExecCounts(){
+    let running=0, queued=0;
+    for(const job of chefExecJobs()){ if(job.status==='running') running++; else if(job.status==='queued') queued++; }
+    return {running,queued};
+  }
 
   function chefApi(path,opts){ return api(path,opts); }
   async function chefRequest(path,opts){
@@ -102,7 +170,12 @@
     setText('#pw-life-text',age==null?'대기':age+'초 전');
   }
   function renderChefQueue(queue){
-    setText('#pw-queue',queue==null?'대기열 —':'대기열 '+queue+'건');
+    const counts=chefExecCounts();
+    const total=queue==null && !counts.queued?null:(queue||0)+counts.queued;
+    const parts=[];
+    if(counts.running) parts.push('단건 실행 '+counts.running+'건');
+    parts.push(total==null?'대기열 —':'대기열 '+total+'건');
+    setText('#pw-queue',parts.join(' · '));
   }
   function renderPitwall(){
     const snap=chef.lastState, job=snap?.job;
@@ -154,11 +227,18 @@
     const def=registered.find(p=>p.is_default) || current;
     const defName=officeProjectTag(def).toLowerCase();
     const runState=chefProjectRunState();
+    const execJobs=chefExecJobs();
+    const liveProjects=chef.live && Array.isArray(chef.live.projects)?chef.live.projects:[];
+    const liveDefault=chef.live?chef.live.defaultProjectId:'';
     const rows=list.map((p,index)=>{
       const name=String(p && p.name || '').toLowerCase();
       const mine=!!runState && !!name && name===defName;
+      const execState=chefExecRowState(name,execJobs,liveProjects,liveDefault,defName);
+      let state=execState;
+      if(mine && runState==='run') state='run';
+      else if(!state && mine) state=runState;
       return {project:p,index,active:!!currentName && name===currentName && !!currentName,
-        running:mine, runState:mine?runState:'', dirty:!!(p && p.dirty), temp:chefProjectIsTemp(p && p.name)};
+        running:!!state, runState:state, exec:!!execState, dirty:!!(p && p.dirty), temp:chefProjectIsTemp(p && p.name)};
     });
     // 실행·대기 중인 프로젝트를 최우선, 그다음 현재 프로젝트 → 변경 → 나머지 → 임시(맨 뒤).
     const rank=row=>row.temp && !row.active && !row.running ? 5
@@ -185,8 +265,8 @@
     const minutes=Math.floor((Date.now()-Date.parse(project.last_commit_at))/60000);
     const ago=Number.isFinite(minutes)?' · '+Math.max(0,minutes)+'분 전':'';
     const descr=project.description_source==='commit'?'README 설명 없음':project.description;
-    const stateText=row.runState==='run'?'작업 중 — 총괄셰프가 이 저장소에서 일하는 중입니다.'
-      :row.runState==='wait'?'작업 대기 — 총괄셰프 작업이 이 저장소 차례를 기다리는 중입니다.'
+    const stateText=row.runState==='run'?(row.exec?'작업 중 — 단건(/exec) 지시가 이 저장소에서 실행 중입니다.':'작업 중 — 총괄셰프가 이 저장소에서 일하는 중입니다.')
+      :row.runState==='wait'?(row.exec?'작업 대기 — 단건(/exec) 지시가 이 저장소 차례를 기다리는 중입니다.':'작업 대기 — 총괄셰프 작업이 이 저장소 차례를 기다리는 중입니다.')
       :row.dirty?'작업 중 — 커밋하지 않은 변경이 있습니다.'
       :row.active?'현재 프로젝트입니다.':'변경 없음';
     pop.innerHTML='<strong>'+esc(project.name)+'</strong>'
@@ -211,7 +291,7 @@
       return;
     }
     const rows=chefProjectRows();
-    const sig=rows.map(r=>r.project.name+'|'+[r.index,r.active?'a':'',r.runState,r.dirty?'d':'',r.temp?'t':''].join('')).join('§');
+    const sig=rows.map(r=>r.project.name+'|'+[r.index,r.active?'a':'',r.runState,r.exec?'e':'',r.dirty?'d':'',r.temp?'t':''].join('')).join('§');
     if(!force && sig===(chef.projectsSig||'')) return;
     chef.projectsSig=sig;
     const scroll=track.scrollLeft;
@@ -232,7 +312,10 @@
           :r.dirty?'<span class="pw-badge-change"><i></i>변경</span>':'')
         +(r.active?'<span class="pw-badge-cur">현재</span>':'')
         +(r.temp?'<span class="pw-badge-temp">임시</span>':'');
-      const label=[p.name,r.active?'현재 프로젝트':'',r.runState==='run'?'총괄셰프 작업 중':r.runState==='wait'?'총괄셰프 작업 대기':(r.dirty?'변경 있음':''),r.temp?'임시 폴더로 보임':''].filter(Boolean).join(', ');
+      const label=[p.name,r.active?'현재 프로젝트':'',
+        r.runState==='run'?(r.exec?'단건 지시 실행 중':'총괄셰프 작업 중')
+        :r.runState==='wait'?(r.exec?'단건 지시 대기':'총괄셰프 작업 대기')
+        :(r.dirty?'변경 있음':''),r.temp?'임시 폴더로 보임':''].filter(Boolean).join(', ');
       return '<div class="pw-item" role="listitem"><button type="button" class="'+cls.join(' ')+'" data-index="'+r.index+
         '" aria-label="'+esc(label)+'"'+(r.active?' aria-current="true"':'')+'>'
         +'<span class="pw-proj-name">'+esc(p.name)+'</span>'+badges+'</button></div>';
@@ -307,7 +390,9 @@
     chefSession.ctrl.abort();
     clearInterval(chefSession.clock);
     clearInterval(chefSession.list);
+    clearInterval(chefSession.live);
     chefSession=null;
+    chef.live={ok:false,exec:[],projects:[],defaultProjectId:'',rev:null,bootId:'',at:0};
     hideChefProject();
   }
   async function chefBoot(){
@@ -320,6 +405,7 @@
     chef.projectsSig='';
     chef.lastState=null;
     chef.sse={ok:false,lastEventId:'',boot:''};
+    chef.live={ok:false,exec:[],projects:[],defaultProjectId:'',rev:null,bootId:'',at:0};
     const track=$('#pw-ticker-track');
     track.removeAttribute('aria-busy');
     track.textContent='프로젝트 조회 중…';
@@ -337,6 +423,8 @@
     chef.health=health;
     chef.sse.boot=health.boot_id;
     session.clock=setInterval(renderChefSignal,1000);
+    session.live=setInterval(pollChefLive,4000);
+    pollChefLive();
     loadChefProjects();
     if(result.ok){ chef.jobs=result.jobs; if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs); renderChefProjects(); }
     else toast(result.message);
@@ -404,6 +492,36 @@
   }
 
   /* 스냅샷에는 boot_id가 없다. 재접속과 폴링 전에 현재 서버를 확인한다. */
+  async function pollChefLive(){
+    const session=chefSession;
+    if(!session || !chef.health?.enabled || chef.mode!=='chef' || chefLiveBusy) return;
+    chefLiveBusy=true;
+    try{
+      let path='/api/live';
+      if(chef.live.rev!=null && chef.live.bootId)
+        path+='?boot_id='+encodeURIComponent(chef.live.bootId)+'&rev='+encodeURIComponent(chef.live.rev);
+      const data=await chefGet(path,session.ctrl.signal);
+      if(session!==chefSession) return;
+      if(!data || data.ok===false) return;
+      chef.live.ok=true; chef.live.at=Date.now();
+      if(data.unchanged) return;
+      const exec=chefExecJobsFromLive(data);
+      const projects=Array.isArray(data.projects)?data.projects.map(p=>({
+        id:String(p && p.id || ''), label:String(p && p.label || ''), dir_name:String(p && p.dir_name || '')
+      })).filter(p=>p.id):[];
+      chef.live={ok:true, exec, projects,
+        defaultProjectId:String(data.default_project_id || ''),
+        rev:Number.isFinite(Number(data.rev))?Number(data.rev):null,
+        bootId:String(data.boot_id || ''), at:Date.now()};
+      renderPitwall();
+      renderChefProjects();
+      renderKitchen(chef.lastState);
+    }catch(e){
+      if(session===chefSession) chef.live.ok=false;
+    }finally{
+      chefLiveBusy=false;
+    }
+  }
   async function checkChefBoot(feed){
     const before=chef.lastState;
     const health=await chefGet('/api/chef/health',feed.ctrl.signal);

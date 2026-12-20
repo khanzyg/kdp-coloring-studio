@@ -346,6 +346,7 @@
     mode: "normal", motion: "full", phone: "none", tab: "stage",
     drawerOpen: true, sheetOpen: false, sheetSnap: "half", quickOpen: false,
     jobId: null, jobs: [], job: null, tasks: [], approvals: [], events: [], lastId: "",
+    liveExec: [], liveProjects: [], liveDefaultProjectId: "", liveRev: "", liveBoot: "",
     threads: [], agents: {}, health: {}, queue: null, unreviewed: false,
     fails: 0, lastOk: 0, gen: 0, busy: false, pollTimer: null, tickTimer: null, threadsSig: "",
     syncCtrl: null, syncInFlight: false, syncJobId: "", wasHidden: false, syncPaused: false,
@@ -944,6 +945,10 @@
       q.push("job_id=" + encodeURIComponent(S.jobId));
       if (S.lastId) q.push("after=" + encodeURIComponent(S.lastId));
     }
+    if (S.liveRev && S.liveBoot) {
+      q.push("live_rev=" + encodeURIComponent(S.liveRev));
+      q.push("live_boot=" + encodeURIComponent(S.liveBoot));
+    }
     api("sync" + (q.length ? "?" + q.join("&") : ""), { signal: ctrl.signal }).then(function (d) {
       if (gen !== S.gen || S.mode !== "chef" || (S.jobId || "") !== want) return;
       S.syncInFlight = false;
@@ -993,6 +998,16 @@
     S.health = d.health || {};
     S.jobs = Array.isArray(d.jobs) && d.jobs.length ? d.jobs : [];
     S.threads = d.threads || [];
+    var liveChanged = false;
+    if (d.live_unchanged) { /* 변경 없음 — 이전 liveExec 유지 */ }
+    else if (Array.isArray(d.live_exec)) {
+      S.liveExec = d.live_exec;
+      S.liveProjects = arr(d.live_projects);
+      S.liveDefaultProjectId = d.live_default_project_id || "";
+      liveChanged = true;
+    }
+    if (d.live_rev) S.liveRev = String(d.live_rev);
+    if (d.live_boot) S.liveBoot = String(d.live_boot);
     S.superseded = supersededMap(S.jobs);
     if (S.jobId && (!d.job || (d.job.job_id !== S.jobId && !S.jobs.some(function (j) { return j.job_id === S.jobId; })))) {
       S.jobId = null;
@@ -1023,6 +1038,7 @@
         d.health && d.health.enabled ? ("폴링 " + Math.round(pollDelay() / 1000) + "초") : "셰프 꺼짐");
     }
     renderAll();
+    if (liveChanged && projectsLoaded) renderProjects();
     S.hasSyncedOnce = true;
     mountTalkRoom();
     if (S.trMounted) {
@@ -1526,6 +1542,7 @@
     var lastByTask = {};
     S.events.forEach(function (e) { if (e.task_id) lastByTask[e.task_id] = e; });
 
+    var exMap = liveExecForAgent();
     AGENTS.forEach(function (a) {
       var card = $('.stn[data-agent="' + a + '"]', grid);
       var aRows = S.tasks.filter(function (t) { return t.agent === a; });
@@ -1535,6 +1552,27 @@
         aRows.filter(function (t) { return t.status === "pending" || t.status === "assigned"; })[0] ||
         aRows[aRows.length - 1];
       var state = current ? current.status : "idle";
+      var exec = exMap[a];
+      if (exec && !(current && current.status === "running")) {
+        var runningEx = exec.status === "running";
+        var callerName = (exec.caller && exec.caller.name) || "외부";
+        var chipE = $(".ck-chip", card);
+        var modelE = $(".stn-model", card), taskE = $(".stn-task", card), metaE = $(".stn-meta", card);
+        var plateE = $(".stn-plate", card), crewE = $(".stn-crew", card);
+        card.dataset.state = runningEx ? "running" : "queued";
+        card.dataset.tone = runningEx ? "running" : "idle";
+        card.dataset.exec = runningEx ? "running" : "queued";
+        setChip(chipE, runningEx ? "running" : "queued",
+          (runningEx ? "단건 조리 중 · " : "○ 단건 대기 · ") + callerName);
+        modelE.hidden = true; put(modelE, "");
+        taskE.hidden = false; put(taskE, execSummary(exec.topic, 120) || "단건 지시");
+        metaE.hidden = false; put(metaE, execMetaMini(exec)); metaE.dataset.stale = "false";
+        plateE.hidden = true; crewE.hidden = true;
+        return;
+      }
+      if (card.dataset.exec) delete card.dataset.exec;
+      var crewFix = $(".stn-crew", card);
+      if (crewFix) crewFix.hidden = false;
       var tone = toneOf(state);
       var prevState = card.dataset.state;
       card.dataset.state = state;
@@ -2738,13 +2776,69 @@
   function isTempProject(name) {
     return TEMP_PROJECT_RE.some(function (re) { return re.test(String(name || "")); });
   }
+  function liveExecJobs() { return Array.isArray(S.liveExec) ? S.liveExec : []; }
+  function liveExecForAgent() {
+    var map = {};
+    liveExecJobs().forEach(function (j) {
+      if (!j || !j.agent) return;
+      var cur = map[j.agent];
+      if (!cur || (cur.status !== "running" && j.status === "running")) map[j.agent] = j;
+    });
+    return map;
+  }
+  function liveExecProjectState(name) {
+    var target = String(name || "").toLowerCase();
+    if (!target) return "";
+    var list = arr(S.liveProjects);
+    var defaultId = String(S.liveDefaultProjectId || "").toLowerCase();
+    var defaultKeys = {};
+    if (defaultId) defaultKeys[defaultId] = 1;
+    list.forEach(function (p) {
+      if (p && String(p.id || "").toLowerCase() === defaultId) {
+        [p.id, p.label, p.dir_name].forEach(function (v) { if (v) defaultKeys[String(v).toLowerCase()] = 1; });
+      }
+    });
+    var state = "";
+    liveExecJobs().forEach(function (j) {
+      if (!j) return;
+      var match = false;
+      if (j.project_id) {
+        var id = String(j.project_id).toLowerCase();
+        if (id === target) match = true;
+        else list.forEach(function (p) {
+          if (p && String(p.id || "").toLowerCase() === id &&
+              [p.id, p.label, p.dir_name].some(function (v) { return v && String(v).toLowerCase() === target; })) match = true;
+        });
+      } else if (defaultKeys[target]) match = true;
+      if (!match) return;
+      if (j.status === "running") state = "run";
+      else if (!state) state = "wait";
+    });
+    return state;
+  }
+  function execSummary(topic, max) {
+    var line = String(topic || "").replace(/\r/g, "").split("\n").map(function (s) { return s.trim(); }).filter(Boolean)[0] || "";
+    var n = max || 120;
+    return line.length > n ? line.slice(0, n - 1) + "…" : line;
+  }
+  function execElapsedSec(exec) {
+    var started = stamp(exec && exec.started_at);
+    if (started) return Math.max(0, Math.floor((serverNow() - started) / 1000));
+    return Math.max(0, Math.floor(Number(exec && exec.elapsed) || 0));
+  }
+  function execMetaMini(exec) {
+    if (!exec) return "";
+    if (exec.status === "queued") return join("단건 지시", exec.queue_position ? "대기열 " + exec.queue_position + "번째" : "순서 대기");
+    return join("단건 지시", "경과 " + duration(execElapsedSec(exec)));
+  }
   function projectRows() {
     return projects.map(function (p, i) {
       var name = String((p && p.name) || "");
-      return { p: p, i: i, dirty: !!(p && p.dirty), temp: isTempProject(name) };
+      var runState = liveExecProjectState(name);
+      return { p: p, i: i, dirty: !!(p && p.dirty), temp: isTempProject(name), runState: runState, running: !!runState };
     }).sort(function (a, b) {
-      var ra = a.temp ? 3 : (a.dirty ? 0 : 1);
-      var rb = b.temp ? 3 : (b.dirty ? 0 : 1);
+      var ra = a.running ? 0 : (a.temp ? 3 : (a.dirty ? 1 : 2));
+      var rb = b.running ? 0 : (b.temp ? 3 : (b.dirty ? 1 : 2));
       if (ra !== rb) return ra - rb;
       return String((b.p && b.p.last_commit_at) || "").localeCompare(String((a.p && a.p.last_commit_at) || ""));
     });
@@ -2759,11 +2853,18 @@
     var scroll = track.scrollLeft;
     track.innerHTML = projectRows().map(function (r) {
       var p = r.p;
-      var cls = "f1-proj" + (r.dirty ? " is-dirty" : "") + (r.temp ? " is-temp" : "");
-      var badges = (r.dirty ? '<span class="f1-badge f1-badge-work"><i></i>작업 중</span>' : "") +
+      var cls = "f1-proj" + (r.dirty ? " is-dirty" : "") +
+        (r.runState === "run" ? " is-running" : r.runState === "wait" ? " is-waiting" : "") +
+        (r.temp ? " is-temp" : "");
+      var badges = (r.runState === "run" ? '<span class="f1-badge f1-badge-run"><i></i>작업 중</span>'
+          : r.runState === "wait" ? '<span class="f1-badge f1-badge-wait"><i></i>대기 중</span>'
+          : (r.dirty ? '<span class="f1-badge f1-badge-work"><i></i>작업 중</span>' : "")) +
         (r.temp ? '<span class="f1-badge f1-badge-temp">임시</span>' : "");
+      var aria = [p.name, r.dirty ? "변경 있음" : "",
+        r.runState === "run" ? "단건 지시 실행 중" : r.runState === "wait" ? "단건 지시 대기" : "",
+        r.temp ? "임시 폴더로 보임" : ""].filter(Boolean).join(", ");
       return '<button class="' + cls + '" type="button" role="listitem" data-i="' + r.i + '" aria-label="' +
-        esc(p.name) + (r.dirty ? ", 변경 있음" : "") + (r.temp ? ", 임시 폴더로 보임" : "") + '">' +
+        esc(aria) + '">' +
         '<span class="f1-proj-name">' + esc(p.name) + "</span>" + badges + "</button>";
     }).join("");
     track.scrollLeft = scroll;
@@ -2778,7 +2879,12 @@
     var pop = $("#f1Pop", ROOT);
     if (!p || !pop) { if (pop) pop.hidden = true; return; }
     var mins = p.last_commit_at ? Math.floor((Date.now() - Date.parse(p.last_commit_at)) / 60000) : null;
-    var state = p.dirty
+    var rs = liveExecProjectState(p.name);
+    var state = rs === "run"
+      ? '<p class="f1-pop-state" data-state="running"><i></i>작업 중 — 단건(/exec) 지시가 이 저장소에서 실행 중입니다.</p>'
+      : rs === "wait"
+      ? '<p class="f1-pop-state" data-state="waiting"><i></i>작업 대기 — 단건(/exec) 지시가 이 저장소 차례를 기다리는 중입니다.</p>'
+      : p.dirty
       ? '<p class="f1-pop-state" data-state="dirty"><i></i>작업 중 — 커밋하지 않은 변경이 있습니다.</p>'
       : '<p class="f1-pop-state" data-state="idle"><i></i>변경 없음</p>';
     pop.innerHTML = "<strong>" + esc(p.name) + (p.branch ? " · " + esc(p.branch) : "") + "</strong>" + state +
@@ -2839,6 +2945,11 @@
         aRows.filter(function (t) { return FAILED_STATES.indexOf(t.status) >= 0; })[0] ||
         aRows.filter(function (t) { return ["pending", "assigned"].indexOf(t.status) >= 0; })[0] || aRows[aRows.length - 1];
       var meta = $(".stn-meta", card);
+      var ex = liveExecForAgent()[a];
+      if (ex && !(cur && cur.status === "running")) {
+        if (meta) { put(meta, execMetaMini(ex)); meta.dataset.stale = "false"; }
+        return;
+      }
       if (!cur || !meta) return;
       var started = stamp(cur.started_at) || (lastByTask[cur.task_id] && stamp(lastByTask[cur.task_id].at));
       var activity = stamp(cur.last_activity_at) || (lastByTask[cur.task_id] && stamp(lastByTask[cur.task_id].at));

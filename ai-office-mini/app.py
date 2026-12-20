@@ -3591,8 +3591,10 @@ def api_chef_sync():
     after = str(request.args.get("after") or "")
     if after and not re.fullmatch(r"evt-\d{1,12}", after):
         after = ""
+    live_rev = re.sub(r"[^0-9A-Za-z]", "", str(request.args.get("live_rev") or ""))[:24]
+    live_boot = re.sub(r"[^0-9a-f]", "", str(request.args.get("live_boot") or ""))[:32]
     started = time.time()
-    pool = ThreadPoolExecutor(max_workers=6)
+    pool = ThreadPoolExecutor(max_workers=7)
     try:
         f_health = pool.submit(_pc_http, "/health", 4.0)
         f_chef = pool.submit(_pc_http, "/api/chef/health", 4.5, "GET", None, _chef_allow_get)
@@ -3604,6 +3606,9 @@ def api_chef_sync():
         f_events = (pool.submit(_pc_http, "/api/chef/events?job_id=%s&after=%s&limit=%d"
                                 % (job_id, after or "evt-0000000000", CHEF_EVENTS_MAX),
                                 4.5, "GET", None, _chef_allow_get) if job_id else None)
+        live_path = "/api/live" + ("?boot_id=%s&rev=%s" % (live_boot, live_rev)
+                                   if live_boot and live_rev else "")
+        f_live = pool.submit(_pc_http, live_path, 4.5)
         try:
             health = f_health.result() or {}
         except BridgeOffline as exc:
@@ -3624,6 +3629,7 @@ def api_chef_sync():
         threads_data, _ = _soft(f_threads, {})
         state_data, state_err = _soft(f_state, {})
         events_data, _ = _soft(f_events, {})
+        live_data, _ = _soft(f_live, {})
     finally:
         pool.shutdown(wait=False)
     jobs = [_chef_job(j) for j in (jobs_data.get("jobs") or [])][:CHEF_JOBS_MAX]
@@ -3645,6 +3651,46 @@ def api_chef_sync():
                        "reason": str(chef_health.get("reason") or chef_err or "")[:40],
                        "version": str(health.get("version") or "")},
                agents=_chef_agents(health), jobs=jobs, threads=threads)
+    if isinstance(live_data, dict) and live_data.get("ok"):
+        if live_data.get("unchanged"):
+            out["live_unchanged"] = True
+        else:
+            exec_rows = []
+            for row in (live_data.get("jobs") or []):
+                row = row if isinstance(row, dict) else {}
+                if row.get("kind") != "exec" or row.get("status") not in ("running", "queued"):
+                    continue
+                agents = row.get("agents") if isinstance(row.get("agents"), list) else []
+                agent = str((agents[0] or {}).get("key") or "") if agents and isinstance(agents[0], dict) else ""
+                if agent not in PC_AGENT_ORDER:
+                    continue
+                caller = row.get("caller") if isinstance(row.get("caller"), dict) else {}
+                qpos = row.get("queue_position")
+                exec_rows.append({
+                    "job_id": str(row.get("job_id") or ""),
+                    "status": str(row.get("status") or ""),
+                    "agent": agent,
+                    "caller": {"id": str(caller.get("id") or ""),
+                               "name": _clip(str(caller.get("name") or caller.get("id") or "외부"), 24)},
+                    "topic": _chef_text(_first_line(row.get("topic"), 120), 160),
+                    "project_id": str(row.get("project_id") or ""),
+                    "started_at": str(row.get("started_at") or row.get("created_at") or ""),
+                    "elapsed": float(row.get("elapsed") or 0),
+                    "queue_position": int(qpos) if isinstance(qpos, (int, float)) else None,
+                })
+            projects = []
+            for p in (live_data.get("projects") or []):
+                p = p if isinstance(p, dict) else {}
+                projects.append({"id": _clip(str(p.get("id") or ""), 80),
+                                 "label": _clip(str(p.get("label") or ""), 80),
+                                 "dir_name": _clip(str(p.get("dir_name") or ""), 80)})
+            out["live_exec"] = exec_rows
+            out["live_projects"] = projects
+            out["live_default_project_id"] = str(live_data.get("default_project_id") or "")
+            if live_data.get("rev") is not None:
+                out["live_rev"] = str(live_data.get("rev"))
+            if live_data.get("boot_id"):
+                out["live_boot"] = str(live_data.get("boot_id"))
     if jobs_err:
         out["jobs_error"] = jobs_err[:120]
     if chef_err:

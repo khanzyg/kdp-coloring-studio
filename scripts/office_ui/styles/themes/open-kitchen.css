@@ -354,6 +354,15 @@
       animation:ck-sweep 2.4s linear infinite}
   }
 
+  /* 단건(/exec) 지시 — 실행 중은 위 running 호박색 맥박·스캔라인을 그대로 쓰고, 대기는 차분한 테두리 */
+  .ck-station[data-exec] .ck-chip::before{content:none}
+  .ck-station[data-exec=running] .ck-chip{--ck-tag:#ffe0b6;--ck-edge:rgba(255,180,84,.85);--ck-fill:rgba(255,180,84,.15);font-weight:800}
+  .ck-station[data-exec=queued] .ck-chip{--ck-tag:#ffe3a8;--ck-edge:rgba(255,205,110,.62);--ck-fill:rgba(255,205,110,.12);font-weight:800}
+  .ck-station[data-state=queued]{border-color:rgba(255,205,110,.62);
+    background:linear-gradient(160deg,rgba(46,42,26,.66),rgba(9,29,35,.96) 58%)}
+  .ck-station[data-state=queued]::after{opacity:.85}
+  .ck-station[data-state=queued] .ck-current{color:#ffe9c7}
+
   /* 완료 — 선명한 에메랄드 */
   .ck-station[data-state=done]{
     border-color:rgba(62,226,164,.72);
