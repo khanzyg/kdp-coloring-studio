@@ -179,6 +179,20 @@ class Paths(Sandbox):
 
 
 class Pack(Sandbox):
+    def test_inline_credential_separation(self):
+        config = self.root / "config"
+        private = self.root / "private"
+        value = "sk" + "-" + "ab" * 16
+        write(config / "home/settings.json", json.dumps({"api_key": value}))
+        write(config / "repo/state.json", "{}")
+        archive = self.root / "settings.zip"
+        result = self.cli("zip-dir", "--src", config, "--out", archive, "--secrets-dir", private)
+        self.assertEqual(result["protected_files"], 1)
+        self.assertNotIn(value, json.dumps(result))
+        self.assertEqual(load(private / "home/settings.json")["api_key"], value)
+        with zipfile.ZipFile(archive) as z:
+            self.assertEqual(z.namelist(), ["repo/state.json"])
+
     def test_zip_manifest_and_tampering(self):
         write(self.home / "폴더/파일.txt", "한글")
         directory_link(self.home / "link", self.home / "폴더")
@@ -357,6 +371,23 @@ class Commands(Sandbox):
                 self.assertIn(b"--help", subprocess.check_output(cmd + ["--help"]))
                 self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
         self.assertFalse(self.cli("db-verify", "--file", self.root / "absent", code=1)["ok"])
+
+
+class WindowsFormats(unittest.TestCase):
+    def test_powershell_format(self):
+        scripts = list(Path(migrate.__file__).parent.rglob("*.ps1"))
+        self.assertGreaterEqual(len(scripts), 8)
+        for script in scripts:
+            data = script.read_bytes()
+            self.assertTrue(data.startswith(b"\xef\xbb\xbf"), script)
+            data.decode("utf-8-sig")
+            self.assertNotIn(b"\n", data.replace(b"\r\n", b""), script)
+
+    def test_bootstrap_format(self):
+        data = Path(migrate.__file__).with_name("bootstrap.cmd").read_bytes()
+        self.assertIn("chcp 65001 >nul", data.decode("ascii"))
+        self.assertIn(b"\r\n", data)
+        self.assertNotIn(b"\n", data.replace(b"\r\n", b""))
 
 
 if __name__ == "__main__":

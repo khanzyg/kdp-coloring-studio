@@ -48,6 +48,47 @@ class TunnelStateTests(unittest.TestCase):
         self.assertIs(state.publish(ACTIVE, "ssh"), True)
         self.assertEqual(self.push.call_args.args[0]["ngrok_url"], "")
 
+    def test_legacy_no_authority(self):
+        self.assertTrue(state.publish(ACTIVE, "tailscale"))
+        self.assertEqual(set(self.read_status()), {"active_url", "provider", "updated_at_kst", "ngrok_url"})
+
+    def test_cli_authority(self):
+        args = ["--publish", "--url", ACTIVE, "--provider", "tailscale", "--generation", "2"]
+        self.assertEqual(state.main(args), 1)
+        self.assertEqual(state.main(args + ["--machine-id", "m-pc1"]), 0)
+        data = self.push.call_args.args[0]
+        self.assertEqual((data["machine_id"], data["generation"]), ("m-pc1", 2))
+        self.assertEqual(self.read_status(), data)
+
+    def test_load_and_ignore_damaged_authority(self):
+        work = state.ROOT / "_work"
+        work.mkdir()
+        path = work / "server_authority.json"
+        path.write_text(json.dumps(dict(machine_id="pc", generation=4)), encoding="utf-8-sig")
+        self.assertTrue(state.publish(ACTIVE, "ssh"))
+        self.assertEqual(self.read_status()["generation"], 4)
+        for invalid in ("{", "{}", '{"machine_id":"bad id","generation":1}'):
+            path.write_text(invalid)
+            self.assertTrue(state.publish(ACTIVE, "ssh"))
+            self.assertEqual(len(self.read_status()), 4)
+
+    def test_authority_cache(self):
+        for name, gen in (("a", 1), ("a", 1), ("a", 2), ("b", 2)):
+            self.assertTrue(state.publish(ACTIVE, "ssh", "", name, gen))
+        self.assertEqual(self.push.call_count, 3)
+
+    def test_invalid_authority(self):
+        for name, gen in (("a b", 2), ("a"*65, 1), ("a", -1), ("a", True), ("a", 1.5), (None, 0)):
+            self.assertFalse(state.publish(ACTIVE, "ssh", "", name, gen))
+        self.push.assert_not_called()
+
+    def test_pending_blocks_automatic_publication(self):
+        gate = state.ROOT / "_work/migration/publish.pending"
+        gate.parent.mkdir(parents=True)
+        gate.touch()
+        self.assertFalse(state.publish(ACTIVE, "ssh"))
+        self.push.assert_not_called()
+
     def read_status(self):
         with redirect_stdout(StringIO()) as output:
             self.assertEqual(state.main(["--status"]), 0)

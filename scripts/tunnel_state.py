@@ -41,15 +41,38 @@ def _origin(value):
     return value
 
 
-def _payload(url, provider, ngrok_url, when):
+def _validate_authority(machine_id, generation):
+    if not isinstance(machine_id, str) or not re.fullmatch(r"[a-zA-Z0-9._-]{1,64}", machine_id):
+        raise _Failure("invalid machine id")
+    if type(generation) is not int or generation < 0:
+        raise _Failure("invalid generation")
+
+
+def _authority(work):
+    try:
+        data = json.loads((work / "server_authority.json").read_text(encoding="utf-8-sig"))
+        pair = data["machine_id"], data["generation"]
+        _validate_authority(*pair)
+        return pair
+    except (OSError, ValueError, TypeError, KeyError, _Failure):
+        return "", 0
+
+
+def _payload(url, provider, ngrok_url, when, machine_id="", generation=0):
     if provider not in PROVIDERS:
         raise _Failure("invalid provider")
-    return {
+    payload = {
         "active_url": _origin(url),
         "provider": provider,
         "ngrok_url": "" if ngrok_url == "" else _origin(ngrok_url),
         "updated_at_kst": when.astimezone(KST).isoformat(timespec="seconds"),
     }
+    if machine_id != "":
+        _validate_authority(machine_id, generation)
+        payload.update(machine_id=machine_id, generation=generation)
+    elif type(generation) is not int or generation != 0:
+        raise _Failure("generation requires machine id")
+    return payload
 
 
 def _last():
@@ -58,7 +81,8 @@ def _last():
         path = ROOT / "_work" / "tunnel_state.last.json"
         data = json.loads(path.read_text(encoding="utf-8"))
         when = datetime.fromisoformat(data["updated_at_kst"])
-        clean = _payload(data["active_url"], data["provider"], data["ngrok_url"], when)
+        clean = _payload(data["active_url"], data["provider"], data["ngrok_url"], when,
+                         data.get("machine_id", ""), data.get("generation", 0))
         return clean if clean == data else {}
     except (OSError, ValueError, TypeError, KeyError, OverflowError, _Failure):
         return {}
@@ -177,16 +201,26 @@ def _push(payload):
                 git("worktree", "prune", "--expire=never", cleanup=True)
 
 
-def publish(url: str, provider: str, ngrok_url: str = "") -> bool:
+def publish(url: str, provider: str, ngrok_url: str = "", machine_id=None, generation=None) -> bool:
     """Return True for a confirmed push or a fresh, identical cached success."""
     work = ROOT / "_work"
     try:
         work.mkdir(exist_ok=True)
         with _locked(work):
             now = _now()
-            payload = _payload(url, provider, ngrok_url, now)
+            if machine_id is None and generation is None:
+                # Launch and watchdog can publish before cutover has verified the public URL.
+                if (work / "migration" / "publish.pending").exists():
+                    return False
+                machine_id, generation = _authority(work)
+            elif machine_id is None:
+                raise _Failure("generation requires machine id")
+            elif generation is None:
+                generation = 0
+            payload = _payload(url, provider, ngrok_url, now, machine_id, generation)
             last = _last()
-            if last and all(last[k] == payload[k] for k in ("active_url", "provider", "ngrok_url")):
+            if last and all(last.get(k) == payload.get(k) for k in (
+                    "active_url", "provider", "ngrok_url", "machine_id", "generation")):
                 age = (now - datetime.fromisoformat(last["updated_at_kst"])).total_seconds()
                 if 0 <= age < 300:
                     return True
@@ -214,11 +248,15 @@ def main(argv=None):
     parser.add_argument("--url")
     parser.add_argument("--provider", metavar="tailscale|ngrok|cloudflared|ssh")
     parser.add_argument("--ngrok-url", default="")
+    parser.add_argument("--machine-id")
+    parser.add_argument("--generation", type=int)
     args = parser.parse_args(argv)
     if args.status:
         print(json.dumps(_last()))
         return 0
-    return 0 if publish(args.url, args.provider, args.ngrok_url) else 1
+    if args.generation is not None and not args.machine_id:
+        return 1
+    return 0 if publish(args.url, args.provider, args.ngrok_url, args.machine_id, args.generation) else 1
 
 
 if __name__ == "__main__":

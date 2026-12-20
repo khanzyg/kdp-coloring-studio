@@ -60,3 +60,7 @@ _work/chef/
 _work/bridge-cloudflared.*
 _work/bridge-cf-*.log
 _work/bridge-failover-ngrok.log
+
+_work/server_authority.json
+_work/migration/
+scripts/migration/junctions_map.json

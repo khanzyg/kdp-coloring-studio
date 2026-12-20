@@ -110,6 +110,14 @@ ROOTS += [".agents/" + name for name in (
     "VIDEO_SKILLS_MANIFEST.json", "INSTAGRAM_SKILLS_MANIFEST.json")]
 
 
+def excluded_skill_file(path):
+    name = path.name.lower()
+    return (name in {"auth.json", ".credentials.json", "oauth_creds.json", ".claude.json",
+                     ".office_bridge.token", ".office_bridge.tunnel", ".office_bridge.failover.json",
+                     "tunnel_state.last.json", ".ui_token", "cookies"}
+            or name.endswith((".dpapi", ".lock", ".pid", ".log", ".tmp")))
+
+
 def skills_export(args):
     home, out = args.home.resolve(strict=True), args.out_dir.resolve()
     roots = []
@@ -124,6 +132,8 @@ def skills_export(args):
             raise ValueError("overlapping export")
         roots.append(root.relative_to(home).as_posix())
         for path, kind in walk(root):
+            if kind != "dir" and excluded_skill_file(path):
+                continue
             if path in seen:
                 continue
             seen.add(path)
@@ -368,9 +378,41 @@ def verify_manifest(args):
     return dict(ok=not failures, checked=len(entries), failures=failures, extra_count=len(actual))
 
 
+def protect_settings(root, private):
+    """Separate inline credentials from the unencrypted archive, never print matches."""
+    if private.is_relative_to(root) or root.is_relative_to(private):
+        raise ValueError("overlapping staging")
+    moved = 0
+    assignment = re.compile(
+        r"""(?i)(?:password|passwd|secret|api[_-]?key|token|authorization)["']?\s*[:=]\s*["']?([^\s"',}]{8,})""")
+    for path in list(files(root)):
+        rel = path.relative_to(root)
+        if rel.parts[0] not in {"home", "repo", "appdata", "revenue", "env_user.json"}:
+            continue
+        if path.suffix.lower() in {".exe", ".db", ".dll", ".png", ".jpg", ".mp4", ".zip"}:
+            continue
+        with path.open("rb") as stream:
+            tail = ""
+            while chunk := stream.read(256 * 1024):
+                text = tail + chunk.decode("utf-8", "ignore")
+                if TOKEN.search(text) or assignment.search(text) or re.search(r"://[^/\s:@]+:[^/\s@]+@", text):
+                    target = child(private, rel.as_posix())
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if target.exists() or is_link(target):
+                        raise ValueError("duplicate sensitive file")
+                    break
+                tail = text[-512:]
+            else:
+                continue
+        path.rename(target)
+        moved += 1
+    return moved
+
+
 def zip_dir(args):
     count = 0
     output = args.out.resolve()
+    protected = protect_settings(args.src.resolve(), args.secrets_dir.resolve()) if args.secrets_dir else 0
     with staging(args.out) as temp:
         excluded = {temp.resolve(), output}
         with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -381,6 +423,8 @@ def zip_dir(args):
                 count += 1
         summary = dict(ok=True, out=str(args.out), file_count=count,
                        bytes=temp.stat().st_size, sha256=sha256(temp))
+        if args.secrets_dir:
+            summary["protected_files"] = protected
     return summary
 
 
@@ -651,7 +695,7 @@ def parser():
         sub.add_argument("--remote", default="origin")
     command("db-backup", db_backup, "src out").add_argument("--report", type=Path)
     command("db-verify", lambda a: dict(file=str(a.file), **db_info(a.file)), "file")
-    command("zip-dir", zip_dir, "src out")
+    command("zip-dir", zip_dir, "src out").add_argument("--secrets-dir", type=Path)
     return cli
 
 
