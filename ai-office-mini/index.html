@@ -4156,7 +4156,7 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
     var meta = [];
     if (job.kind) meta.push(esc(job.kind));
     if (job.created_at) meta.push(esc(pclTime(job.created_at)) + " 시작");
-    if (job.status && !running) meta.push(esc(job.status === "done" ? "완료" : job.status));
+    if (job.status && !running) meta.push(esc(job.outcome === "failed" ? "실패" : (job.outcome === "partial" ? "부분 완료" : (job.status === "done" ? "완료" : job.status))));
     if (job.ok_count && job.agent_count) meta.push(job.ok_count + "/" + job.agent_count + "명 응답");
     if (job.minutes === "saved") meta.push("회의록 저장");
     box.className = "pcjob" + tone;
@@ -4191,7 +4191,8 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
     });
     var html = "";
     rows.forEach(function(j){
-      var tone = /running|queued/.test(j.status || "") ? "run" : (j.status === "done" && !j.canceled ? "ok" : "er");
+      var failed = j.outcome === "failed" || j.outcome === "partial";
+      var tone = /running|queued/.test(j.status || "") ? "run" : (j.status === "done" && !j.canceled && !failed ? "ok" : "er");
       html += '<li class="' + tone + '" data-id="' + esc(j.id) + '"><button type="button" class="jr" data-id="' + esc(j.id) + '">' +
         '<div class="row1"><span class="kd">' + esc(j.kind || "작업") + '</span>' +
         '<span class="tt">' + esc(j.topic || "(제목 없음)") + '</span>' +

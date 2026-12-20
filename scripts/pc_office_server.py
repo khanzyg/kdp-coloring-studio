@@ -149,8 +149,12 @@ MAX_TIMEOUT = 3600
 MIN_TIMEOUT = 5
 # /exec 단건 지시 기본 상한 — 실제 제한은 아래 EXEC_STALL_AFTER_S(무응답)가 먼저 건다.
 EXEC_DEFAULT_TIMEOUT = MAX_TIMEOUT
+# /loop(티키타카 루프)는 stall 감시가 없으므로 예전 기본값 900초를 유지한다(MAX_TIMEOUT 확장과 분리).
+LOOP_DEFAULT_TIMEOUT = 900
 # 출력·파일 변화가 이만큼 없으면 stall_timeout(멈춤)으로 종료한다.
 EXEC_STALL_AFTER_S = 300
+# 이미지 생성은 영수증이 임시 폴더(작업 폴더 밖)에 쓰이고 무출력 구간이 길어 기본 stall 을 더 여유롭게.
+EXEC_IMAGE_STALL_AFTER_S = 900
 MIN_STALL_AFTER_S = 5
 DEFAULT_HOST = "127.0.0.1"
 
@@ -211,12 +215,21 @@ KIND_LABELS = {"run": "4대장 회의", "local-run": "PC 즉시 지시", "exec":
                "loop": "티키타카 루프"}
 # 실행 위임(/exec)은 도구가 열려 있으니 "설명만 하지 말고 실행하라"를 지시문 끝에 붙인다.
 # (회의·PC 즉시 지시에는 붙이지 않는다 — 읽기전용이라 실행을 요구하면 실패로 끝난다)
-EXEC_NOTICE = (
+EXEC_NOTICE_BASE = (
     "\n\n[실행 모드] 이 지시는 인증된 실행 위임입니다. 작업 폴더에서 파일 수정과 "
     "셸(node·npx·git 등)·브라우저 실행이 허용되어 있습니다. 어떻게 하면 되는지 설명만 하지 말고 "
-    "실제로 실행하고, 실행한 명령과 결과(성공/실패·오류 원문)를 적으세요. "
+    "실제로 실행하고, 실행한 명령과 결과(성공/실패·오류 원문)를 적으세요.")
+EXEC_NOTICE = (
+    EXEC_NOTICE_BASE + " "
     "간부(최상위 모델)는 판단·설계·최종 검수를 맡고 실제 실행은 적합한 직원에게 위임하세요. "
     "1~2줄 단순 확인은 직접 하세요.\n\n" + office_job_policy.instructions(write=True))
+# no_delegation=true 요청에는 위임·자동 고용 문구가 남지 않도록 별도 실행 안내를 쓴다(교차검수 반영).
+EXEC_NOTICE_NO_DELEGATION = (
+    EXEC_NOTICE_BASE + " 이 요청은 직원 위임·서브에이전트 배정 없이 이 CLI가 직접 끝까지 수행하세요.")
+# task_kind=image 도 위임 지시 없이 단건 이미지 작업으로 안내한다(이미지 모델 정책 WRITE 는 그대로 둔다).
+EXEC_NOTICE_IMAGE = (
+    EXEC_NOTICE_BASE + " 이 요청은 이미지 생성·편집 단건 작업입니다. 직원 위임·서브에이전트 배정 없이 "
+    "이 CLI가 직접 끝까지 수행하세요.\n\n" + office_job_policy.WRITE)
 # /exec 단건 지시에도 총괄셰프 모드와 같은 2단 직원 위임 규칙(delegation.rules_for)을 자동 주입한다.
 #   · task_kind=image(제미나이 이미지 생성)·명시적 opt-out(no_delegation)·이미 규칙이 든 프롬프트에는 넣지 않는다.
 #   · 단순 1회 조회·답변은 대장이 바로 답하라는 단서는 single_command=True 규칙 안에 들어 있다.
@@ -254,6 +267,15 @@ def exec_delegation_notice(key: str, prompt: str = "", data: Optional[Dict[str, 
         return ""
     return (EXEC_DELEGATION_HEADER + EXEC_DELEGATION_LEAD
             + chef_delegation.rules_for(key, single_command=True))
+
+
+def exec_notice_for(data: Optional[Dict[str, Any]], task_kind: str = "") -> str:
+    """`/exec` 프롬프트 끝에 붙일 실행 모드 안내. 위임 거부·이미지 작업이면 고용 문구 없는 안내."""
+    if task_kind == office_job_policy.IMAGE_TASK:
+        return EXEC_NOTICE_IMAGE
+    if exec_delegation_opted_out(data or {}):
+        return EXEC_NOTICE_NO_DELEGATION
+    return EXEC_NOTICE
 
 
 IMAGE_EXTS = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
@@ -841,7 +863,9 @@ class ProjectRegistry:
         out = []
         for p in items:
             row = {"id": p["id"], "label": p["label"], "role": p["role"],
-                   "issue_repo": p["issue_repo"], "is_default": p["id"] == self._default_id}
+                   "issue_repo": p["issue_repo"], "is_default": p["id"] == self._default_id,
+                   # 원격(터널·인앱) 목록에도 폴더명을 실어 전광판 '현재' 표시·전환 이름이 맞게 한다.
+                   "dir_name": str(p.get("canonical_root") or p["root"]).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]}
             if local:
                 row["root"] = p["root"]
                 row["canonical_root"] = p["canonical_root"]
@@ -850,7 +874,7 @@ class ProjectRegistry:
         return out
 
     def register(self, raw_path: str, label: str = "", role: str = "",
-                 issue_repo: str = "") -> Tuple[Optional[Dict[str, Any]], str]:
+                 issue_repo: str = "", require_git: bool = False) -> Tuple[Optional[Dict[str, Any]], str]:
         text = str(raw_path or "").strip().strip('"')
         if not text:
             return None, "프로젝트 폴더 경로를 넣어 주세요."
@@ -865,6 +889,8 @@ class ProjectRegistry:
             return None, f"폴더가 아닙니다: {text}"
         if resolved.parent == resolved:
             return None, "드라이브·루트 경로는 등록할 수 없습니다."
+        if require_git and not (resolved / ".git").exists():
+            return None, f"Git 저장소가 아닙니다: {text}"
         if self._allowed and not any(is_within(resolved, root) for root in self._allowed):
             return None, "OFFICE_PROJECT_ROOTS 로 허용된 경로 밖입니다."
         with self._lock:
@@ -2500,6 +2526,12 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
                 server.add_timeline("done", f"⚠️ 비정상 종료 · {snap.get('elapsed', 0)}초 "
                                             "(회의록 저장 안 함)", agent="mungchi")
                 emit(f"[{clock_kst()}] {job_id} 비정상 종료 · {snap.get('elapsed', 0)}s")
+            elif agents and ok_count == 0:
+                # 전원 실패(stall_timeout·timeout·error)도 성공 종료로 치지 않고 회의록을 저장하지 않는다.
+                server.jobs.set_minutes(job_id, "failed")
+                server.add_timeline("done", f"⚠️ 작업 실패 · 성공 0/{len(agents)} · {snap.get('elapsed', 0)}초 "
+                                            "(회의록 저장 안 함)", agent="mungchi")
+                emit(f"[{clock_kst()}] {job_id} 작업 실패 · 성공 0/{len(agents)} · {snap.get('elapsed', 0)}s")
             else:
                 server.add_timeline("done", f"회의 종료 · 성공 {ok_count}/{len(agents)} · "
                                             f"{snap.get('elapsed', 0)}초", agent="mungchi")
@@ -4542,7 +4574,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if err:
             self._bad_request("bad_timeout", err)
             return
-        stall_after_s, err = validate_stall_after_s(data.get("stall_after_s"))
+        raw_stall = data.get("stall_after_s")
+        if (raw_stall is None or raw_stall == "") and task_kind == office_job_policy.IMAGE_TASK:
+            stall_after_s, err = EXEC_IMAGE_STALL_AFTER_S, ""
+        else:
+            stall_after_s, err = validate_stall_after_s(raw_stall)
         if err:
             self._bad_request("bad_stall_after_s", err)
             return
@@ -4565,7 +4601,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if board_id and (not isinstance(board_id, str) or not self.server.board.get_topic(board_id)):
             self._bad_request("bad_board", "연결할 안건을 찾지 못했습니다.")
             return
-        command = prompt.strip() + EXEC_NOTICE
+        command = prompt.strip() + exec_notice_for(data, task_kind)
         delegation_notice = exec_delegation_notice(key, prompt, data, task_kind)
         if delegation_notice:
             command += delegation_notice
@@ -4588,7 +4624,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         except office_loop.InputError as exc:
             self._bad_request(exc.code, str(exc))
             return
-        timeout, err = validate_timeout(data.get("timeout", MAX_TIMEOUT))
+        timeout, err = validate_timeout(data.get("timeout", LOOP_DEFAULT_TIMEOUT))
         if err or timeout < 120:
             self._bad_request("bad_timeout", f"'timeout'은 120~{MAX_TIMEOUT}초 사이여야 합니다.")
             return
@@ -4939,6 +4975,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             label=str(data.get("label") or ""),
             role=str(data.get("role") or ""),
             issue_repo=str(data.get("issue_repo") or ""),
+            require_git=bool(data.get("require_git")),
         )
         if err or not entry:
             self._bad_request("project_not_registered", err or "프로젝트를 등록하지 못했습니다.")

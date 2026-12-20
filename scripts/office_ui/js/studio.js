@@ -313,6 +313,7 @@
     const st = info && info.status;
     if(st==='ok') return '✅ ' + (clip(info.bubble || '', 40) || '답변 도착!');
     if(st==='timeout') return '⏰ 시간 초과 — 다음에 다시!';
+    if(st==='stall_timeout') return '⏸️ 멈춤 감지 — 응답 없음';
     if(st==='error') return '😵 오류 — 로그 확인!';
     return '완료!';
   }

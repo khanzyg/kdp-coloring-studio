@@ -2747,6 +2747,7 @@ def api_pc_live():
             "topic": topic,
             "kind": str(row.get("kind_label") or row.get("kind") or ""),
             "status": str(row.get("status") or ""),
+            "outcome": str(row.get("outcome") or ""),
             "elapsed": row.get("elapsed"),
             "created_at": _iso(row.get("created_at")),
             "ok_count": int(row.get("ok_count") or 0),
@@ -2838,6 +2839,10 @@ def api_pc_job():
         topic=(topic if _safe(topic) else "🔒"),
         kind=str(job.get("kind_label") or job.get("kind") or ""),
         status=str(job.get("status") or ""),
+        outcome=str(job.get("outcome") or ""),
+        stall_after_s=job.get("stall_after_s"),
+        errors={k: str(v)[:200] for k, v in (job.get("errors") or {}).items()
+                if k in PC_AGENT_NAMES and _safe(str(v))},
         elapsed=job.get("elapsed"),
         created_at=_iso(job.get("created_at")),
         finished_at=_iso(job.get("finished_at")),

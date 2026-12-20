@@ -78,6 +78,7 @@
     if(s==='pending') return '대기';
     if(s==='running') return '작업 중…';
     if(s==='timeout') return '시간 초과';
+    if(s==='stall_timeout') return '멈춤 감지';
     if(s==='error') return '오류';
     return s||'';
   }
@@ -149,7 +150,7 @@
   function renderProjects(){
     updateProjectChip();
     const list=$('#proj-list');
-    const sig=JSON.stringify(state.projects.map(p=>[p.id,p.label,p.summary||null]));
+    const sig=JSON.stringify([state.projectId, state.projects.map(p=>[p.id,p.label,p.summary||null])]);
     if(list.dataset.sig===sig) return;
     list.dataset.sig=sig;
     list.innerHTML=state.projects.map(p=>{
@@ -273,13 +274,20 @@
     if(!p) return '';
     const root=String(p.canonical_root || p.root || '').replace(/[\\/]+$/,'');
     if(root) return root.split(/[\\/]/).pop() || p.label || p.id || '';
+    // 원격(터널·인앱) 목록에는 root 대신 dir_name 이 있다.
+    if(p.dir_name) return String(p.dir_name);
     return p.label || p.id || '';
+  }
+  // 전광판 이름은 폴더명이다 — 폴더명 일치만 먼저 본다(라벨만 같은 다른 폴더를 잘못 고르지 않게).
+  function findOfficeProjectByFolder(name){
+    const want=String(name||'').trim().toLowerCase();
+    if(!want) return null;
+    return state.projects.find(p=>officeProjectName(p).toLowerCase()===want) || null;
   }
   function findOfficeProjectByName(name){
     const want=String(name||'').trim().toLowerCase();
     if(!want) return null;
-    // 전광판 이름은 폴더명이다 — 폴더명 일치를 먼저, 그다음 라벨·id 순으로 찾는다.
-    return state.projects.find(p=>officeProjectName(p).toLowerCase()===want)
+    return findOfficeProjectByFolder(name)
       || state.projects.find(p=>String(p.label||'').toLowerCase()===want)
       || state.projects.find(p=>String(p.id||'').toLowerCase()===want)
       || null;
@@ -304,29 +312,35 @@
      등록된 프로젝트면 바로 전환하고, Desktop 같은 이웃 폴더의 Git 저장소면
      PC 로컬 화면에서만 그 폴더를 프로젝트로 등록한 뒤 전환한다. */
   async function switchOfficeProjectByName(name){
-    const existing=findOfficeProjectByName(name);
+    const existing=findOfficeProjectByFolder(name);
     if(existing){ switchProject(existing.id); return {ok:true,project:existing,registered:false}; }
+    let lastError=null;
+    if(CFG.local){
+      const dirs=officeProjectParentDirs();
+      for(const dir of dirs){
+        try{
+          const res=await api('/api/projects',{method:'POST',body:JSON.stringify({label:name,path:joinFsPath(dir,name),require_git:true})});
+          if(res && res.project){
+            // 등록 성공 즉시 탐색을 멈추고 그 프로젝트로 전환한다. 목록·요약 재조회 실패가 전환을 막지 않게 분리.
+            const entry=Object.assign({canonical_root:res.project.root},res.project);
+            if(!(state.projects||[]).some(p=>p.id===entry.id)){
+              state.projects=(state.projects||[]).concat([entry]);
+              renderProjects();
+            }
+            switchProject(res.project.id);
+            try{ await refreshProjects(); }catch(e){}
+            return {ok:true,project:res.project,registered:true};
+          }
+        }catch(e){ lastError=e; }
+      }
+    }
+    // 폴더명 일치가 없고 등록도 안 됐을 때만 라벨·id 로 마지막 폴백.
+    const fallback=findOfficeProjectByName(name);
+    if(fallback){ switchProject(fallback.id); return {ok:true,project:fallback,registered:false}; }
     if(!CFG.local){
       return {ok:false,message:'다른 Git 프로젝트로 바꾸려면 PC 화면(127.0.0.1)에서 열어 주세요.'};
     }
-    const dirs=officeProjectParentDirs();
-    if(!dirs.length) return {ok:false,message:'등록된 프로젝트 경로를 알 수 없어 이 프로젝트를 등록하지 못했습니다.'};
-    let lastError=null;
-    for(const dir of dirs){
-      try{
-        const res=await api('/api/projects',{method:'POST',body:JSON.stringify({label:name,path:joinFsPath(dir,name)})});
-        if(res && res.project){
-          await refreshProjects();
-          // 목록 재조회가 실패해도 방금 등록한 프로젝트로는 전환되게 목록에 합쳐 둔다.
-          if(!findOfficeProjectByName(name)){
-            state.projects=(state.projects||[]).concat([Object.assign({canonical_root:res.project.root},res.project)]);
-            renderProjects();
-          }
-          switchProject(res.project.id);
-          return {ok:true,project:res.project,registered:true};
-        }
-      }catch(e){ lastError=e; }
-    }
+    if(!officeProjectParentDirs().length) return {ok:false,message:'등록된 프로젝트 경로를 알 수 없어 이 프로젝트를 등록하지 못했습니다.'};
     return {ok:false,message:(lastError && lastError.message) || '이 프로젝트를 사무실에 등록하지 못했습니다.'};
   }
   function switchProject(id){

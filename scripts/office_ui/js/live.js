@@ -38,7 +38,7 @@
         const s = jinfo.status;
         if(s==='pending' || s==='running') st='running';
         else if(s==='ok') st = (job.status==='running' || isFresh) ? 'done' : 'idle';
-        else if(s==='error' || s==='timeout') st = (job.status==='running' || isFresh) ? 'blocked' : 'idle';
+        else if(s==='error' || s==='timeout' || s==='stall_timeout') st = (job.status==='running' || isFresh) ? 'blocked' : 'idle';
         else st='idle';
       }
       if(!['idle','running','done','blocked'].includes(st)) st='idle';
@@ -102,7 +102,7 @@
       : (((d.jobs||[]).find(j=>j.status==='running')||{}).job_id || null);
     updateCancelButton(runningJobId);
     // 전체 완료 순간 — 라운지에 축하 스파클
-    if(job && job.status==='done' && state.celebrated!==job.job_id){
+    if(job && job.status==='done' && (job.outcome || 'success')==='success' && state.celebrated!==job.job_id){
       state.celebrated=job.job_id; celebrateLounge(job);
     }
     syncAudio(job);
@@ -135,7 +135,7 @@
     $('#meet-count').textContent = okCount+'/'+totCount+' 응답';
     const bar=$('#meet-progress'), fill=$('#meet-progress-fill');
     if(bar && fill){
-      const doneN = Object.values(job.agents||{}).filter(a=>['ok','error','timeout'].includes(a.status)).length;
+      const doneN = Object.values(job.agents||{}).filter(a=>['ok','error','timeout','stall_timeout'].includes(a.status)).length;
       bar.classList.toggle('idle', job.status!=='running');
       fill.style.width = Math.round(Math.max(doneN,0)/totCount*100)+'%';
     }

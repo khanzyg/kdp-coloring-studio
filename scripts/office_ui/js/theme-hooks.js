@@ -290,7 +290,7 @@
         : selected?.agents?.[key] ? selected : null;
       const detail = source?.agents?.[key];
       const status = agent.status || detail?.status || source?.agent_status?.[key];
-      const st = studio?.state || ({running:'running', ok:'done', error:'blocked', timeout:'blocked'})[status] || 'idle';
+      const st = studio?.state || ({running:'running', ok:'done', error:'blocked', timeout:'blocked', stall_timeout:'blocked'})[status] || 'idle';
       const queued = agent.state === 'queued' || source?.status === 'queued';
       const idle = st === 'idle';
       const task = agent.foreign ? '다른 프로젝트 작업' :
@@ -346,7 +346,7 @@
       const put = (el, value) => { if(el.textContent !== value) el.textContent = value; };
       const members = Object.values(job?.agents || {});
       const answered = members.filter(a => a.status === 'ok').length;
-      const finished = members.filter(a => ['ok','error','timeout','canceled'].includes(a.status)).length;
+      const finished = members.filter(a => ['ok','error','timeout','stall_timeout','canceled'].includes(a.status)).length;
       put($('.sl-replies',room), members.length ? answered + '/' + members.length + ' 응답' : '응답 대기');
       $('.sl-globaltrack i',room).style.width = (members.length ? 100*finished/members.length : 0) + '%';
       put($('.sl-phase',room), ({queued:'대기열',running:'진행 중',done:'종료',canceled:'중단',error:'오류'})[job?.status] || '대기');

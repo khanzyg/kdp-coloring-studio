@@ -137,7 +137,8 @@
     return active.some(j=>CHEF_JOB_RUNNING.includes(j.status))?'run':'wait';
   }
   // 릴리스·검토·작업 단계용 임시 워크트리/복사본으로 보이는 이름.
-  const CHEF_TEMP_PATTERNS=[/(^|[-_])deploy([-_]|$)/i,/^wt[-_]/i,/[-_]wt$/i,/(^|[-_])(review|step\d+)([-_]|$)/i];
+  // 일반 프로젝트명(product-review 등)을 임시로 오분류하지 않게 '배포·검토·단계 전용' 형태만 본다.
+  const CHEF_TEMP_PATTERNS=[/(^|[-_])deploy[-_](exec|ui|stage|release|pr|test)\w*$/i,/(^|[-_])deploy\d+$/i,/^wt[-_]/i,/[-_]wt$/i,/(^|[-_])chef[-_](review|step\d+)([-_]|$)/i];
   function chefProjectIsTemp(name){ return CHEF_TEMP_PATTERNS.some(re=>re.test(String(name||''))); }
   function officeProjectTag(p){
     if(!p) return '';
@@ -159,10 +160,11 @@
       return {project:p,index,active:!!currentName && name===currentName && !!currentName,
         running:mine, runState:mine?runState:'', dirty:!!(p && p.dirty), temp:chefProjectIsTemp(p && p.name)};
     });
-    const rank=row=>row.temp && !row.active && !row.running ? 4
-      : (row.active || row.running) ? 0 : row.dirty ? 1 : 2;
+    // 실행·대기 중인 프로젝트를 최우선, 그다음 현재 프로젝트 → 변경 → 나머지 → 임시(맨 뒤).
+    const rank=row=>row.temp && !row.active && !row.running ? 5
+      : row.running ? 0 : row.active ? 1 : row.dirty ? 2 : 3;
     rows.sort((a,b)=>rank(a)-rank(b)
-      || (Number(b.active)-Number(a.active)) || (Number(b.running)-Number(a.running))
+      || (Number(b.running)-Number(a.running)) || (Number(b.active)-Number(a.active))
       || String(b.project.last_commit_at || '').localeCompare(String(a.project.last_commit_at || '')));
     return rows;
   }
@@ -336,7 +338,7 @@
     chef.sse.boot=health.boot_id;
     session.clock=setInterval(renderChefSignal,1000);
     loadChefProjects();
-    if(result.ok){ chef.jobs=result.jobs; if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs); }
+    if(result.ok){ chef.jobs=result.jobs; if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs); renderChefProjects(); }
     else toast(result.message);
     if(!chefFeed){
       const previous=chef.jobs.find(job=>job.job_id===chef.jobId);
@@ -354,6 +356,7 @@
       if(session!==chefSession || !current || !list.ok) return;
       chef.jobs=list.jobs;
       if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs);
+      renderChefProjects();       // 다른 작업의 시작·종료 배지도 목록 갱신과 함께 전광판에 반영
       if(!chef.jobId && chef.jobs.length) selectChefJob(chef.jobs[0].job_id);
       // 대화만 오면 jobs는 같아도 목록의 미리보기와 안 읽은 수가 달라진다.
       // 주방 뷰 등 패널이 숨겨진 상태에서는 기존 스레드 목록 요청을 중단하고 jobs·health 만 유지한다.
@@ -393,6 +396,7 @@
     if(snapshot.jobs){
       chef.jobs=snapshot.jobs;
       if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs);
+      renderChefProjects();
       if(chef.jobs.length) return selectChefJob(chef.jobs[0].job_id);
     }
     applyChefState(snapshot.job?snapshot:null);
@@ -557,16 +561,21 @@
       saveChefOption('mungchi.chefPhone',chef.phoneAi);
     }));
     const track=$('#pw-ticker-track');
-    for(const event of ['mouseover','focusin','click']){
+    for(const event of ['mouseover','focusin']){
       track.addEventListener(event,e=>{
         const chip=e.target.closest('.pw-proj-chip');
         if(chip) showChefProject(chip);
       });
     }
     // 클릭 = 이 프로젝트로 전환(등록된 프로젝트면 바로, PC 로컬이면 등록 후 전환).
+    // 이미 현재 프로젝트인 칩만 설명 팝오버를 열어 둔다(터치·키보드에서도 동작).
     track.addEventListener('click',e=>{
       const chip=e.target.closest('.pw-proj-chip');
-      if(chip && !e.target.closest('[aria-busy="true"]')) switchChefProjectByChip(chip);
+      if(!chip || e.target.closest('[aria-busy="true"]')) return;
+      const project=chef.projects[Number(chip.dataset.index)];
+      const row=project && chefProjectRows().find(r=>r.project===project);
+      if(row && row.active){ showChefProject(chip); return; }
+      switchChefProjectByChip(chip);
     });
     window.addEventListener('office:projects',()=>{ if(chef.projects.length) renderChefProjects(); });
     track.addEventListener('mouseleave',()=>{ if(!track.contains(document.activeElement)) hideChefProject(); });

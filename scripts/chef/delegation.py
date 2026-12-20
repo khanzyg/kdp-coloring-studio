@@ -64,8 +64,10 @@ def rules_for(leader: str, *, single_command: bool = False) -> str:
         "단독 책임(꼬임 방지): 한 업무·산출물을 두 직원에게 중복 배정하거나 공동으로 수정하지 않는다. "
         "각 직원의 쓰기 범위(write_scope)가 서로·대장과 겹치지 않게 나누고, 직원은 맡은 범위 끝까지 책임진다.",
         scope,
-        "마지막 답변에 실제로 고용한 직원을 아래 JSON 한 블록으로 남긴다: "
-        '{"staff":[{"role":"역할","model":"실제 모델 ID","effort":"high|balanced|fast",'
+        ("마지막 답변에 실제로 고용한 직원이 있으면 아래 JSON 한 블록으로 남긴다"
+         "(직원을 고용하지 않았으면 이 블록을 생략한다): "
+         if single_command else "마지막 답변에 실제로 고용한 직원을 아래 JSON 한 블록으로 남긴다: ")
+        + '{"staff":[{"role":"역할","model":"실제 모델 ID","effort":"high|balanced|fast",'
         '"write_scope":["경로"],"result":"한 줄 결과"}]}',
     ]
     return "\n".join(lines)

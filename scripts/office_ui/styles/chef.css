@@ -82,7 +82,7 @@
   #app #pitwall .pw-proj-chip{display:inline-flex;align-items:center;gap:6px;max-width:260px;
     border-radius:16px;padding:4px 11px;vertical-align:middle}
   #app #pitwall .pw-proj-chip .pw-proj-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  #app #pitwall .pw-proj-chip :is(.pw-badge-run,.pw-badge-work,.pw-badge-change,.pw-badge-cur,.pw-badge-temp){
+  #app #pitwall .pw-proj-chip :is(.pw-badge-run,.pw-badge-work,.pw-badge-change,.pw-badge-cur,.pw-badge-temp,.pw-badge-wait){
     display:inline-flex;align-items:center;gap:4px;flex:none;font-size:11px;font-weight:800;line-height:1.2;
     padding:2px 7px;border-radius:999px;border:1px solid transparent;letter-spacing:-.1px}
   #app #pitwall .pw-proj-chip :is(.pw-badge-run,.pw-badge-work){color:#ffe0b6;background:rgba(255,180,84,.18);border-color:rgba(255,180,84,.55)}

@@ -139,7 +139,7 @@
     setText('#og-hub-st-t', hubSt);
     const okN = job ? Object.values(job.agents||{}).filter(a=>a.status==='ok').length : 0;
     const totN = (job && Object.keys(job.agents||{}).length) || 4;
-    const confirmN = job ? Object.values(job.agents||{}).filter(a=>['ok','error','timeout'].includes(a.status)).length : 0;
+    const confirmN = job ? Object.values(job.agents||{}).filter(a=>['ok','error','timeout','stall_timeout'].includes(a.status)).length : 0;
     const bodyChars = job ? Object.values(job.answers||{}).reduce((n,t)=>n+String(t||'').length,0) : 0;
     setText('#og-hub-resp', `${okN}/${totN} 응답`);
     setText('#og-hub-elapsed', job ? clockText(job.elapsed||0) : '00:00');

@@ -2056,6 +2056,36 @@ while True:
         self.assertIn("stall_timeout", res["error"])
         self.assertIn("step=session/prompt", res["error"])
 
+    def test_workspace_snapshot_skips_runtime_dirs_and_keeps_git_budget(self) -> None:
+        repo = self.tmp / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True, timeout=15)
+        (repo / "app.py").write_text("print(1)\n", encoding="utf-8")
+        work = repo / "_work"
+        work.mkdir()
+        for i in range(30):
+            (work / f"log{i}.txt").write_text("x" * 10, encoding="utf-8")
+        snap = local_council._workspace_snapshot(repo, max_entries=10)
+        self.assertIn("app.py", snap)
+        self.assertFalse([k for k in snap if k.startswith("_work")],
+                         "_work 런타임 폴더는 감시 대상에서 빠져야 합니다")
+        self.assertTrue([k for k in snap if k.startswith("@git:")],
+                        "작업 트리 한도와 별개로 git 메타데이터는 항상 봐야 합니다")
+
+    def test_exec_notices_drop_delegation_when_opted_out_or_image(self) -> None:
+        server = pc_office_server
+        direct = server.exec_notice_for({"no_delegation": True})
+        self.assertIn("[실행 모드]", direct)
+        self.assertIn("직원 위임·서브에이전트 배정 없이", direct)
+        self.assertNotIn("직원에게 위임하세요", direct)
+        self.assertNotIn("필요한 직원을 자동 배정", direct)
+        image = server.exec_notice_for({}, task_kind="image")
+        self.assertIn("[실행 모드]", image)
+        self.assertNotIn("직원에게 위임하세요", image)
+        self.assertIn("gemini-nano-banana-3", image)
+        self.assertIn("간부(최상위 모델)", server.exec_notice_for({}))
+        self.assertEqual(server.LOOP_DEFAULT_TIMEOUT, 900)
+
 
 if __name__ == "__main__":
     unittest.main()

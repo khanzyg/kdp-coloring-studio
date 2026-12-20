@@ -119,11 +119,11 @@ class OfficeUiLiveBoardNodeTests(unittest.TestCase):
             "const f=n=>pats.some(re=>re.test(String(n||'')));\n"
             "console.log(JSON.stringify({"
             "yes:['kdp-deploy-exec2','wt-stage-a','kdp-stitch-stage-wt','kdp-chef-step2','kdp-chef-review-new'].map(f),"
-            "no:['kdp-coloring-studio','antigravity-beginner-polish-1219','muse-warubashi-studio','www-studio'].map(f)}));"
+            "no:['kdp-coloring-studio','antigravity-beginner-polish-1219','muse-warubashi-studio','www-studio','product-review','my-deploy-tools'].map(f)}));"
         )
         out = _run_node(code)
         self.assertEqual(out["yes"], [True, True, True, True, True])
-        self.assertEqual(out["no"], [False, False, False, False])
+        self.assertEqual(out["no"], [False, False, False, False, False, False])
 
     def test_markdown_renderer_structures_real_summary(self) -> None:
         kitchen = CHEF_KITCHEN_JS.read_text(encoding="utf-8")
@@ -138,6 +138,7 @@ class OfficeUiLiveBoardNodeTests(unittest.TestCase):
             "3. `write_scope` 밖 파일은 수정하지 않는다.\n\n"
             "**2. 공용 스킬 확인 및 직원 위임·검수 결과**\n"
             "- 공용 스킬 4종 확인: [avengers](https://example.com/avengers)\n"
+            "- 괄호 링크 [위키](https://example.org/A_(B))\n"
             "- 잘린 링크 [보고서](https://example.com/trun\n"
             "- 위임 직원 1명 완료"
         )
@@ -161,7 +162,7 @@ const node = (tag, cls, text) => {{ const el = document.createElement(tag); if (
 {snippet}
 const frag = renderMarkdown({sample_js});
 const flat = [];
-const walk = (n, depth) => {{ if (n.text != null) return; flat.push({{ tag: n.tag, cls: n.className, text: n.textContent }}); for (const c of n.children || []) walk(c, depth + 1); }};
+const walk = (n, depth) => {{ if (n.text != null) return; flat.push({{ tag: n.tag, cls: n.className, text: n.textContent, href: n.href }}); for (const c of n.children || []) walk(c, depth + 1); }};
 for (const c of frag.children) walk(c, 0);
 const text = frag.children.map(c => c.text != null ? c.text : c.textContent).join('\\n');
 console.log(JSON.stringify({{
@@ -173,22 +174,23 @@ console.log(JSON.stringify({{
   li: flat.filter(x => x.tag === 'li').length,
   codes: flat.filter(x => x.tag === 'code').map(x => x.text),
   files: flat.filter(x => x.tag === 'span' && x.cls === 'ck-file').map(x => x.text),
-  links: flat.filter(x => x.tag === 'a').map(x => [x.text, x.cls]),
+  links: flat.filter(x => x.tag === 'a').map(x => [x.text, x.cls, x.href || null]),
   strong: flat.filter(x => x.tag === 'strong').map(x => x.text),
 }}));
 """
         out = _run_node(code)
         self.assertFalse(out["rawStars"], "별표 원문이 남아 있습니다")
         self.assertEqual(out["ol"], 1, "번호 목록은 ol 하나로 묶여야 합니다")
-        self.assertEqual(out["li"], 6, "번호 3개 + 불릿 3개")
+        self.assertEqual(out["li"], 7, "번호 3개 + 불릿 4개")
         self.assertTrue(any("2단 대장 규칙 3줄 요약" in h for h in out["h4"]))
         self.assertTrue(any("공용 스킬 확인 및 직원 위임·검수 결과" in h for h in out["h4"]))
         self.assertIn("scripts/chef/delegation.py", out["codes"])
         self.assertIn("av_route_preview.py", out["codes"])
         self.assertIn("write_scope", out["codes"])
         self.assertTrue(any("delegation.py" in f for f in out["files"]), "file:// 링크는 파일 배지로")
-        self.assertEqual(out["links"], [["avengers", "ck-link"]],
-                         "괄호까지 온 http(s) 링크만 새 탭 링크 — 700자에서 잘린 주소는 링크로 만들지 않는다")
+        self.assertEqual(out["links"], [["avengers", "ck-link", "https://example.com/avengers"],
+                                         ["위키", "ck-link", "https://example.org/A_(B)"]],
+                         "괄호까지 온 http(s) 링크만 새 탭 링크 — 700자에서 잘린 주소는 링크로 만들지 않고 균형 괄호는 유지한다")
         self.assertTrue(any("avengers" in s for s in out["strong"]) or out["links"], "링크 렌더링")
 
 

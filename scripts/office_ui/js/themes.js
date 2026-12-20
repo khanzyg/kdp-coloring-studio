@@ -40,7 +40,7 @@
     const counts = (studio && studio.counts) || {idle:4,running:0,done:0,blocked:0};
     const totN = 4;
     const okN = job ? Object.values(job.agents||{}).filter(a=>a.status==='ok').length : 0;
-    const confirmN = job ? Object.values(job.agents||{}).filter(a=>['ok','error','timeout'].includes(a.status)).length : 0;
+    const confirmN = job ? Object.values(job.agents||{}).filter(a=>['ok','error','timeout','stall_timeout'].includes(a.status)).length : 0;
     const mcState = studio ? studio.mc_state
       : (job && job.status==='running' ? 'running' : (job && job.status==='done' ? 'done' : 'idle'));
     const agents = {};

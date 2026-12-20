@@ -727,6 +727,14 @@ def kill_process_tree(proc, grace: float = 3.0) -> bool:
 STALL_AFTER_DEFAULT_S = 300.0      # 활동이 이만큼 없으면 멈춘 것으로 본다
 STALL_PROBE_INTERVAL_S = 5.0       # 작업 폴더 파일 변화를 확인하는 주기(최대)
 STALL_SNAPSHOT_MAX_ENTRIES = 8000  # 큰 작업 폴더에서도 감시 비용을 묶는다
+# 작업 트리 스캔에서 뺄 런타임·캐시 폴더 — 저장소의 `_work`(브리지 로그·작업 보관)가 한도를 다 먹어
+# 정작 소스 변화를 못 보던 문제를 막는다(2026-12-20 덱스·나이 교차검수).
+STALL_SKIP_DIRS = {"_work", "node_modules", "__pycache__", ".venv", "venv", ".cache",
+                   ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox"}
+# git 메타데이터(HEAD·index·refs·logs)는 작업 트리 한도와 별도 예산으로 항상 본다.
+STALL_GIT_META_MAX_ENTRIES = 400
+# 프로세스가 끝난 뒤 파이프를 비우는 유예(초). 상속된 파이프 때문에 전체 timeout 까지 매달리지 않는다.
+STALL_PIPE_DRAIN_GRACE_S = 2.0
 STATUS_STALL_TIMEOUT = "stall_timeout"
 _GIT_META_FILES = ("HEAD", "index", "ORIG_HEAD", "MERGE_HEAD", "FETCH_HEAD", "packed-refs")
 
@@ -851,25 +859,32 @@ def _workspace_snapshot(root: Path, max_entries: int = STALL_SNAPSHOT_MAX_ENTRIE
             continue
         with iterator:
             for entry in iterator:
+                name = entry.name
+                rel = prefix + name
+                if name == ".git":
+                    continue          # git 메타데이터는 _scan_git_metadata 가 따로 본다
+                if not prefix and name.startswith(".office_"):
+                    continue          # 브리지 상태·토큰·작업 보관함은 작업 결과가 아니다
+                try:
+                    is_dir = entry.is_dir(follow_symlinks=False)
+                except OSError:
+                    continue
+                if is_dir and name in STALL_SKIP_DIRS:
+                    continue          # 런타임·캐시 폴더는 활동 판정에서 뺀다(한도 보호)
                 entries += 1
                 if entries > max_entries:
                     break
-                name = entry.name
-                rel = prefix + name
-                if not prefix and name.startswith(".office_"):
-                    continue          # 브리지 상태·토큰·작업 보관함은 작업 결과가 아니다
-                if not prefix and name == ".git":
-                    continue          # git 메타데이터는 _scan_git_metadata 가 따로 본다
                 try:
                     stat = entry.stat(follow_symlinks=False)
                 except OSError:
                     continue
-                if entry.is_dir(follow_symlinks=False):
+                if is_dir:
                     snapshot[rel + "/"] = (stat.st_mtime_ns, 0)
                     stack.append((Path(entry.path), rel + "/"))
                 elif entry.is_file(follow_symlinks=False):
                     snapshot[rel] = (stat.st_mtime_ns, stat.st_size)
-    _scan_git_metadata(root, snapshot, max(1, max_entries - entries))
+    # git 메타데이터는 작업 트리 한도와 상관없이 따로 본다(한도 소진 시 예산 1개로 줄던 문제).
+    _scan_git_metadata(root, snapshot, STALL_GIT_META_MAX_ENTRIES)
     return snapshot
 
 
@@ -1011,6 +1026,8 @@ def _run_capture(argv: list[str], stdin_text: str | None, timeout: int,
     stall_after_s 가 있으면 stdout/stderr 출력이나 작업 폴더 파일·git 변화가 그 시간 동안
     하나도 없을 때만 StallTimeoutExpired(stall_timeout)로 끊는다 — 일하는 동안은 안 끊는다.
     """
+    # 첫 스캔(ActivityWatch.start)에 걸리는 시간도 전체 timeout 안에 든다.
+    deadline = time.monotonic() + timeout
     watch = ActivityWatch(work_dir, stall_after_s)
     with watch:
         proc = subprocess.Popen(
@@ -1049,7 +1066,6 @@ def _run_capture(argv: list[str], stdin_text: str | None, timeout: int,
         threads = [threading.Thread(target=read_lines, args=(proc.stdout, stdout, on_chunk is not None)),
                    threading.Thread(target=read_lines, args=(proc.stderr, stderr, False)),
                    threading.Thread(target=write_input)]
-        deadline = time.monotonic() + timeout
         for thread in threads:
             thread.daemon = True
             thread.start()
@@ -1058,8 +1074,11 @@ def _run_capture(argv: list[str], stdin_text: str | None, timeout: int,
                 _wait_with_stall(proc, argv, timeout, deadline, watch, watch.stall_after_s)
             else:
                 proc.wait(timeout=max(0, deadline - time.monotonic()))
+            # 자식이 끝난 뒤 파이프 비우기는 짧은 유예만 준다 — 손자 프로세스가 파이프를 물고 있어도
+            # 전체 timeout 까지 매달리지 않는다(상속 파이프 실측: 0.45초 제한에 1.66초 대기).
+            drain_deadline = min(deadline, time.monotonic() + STALL_PIPE_DRAIN_GRACE_S)
             for thread in threads:
-                thread.join(max(0, deadline - time.monotonic()))
+                thread.join(max(0, drain_deadline - time.monotonic()))
                 if thread.is_alive():
                     raise subprocess.TimeoutExpired(argv, timeout)
             if errors:
@@ -1068,7 +1087,7 @@ def _run_capture(argv: list[str], stdin_text: str | None, timeout: int,
         except subprocess.TimeoutExpired:
             kill_process_tree(proc)
             for thread in threads:
-                thread.join(timeout=1)
+                thread.join(timeout=0.3)
             raise
         finally:
             if on_exit is not None:
@@ -1825,7 +1844,7 @@ def acp_stdio_converse(argv: list[str], prompt: str, work_dir: Path | str, timeo
                 raise
             received = sum(map(len, chunks))
             raise AcpError(exc.step, f"{exc.detail} · 본문 {received}자 수신, 최종 응답 미수신",
-                           timeout=True, stall=exc.stall) from exc
+                           timeout=True, stall=exc.stall, partial="".join(chunks).strip()) from exc
         stop = str(result.get("stopReason") or "").lower()
         if stop != "end_turn":
             raise AcpError("session/prompt",
@@ -2177,8 +2196,10 @@ def run_cli(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
                 print(f"[{key}] stream-fallback: retrying with plain output", file=sys.stderr)
                 _ChunkProgress(key, on_chunk, cancel_event).emit("", "stream-fallback")
                 fmt = ""
+                # 재시도에도 처음 실행에서 남은 시간만 준다(스트림 폴백이 timeout 을 두 번 받지 않게).
+                remaining = max(1, int(timeout - (time.time() - t0)))
                 returncode, stdout, stderr = _run_capture(
-                    argv, stdin_text, timeout, work_dir, env, fallback=True, **hooks)
+                    argv, stdin_text, remaining, work_dir, env, fallback=True, **hooks)
             raw = (stdout or "").strip()
             tail = (stderr or "").strip()
             saw_result = True
@@ -2256,6 +2277,7 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
        "reason": "unexpected argument"}
     """
     model = str(spec.get("model_id") or "")
+    started = time.time()
     res = run_cli(key, spec, prompt, prompt_file, timeout, cwd,
                   cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit, on_chunk=on_chunk,
                   stall_after_s=stall_after_s)
@@ -2276,7 +2298,9 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
         return res
 
     # 이 PC 의 CLI 버전이 모델·플래그를 모른다 → 모델 인자만 빼고 한 번만 다시 돌린다.
-    retry = run_cli(key, spec_without_model(spec), prompt, prompt_file, timeout, cwd,
+    # 재시도에도 처음 호출에서 남은 시간만 준다(모델 폴백이 전체 timeout 을 두 번 받지 않게).
+    remaining = max(1, int(timeout - (time.time() - started)))
+    retry = run_cli(key, spec_without_model(spec), prompt, prompt_file, remaining, cwd,
                     cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit, on_chunk=on_chunk,
                     stall_after_s=stall_after_s)
     retry["model"] = {"requested": model, "applied": False, "fallback": "cli_default",

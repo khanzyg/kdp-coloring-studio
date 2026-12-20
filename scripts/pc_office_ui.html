@@ -871,7 +871,7 @@
   #app #pitwall .pw-proj-chip{display:inline-flex;align-items:center;gap:6px;max-width:260px;
     border-radius:16px;padding:4px 11px;vertical-align:middle}
   #app #pitwall .pw-proj-chip .pw-proj-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  #app #pitwall .pw-proj-chip :is(.pw-badge-run,.pw-badge-work,.pw-badge-change,.pw-badge-cur,.pw-badge-temp){
+  #app #pitwall .pw-proj-chip :is(.pw-badge-run,.pw-badge-work,.pw-badge-change,.pw-badge-cur,.pw-badge-temp,.pw-badge-wait){
     display:inline-flex;align-items:center;gap:4px;flex:none;font-size:11px;font-weight:800;line-height:1.2;
     padding:2px 7px;border-radius:999px;border:1px solid transparent;letter-spacing:-.1px}
   #app #pitwall .pw-proj-chip :is(.pw-badge-run,.pw-badge-work){color:#ffe0b6;background:rgba(255,180,84,.18);border-color:rgba(255,180,84,.55)}
@@ -8685,6 +8685,7 @@ body:has(#app[data-office-theme="silk-loom"]) #guest-dock {
     const st = info && info.status;
     if(st==='ok') return '✅ ' + (clip(info.bubble || '', 40) || '답변 도착!');
     if(st==='timeout') return '⏰ 시간 초과 — 다음에 다시!';
+    if(st==='stall_timeout') return '⏸️ 멈춤 감지 — 응답 없음';
     if(st==='error') return '😵 오류 — 로그 확인!';
     return '완료!';
   }
@@ -9150,7 +9151,7 @@ body:has(#app[data-office-theme="silk-loom"]) #guest-dock {
     setText('#og-hub-st-t', hubSt);
     const okN = job ? Object.values(job.agents||{}).filter(a=>a.status==='ok').length : 0;
     const totN = (job && Object.keys(job.agents||{}).length) || 4;
-    const confirmN = job ? Object.values(job.agents||{}).filter(a=>['ok','error','timeout'].includes(a.status)).length : 0;
+    const confirmN = job ? Object.values(job.agents||{}).filter(a=>['ok','error','timeout','stall_timeout'].includes(a.status)).length : 0;
     const bodyChars = job ? Object.values(job.answers||{}).reduce((n,t)=>n+String(t||'').length,0) : 0;
     setText('#og-hub-resp', `${okN}/${totN} 응답`);
     setText('#og-hub-elapsed', job ? clockText(job.elapsed||0) : '00:00');
@@ -9382,7 +9383,7 @@ function ogxTickTicker(){
     const counts = (studio && studio.counts) || {idle:4,running:0,done:0,blocked:0};
     const totN = 4;
     const okN = job ? Object.values(job.agents||{}).filter(a=>a.status==='ok').length : 0;
-    const confirmN = job ? Object.values(job.agents||{}).filter(a=>['ok','error','timeout'].includes(a.status)).length : 0;
+    const confirmN = job ? Object.values(job.agents||{}).filter(a=>['ok','error','timeout','stall_timeout'].includes(a.status)).length : 0;
     const mcState = studio ? studio.mc_state
       : (job && job.status==='running' ? 'running' : (job && job.status==='done' ? 'done' : 'idle'));
     const agents = {};
@@ -9529,7 +9530,7 @@ function ogxTickTicker(){
         const s = jinfo.status;
         if(s==='pending' || s==='running') st='running';
         else if(s==='ok') st = (job.status==='running' || isFresh) ? 'done' : 'idle';
-        else if(s==='error' || s==='timeout') st = (job.status==='running' || isFresh) ? 'blocked' : 'idle';
+        else if(s==='error' || s==='timeout' || s==='stall_timeout') st = (job.status==='running' || isFresh) ? 'blocked' : 'idle';
         else st='idle';
       }
       if(!['idle','running','done','blocked'].includes(st)) st='idle';
@@ -9593,7 +9594,7 @@ function ogxTickTicker(){
       : (((d.jobs||[]).find(j=>j.status==='running')||{}).job_id || null);
     updateCancelButton(runningJobId);
     // 전체 완료 순간 — 라운지에 축하 스파클
-    if(job && job.status==='done' && state.celebrated!==job.job_id){
+    if(job && job.status==='done' && (job.outcome || 'success')==='success' && state.celebrated!==job.job_id){
       state.celebrated=job.job_id; celebrateLounge(job);
     }
     syncAudio(job);
@@ -9626,7 +9627,7 @@ function ogxTickTicker(){
     $('#meet-count').textContent = okCount+'/'+totCount+' 응답';
     const bar=$('#meet-progress'), fill=$('#meet-progress-fill');
     if(bar && fill){
-      const doneN = Object.values(job.agents||{}).filter(a=>['ok','error','timeout'].includes(a.status)).length;
+      const doneN = Object.values(job.agents||{}).filter(a=>['ok','error','timeout','stall_timeout'].includes(a.status)).length;
       bar.classList.toggle('idle', job.status!=='running');
       fill.style.width = Math.round(Math.max(doneN,0)/totCount*100)+'%';
     }
@@ -9726,6 +9727,7 @@ function ogxTickTicker(){
     if(s==='pending') return '대기';
     if(s==='running') return '작업 중…';
     if(s==='timeout') return '시간 초과';
+    if(s==='stall_timeout') return '멈춤 감지';
     if(s==='error') return '오류';
     return s||'';
   }
@@ -9797,7 +9799,7 @@ function ogxTickTicker(){
   function renderProjects(){
     updateProjectChip();
     const list=$('#proj-list');
-    const sig=JSON.stringify(state.projects.map(p=>[p.id,p.label,p.summary||null]));
+    const sig=JSON.stringify([state.projectId, state.projects.map(p=>[p.id,p.label,p.summary||null])]);
     if(list.dataset.sig===sig) return;
     list.dataset.sig=sig;
     list.innerHTML=state.projects.map(p=>{
@@ -9921,13 +9923,20 @@ function ogxTickTicker(){
     if(!p) return '';
     const root=String(p.canonical_root || p.root || '').replace(/[\\/]+$/,'');
     if(root) return root.split(/[\\/]/).pop() || p.label || p.id || '';
+    // 원격(터널·인앱) 목록에는 root 대신 dir_name 이 있다.
+    if(p.dir_name) return String(p.dir_name);
     return p.label || p.id || '';
+  }
+  // 전광판 이름은 폴더명이다 — 폴더명 일치만 먼저 본다(라벨만 같은 다른 폴더를 잘못 고르지 않게).
+  function findOfficeProjectByFolder(name){
+    const want=String(name||'').trim().toLowerCase();
+    if(!want) return null;
+    return state.projects.find(p=>officeProjectName(p).toLowerCase()===want) || null;
   }
   function findOfficeProjectByName(name){
     const want=String(name||'').trim().toLowerCase();
     if(!want) return null;
-    // 전광판 이름은 폴더명이다 — 폴더명 일치를 먼저, 그다음 라벨·id 순으로 찾는다.
-    return state.projects.find(p=>officeProjectName(p).toLowerCase()===want)
+    return findOfficeProjectByFolder(name)
       || state.projects.find(p=>String(p.label||'').toLowerCase()===want)
       || state.projects.find(p=>String(p.id||'').toLowerCase()===want)
       || null;
@@ -9952,29 +9961,35 @@ function ogxTickTicker(){
      등록된 프로젝트면 바로 전환하고, Desktop 같은 이웃 폴더의 Git 저장소면
      PC 로컬 화면에서만 그 폴더를 프로젝트로 등록한 뒤 전환한다. */
   async function switchOfficeProjectByName(name){
-    const existing=findOfficeProjectByName(name);
+    const existing=findOfficeProjectByFolder(name);
     if(existing){ switchProject(existing.id); return {ok:true,project:existing,registered:false}; }
+    let lastError=null;
+    if(CFG.local){
+      const dirs=officeProjectParentDirs();
+      for(const dir of dirs){
+        try{
+          const res=await api('/api/projects',{method:'POST',body:JSON.stringify({label:name,path:joinFsPath(dir,name),require_git:true})});
+          if(res && res.project){
+            // 등록 성공 즉시 탐색을 멈추고 그 프로젝트로 전환한다. 목록·요약 재조회 실패가 전환을 막지 않게 분리.
+            const entry=Object.assign({canonical_root:res.project.root},res.project);
+            if(!(state.projects||[]).some(p=>p.id===entry.id)){
+              state.projects=(state.projects||[]).concat([entry]);
+              renderProjects();
+            }
+            switchProject(res.project.id);
+            try{ await refreshProjects(); }catch(e){}
+            return {ok:true,project:res.project,registered:true};
+          }
+        }catch(e){ lastError=e; }
+      }
+    }
+    // 폴더명 일치가 없고 등록도 안 됐을 때만 라벨·id 로 마지막 폴백.
+    const fallback=findOfficeProjectByName(name);
+    if(fallback){ switchProject(fallback.id); return {ok:true,project:fallback,registered:false}; }
     if(!CFG.local){
       return {ok:false,message:'다른 Git 프로젝트로 바꾸려면 PC 화면(127.0.0.1)에서 열어 주세요.'};
     }
-    const dirs=officeProjectParentDirs();
-    if(!dirs.length) return {ok:false,message:'등록된 프로젝트 경로를 알 수 없어 이 프로젝트를 등록하지 못했습니다.'};
-    let lastError=null;
-    for(const dir of dirs){
-      try{
-        const res=await api('/api/projects',{method:'POST',body:JSON.stringify({label:name,path:joinFsPath(dir,name)})});
-        if(res && res.project){
-          await refreshProjects();
-          // 목록 재조회가 실패해도 방금 등록한 프로젝트로는 전환되게 목록에 합쳐 둔다.
-          if(!findOfficeProjectByName(name)){
-            state.projects=(state.projects||[]).concat([Object.assign({canonical_root:res.project.root},res.project)]);
-            renderProjects();
-          }
-          switchProject(res.project.id);
-          return {ok:true,project:res.project,registered:true};
-        }
-      }catch(e){ lastError=e; }
-    }
+    if(!officeProjectParentDirs().length) return {ok:false,message:'등록된 프로젝트 경로를 알 수 없어 이 프로젝트를 등록하지 못했습니다.'};
     return {ok:false,message:(lastError && lastError.message) || '이 프로젝트를 사무실에 등록하지 못했습니다.'};
   }
   function switchProject(id){
@@ -10650,7 +10665,8 @@ function ogxTickTicker(){
     return active.some(j=>CHEF_JOB_RUNNING.includes(j.status))?'run':'wait';
   }
   // 릴리스·검토·작업 단계용 임시 워크트리/복사본으로 보이는 이름.
-  const CHEF_TEMP_PATTERNS=[/(^|[-_])deploy([-_]|$)/i,/^wt[-_]/i,/[-_]wt$/i,/(^|[-_])(review|step\d+)([-_]|$)/i];
+  // 일반 프로젝트명(product-review 등)을 임시로 오분류하지 않게 '배포·검토·단계 전용' 형태만 본다.
+  const CHEF_TEMP_PATTERNS=[/(^|[-_])deploy[-_](exec|ui|stage|release|pr|test)\w*$/i,/(^|[-_])deploy\d+$/i,/^wt[-_]/i,/[-_]wt$/i,/(^|[-_])chef[-_](review|step\d+)([-_]|$)/i];
   function chefProjectIsTemp(name){ return CHEF_TEMP_PATTERNS.some(re=>re.test(String(name||''))); }
   function officeProjectTag(p){
     if(!p) return '';
@@ -10672,10 +10688,11 @@ function ogxTickTicker(){
       return {project:p,index,active:!!currentName && name===currentName && !!currentName,
         running:mine, runState:mine?runState:'', dirty:!!(p && p.dirty), temp:chefProjectIsTemp(p && p.name)};
     });
-    const rank=row=>row.temp && !row.active && !row.running ? 4
-      : (row.active || row.running) ? 0 : row.dirty ? 1 : 2;
+    // 실행·대기 중인 프로젝트를 최우선, 그다음 현재 프로젝트 → 변경 → 나머지 → 임시(맨 뒤).
+    const rank=row=>row.temp && !row.active && !row.running ? 5
+      : row.running ? 0 : row.active ? 1 : row.dirty ? 2 : 3;
     rows.sort((a,b)=>rank(a)-rank(b)
-      || (Number(b.active)-Number(a.active)) || (Number(b.running)-Number(a.running))
+      || (Number(b.running)-Number(a.running)) || (Number(b.active)-Number(a.active))
       || String(b.project.last_commit_at || '').localeCompare(String(a.project.last_commit_at || '')));
     return rows;
   }
@@ -10849,7 +10866,7 @@ function ogxTickTicker(){
     chef.sse.boot=health.boot_id;
     session.clock=setInterval(renderChefSignal,1000);
     loadChefProjects();
-    if(result.ok){ chef.jobs=result.jobs; if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs); }
+    if(result.ok){ chef.jobs=result.jobs; if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs); renderChefProjects(); }
     else toast(result.message);
     if(!chefFeed){
       const previous=chef.jobs.find(job=>job.job_id===chef.jobId);
@@ -10867,6 +10884,7 @@ function ogxTickTicker(){
       if(session!==chefSession || !current || !list.ok) return;
       chef.jobs=list.jobs;
       if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs);
+      renderChefProjects();       // 다른 작업의 시작·종료 배지도 목록 갱신과 함께 전광판에 반영
       if(!chef.jobId && chef.jobs.length) selectChefJob(chef.jobs[0].job_id);
       // 대화만 오면 jobs는 같아도 목록의 미리보기와 안 읽은 수가 달라진다.
       // 주방 뷰 등 패널이 숨겨진 상태에서는 기존 스레드 목록 요청을 중단하고 jobs·health 만 유지한다.
@@ -10906,6 +10924,7 @@ function ogxTickTicker(){
     if(snapshot.jobs){
       chef.jobs=snapshot.jobs;
       if(typeof utSyncJobs==='function') utSyncJobs(chef.jobs);
+      renderChefProjects();
       if(chef.jobs.length) return selectChefJob(chef.jobs[0].job_id);
     }
     applyChefState(snapshot.job?snapshot:null);
@@ -11070,16 +11089,21 @@ function ogxTickTicker(){
       saveChefOption('mungchi.chefPhone',chef.phoneAi);
     }));
     const track=$('#pw-ticker-track');
-    for(const event of ['mouseover','focusin','click']){
+    for(const event of ['mouseover','focusin']){
       track.addEventListener(event,e=>{
         const chip=e.target.closest('.pw-proj-chip');
         if(chip) showChefProject(chip);
       });
     }
     // 클릭 = 이 프로젝트로 전환(등록된 프로젝트면 바로, PC 로컬이면 등록 후 전환).
+    // 이미 현재 프로젝트인 칩만 설명 팝오버를 열어 둔다(터치·키보드에서도 동작).
     track.addEventListener('click',e=>{
       const chip=e.target.closest('.pw-proj-chip');
-      if(chip && !e.target.closest('[aria-busy="true"]')) switchChefProjectByChip(chip);
+      if(!chip || e.target.closest('[aria-busy="true"]')) return;
+      const project=chef.projects[Number(chip.dataset.index)];
+      const row=project && chefProjectRows().find(r=>r.project===project);
+      if(row && row.active){ showChefProject(chip); return; }
+      switchChefProjectByChip(chip);
     });
     window.addEventListener('office:projects',()=>{ if(chef.projects.length) renderChefProjects(); });
     track.addEventListener('mouseleave',()=>{ if(!track.contains(document.activeElement)) hideChefProject(); });
@@ -11711,7 +11735,7 @@ function ogxTickTicker(){
        http(s) 주소는 새 탭 링크로, file://·상대 주소는 파일 배지로 보여 준다. */
     function inlineMd(text, root){
       const src=String(text || '');
-      const pattern=/\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]*)\)?/g;
+      const pattern=/\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))*)\)?/g;
       let last=0, m;
       const push=s=>{ if(s) root.append(document.createTextNode(s)); };
       while((m=pattern.exec(src))){
@@ -14200,7 +14224,7 @@ function ogxTickTicker(){
         : selected?.agents?.[key] ? selected : null;
       const detail = source?.agents?.[key];
       const status = agent.status || detail?.status || source?.agent_status?.[key];
-      const st = studio?.state || ({running:'running', ok:'done', error:'blocked', timeout:'blocked'})[status] || 'idle';
+      const st = studio?.state || ({running:'running', ok:'done', error:'blocked', timeout:'blocked', stall_timeout:'blocked'})[status] || 'idle';
       const queued = agent.state === 'queued' || source?.status === 'queued';
       const idle = st === 'idle';
       const task = agent.foreign ? '다른 프로젝트 작업' :
@@ -14256,7 +14280,7 @@ function ogxTickTicker(){
       const put = (el, value) => { if(el.textContent !== value) el.textContent = value; };
       const members = Object.values(job?.agents || {});
       const answered = members.filter(a => a.status === 'ok').length;
-      const finished = members.filter(a => ['ok','error','timeout','canceled'].includes(a.status)).length;
+      const finished = members.filter(a => ['ok','error','timeout','stall_timeout','canceled'].includes(a.status)).length;
       put($('.sl-replies',room), members.length ? answered + '/' + members.length + ' 응답' : '응답 대기');
       $('.sl-globaltrack i',room).style.width = (members.length ? 100*finished/members.length : 0) + '%';
       put($('.sl-phase',room), ({queued:'대기열',running:'진행 중',done:'종료',canceled:'중단',error:'오류'})[job?.status] || '대기');

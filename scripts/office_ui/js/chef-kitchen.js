@@ -605,7 +605,7 @@
        http(s) 주소는 새 탭 링크로, file://·상대 주소는 파일 배지로 보여 준다. */
     function inlineMd(text, root){
       const src=String(text || '');
-      const pattern=/\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]*)\)?/g;
+      const pattern=/\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))*)\)?/g;
       let last=0, m;
       const push=s=>{ if(s) root.append(document.createTextNode(s)); };
       while((m=pattern.exec(src))){

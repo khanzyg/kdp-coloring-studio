@@ -2733,7 +2733,8 @@
     });
   }
   /* 전광판 정렬 — 작업 중(커밋 안 한 변경)을 맨 앞으로, 임시 워크트리·복사본은 뒤로. PC 오피스와 같은 규칙. */
-  var TEMP_PROJECT_RE = [/(^|[-_])deploy([-_]|$)/i, /^wt[-_]/i, /[-_]wt$/i, /(^|[-_])step\d+([-_]|$)/i, /(^|[-_])review([-_]|$)/i];
+  // 일반 프로젝트명(product-review 등)을 임시로 오분류하지 않게 '배포·검토·단계 전용' 형태만 본다.
+  var TEMP_PROJECT_RE = [/(^|[-_])deploy[-_](exec|ui|stage|release|pr|test)\w*$/i, /(^|[-_])deploy\d+$/i, /^wt[-_]/i, /[-_]wt$/i, /(^|[-_])chef[-_](review|step\d+)([-_]|$)/i];
   function isTempProject(name) {
     return TEMP_PROJECT_RE.some(function (re) { return re.test(String(name || "")); });
   }
