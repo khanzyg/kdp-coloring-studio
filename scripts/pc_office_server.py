@@ -143,8 +143,15 @@ SERVICE_VERSION = "2.7.0"
 
 DEFAULT_PORT = 8765
 DEFAULT_TIMEOUT = 180
-MAX_TIMEOUT = 900
+# 2026-12-20: 900초(15분) → 3600초(60분). 단건 지시는 활동 기반 stall 감지로 멈춘 잡을
+# 먼저 거르고, 900초 고정 벽시계 때문에 작업 도중 억울하게 끊기는 일을 없앤다.
+MAX_TIMEOUT = 3600
 MIN_TIMEOUT = 5
+# /exec 단건 지시 기본 상한 — 실제 제한은 아래 EXEC_STALL_AFTER_S(무응답)가 먼저 건다.
+EXEC_DEFAULT_TIMEOUT = MAX_TIMEOUT
+# 출력·파일 변화가 이만큼 없으면 stall_timeout(멈춤)으로 종료한다.
+EXEC_STALL_AFTER_S = 300
+MIN_STALL_AFTER_S = 5
 DEFAULT_HOST = "127.0.0.1"
 
 MAX_BODY_BYTES = 1_000_000
@@ -186,7 +193,7 @@ STUDIO_STATES = ("idle", "running", "done", "blocked")
 STUDIO_STATE_LABELS = {"idle": "○대기", "running": "▶작업", "done": "✓완료", "blocked": "!막힘"}
 STUDIO_REASON_CHARS = 60
 # 작업이 만든 기계적 문구는 사유로 쓰지 않는다(실제 원인이 없을 때만 나온다).
-STUDIO_NOISE_REASONS = {"error", "timeout", "status=error", "status=timeout"}
+STUDIO_NOISE_REASONS = {"error", "timeout", "stall_timeout", "status=error", "status=timeout"}
 AUTH_FAIL_LIMIT = 20
 LIVE_REV_VIEWS_KEPT = 256  # /api/live rev를 기억해 둘 화면(프로젝트·고정 작업) 수
 AUTH_FAIL_WINDOW = 60.0
@@ -361,6 +368,19 @@ def validate_timeout(raw: Any, default: int = DEFAULT_TIMEOUT) -> Tuple[int, str
         return 0, "'timeout' 은 초 단위 숫자여야 합니다."
     if value < MIN_TIMEOUT or value > MAX_TIMEOUT:
         return 0, f"'timeout' 은 {MIN_TIMEOUT}~{MAX_TIMEOUT}초 사이여야 합니다."
+    return value, ""
+
+
+def validate_stall_after_s(raw: Any, default: int = EXEC_STALL_AFTER_S) -> Tuple[int, str]:
+    """`stall_after_s` 검증 — 출력·파일 변화 없이 이만큼 지나면 stall_timeout 으로 끊는다."""
+    if raw is None or raw == "":
+        return default, ""
+    try:
+        value = int(float(raw))
+    except (TypeError, ValueError, OverflowError):
+        return 0, "'stall_after_s' 는 초 단위 숫자여야 합니다."
+    if value < MIN_STALL_AFTER_S or value > MAX_TIMEOUT:
+        return 0, f"'stall_after_s' 는 {MIN_STALL_AFTER_S}~{MAX_TIMEOUT}초 사이여야 합니다."
     return value, ""
 
 
@@ -1460,7 +1480,8 @@ class JobStore:
                board_id: str = "", queue_if_busy: bool = False,
                prompts: Optional[Dict[str, str]] = None,
                loop: Any = None, task_kind: str = "", request_key: str = "",
-               request_input: Optional[dict] = None) -> Optional[Dict[str, Any]]:
+               request_input: Optional[dict] = None,
+               stall_after_s: Optional[int] = None) -> Optional[Dict[str, Any]]:
         """새 작업을 만든다. 반환 None 은 '자리가 없다'는 뜻이다.
 
         queue_if_busy=True(단건 지시 /exec)면 자리가 없을 때 거절하지 않고 status="queued"
@@ -1523,6 +1544,7 @@ class JobStore:
                 "queue_position": None,
                 "finished_at": None,
                 "timeout": timeout,
+                "stall_after_s": stall_after_s,
                 "project_id": project_id,
                 "project_label": project_label,
                 "cwd": cwd,
@@ -2073,6 +2095,7 @@ class JobStore:
             "finished_at": iso_kst(job["finished_at"]),
             "elapsed": round(elapsed, 1),
             "timeout": job["timeout"],
+            "stall_after_s": job.get("stall_after_s"),
             "timeout_starts_at": "started_at",
             "project_id": job.get("project_id", ""),
             "project_label": job.get("project_label", ""),
@@ -2128,6 +2151,7 @@ class JobStore:
             "started_at": iso_kst(job.get("started_at")),
             "elapsed": round(elapsed, 1),
             "timeout": job["timeout"],
+            "stall_after_s": job.get("stall_after_s"),
             "project_id": job.get("project_id", ""),
             "caller": office_callers.public_caller(job.get("caller")),
             "board_id": job.get("board_id", ""),
@@ -2297,12 +2321,14 @@ def job_spec(server: "OfficeBridgeServer", key: str, kind: str, task_kind: str =
 
 
 def run_agent(job_store: JobStore, job_id: str, key: str, spec: Dict[str, Any],
-              prompt: str, timeout: int, cwd: str = "") -> None:
+              prompt: str, timeout: int, cwd: str = "",
+              stall_after_s: Optional[int] = None) -> None:
     """CLI 한 개를 비대화형으로 실행하고 결과를 작업에 기록한다.
 
     자식 프로세스 핸들을 job_id 목록에 등록해 두었다가 뺀다 — 사용자 '작업 중단' 이
     오면 JobStore.cancel() 이 그 핸들로 프로세스 트리를 죽인다.
     `spec` 이 `/exec` 용 사본(local_council.exec_spec)이면 파일 쓰기·셸·터미널이 열린 채로 돈다.
+    stall_after_s 가 있으면 출력·파일 변화가 그 시간 동안 없을 때만 stall_timeout 으로 끊는다.
     """
     tmp_path = ""
     receipt_dir = None
@@ -2334,6 +2360,7 @@ def run_agent(job_store: JobStore, job_id: str, key: str, spec: Dict[str, Any],
             on_chunk=lambda chunk, meta: job_store.note_progress(
                 job_id, key, meta["tail"], meta["chars"], meta["step"]),
             model_fallback=False if spec.get("strict_model") else None,
+            stall_after_s=stall_after_s,
         )
         if receipt_dir is not None:
             artifacts = office_job_policy.verified_image_artifacts(Path(receipt_dir.name), work_dir)
@@ -2361,7 +2388,8 @@ def run_agent(job_store: JobStore, job_id: str, key: str, spec: Dict[str, Any],
                 pass
 
     raw_status = str(result.get("status", "error"))
-    status = {"ok": "ok", "timeout": "timeout", "canceled": "canceled"}.get(raw_status, "error")
+    status = {"ok": "ok", "timeout": "timeout", "stall_timeout": "stall_timeout",
+              "canceled": "canceled"}.get(raw_status, "error")
     output = result.get("output", "") or ""
     error = result.get("error", "") or ""
     if status != "ok" and not error:
@@ -2427,6 +2455,7 @@ def run_job(server: "OfficeBridgeServer", job: Dict[str, Any],
                     run_agent, server.jobs, job_id, key,
                     job_spec(server, key, str(job.get("kind") or ""), job.get("task_kind", "")),
                     prompts[key], job["timeout"], job.get("cwd", ""),
+                    job.get("stall_after_s"),
                 )
             for key, future in futures.items():
                 try:
@@ -3170,7 +3199,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
                 entry["status"] = status
                 display = agent_display_state(info, source, now)
                 entry.update(display_state=display, state="working" if display == "running" else display)
-                if status in ("ok", "error", "timeout"):
+                if status in ("ok", "error", "timeout", "stall_timeout"):
                     entry.update(seconds=info.get("seconds"))
                     if status == "ok":
                         entry["bubble"] = bubble_summary(source["answers"].get(key, ""))
@@ -3289,6 +3318,11 @@ def _studio_reason(info: Dict[str, Any], job: Dict[str, Any]) -> str:
         limit = job.get("timeout")
         if isinstance(limit, (int, float)) and limit:
             return f"시간 초과 · {int(limit)}s"
+    if info.get("status") == "stall_timeout":
+        seconds = info.get("seconds")
+        if isinstance(seconds, (int, float)) and seconds:
+            return f"멈춤 감지 · {int(seconds)}s"
+        return "멈춤 감지"
     return "응답 없음"
 
 
@@ -3322,7 +3356,7 @@ def agent_display_state(info: dict, job: dict, now: float, hold: float = DONE_HO
         return "running"
     if status == "ok":
         return "done"
-    if status in ("error", "timeout") or (running and status not in ("running", "pending")):
+    if status in ("error", "timeout", "stall_timeout") or (running and status not in ("running", "pending")):
         return "blocked"
     return "idle"
 
@@ -4040,6 +4074,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "missing_list": [k for k in self.server.agent_order if k not in installed],
             "loop_agents": [k for k in self.server.agent_order if k in office_loop.NAMES],
             "timeout_default": DEFAULT_TIMEOUT,
+            # 단건 지시(/exec)는 활동이 이어지는 한 timeout_max 까지 살려 두고,
+            # 출력·파일 변화가 exec_stall_after_s 동안 없을 때만 stall_timeout 으로 끊는다.
+            "timeout_max": MAX_TIMEOUT,
+            "exec_timeout_default": EXEC_DEFAULT_TIMEOUT,
+            "exec_stall_after_s": EXEC_STALL_AFTER_S,
             "clis": clis,
             "installed": len(installed),
             # /exec(실행 위임)에서 CLI 별로 실제 붙는 플래그 — PC 가 이 패치를 받았는지 확인용
@@ -4073,7 +4112,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "POST /jobs/<job_id>/cancel": "실행 중인 작업 즉시 중단(프로세스 트리 종료)",
                 "POST /api/local-cancel": "같은 중단 기능의 로컬 UI 별칭(job_id 생략 시 실행 중 작업)",
                 "GET /jobs": "최근 작업 목록",
-                "POST /exec": "특정 CLI 1명에게 단일 실행 지시(파일 쓰기·셸 권한 열림)",
+                "POST /exec": ("특정 CLI 1명에게 단일 실행 지시(파일 쓰기·셸 권한 열림 · "
+                                f"활동 기반 stall {EXEC_STALL_AFTER_S}초 감지, 최대 {MAX_TIMEOUT}초)"),
                 "GET /api/live": "대시보드용 실시간 상태",
                 "GET /api/inbox?unread=1": "PC에서 남긴 메모(+images 목록)",
                 "GET /api/inbox/file/<name>": "첨부 이미지 내려받기(토큰 또는 로컬)",
@@ -4235,7 +4275,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                    context: Dict[str, Any] | None = None, board_id: str = "",
                    loop: Optional[office_loop.Loop] = None,
                    queue_if_busy: bool = False, task_kind: str = "",
-                   submission: Optional[dict] = None) -> None:
+                   submission: Optional[dict] = None,
+                   stall_after_s: Optional[int] = None) -> None:
         project = project or {}
         context = context or {}
         caller = getattr(self, "_caller", None)
@@ -4261,6 +4302,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 context_digest=context.get("digest", ""), context_chars=context.get("total_chars", 0),
                 caller=caller, board_id=board_id,
                 queue_if_busy=queue_if_busy, prompts=prompts, loop=loop, task_kind=task_kind,
+                stall_after_s=stall_after_s,
             )
         except IdempotencyConflict:
             self._send_json(HTTPStatus.CONFLICT, {"ok": False, "error": "idempotency_conflict",
@@ -4301,6 +4343,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "kind_label": KIND_LABELS.get(kind, kind),
                 "agents": agents,
                 "timeout": timeout,
+                "stall_after_s": stall_after_s,
                 "topic": topic,
                 "permissions": "exec" if kind == "exec" else "read-only",
                 "exec_flags": exec_flags,
@@ -4346,6 +4389,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "kind_label": KIND_LABELS.get(kind, kind),
                 "agents": agents,
                 "timeout": timeout,
+                "stall_after_s": stall_after_s,
                 "topic": topic,
                 "permissions": "exec" if kind == "exec" else "read-only",
                 "exec_flags": exec_flags,
@@ -4374,6 +4418,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "kind_label": KIND_LABELS.get(kind, kind),
             "agents": agents,
             "timeout": timeout,
+            "stall_after_s": stall_after_s,
             "topic": topic,
             # 실행 위임이면 권한 열림 + 실제 붙는 플래그(회의·로컬 지시는 read-only)
             "permissions": "exec" if kind == "exec" or (loop and loop.tools_profile == "write") else "read-only",
@@ -4491,9 +4536,15 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if len(prompt) > MAX_PROMPT_CHARS:
             self._bad_request("prompt_too_long", f"프롬프트는 {MAX_PROMPT_CHARS:,}자 이하여야 합니다.")
             return
-        timeout, err = validate_timeout(data.get("timeout"))
+        # 단건 지시는 timeout 을 안 주면 MAX_TIMEOUT(3600초)까지 여유를 주고,
+        # 그보다 먼저 활동(출력·파일·git 변화)이 stall_after_s 동안 없을 때만 끊는다.
+        timeout, err = validate_timeout(data.get("timeout"), default=EXEC_DEFAULT_TIMEOUT)
         if err:
             self._bad_request("bad_timeout", err)
+            return
+        stall_after_s, err = validate_stall_after_s(data.get("stall_after_s"))
+        if err:
+            self._bad_request("bad_stall_after_s", err)
             return
         # 실행 위임은 그 폴더에서 실제로 파일을 고치고 node 를 돌리므로, 원하면 등록된
         # 프로젝트를 지정할 수 있다(없으면 지금처럼 저장소 루트에서 돈다).
@@ -4526,7 +4577,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
         self._start_job("exec", topic, [key], timeout, {key: command}, "external",
                         project, board_id=board_id, queue_if_busy=True, task_kind=task_kind,
-                        submission=data)
+                        submission=data, stall_after_s=stall_after_s)
 
     def _handle_loop(self) -> None:
         data = self._read_json()

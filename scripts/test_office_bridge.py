@@ -1829,6 +1829,233 @@ class ExecPermissionBridgeTest(unittest.TestCase):
             self.assertIn("[2단 직원 위임 규칙 — 단건 지시(/exec)]", text_prompt)
             self.assertIn("너는 [gemini] 팀의 대장(그 회사 최상위 모델)이다.", text_prompt)
 
+    # ------------------------------------------------ 활동 기반 타임아웃(/exec)
+
+    def test_exec_defaults_to_extended_timeout_with_activity_stall(self) -> None:
+        """timeout 을 생략하면 3600초 상한 + 300초 무응답 stall 감지로 접수한다."""
+        status, body = self._post("/exec", {"agent": "codex", "prompt": "긴 작업"})
+        self.assertEqual(status, 202, body)
+        self.assertEqual(body["timeout"], 3600)
+        self.assertEqual(body["stall_after_s"], 300)
+        snap = self._wait_done(body["job_id"])
+        self.assertEqual((snap["timeout"], snap["stall_after_s"]), (3600, 300))
+
+    def test_exec_accepts_timeout_above_900_and_validates_3600_cap(self) -> None:
+        status, body = self._post("/exec", {"agent": "codex", "prompt": "장기 작업", "timeout": 1200})
+        self.assertEqual(status, 202, body)
+        self.assertEqual(body["timeout"], 1200)
+        self._wait_done(body["job_id"])
+        status, body = self._post("/exec", {"agent": "codex", "prompt": "상한 작업", "timeout": 3600,
+                                            "stall_after_s": 240})
+        self.assertEqual(status, 202, body)
+        self.assertEqual((body["timeout"], body["stall_after_s"]), (3600, 240))
+        self._wait_done(body["job_id"])
+        status, body = self._post("/exec", {"agent": "codex", "prompt": "초과", "timeout": 3601})
+        self.assertEqual((status, body["error"]), (400, "bad_timeout"))
+        self.assertIn("3600", body["detail"])
+        status, body = self._post("/exec", {"agent": "codex", "prompt": "stall", "stall_after_s": 1})
+        self.assertEqual((status, body["error"]), (400, "bad_stall_after_s"))
+
+    def test_health_reports_extended_timeout_and_stall_limits(self) -> None:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.request("GET", "/health?lite=1")
+            response = conn.getresponse()
+            self.assertEqual(response.status, 200)
+            health = json.loads(response.read())
+        finally:
+            conn.close()
+        self.assertEqual(health["timeout_max"], pc_office_server.MAX_TIMEOUT)
+        self.assertEqual(health["timeout_max"], 3600)
+        self.assertEqual(health["exec_timeout_default"], 3600)
+        self.assertEqual(health["exec_stall_after_s"], 300)
+        self.assertEqual(health["council_timeout_default"], 180,
+                         "회의 기본 시간은 기존 180초 호환을 유지합니다")
+        self.assertEqual(health["timeout_default"], 180)
+
+    def test_exec_stall_timeout_ends_silent_job_as_stall_timeout(self) -> None:
+        """실제 /exec 자식이 출력·파일 변화 없이 멈추면 stall_timeout 상태로 끝난다."""
+        self.server.presets["codex"] = {
+            "label": "코덱스", "timeout": 60,
+            "cmd": [sys.executable, "-c", "import time; time.sleep(30)"]}
+        status, body = self._post("/exec", {"agent": "codex", "prompt": "멈춤 시험",
+                                            "timeout": 30, "stall_after_s": 5})
+        self.assertEqual(status, 202, body)
+        self.assertEqual(body["stall_after_s"], 5)
+        snap = self._wait_done(body["job_id"], seconds=20)
+        agent = snap["agents"]["codex"]
+        self.assertEqual(agent["status"], "stall_timeout")
+        self.assertIn("stall_timeout", agent["error"])
+        self.assertEqual(agent["display_state"], "blocked")
+        self.assertEqual(snap["outcome"], "failed")
+
+
+class ActivityTimeoutTests(unittest.TestCase):
+    """활동 기반 stall 타임아웃 — 출력·파일·git 변화가 있으면 살리고, 진짜 멈추면 끊는다."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="mungchi-stall-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    @staticmethod
+    def _spec(script: str, **extra) -> dict:
+        return {"label": "활동 시험", "cmd": [sys.executable, "-c", script], **extra}
+
+    def test_limits_allow_beyond_old_900_second_cap(self) -> None:
+        server = pc_office_server
+        self.assertEqual(server.MAX_TIMEOUT, 3600)
+        self.assertEqual(server.EXEC_DEFAULT_TIMEOUT, 3600)
+        self.assertEqual(server.EXEC_STALL_AFTER_S, 300)
+        self.assertEqual(server.validate_timeout(None), (180, ""))
+        self.assertEqual(server.validate_timeout(None, default=3600), (3600, ""))
+        for seconds in (900, 901, 1800, 3600):
+            self.assertEqual(server.validate_timeout(seconds), (seconds, ""))
+        value, err = server.validate_timeout(3601)
+        self.assertEqual(value, 0)
+        self.assertIn("3600", err)
+        self.assertEqual(server.validate_stall_after_s(None), (300, ""))
+        self.assertEqual(server.validate_stall_after_s(240), (240, ""))
+        self.assertEqual(server.validate_stall_after_s(3601)[0], 0)
+
+    def test_timeout_above_900_is_accepted_for_single_command(self) -> None:
+        script = "print('일 시작', flush=True)\nprint('완료')\n"
+        res = local_council.run_cli("probe", self._spec(script), "", "", 1200,
+                                    cwd=self.tmp, stall_after_s=0.6)
+        self.assertEqual(res["status"], "ok", res.get("error"))
+        self.assertIn("완료", res["output"])
+
+    def test_output_activity_resets_stall_clock_past_the_window(self) -> None:
+        script = ("import time\n"
+                  "for i in range(12):\n"
+                  "    print('작업', i, flush=True)\n"
+                  "    time.sleep(0.1)\n"
+                  "print('끝')\n")
+        started = time.monotonic()
+        res = local_council.run_cli("probe", self._spec(script), "", "", 10,
+                                    cwd=self.tmp, stall_after_s=0.6)
+        elapsed = time.monotonic() - started
+        self.assertEqual(res["status"], "ok", res.get("error"))
+        self.assertIn("끝", res["output"])
+        self.assertGreater(elapsed, 0.6,
+                           "출력이 계속되면 stall_after_s 를 넘겨서도 살아 있어야 합니다")
+
+    def test_file_activity_resets_stall_clock_without_stdout(self) -> None:
+        script = ("import pathlib, time\n"
+                  "path = pathlib.Path('activity.log')\n"
+                  "for i in range(12):\n"
+                  "    with path.open('a', encoding='utf-8') as fh:\n"
+                  "        fh.write('x')\n"
+                  "    time.sleep(0.1)\n"
+                  "print('파일 작업 끝')\n")
+        started = time.monotonic()
+        res = local_council.run_cli("probe", self._spec(script), "", "", 10,
+                                    cwd=self.tmp, stall_after_s=0.6)
+        elapsed = time.monotonic() - started
+        self.assertEqual(res["status"], "ok", res.get("error"))
+        self.assertIn("파일 작업 끝", res["output"])
+        self.assertGreater(elapsed, 0.6,
+                           "stdout 없이 파일만 바뀌어도 활동으로 보고 살려 둬야 합니다")
+        self.assertGreater((self.tmp / "activity.log").stat().st_size, 0)
+
+    def test_git_state_change_resets_stall_clock_without_stdout(self) -> None:
+        if shutil.which("git") is None:
+            self.skipTest("git 없음")
+        subprocess.run(["git", "init", "-q"], cwd=self.tmp, check=True, timeout=15)
+        subprocess.run(["git", "config", "user.email", "stall-test@example.com"], cwd=self.tmp,
+                       check=True, timeout=15)
+        subprocess.run(["git", "config", "user.name", "stall-test"], cwd=self.tmp, check=True, timeout=15)
+        (self.tmp / "tracked.txt").write_text("seed", encoding="utf-8")
+        subprocess.run(["git", "add", "tracked.txt"], cwd=self.tmp, check=True, timeout=15)
+        subprocess.run(["git", "commit", "-q", "-m", "seed"], cwd=self.tmp, check=True, timeout=15)
+        # 작업 트리 파일은 그대로 두고 --allow-empty 커밋만 반복 → .git 메타(HEAD·refs·logs)만 바뀐다.
+        script = ("import subprocess, time\n"
+                  "for i in range(8):\n"
+                  "    subprocess.run(['git', 'commit', '-q', '--allow-empty', '-m', f'step {i}'], check=True)\n"
+                  "    time.sleep(0.1)\n"
+                  "print('커밋 작업 끝')\n")
+        before = (self.tmp / "tracked.txt").stat().st_mtime_ns
+        started = time.monotonic()
+        res = local_council.run_cli("probe", self._spec(script), "", "", 15,
+                                    cwd=self.tmp, stall_after_s=0.6)
+        elapsed = time.monotonic() - started
+        self.assertEqual(res["status"], "ok", res.get("error"))
+        self.assertIn("커밋 작업 끝", res["output"])
+        self.assertGreater(elapsed, 0.6,
+                           "git 상태가 바뀌어도 활동으로 보고 살려 둬야 합니다")
+        self.assertEqual((self.tmp / "tracked.txt").stat().st_mtime_ns, before,
+                         "작업 트리 파일은 안 바뀌고 .git 메타데이터만 변한 조건이어야 합니다")
+
+    def test_silent_process_reports_stall_timeout_and_cleans_up(self) -> None:
+        spawned, exited = [], []
+        res = local_council.run_cli("probe", self._spec("import time; time.sleep(30)"), "", "",
+                                    10, cwd=self.tmp, stall_after_s=0.4,
+                                    on_spawn=spawned.append, on_exit=exited.append)
+        self.assertEqual(res["status"], "stall_timeout")
+        self.assertIn("stall_timeout", res["error"])
+        self.assertLess(res["seconds"], 5)
+        self.assertEqual(len(spawned), 1)
+        self.assertEqual(exited, spawned)
+        self.assertIsNotNone(spawned[0].poll(), "멈춘 자식 프로세스를 정리해야 합니다")
+
+    def test_hard_timeout_still_applies_when_activity_never_stops(self) -> None:
+        script = ("import time\n"
+                  "for i in range(100):\n"
+                  "    print('계속', flush=True)\n"
+                  "    time.sleep(0.1)\n")
+        res = local_council.run_cli("probe", self._spec(script), "", "", 0.6,
+                                    cwd=self.tmp, stall_after_s=0.4)
+        self.assertEqual(res["status"], "timeout")
+
+    ACP_STALL_SCRIPT = r'''
+import json, os, sys, time
+mode = os.environ.get("ACP_STALL_MODE", "chatter")
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n"); sys.stdout.flush()
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        break
+    msg = json.loads(line); method = msg.get("method"); rid = msg.get("id")
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1,
+              "authMethods": [{"id": "cached_token"}]}})
+    elif method == "authenticate":
+        send({"jsonrpc": "2.0", "id": rid, "result": None})
+    elif method == "session/new":
+        send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "s1", "configOptions": [
+              {"id": "model", "currentValue": "grok-4.7"},
+              {"id": "reasoning_effort", "currentValue": "high"}]}})
+    elif method == "session/prompt":
+        if mode == "chatter":
+            for _ in range(12):
+                send({"jsonrpc": "2.0", "method": "session/update", "params": {
+                      "sessionId": "s1", "update": {"sessionUpdate": "agent_message_chunk",
+                      "content": {"type": "text", "text": "조각"}}}})
+                time.sleep(0.1)
+            send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+        else:
+            time.sleep(30)
+'''
+
+    def test_acp_stream_activity_resets_stall_and_silence_times_out(self) -> None:
+        def acp_spec(mode: str) -> dict:
+            return {"label": "가짜 그록", "protocol": local_council.ACP_STDIO,
+                    "cmd": [sys.executable, "-c", self.ACP_STALL_SCRIPT],
+                    "env": {"ACP_STALL_MODE": mode}}
+        started = time.monotonic()
+        res = local_council.run_cli("grok", acp_spec("chatter"), "", "", 10,
+                                    cwd=self.tmp, stall_after_s=0.6)
+        elapsed = time.monotonic() - started
+        self.assertEqual(res["status"], "ok", res.get("error"))
+        self.assertEqual(res["output"], "조각" * 12)
+        self.assertGreater(elapsed, 0.6,
+                           "ACP 알림 조각이 계속 오면 stall_after_s 를 넘겨서도 살아 있어야 합니다")
+        res = local_council.run_cli("grok", acp_spec("silent"), "", "", 10,
+                                    cwd=self.tmp, stall_after_s=0.4)
+        self.assertEqual(res["status"], "stall_timeout")
+        self.assertIn("stall_timeout", res["error"])
+        self.assertIn("step=session/prompt", res["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

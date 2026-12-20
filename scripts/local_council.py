@@ -720,6 +720,233 @@ def kill_process_tree(proc, grace: float = 3.0) -> bool:
     return True
 
 
+# ------------------------------------------- 활동 기반 stall(무응답) 타임아웃
+# 단건 실행(/exec)이 오래 걸려도 '실제로 일하는 중'이면 벽시계 제한에 먼저 끊기지 않게,
+# stdout/stderr 출력이나 작업 폴더의 파일·git 상태 변화를 활동 신호로 본다.
+# 그런 신호가 stall_after_s(기본 300초) 동안 하나도 없을 때만 멈춤(stall_timeout)으로 끝낸다.
+STALL_AFTER_DEFAULT_S = 300.0      # 활동이 이만큼 없으면 멈춘 것으로 본다
+STALL_PROBE_INTERVAL_S = 5.0       # 작업 폴더 파일 변화를 확인하는 주기(최대)
+STALL_SNAPSHOT_MAX_ENTRIES = 8000  # 큰 작업 폴더에서도 감시 비용을 묶는다
+STATUS_STALL_TIMEOUT = "stall_timeout"
+_GIT_META_FILES = ("HEAD", "index", "ORIG_HEAD", "MERGE_HEAD", "FETCH_HEAD", "packed-refs")
+
+
+def _seconds_label(value: float) -> str:
+    rounded = round(float(value))
+    if abs(float(value) - rounded) < 1e-6:
+        return str(int(rounded))
+    return f"{float(value):g}"
+
+
+class StallTimeoutExpired(subprocess.TimeoutExpired):
+    """프로세스는 살아 있으나 출력·파일 변화가 stall_after_s 동안 없어 종료한 타임아웃."""
+
+    def __init__(self, cmd, timeout, stall_after_s, idle_s=0.0):
+        super().__init__(cmd, timeout)
+        self.stall_after_s = stall_after_s
+        self.idle_s = idle_s
+
+    def __str__(self) -> str:
+        return (f"{_seconds_label(self.stall_after_s)}초 동안 출력·파일 변화가 없어 "
+                "멈춤(stall_timeout)으로 종료했습니다.")
+
+
+class ActivityClock:
+    """마지막 작업 신호(출력·파일 변화) 시각을 여러 스레드가 공유하는 시계."""
+
+    def __init__(self, now: float | None = None):
+        self._lock = threading.Lock()
+        self._last = time.monotonic() if now is None else float(now)
+
+    def touch(self, at: float | None = None) -> None:
+        stamp = time.monotonic() if at is None else float(at)
+        with self._lock:
+            if stamp > self._last:
+                self._last = stamp
+
+    def last(self) -> float:
+        with self._lock:
+            return self._last
+
+    def idle_seconds(self, now: float | None = None) -> float:
+        now = time.monotonic() if now is None else float(now)
+        return max(0.0, now - self.last())
+
+
+def _scan_git_metadata(root: Path, snapshot: dict, max_entries: int) -> None:
+    """`.git` 메타데이터(HEAD·index·refs·logs)의 mtime/크기를 스냅숏에 더한다.
+
+    `.git/objects` 까지 훑으면 파일 수가 너무 많아지므로 제외한다. 작업 트리(git worktree)처럼
+    `.git` 이 파일인 경우에도 실제 gitdir 와 공용 디렉터리의 refs·logs 를 본다.
+    """
+    dotgit = root / ".git"
+    gitdir: Path | None = None
+    try:
+        if dotgit.is_dir():
+            gitdir = dotgit
+        elif dotgit.is_file():
+            text = dotgit.read_text(encoding="utf-8", errors="replace").strip()
+            if text.lower().startswith("gitdir:"):
+                gitdir = (root / text.split(":", 1)[1].strip()).resolve()
+    except OSError:
+        return
+    if gitdir is None or not gitdir.is_dir():
+        return
+    bases = [gitdir]
+    commondir = gitdir / "commondir"
+    try:
+        if commondir.is_file():
+            shared = (gitdir / commondir.read_text(encoding="utf-8", errors="replace").strip()).resolve()
+            if shared.is_dir() and shared != gitdir:
+                bases.append(shared)
+    except OSError:
+        pass
+    stack: list[tuple[Path, str]] = []
+    for base in bases:
+        for name in _GIT_META_FILES:
+            try:
+                stat = (base / name).stat()
+            except OSError:
+                continue
+            snapshot[f"@git:{base}:{name}"] = (stat.st_mtime_ns, stat.st_size)
+        for sub in ("refs", "logs"):
+            folder = base / sub
+            if folder.is_dir():
+                stack.append((folder, f"@git:{base}:{sub}/"))
+    entries = 0
+    while stack and entries < max_entries:
+        folder, prefix = stack.pop()
+        try:
+            iterator = os.scandir(folder)
+        except OSError:
+            continue
+        with iterator:
+            for entry in iterator:
+                entries += 1
+                if entries > max_entries:
+                    break
+                rel = prefix + entry.name
+                try:
+                    stat = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    stack.append((Path(entry.path), rel + "/"))
+                elif entry.is_file(follow_symlinks=False):
+                    snapshot[rel] = (stat.st_mtime_ns, stat.st_size)
+
+
+def _workspace_snapshot(root: Path, max_entries: int = STALL_SNAPSHOT_MAX_ENTRIES) -> dict:
+    """작업 폴더의 파일 (mtime_ns, size) 스냅숏. 브리지 런타임 파일(.office_*)은 뺀다."""
+    snapshot: dict = {}
+    if not root.is_dir():
+        return snapshot
+    stack: list[tuple[Path, str]] = [(root, "")]
+    entries = 0
+    while stack and entries < max_entries:
+        folder, prefix = stack.pop()
+        try:
+            iterator = os.scandir(folder)
+        except OSError:
+            continue
+        with iterator:
+            for entry in iterator:
+                entries += 1
+                if entries > max_entries:
+                    break
+                name = entry.name
+                rel = prefix + name
+                if not prefix and name.startswith(".office_"):
+                    continue          # 브리지 상태·토큰·작업 보관함은 작업 결과가 아니다
+                if not prefix and name == ".git":
+                    continue          # git 메타데이터는 _scan_git_metadata 가 따로 본다
+                try:
+                    stat = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    snapshot[rel + "/"] = (stat.st_mtime_ns, 0)
+                    stack.append((Path(entry.path), rel + "/"))
+                elif entry.is_file(follow_symlinks=False):
+                    snapshot[rel] = (stat.st_mtime_ns, stat.st_size)
+    _scan_git_metadata(root, snapshot, max(1, max_entries - entries))
+    return snapshot
+
+
+class WorkspaceActivityMonitor:
+    """작업 폴더의 파일·git 상태 변화를 주기적으로 비교해 활동 시계를 갱신한다."""
+
+    def __init__(self, work_dir: Path | str, clock: ActivityClock, *,
+                 interval: float = STALL_PROBE_INTERVAL_S,
+                 max_entries: int = STALL_SNAPSHOT_MAX_ENTRIES):
+        self.work_dir = Path(work_dir)
+        self.clock = clock
+        self.interval = max(0.05, float(interval))
+        self.max_entries = max_entries
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._snapshot: dict | None = None
+
+    def start(self) -> "WorkspaceActivityMonitor":
+        self._snapshot = _workspace_snapshot(self.work_dir, self.max_entries)
+        self._thread = threading.Thread(target=self._run, name="activity-monitor", daemon=True)
+        self._thread.start()
+        return self
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=1.0)
+            self._thread = None
+
+    def _run(self) -> None:
+        while not self._stop.wait(self.interval):
+            current = _workspace_snapshot(self.work_dir, self.max_entries)
+            if current != self._snapshot:
+                self._snapshot = current
+                self.clock.touch()
+
+
+class ActivityWatch:
+    """단건 지시 하나의 활동 시계(+파일 감시 스레드)를 묶는다.
+
+    stall_after_s 가 비어 있으면 파일 감시도 하지 않고 예전처럼 벽시계 제한만 쓴다.
+    """
+
+    def __init__(self, work_dir: Path | str | None, stall_after_s: float | None = None):
+        self.stall_after_s = float(stall_after_s) if stall_after_s else None
+        self.clock = ActivityClock()
+        self.monitor: WorkspaceActivityMonitor | None = None
+        if self.stall_after_s and work_dir is not None:
+            interval = max(0.05, min(STALL_PROBE_INTERVAL_S, self.stall_after_s / 4.0))
+            self.monitor = WorkspaceActivityMonitor(work_dir, self.clock, interval=interval)
+
+    def start(self) -> "ActivityWatch":
+        if self.monitor is not None:
+            self.monitor.start()
+        return self
+
+    def stop(self) -> None:
+        if self.monitor is not None:
+            self.monitor.stop()
+
+    def __enter__(self) -> "ActivityWatch":
+        return self.start()
+
+    def __exit__(self, *exc) -> bool:
+        self.stop()
+        return False
+
+    def touch(self) -> None:
+        self.clock.touch()
+
+    def idle_seconds(self, now: float | None = None) -> float:
+        return self.clock.idle_seconds(now)
+
+    def stalled(self, now: float | None = None) -> bool:
+        return self.stall_after_s is not None and self.idle_seconds(now) >= self.stall_after_s
+
+
 class _ChunkProgress:
     def __init__(self, agent, callback, cancel_event, fallback=False):
         self.agent = agent
@@ -752,76 +979,103 @@ class _ChunkProgress:
                               "tail": self.tail})
 
 
+def _wait_with_stall(proc, argv, timeout, deadline, watch: ActivityWatch, stall_after_s: float):
+    """프로세스 종료를 기다리되, 출력·파일 활동이 stall_after_s 동안 없으면 StallTimeoutExpired."""
+    while True:
+        if proc.poll() is not None:
+            return proc.returncode
+        now = time.monotonic()
+        if now >= deadline:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        idle = watch.idle_seconds(now)
+        if idle >= stall_after_s:
+            raise StallTimeoutExpired(argv, timeout, stall_after_s, idle)
+        step = min(0.25, max(0.01, deadline - now), max(0.01, stall_after_s - idle))
+        try:
+            proc.wait(timeout=step)
+            return proc.returncode
+        except subprocess.TimeoutExpired:
+            continue
+
+
 def _run_capture(argv: list[str], stdin_text: str | None, timeout: int,
                  work_dir: Path | str, env: dict | None, *,
                  cancel_event=None, on_spawn=None, on_exit=None, on_chunk=None,
-                 agent="", stream_format="", fallback=False):
+                 agent="", stream_format="", fallback=False, stall_after_s: float | None = None):
     """CLI 한 개를 띄워 (종료코드, 표준출력, 표준오류) 를 돌려준다.
 
     subprocess.run 대신 Popen 을 쓰는 이유: 실행 중인 자식 프로세스 핸들을 밖으로 넘겨
     사용자가 '작업 중단'을 누를 때 프로세스 트리를 즉시 죽일 수 있어야 하기 때문이다.
     on_spawn(proc) 으로 핸들을 등록하고, 프로세스가 끝나면 on_exit(proc) 로 뺀다.
-    타임아웃은 예전과 동일하게 subprocess.TimeoutExpired 로 올리고 자식을 죽인다.
+    타임아웃은 subprocess.TimeoutExpired 로 올리고 자식을 죽인다.
+    stall_after_s 가 있으면 stdout/stderr 출력이나 작업 폴더 파일·git 변화가 그 시간 동안
+    하나도 없을 때만 StallTimeoutExpired(stall_timeout)로 끊는다 — 일하는 동안은 안 끊는다.
     """
-    proc = subprocess.Popen(
-        argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, encoding="utf-8", errors="replace",
-        cwd=str(work_dir), env=env, **_spawn_kwargs())
-    if on_spawn is not None:
-        try:
-            on_spawn(proc)
-        except Exception:  # noqa: BLE001 - 등록 실패로 실행을 막지 않는다
-            pass
-    progress = _ChunkProgress(agent, on_chunk, cancel_event, fallback)
-    stdout, stderr, errors = [], [], []
-
-    def read_lines(pipe, lines, publish):
-        with pipe:
-            for line in pipe:
-                lines.append(line)
-                if publish and not errors:
-                    try:
-                        chunk, step, snapshot = _stream_piece(line, stream_format)
-                        if chunk and step != "error":
-                            progress.emit(chunk, step, snapshot=snapshot)
-                    except Exception as exc:
-                        errors.append(exc)  # drain both pipes before reporting callback failure
-
-    def write_input():
-        try:
-            with proc.stdin:
-                if stdin_text:
-                    proc.stdin.write(stdin_text)
-        except OSError:
-            pass  # child may reject its flags and close stdin immediately
-
-    threads = [threading.Thread(target=read_lines, args=(proc.stdout, stdout, on_chunk is not None)),
-               threading.Thread(target=read_lines, args=(proc.stderr, stderr, False)),
-               threading.Thread(target=write_input)]
-    deadline = time.monotonic() + timeout
-    for thread in threads:
-        thread.daemon = True
-        thread.start()
-    try:
-        proc.wait(timeout=max(0, deadline - time.monotonic()))
-        for thread in threads:
-            thread.join(max(0, deadline - time.monotonic()))
-            if thread.is_alive():
-                raise subprocess.TimeoutExpired(argv, timeout)
-        if errors:
-            raise errors[0]
-        return proc.returncode, "".join(stdout), "".join(stderr)
-    except subprocess.TimeoutExpired:
-        kill_process_tree(proc)
-        for thread in threads:
-            thread.join(timeout=1)
-        raise
-    finally:
-        if on_exit is not None:
+    watch = ActivityWatch(work_dir, stall_after_s)
+    with watch:
+        proc = subprocess.Popen(
+            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8", errors="replace",
+            cwd=str(work_dir), env=env, **_spawn_kwargs())
+        if on_spawn is not None:
             try:
-                on_exit(proc)
-            except Exception:  # noqa: BLE001
+                on_spawn(proc)
+            except Exception:  # noqa: BLE001 - 등록 실패로 실행을 막지 않는다
                 pass
+        progress = _ChunkProgress(agent, on_chunk, cancel_event, fallback)
+        stdout, stderr, errors = [], [], []
+
+        def read_lines(pipe, lines, publish):
+            with pipe:
+                for line in pipe:
+                    lines.append(line)
+                    watch.touch()        # stdout·stderr 출력 한 줄 한 줄이 활동 신호
+                    if publish and not errors:
+                        try:
+                            chunk, step, snapshot = _stream_piece(line, stream_format)
+                            if chunk and step != "error":
+                                progress.emit(chunk, step, snapshot=snapshot)
+                        except Exception as exc:
+                            errors.append(exc)  # drain both pipes before reporting callback failure
+
+        def write_input():
+            try:
+                with proc.stdin:
+                    if stdin_text:
+                        proc.stdin.write(stdin_text)
+            except OSError:
+                pass  # child may reject its flags and close stdin immediately
+
+        threads = [threading.Thread(target=read_lines, args=(proc.stdout, stdout, on_chunk is not None)),
+                   threading.Thread(target=read_lines, args=(proc.stderr, stderr, False)),
+                   threading.Thread(target=write_input)]
+        deadline = time.monotonic() + timeout
+        for thread in threads:
+            thread.daemon = True
+            thread.start()
+        try:
+            if watch.stall_after_s is not None:
+                _wait_with_stall(proc, argv, timeout, deadline, watch, watch.stall_after_s)
+            else:
+                proc.wait(timeout=max(0, deadline - time.monotonic()))
+            for thread in threads:
+                thread.join(max(0, deadline - time.monotonic()))
+                if thread.is_alive():
+                    raise subprocess.TimeoutExpired(argv, timeout)
+            if errors:
+                raise errors[0]
+            return proc.returncode, "".join(stdout), "".join(stderr)
+        except subprocess.TimeoutExpired:
+            kill_process_tree(proc)
+            for thread in threads:
+                thread.join(timeout=1)
+            raise
+        finally:
+            if on_exit is not None:
+                try:
+                    on_exit(proc)
+                except Exception:  # noqa: BLE001
+                    pass
 
 
 def _text_of(value) -> str:
@@ -1009,12 +1263,13 @@ class AcpError(RuntimeError):
     """ACP 대화가 멈춘 단계(step)를 담는 오류."""
 
     def __init__(self, step: str, message: str, *, timeout: bool = False,
-                 canceled: bool = False, partial: str = ""):
+                 canceled: bool = False, partial: str = "", stall: bool = False):
         self.partial = partial
         self.step = step
         self.detail = message
         self.timeout = timeout
         self.canceled = canceled
+        self.stall = stall
         super().__init__(f"step={step} · {message}")
 
 
@@ -1073,12 +1328,13 @@ class _AcpTerminal:
     출력은 상한까지만 보관하고 넘치면 truncated 로 알린다.
     """
 
-    def __init__(self, argv: list[str], cwd: Path, env: dict, limit: int = 0):
+    def __init__(self, argv: list[str], cwd: Path, env: dict, limit: int = 0, on_output=None):
         self.limit = int(limit) if limit and limit > 0 else ACP_TERMINAL_OUTPUT_LIMIT
         self._chunks: list[str] = []
         self._size = 0
         self.truncated = False
         self._lock = threading.Lock()
+        self._on_output = on_output
         self.proc = subprocess.Popen(
             argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
@@ -1092,6 +1348,11 @@ class _AcpTerminal:
             return
         try:
             for line in stream:
+                if self._on_output is not None:
+                    try:
+                        self._on_output()
+                    except Exception:  # noqa: BLE001 - 활동 기록 실패로 명령을 막지 않는다
+                        pass
                 with self._lock:
                     if self._size >= self.limit:
                         self.truncated = True
@@ -1114,8 +1375,9 @@ class _AcpTerminal:
             return None
         return {"exitCode": code} if code >= 0 else {"signal": f"signal {abs(code)}"}
 
-    def wait(self, seconds: float, cancel_event=None) -> dict | None:
-        """끝나면 exitStatus, 시간이 다 되면 None(멈춘 채로라고 알린다)."""
+    def wait(self, seconds: float, cancel_event=None, *, clock=None,
+             stall_after_s=None) -> dict | None:
+        """끝나면 exitStatus, 시간이 다 되면 None. 출력이 stall_after_s 동안 없으면 StallTimeoutExpired."""
         deadline = time.monotonic() + max(0.1, float(seconds))
         while True:
             if self.proc.poll() is not None:
@@ -1123,7 +1385,11 @@ class _AcpTerminal:
                 return self.exit_status()
             if cancel_event is not None and cancel_event.is_set():
                 self.kill()
-            if time.monotonic() >= deadline:
+            now = time.monotonic()
+            if stall_after_s and clock is not None and clock.idle_seconds(now) >= float(stall_after_s):
+                raise StallTimeoutExpired(["terminal"], stall_after_s, stall_after_s,
+                                          clock.idle_seconds(now))
+            if now >= deadline:
                 return None
             time.sleep(0.05)
 
@@ -1152,10 +1418,12 @@ class _AcpProcess:
 
     def __init__(self, argv: list[str], work_dir: Path | str, env: dict | None,
                  cancel_event=None, on_spawn=None, on_exit=None,
-                 allow_terminal: bool = False):
+                 allow_terminal: bool = False, activity_clock=None, stall_after_s=None):
         self.work_dir = Path(work_dir)
         self.cancel_event = cancel_event
         self.allow_terminal = bool(allow_terminal)
+        self._activity = activity_clock
+        self._stall_after_s = float(stall_after_s) if stall_after_s else None
         self._terminals: dict[str, _AcpTerminal] = {}
         self._terminal_seq = 0
         self._on_exit = on_exit
@@ -1185,6 +1453,8 @@ class _AcpProcess:
             return
         try:
             for line in stream:
+                if self._activity is not None:
+                    self._activity.touch()     # JSON·노이즈 막론 stdout 출력은 활동 신호
                 line = line.strip()
                 if not line:
                     continue
@@ -1204,6 +1474,8 @@ class _AcpProcess:
             return
         try:
             for line in stream:
+                if self._activity is not None:
+                    self._activity.touch()     # stderr 출력도 활동 신호
                 line = line.strip()
                 if line:
                     self.stderr_tail.append(line[:300])
@@ -1244,17 +1516,26 @@ class _AcpProcess:
         rid = self._next_id
         self.send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
         while True:
-            remaining = deadline - time.monotonic()
+            now = time.monotonic()
+            remaining = deadline - now
             if remaining <= 0:
                 raise AcpError(step, f"{method} 응답을 기다리다 시간이 끝났습니다"
                                      f"{self.tail_note()}", timeout=True)
+            wait = remaining
             if self.cancel_event is not None:
                 # 사용자가 중단을 누르면 다음 조각을 기다리지 않고 바로 빠져나간다.
                 if self.cancel_event.is_set():
                     raise AcpError("canceled", CANCEL_REASON, canceled=True)
-                remaining = min(remaining, 0.25)
+                wait = min(wait, 0.25)
+            if self._stall_after_s:
+                idle = self._activity.idle_seconds(now) if self._activity is not None else 0.0
+                if idle >= self._stall_after_s:
+                    raise AcpError(step, f"{_seconds_label(self._stall_after_s)}초 동안 출력·파일 변화가 없어 "
+                                          f"멈춤(stall_timeout)으로 종료했습니다{self.tail_note()}",
+                                   timeout=True, stall=True)
+                wait = min(wait, 0.25, max(0.05, self._stall_after_s - idle))
             try:
-                msg = self._messages.get(timeout=remaining)
+                msg = self._messages.get(timeout=wait)
             except queue.Empty:
                 continue
             if msg is None:
@@ -1264,7 +1545,7 @@ class _AcpProcess:
                 continue
             if "method" in msg:
                 if "id" in msg:          # 자식이 우리에게 보낸 요청
-                    self.answer_client_request(msg)
+                    self.answer_client_request(msg, deadline=deadline)
                 elif on_notification is not None:
                     on_notification(msg)
                 continue
@@ -1297,7 +1578,7 @@ class _AcpProcess:
             raise ValueError(f"작업 폴더 밖 경로는 다루지 않습니다: {raw}")
         return resolved
 
-    def answer_client_request(self, msg: dict) -> None:
+    def answer_client_request(self, msg: dict, *, deadline: float | None = None) -> None:
         """자식이 보내는 요청(권한 승인·파일 읽기/쓰기)에 답한다.
 
         답하지 않으면 그록이 그 요청을 기다리며 멈추므로, 모르는 방법도 오류로 답한다.
@@ -1332,9 +1613,11 @@ class _AcpProcess:
                 path.write_text(str(params.get("content") or ""), encoding="utf-8")
                 self.respond(rid, None)
             elif method.startswith("terminal/"):
-                self.answer_terminal(method, params, rid)
+                self.answer_terminal(method, params, rid, deadline=deadline)
             else:
                 self.respond_error(rid, -32601, f"{method} 는 지원하지 않습니다.")
+        except AcpError:
+            raise  # 시간 초과·멈춤·취소는 대화 전체를 끝낸다(자식에게 오류로 답하지 않는다)
         except Exception as exc:  # noqa: BLE001 - 요청 하나 실패로 대화 전체를 끊지 않는다
             self.respond_error(rid, -32000, f"{type(exc).__name__}: {exc}")
 
@@ -1361,7 +1644,7 @@ class _AcpProcess:
             return [os.environ.get("COMSPEC") or "cmd", "/c", joined]
         return ["/bin/sh", "-c", joined]
 
-    def answer_terminal(self, method: str, params: dict, rid) -> None:
+    def answer_terminal(self, method: str, params: dict, rid, *, deadline: float | None = None) -> None:
         """그록의 터미널 요청 — 회의 모드에서는 예전처럼 거절한다."""
         if not self.allow_terminal:
             self.respond_error(rid, -32601, "터미널 실행은 이 클라이언트가 지원하지 않습니다"
@@ -1379,7 +1662,8 @@ class _AcpProcess:
             tid = f"term-{self._terminal_seq}"
             self._terminals[tid] = _AcpTerminal(
                 self._terminal_argv(command, args), cwd, env,
-                limit=int(limit) if isinstance(limit, int) else 0)
+                limit=int(limit) if isinstance(limit, int) else 0,
+                on_output=self._activity.touch if self._activity is not None else None)
             self.respond(rid, {"terminalId": tid})
         elif method == "terminal/output":
             terminal = self._terminal(params)
@@ -1390,8 +1674,18 @@ class _AcpProcess:
             self.respond(rid, payload)
         elif method == "terminal/wait_for_exit":
             terminal = self._terminal(params)
-            status = terminal.wait(ACP_TERMINAL_WAIT_SECONDS, self.cancel_event)
+            end = time.monotonic() + ACP_TERMINAL_WAIT_SECONDS
+            if deadline is not None:
+                end = min(end, deadline)
+            try:
+                status = terminal.wait(max(0.1, end - time.monotonic()), self.cancel_event,
+                                       clock=self._activity, stall_after_s=self._stall_after_s)
+            except StallTimeoutExpired as exc:
+                raise AcpError("terminal/wait_for_exit", str(exc), timeout=True, stall=True) from exc
             if status is None:
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise AcpError("terminal/wait_for_exit",
+                                   f"명령 종료를 기다리다 시간이 끝났습니다{self.tail_note()}", timeout=True)
                 self.respond_error(rid, -32000,
                                    f"{ACP_TERMINAL_WAIT_SECONDS}초 안에 명령이 끝나지 않았습니다")
             else:
@@ -1446,21 +1740,28 @@ def acp_stdio_converse(argv: list[str], prompt: str, work_dir: Path | str, timeo
                        env: dict | None, cancel_event=None,
                        on_spawn=None, on_exit=None,
                        expect_model: str = GROK_MODEL,
-                       allow_terminal: bool = False, on_chunk=None) -> tuple[str, str]:
+                       allow_terminal: bool = False, on_chunk=None,
+                       stall_after_s: float | None = None) -> tuple[str, str]:
     """그록 ACP 4단계를 돌려 (답변 텍스트, stderr 마지막 줄) 을 돌려준다.
 
     단계마다 마감 시각을 두고, 멈추면 AcpError(step=…) 로 알린다.
     expect_model 이 비어 있으면(모델 폴백 실행) 세션 모델 확인을 건너뛴다.
     allow_terminal 이 참이면(실행 모드 /exec) 그록의 terminal/* 요청을 받쳐 셸을 돌린다.
+    stall_after_s 가 있으면 출력·파일 변화가 그 시간 동안 없을 때만 멈춤(stall_timeout)으로 끝낸다.
     """
     start = time.monotonic()
     hard_deadline = start + max(1, int(timeout))
-    client = _AcpProcess(argv, work_dir, env, cancel_event=cancel_event,
-                         on_spawn=on_spawn, on_exit=on_exit, allow_terminal=allow_terminal)
+    watch = ActivityWatch(work_dir, stall_after_s)
+    watch.start()
+    client: _AcpProcess | None = None
     chunks: list[str] = []
     progress = _ChunkProgress("grok", on_chunk, cancel_event)
     force_close = False
     try:
+        client = _AcpProcess(argv, work_dir, env, cancel_event=cancel_event,
+                             on_spawn=on_spawn, on_exit=on_exit, allow_terminal=allow_terminal,
+                             activity_clock=watch.clock if watch.stall_after_s else None,
+                             stall_after_s=watch.stall_after_s)
         init = client.request(
             "initialize",
             {"protocolVersion": ACP_PROTOCOL_VERSION,
@@ -1524,7 +1825,7 @@ def acp_stdio_converse(argv: list[str], prompt: str, work_dir: Path | str, timeo
                 raise
             received = sum(map(len, chunks))
             raise AcpError(exc.step, f"{exc.detail} · 본문 {received}자 수신, 최종 응답 미수신",
-                           timeout=True) from exc
+                           timeout=True, stall=exc.stall) from exc
         stop = str(result.get("stopReason") or "").lower()
         if stop != "end_turn":
             raise AcpError("session/prompt",
@@ -1535,7 +1836,9 @@ def acp_stdio_converse(argv: list[str], prompt: str, work_dir: Path | str, timeo
         force_close = exc.timeout or exc.canceled
         raise
     finally:
-        client.close(force=force_close)
+        if client is not None:
+            client.close(force=force_close)
+        watch.stop()
 
 
 SLACK_DEFAULT_CHANNEL = "C0CMQNUPLBW"  # #kdp-coloring-council
@@ -1792,12 +2095,15 @@ def _plain_stream_cmd(cmd: list[str], fmt: str) -> list[str]:
 
 def run_cli(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
             cwd: Path | str | None = None, *, cancel_event=None,
-            on_spawn=None, on_exit=None, on_chunk=None) -> dict:
+            on_spawn=None, on_exit=None, on_chunk=None,
+            stall_after_s: float | None = None) -> dict:
     """같은 모델로 CLI를 실행하고 필요하면 출력 형식만 한 번 낮춘다. 모델 선택은 `run_one` 이 감싼다.
 
     cancel_event 가 set 되면(사용자 '작업 중단') 실행 중인 자식 프로세스를 죽이고
     status="canceled" 로 돌아간다. on_spawn/on_exit 는 자식 Popen 핸들을 브리지 서버의
     job_id 별 목록에 넣고 빼는 용도다.
+    stall_after_s 가 있으면 출력·파일 활동이 그 시간 동안 없을 때만 status="stall_timeout" 으로
+    끝낸다 — 일하는 동안은 timeout(전체 상한)까지 살려 둔다.
     """
     t0 = time.time()
     work_dir = Path(cwd) if cwd else REPO_ROOT
@@ -1836,14 +2142,16 @@ def run_cli(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
                                                     cancel_event=cancel_event,
                                                     on_spawn=on_spawn, on_exit=on_exit,
                                                     expect_model=str(eff.get("model_id") or ""),
-                                                    allow_terminal=allow_terminal, on_chunk=on_chunk)
+                                                    allow_terminal=allow_terminal, on_chunk=on_chunk,
+                                                    stall_after_s=stall_after_s)
             else:
                 text, tail = acp_stdio_converse(argv, prompt, work_dir, timeout,
                                                 grok_subscription_env(preset_env(eff)),
                                                 cancel_event=cancel_event,
                                                 on_spawn=on_spawn, on_exit=on_exit,
                                                 expect_model=str(eff.get("model_id") or ""),
-                                                allow_terminal=allow_terminal, on_chunk=on_chunk)
+                                                allow_terminal=allow_terminal, on_chunk=on_chunk,
+                                                stall_after_s=stall_after_s)
             res["output"] = text
             if not text:
                 res["status"] = "empty"
@@ -1857,7 +2165,7 @@ def run_cli(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
             elif ("--output-format", STREAM_JSON) in zip(cmd, cmd[1:]):
                 fmt = key
             hooks = dict(cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit,
-                         on_chunk=on_chunk, agent=key)
+                         on_chunk=on_chunk, agent=key, stall_after_s=stall_after_s)
             env = preset_env(eff)
             returncode, stdout, stderr = _run_capture(
                 argv, stdin_text, timeout, work_dir, env, stream_format=fmt, **hooks)
@@ -1900,10 +2208,20 @@ def run_cli(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
                 res["status"] = "empty"
                 res["error"] = tail[-600:] or "표준출력이 비어 있습니다."
     except AcpError as exc:
-        res["status"] = "canceled" if exc.canceled else ("timeout" if exc.timeout else "error")
+        if exc.canceled:
+            res["status"] = "canceled"
+        elif exc.stall:
+            res["status"] = STATUS_STALL_TIMEOUT
+        elif exc.timeout:
+            res["status"] = "timeout"
+        else:
+            res["status"] = "error"
         res["output"] = exc.partial
         res["acp_step"] = exc.step
         res["error"] = CANCEL_REASON if exc.canceled else str(exc)[-1200:]
+    except StallTimeoutExpired as exc:
+        res["status"] = STATUS_STALL_TIMEOUT
+        res["error"] = str(exc)
     except subprocess.TimeoutExpired:
         res["status"] = "timeout"
         res["error"] = f"{timeout}초 안에 끝나지 않았습니다(--timeout 으로 늘릴 수 있음)."
@@ -1924,7 +2242,8 @@ def run_cli(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
 
 def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
             cwd: Path | str | None = None, *, cancel_event=None,
-            on_spawn=None, on_exit=None, on_chunk=None, model_fallback: bool | None = None) -> dict:
+            on_spawn=None, on_exit=None, on_chunk=None, model_fallback: bool | None = None,
+            stall_after_s: float | None = None) -> dict:
     """CLI 한 개를 돌린다. 코덱스는 모델을 거부하면 재시도 없이 실패를 보고한다.
 
     cancel_event 가 set 되면(사용자 '작업 중단') 실행 중인 자식 프로세스를 죽이고
@@ -1938,7 +2257,8 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
     """
     model = str(spec.get("model_id") or "")
     res = run_cli(key, spec, prompt, prompt_file, timeout, cwd,
-                  cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit, on_chunk=on_chunk)
+                  cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit, on_chunk=on_chunk,
+                  stall_after_s=stall_after_s)
     res["model"] = {"requested": model, "applied": bool(model),
                     "source": model_env_source(spec)}
     if not model:
@@ -1957,7 +2277,8 @@ def run_one(key: str, spec: dict, prompt: str, prompt_file: str, timeout: int,
 
     # 이 PC 의 CLI 버전이 모델·플래그를 모른다 → 모델 인자만 빼고 한 번만 다시 돌린다.
     retry = run_cli(key, spec_without_model(spec), prompt, prompt_file, timeout, cwd,
-                    cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit, on_chunk=on_chunk)
+                    cancel_event=cancel_event, on_spawn=on_spawn, on_exit=on_exit, on_chunk=on_chunk,
+                    stall_after_s=stall_after_s)
     retry["model"] = {"requested": model, "applied": False, "fallback": "cli_default",
                       "reason": reason, "first_error": str(res.get("error") or "")[:300]}
     retry["seconds"] = round(float(res.get("seconds") or 0.0)
