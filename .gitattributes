@@ -1,2 +1,8 @@
 # Windows 배치 파일은 cmd.exe 가 줄바꿈(LF) 에서도 깨지므로 반드시 CRLF 로 체크아웃한다.
 *.bat text eol=crlf
+
+# Keep the actual distribution bytes in the Git archive as well as the checkout.
+scripts/migration/**/*.ps1 -text whitespace=cr-at-eol
+scripts/migration/*.cmd -text whitespace=cr-at-eol
+scripts/migration/*.vbs -text whitespace=cr-at-eol
+scripts/bridge_watchdog.ps1 -text whitespace=cr-at-eol

@@ -1223,6 +1223,13 @@ def run_tunnel_only(port: int, tunnel_file: Optional[Path] = None,
     return 0
 
 
+MIGRATION_NOTICE = "서버 이전 대기 중 — Cutover 전에는 터널/대리 워커를 열지 않습니다"
+
+
+def migration_gate_active(root: Path) -> bool:
+    return (root / "_work" / "migration" / "publish.pending").exists()
+
+
 def run(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool,
         auto_update_enabled: bool = True, start_proxy: bool = True) -> int:
     # All launcher ports share token/tunnel files in this checkout.
@@ -1249,6 +1256,9 @@ def run(port: int, use_tunnel: bool, use_browser: bool, smoke_test: bool,
         except OSError as exc:
             emit(f"[!] 포트 {port} 를 사용할 수 없습니다: {exc}")
             return 1
+        if migration_gate_active(REPO_ROOT):
+            emit(MIGRATION_NOTICE)
+            use_tunnel = start_proxy = auto_update_enabled = False
         return _run_office(port, use_tunnel, use_browser, smoke_test, auto_update_enabled,
                            start_proxy=start_proxy)
 
@@ -1466,6 +1476,9 @@ def main(argv: Optional[list] = None) -> int:
     setup_console()
     args = parse_args(argv)
     if args.tunnel_only:
+        if migration_gate_active(REPO_ROOT):
+            emit(MIGRATION_NOTICE)
+            return 1
         # 서버는 이미 부모 앱이 띄웠다 — 포트 점유·런처 잠금 검사를 하지 않고 터널만 연다.
         return run_tunnel_only(args.port, tunnel_file=Path(args.tunnel_file),
                                log_path=Path(args.tunnel_log))
