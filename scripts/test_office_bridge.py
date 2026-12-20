@@ -1767,6 +1767,68 @@ class ExecPermissionBridgeTest(unittest.TestCase):
         self.assertEqual(status, 400, body)
         self.assertEqual(body.get("error"), "bad_project")
 
+    def test_exec_injects_two_tier_delegation_rules(self) -> None:
+        status, body = self._post("/exec", {"agent": "claude", "prompt": "파일 고쳐줘"})
+        self.assertEqual(status, 202, body)
+        self._wait_done(body["job_id"])
+        prompt = self._stdin_log("claude")
+        delegation = pc_office_server.chef_delegation
+        self.assertIn("[실행 모드]", prompt)
+        self.assertIn("[2단 직원 위임 규칙 — 단건 지시(/exec)]", prompt)
+        self.assertIn("너는 [claude] 팀의 대장(그 회사 최상위 모델)이다.", prompt)
+        self.assertIn("이 단건 지시(/exec)는 사용자가 이미 실행 위임했다.", prompt)
+        self.assertIn("단순 1회 조회·답변(읽기 전용·파일 수정 금지 등)이면 대장인 네가 바로 답하고", prompt)
+        self.assertIn("파일 수정·구현·반복 작업이 포함되면 반드시 하위 모델 직원에게", prompt)
+        self.assertIn("단독 책임(꼬임 방지)", prompt)
+        for skill in delegation.skill_paths():
+            self.assertIn(skill, prompt)
+        self.assertIn(delegation.route_preview_path(), prompt)
+        self.assertNotIn("이 작업표(plan)는 사용자가 이미 승인했다", prompt,
+                         "단건 지시에는 총괄셰프 작업표 승인 문구가 들어가면 안 됩니다")
+        self.assertEqual(prompt.count("팀의 대장(그 회사 최상위 모델)이다"), 1)
+
+    def test_exec_delegation_opt_out_and_no_double_injection(self) -> None:
+        status, body = self._post("/exec", {
+            "agent": "claude", "prompt": "읽기 전용 — 파일 목록만 보고해", "no_delegation": True})
+        self.assertEqual(status, 202, body)
+        self._wait_done(body["job_id"])
+        prompt = self._stdin_log("claude")
+        self.assertNotIn("2단 직원 위임 규칙", prompt)
+        self.assertNotIn("팀의 대장", prompt)
+        self.assertIn("[실행 모드]", prompt, "no_delegation 이어도 실행 안내는 그대로 남아야 합니다")
+
+        existing = ("앞에 이미 규칙이 붙은 지시문.\n"
+                    + pc_office_server.chef_delegation.rules_for("claude"))
+        status, body = self._post("/exec", {"agent": "claude", "prompt": existing})
+        self.assertEqual(status, 202, body)
+        self._wait_done(body["job_id"])
+        prompt = self._stdin_log("claude")
+        self.assertEqual(prompt.count("팀의 대장(그 회사 최상위 모델)이다"), 1,
+                         "이미 2단 위임 규칙이 든 프롬프트에는 중복 주입하지 않습니다")
+        self.assertNotIn("[2단 직원 위임 규칙 — 단건 지시(/exec)]", prompt)
+
+    def test_exec_image_job_skips_delegation_but_text_job_keeps_it(self) -> None:
+        self.server.presets["gemini"] = {
+            **local_council.CLI_PRESETS["gemini"], "model_id": "gemini-4-carbon-high",
+            "cmd": ["agy", "--model", "gemini-4-carbon-high", "--effort", "high"]}
+        ok = {"status": "ok", "output": "완료", "error": "", "seconds": 0.01}
+        with mock.patch.object(local_council, "run_cli", side_effect=lambda *_a, **_kw: dict(ok)) as cli:
+            status, body = self._post("/exec", {
+                "agent": "gemini", "task_kind": "image", "prompt": "이미지 제작"})
+            self.assertEqual(status, 202, body)
+            self._wait_done(body["job_id"])
+            image_prompt = cli.call_args.args[2]
+            self.assertNotIn("2단 직원 위임 규칙", image_prompt)
+            self.assertNotIn("팀의 대장", image_prompt)
+            self.assertIn("[실행 모드]", image_prompt)
+
+            status, body = self._post("/exec", {"agent": "gemini", "prompt": "파일 고쳐줘"})
+            self.assertEqual(status, 202, body)
+            self._wait_done(body["job_id"])
+            text_prompt = cli.call_args.args[2]
+            self.assertIn("[2단 직원 위임 규칙 — 단건 지시(/exec)]", text_prompt)
+            self.assertIn("너는 [gemini] 팀의 대장(그 회사 최상위 모델)이다.", text_prompt)
+
 
 if __name__ == "__main__":
     unittest.main()

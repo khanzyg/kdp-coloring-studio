@@ -123,6 +123,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import chef.api as chef_api  # noqa: E402
+import chef.delegation as chef_delegation  # noqa: E402  (2단 직원 위임 규칙 — /exec 자동 주입)
 import office_routes  # noqa: E402  (경로표 — if/elif 대신)
 import desk_proxy_worker  # noqa: E402  (피클 데스크 대리 초안 — 릴레이 설정 공용)
 import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
@@ -209,6 +210,45 @@ EXEC_NOTICE = (
     "실제로 실행하고, 실행한 명령과 결과(성공/실패·오류 원문)를 적으세요. "
     "간부(최상위 모델)는 판단·설계·최종 검수를 맡고 실제 실행은 적합한 직원에게 위임하세요. "
     "1~2줄 단순 확인은 직접 하세요.\n\n" + office_job_policy.instructions(write=True))
+# /exec 단건 지시에도 총괄셰프 모드와 같은 2단 직원 위임 규칙(delegation.rules_for)을 자동 주입한다.
+#   · task_kind=image(제미나이 이미지 생성)·명시적 opt-out(no_delegation)·이미 규칙이 든 프롬프트에는 넣지 않는다.
+#   · 단순 1회 조회·답변은 대장이 바로 답하라는 단서는 single_command=True 규칙 안에 들어 있다.
+EXEC_DELEGATION_HEADER = "\n\n[2단 직원 위임 규칙 — 단건 지시(/exec)] "
+EXEC_DELEGATION_LEAD = (
+    "단건 지시라도 핵심 판단·설계·최종 검수는 대장이 직접 하고, 단위 구현·반복·검증은 "
+    "공용 스킬(avengers, astra-playbook, claudex-route, fable-playbook)과 av_route_preview.py 를 보고 "
+    "하위 모델 직원에게 단일 책임으로 위임하세요.\n")
+EXEC_DELEGATION_MARKERS = (
+    "[2단 직원 위임 규칙 — 단건 지시",
+    "팀의 대장(그 회사 최상위 모델)이다",
+    "단독 책임(꼬임 방지)",
+    '{"staff":[{"role"',
+)
+
+
+def exec_delegation_opted_out(data: Dict[str, Any]) -> bool:
+    """요청 JSON 의 명시적 위임 거부(no_delegation: true)."""
+    value = data.get("no_delegation")
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return False
+
+
+def exec_delegation_notice(key: str, prompt: str = "", data: Optional[Dict[str, Any]] = None,
+                           task_kind: str = "") -> str:
+    """`/exec` 프롬프트 끝에 붙일 2단 직원 위임 규칙. 넣지 않을 요청이면 빈 문자열."""
+    if task_kind == office_job_policy.IMAGE_TASK:
+        return ""
+    if exec_delegation_opted_out(data or {}):
+        return ""
+    if any(marker in (prompt or "") for marker in EXEC_DELEGATION_MARKERS):
+        return ""
+    return (EXEC_DELEGATION_HEADER + EXEC_DELEGATION_LEAD
+            + chef_delegation.rules_for(key, single_command=True))
+
+
 IMAGE_EXTS = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
               ".webp": "image/webp"}
 
@@ -4475,6 +4515,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self._bad_request("bad_board", "연결할 안건을 찾지 못했습니다.")
             return
         command = prompt.strip() + EXEC_NOTICE
+        delegation_notice = exec_delegation_notice(key, prompt, data, task_kind)
+        if delegation_notice:
+            command += delegation_notice
         if task_kind:
             command += "\n\n이 요청은 이미지 생성·편집 작업으로 접수되었습니다. 위 이미지 모델 정책을 적용하세요."
         if len(command) > MAX_PROMPT_CHARS:
