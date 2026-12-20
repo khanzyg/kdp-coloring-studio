@@ -62,6 +62,33 @@ class Skills(Sandbox):
         return self.cli("junctions-verify" if verify else "junctions-restore",
                         "--home", self.home, "--map", self.map, *flags, code=code)
 
+    def test_exclusions_and_preexisting_broken_link(self):
+        for name in (".git", "node_modules", "venv", ".venv", "__pycache__"):
+            write(self.real / name / "ignored", "excluded")
+        directory_link(self.link, self.real)
+        directory_link(self.link.parent / "missing", self.home / "gone")
+        out = self.root / "restored"
+        info = self.cli("skills-export", "--home", self.home, "--out-dir", out, "--map-out", self.map)
+        self.assertEqual(info["copied_files"], 1)
+        self.home = out
+        restored = self.run_map()
+        self.assertEqual(restored["created"], 1)
+        for result in (restored, self.run_map(verify=True)):
+            self.assertEqual(result["skipped_broken"], [".claude/skills/missing"])
+            self.assertEqual(result["total"], 1)
+
+    def test_zip_long_skill(self):
+        rel = Path(".agents/skills") / ("x" * 90) / ("y" * 90) / "SKILL.md"
+        write(self.home / rel, "long")
+        self.assertGreater(len(str(self.home / rel)), 260)
+        stage = self.root / "stage"
+        self.cli("skills-export", "--home", self.home, "--out-dir", stage, "--map-out", self.map)
+        archive = self.root / "long.zip"
+        self.cli("zip-dir", "--src", stage, "--out", archive)
+        with zipfile.ZipFile(archive) as z:
+            restored = z.extract(rel.as_posix(), self.root / "restored")
+        self.assertEqual(Path(restored).read_bytes(), b"long")
+
     def test_export(self):
         directory_link(self.link, self.real)
         directory_link(self.link.parent / "missing", self.home / "gone")
@@ -184,10 +211,15 @@ class Pack(Sandbox):
         private = self.root / "private"
         value = "sk" + "-" + "ab" * 16
         write(config / "home/settings.json", json.dumps({"api_key": value}))
+        bearer = "Bearer " + "aB34" * 4
+        basic = "Basic " + "XY12" * 4
+        write(config / "home/.codex/config.toml", 'headers = { Authorization = "' + bearer + '" }')
+        write(config / "home/.gemini/config/mcp_config.json", json.dumps({"Authorization": bearer}))
+        write(config / "home/.claude/settings.json", json.dumps({"Authorization": basic}))
         write(config / "repo/state.json", "{}")
         archive = self.root / "settings.zip"
         result = self.cli("zip-dir", "--src", config, "--out", archive, "--secrets-dir", private)
-        self.assertEqual(result["protected_files"], 1)
+        self.assertEqual(result["protected_files"], 4)
         self.assertNotIn(value, json.dumps(result))
         self.assertEqual(load(private / "home/settings.json")["api_key"], value)
         with zipfile.ZipFile(archive) as z:
@@ -300,6 +332,9 @@ class GitBackup(Sandbox):
         sha = self.commit("설정 파일.txt", "first\n" + token)
         self.commit("설정 파일.txt", "removed")
         self.git("branch", "also-unpushed")
+        dry = self.cli("scan-git-secrets", "--repo", self.home, code=2)
+        self.assertEqual(dry["blocking_count"], 1)
+        self.assertFalse(self.map.exists())
         self.cli(*self.scan, code=2)
         info = load(self.map)
         self.assertEqual(info["scanned_commits"], 2)

@@ -118,6 +118,9 @@ def excluded_skill_file(path):
             or name.endswith((".dpapi", ".lock", ".pid", ".log", ".tmp")))
 
 
+SKILL_SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__"}
+
+
 def skills_export(args):
     home, out = args.home.resolve(strict=True), args.out_dir.resolve()
     roots = []
@@ -131,8 +134,8 @@ def skills_export(args):
         if out.is_relative_to(root) or root.is_relative_to(out):
             raise ValueError("overlapping export")
         roots.append(root.relative_to(home).as_posix())
-        for path, kind in walk(root):
-            if kind != "dir" and excluded_skill_file(path):
+        for path, kind in walk(root, SKILL_SKIP):
+            if path.name.lower() in SKILL_SKIP or (kind != "dir" and excluded_skill_file(path)):
                 continue
             if path in seen:
                 continue
@@ -182,12 +185,15 @@ def create_link(path, target, directory):
 def junctions(args):
     home = args.home.resolve(strict=True)
     verify = args.command == "junctions-verify"
-    result = dict(total=0, ok=0, broken=[])
+    result = dict(total=0, ok=0, broken=[], skipped_broken=[])
     if verify:
         result.update(missing=[], wrong_target=[])
     else:
         result.update(created=0, repaired=0, conflicts=[])
     for item in read_json(args.map)["links"]:
+        if item.get("target_exists") is False:
+            result["skipped_broken"].append(item["link"])
+            continue
         if item.get("outside_home"):
             continue
         result["total"] += 1
@@ -482,6 +488,7 @@ SENSITIVE_NAMES = (
 )
 TOKEN = re.compile(
     r"(?P<private_key>-----BEGIN [A-Z ]*PRIVATE KEY-----)"
+    r"|(?P<authorization>(?i:\bBearer\s+[A-Za-z0-9._~+/=-]{8,}|\bBasic\s+[A-Za-z0-9+/=]{8,}))"
     r"|(?P<api_token>sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,})"
     r"|(?P<github>gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"
     r"|(?P<google>AIza[0-9A-Za-z_-]{30,})"
@@ -601,7 +608,8 @@ def scan(args):
 
 def scan_git_secrets(args):
     report, _ = scan(args)
-    save_json(args.out, report)
+    if args.out:
+        save_json(args.out, report)
     return dict(ok=report["ok"], scanned_commits=report["scanned_commits"],
                 blocking_count=len(report["blocking"]), warning_count=len(report["warnings"]),
                 summary_by_rule=report["summary_by_rule"], out=str(args.out))
@@ -688,7 +696,8 @@ def parser():
     command("paths-rewrite", paths_rewrite, "root map", True)
     command("build-manifest", build_manifest, "pack out").add_argument("--meta", type=Path)
     command("verify-manifest", verify_manifest, "manifest root")
-    scan_cmd = command("scan-git-secrets", scan_git_secrets, "repo out")
+    scan_cmd = command("scan-git-secrets", scan_git_secrets, "repo")
+    scan_cmd.add_argument("--out", type=Path)
     push_cmd = command("push-backup-branches", push_backup_branches, "repo", True)
     push_cmd.add_argument("--prefix", required=True)
     for sub in (scan_cmd, push_cmd):

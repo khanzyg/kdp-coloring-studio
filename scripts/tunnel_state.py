@@ -110,6 +110,22 @@ def _locked(work):
         yield
 
 
+def _authority_allows(remote, machine_id, generation):
+    if remote is None or remote == "" or remote == {}:
+        return True
+    if not isinstance(remote, dict):
+        raise _Failure("invalid remote state")
+    owner = remote.get("machine_id")
+    if owner in (None, ""):
+        return True
+    previous = remote.get("generation", 0)
+    _validate_authority(owner, previous)
+    if not machine_id:
+        return False
+    _validate_authority(machine_id, generation)
+    return generation >= previous if owner == machine_id else generation > previous
+
+
 def _push(payload):
     # Inherited Git variables (especially from hooks) must not redirect the
     # temporary worktree's index or override the anonymous commit identity.
@@ -133,7 +149,10 @@ def _push(payload):
             raise _Failure("git " + args[0]) from None
         if result.returncode not in ok:
             raise _Failure("git " + args[0])
-        return result.stdout.decode("utf-8", "replace").strip()
+        try:
+            return result.stdout.decode("utf-8").strip()
+        except UnicodeDecodeError:
+            raise _Failure("invalid git output") from None
 
     def check_tree(oid):
         tree = git("ls-tree", "-z", oid)
@@ -145,10 +164,18 @@ def _push(payload):
     remote = lines.split()[0] if lines else ""
     if remote and not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", remote):
         raise _Failure("invalid remote ref")
-    if remote and remote != local:
+    if remote:
         git("fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
             "origin", remote)
         check_tree(remote)
+        raw = git("show", remote + ":" + FILE)
+        try:
+            authority = json.loads(raw) if raw else {}
+        except ValueError:
+            raise _Failure("invalid remote JSON") from None
+        if not isinstance(authority, dict) or not _authority_allows(
+                authority, payload.get("machine_id"), payload.get("generation", 0)):
+            raise _Failure("remote authority denied")
     if local:
         check_tree(local)
         if not remote:

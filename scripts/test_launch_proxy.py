@@ -27,10 +27,26 @@ def free_port() -> int:
 
 class LaunchProxySwitchTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="launch-proxy-"))
+        folder = tempfile.TemporaryDirectory(prefix="launch-proxy-")
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name)
         self.patch = mock.patch.object(L, "REPO_ROOT", self.tmp)
         self.patch.start()
         self.addCleanup(self.patch.stop)
+
+    def test_migration_gate_blocks_manual_launch(self):
+        gate = self.tmp / "_work/migration/publish.pending"
+        self.assertFalse(L.migration_gate_active(self.tmp))
+        gate.parent.mkdir(parents=True)
+        gate.touch()
+        self.assertTrue(L.migration_gate_active(self.tmp))
+        with mock.patch.object(L, "_run_office", return_value=0) as launch, mock.patch.object(L, "emit"):
+            self.assertEqual(L.run(free_port(), True, False, False), 0)
+        self.assertFalse(launch.call_args.args[1])
+        self.assertFalse(launch.call_args.kwargs["start_proxy"])
+        with mock.patch.object(L, "run_tunnel_only") as tunnel, mock.patch.object(L, "emit"):
+            self.assertEqual(L.main(["--tunnel-only"]), 1)
+        tunnel.assert_not_called()
 
     def test_no_proxy_flag_parses(self) -> None:
         self.assertFalse(L.parse_args([]).no_proxy)

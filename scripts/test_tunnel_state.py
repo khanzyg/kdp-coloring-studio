@@ -18,6 +18,32 @@ ACTIVE = "https://bridge.example.com"
 PRIMARY = "https://primary.example.com"
 
 
+class AuthorityTests(unittest.TestCase):
+    def test_generation_rules(self):
+        for legacy in (None, {}, {"active_url": ACTIVE}):
+            self.assertTrue(state._authority_allows(legacy, "", 0))
+        remote = {"machine_id": "new", "generation": 3}
+        for owner, generation, expected in [
+                ("", 8, False), ("old", 2, False), ("old", 3, False), ("old", 4, True),
+                ("new", 2, False), ("new", 3, True), ("new", 4, True)]:
+            with self.subTest(owner=owner, generation=generation):
+                self.assertEqual(state._authority_allows(remote, owner, generation), expected)
+
+    def test_push_checks_even_matching_tip_before_worktree(self):
+        oid = "a" * 40
+        for body in (b'{"machine_id":"new","generation":3}', b'{', b'null', None):
+            def run(cmd, **kwargs):
+                op = cmd[cmd.index("push.followTags=false") + 1]
+                calls.append(op)
+                data = {"rev-parse": oid.encode(), "ls-remote": oid.encode(), "fetch": b"",
+                        "ls-tree": f"100644 blob {oid}\t{state.FILE}\0".encode(), "show": body}
+                return state.subprocess.CompletedProcess(cmd, int(data[op] is None), data[op])
+            calls = []
+            with patch.object(state.subprocess, "run", run), self.assertRaises(state._Failure):
+                state._push({"machine_id": "old", "generation": 3})
+            self.assertEqual(calls, ["rev-parse", "ls-remote", "fetch", "ls-tree", "show"])
+
+
 class TunnelStateTests(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()

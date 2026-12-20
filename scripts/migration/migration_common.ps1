@@ -1,6 +1,33 @@
 ﻿# Dot-source only. Never log native arguments, raw stderr, credentials or full health payloads.
+function Invoke-MigNative([string]$FilePath,[string[]]$ArgumentList=@(),[switch]$Capture,[switch]$Show) {
+    $saved=$ErrorActionPreference
+    $exe=(Get-Command -Name $FilePath -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    try {
+        $ErrorActionPreference='Continue'
+        $PSNativeCommandUseErrorActionPreference=$false
+        $global:LASTEXITCODE=-1
+        $lines=@()
+        if ($Show) {
+            & $exe @ArgumentList 2>&1 | ForEach-Object { Write-Host ([string]$_) }
+        } elseif ($Capture) {
+            $lines=@(& $exe @ArgumentList 2>$null)
+        } else {
+            & $exe @ArgumentList *> $null
+        }
+        $code=$LASTEXITCODE
+    } finally { $ErrorActionPreference=$saved }
+    [pscustomobject]@{ExitCode=$code;Output=$lines}
+}
+function Get-MigGitOutput([string[]]$Arguments) {
+    $result=Invoke-MigNative git $Arguments -Capture
+    if ($result.ExitCode) { throw 'Git 조회 실패' }
+    $result.Output
+}
+function Test-MigPassword([string]$Value) {
+    $Value.Length -ge 12 -and $Value -notmatch '[\s\p{Cc}"'']'
+}
 function Set-MigrationUtf8Console {
-    chcp.com 65001 > $null
+    $null=Invoke-MigNative chcp.com @('65001')
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
     [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
     $global:OutputEncoding = [Console]::OutputEncoding
@@ -45,7 +72,9 @@ function Test-MigAdmin {
 }
 function Invoke-MigElevation($File,$Bound) {
     $argv = @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"'+$File+'"'))
+    $argv+='-SelfElevated'
     foreach ($key in $Bound.Keys) {
+        if ($key -eq 'SelfElevated') { continue }
         $value = $Bound[$key]
         if ($value -is [switch]) { if ($value) { $argv += "-$key" } }
         else {
@@ -57,13 +86,17 @@ function Invoke-MigElevation($File,$Bound) {
     catch { Write-MigFail '관리자 승격이 취소되거나 실패했습니다. UAC에서 예를 선택하세요.'; return 1 }
 }
 function Resolve-MigRealPython {
-    $candidates = @("$env:LOCALAPPDATA\Programs\Python\Python312\python.exe")
+    $candidates = @("$env:LOCALAPPDATA\Programs\Python\Python312\python.exe","$env:ProgramFiles\Python312\python.exe")
+    if (Get-Command py.exe -ErrorAction SilentlyContinue) {
+        $found=Invoke-MigNative py.exe @('-3','-B','-c','import sys;print(sys.executable)') -Capture
+        if (!$found.ExitCode) { $candidates+=$found.Output }
+    }
     $candidates += @(Get-Command python.exe -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
     foreach ($exe in $candidates) {
         if (!$exe -or $exe -match '\\WindowsApps\\' -or ![IO.File]::Exists($exe)) { continue }
         try {
-            & $exe -B -c 'import sys; sys.exit(sys.version_info < (3,9))' *> $null
-            if ($LASTEXITCODE -eq 0) { return $exe }
+            $run=Invoke-MigNative $exe @('-B','-c','import sys; sys.exit(sys.version_info < (3,9))')
+            if ($run.ExitCode -eq 0) { return $exe }
         } catch {}
     }
     return $null
@@ -78,8 +111,9 @@ function Resolve-MigRealPythonw {
 }
 function Invoke-MigPy([string]$Python,[string]$Helper,[string[]]$Arguments,[string]$LogPath) {
     $env:PYTHONUTF8='1'
-    $lines = @(& $Python -B $Helper @Arguments 2>$null)
-    $code = $LASTEXITCODE
+    $run=Invoke-MigNative $Python (@('-B',$Helper)+$Arguments) -Capture
+    $lines=$run.Output
+    $code=$run.ExitCode
     $json = $null
     for ($i=$lines.Count-1; $i -ge 0; $i--) {
         try { $json = $lines[$i] | ConvertFrom-Json -ErrorAction Stop; break } catch {}
@@ -91,8 +125,9 @@ function Get-MigCommandVersion([string]$Name,[string[]]$VersionArgs=@('--version
     $exe = (Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     if (!$exe -or $exe -match '\\WindowsApps\\python') { return $null }
     try {
-        $out = @(& $exe @VersionArgs 2>$null)
-        if ($LASTEXITCODE -eq 0 -and ($out -join ' ') -match '(?<!\d)\d+\.\d+(?:\.\d+)*') {
+        $run=Invoke-MigNative $exe $VersionArgs -Capture
+        $out=$run.Output
+        if ($run.ExitCode -eq 0 -and ($out -join ' ') -match '(?<!\d)\d+\.\d+(?:\.\d+)*') {
             return [pscustomobject]@{Path=$exe;Version=$Matches[0]}
         }
     } catch {}
@@ -226,17 +261,43 @@ function Find-MigSevenZip($Hint) {
 function Install-MigSevenZip($Hint) {
     $exe=Find-MigSevenZip $Hint
     if (!$exe -and (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
-        & winget.exe install --id 7zip.7zip -e --silent --accept-package-agreements --accept-source-agreements *> $null
+        $null=Invoke-MigNative winget.exe @('install','--id','7zip.7zip','-e','--silent','--accept-package-agreements','--accept-source-agreements')
         $exe=Find-MigSevenZip $Hint
     }
     if (!$exe) { Write-MigFail '7-Zip을 설치한 뒤 다시 실행하세요.'; throw '7-Zip' }
     $exe
 }
 function New-MigPrivateFolder($Path) {
+    Assert-MigPlainPath $Path
     New-MigFolder $Path
+    Assert-MigPlainPath $Path
     $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    & icacls.exe $Path /inheritance:r /grant:r ("*"+$sid+':(OI)(CI)F') *> $null
-    if ($LASTEXITCODE) { throw 'ACL' }
+    $acl=[Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetAccessRuleProtection($true,$false)
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+        [Security.Principal.SecurityIdentifier]::new($sid),'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
+    $item=Get-Item -LiteralPath $Path -Force
+    if ($PSVersionTable.PSVersion.Major -lt 6) { $item.SetAccessControl($acl) }
+    else { [IO.FileSystemAclExtensions]::SetAccessControl($item,$acl) }
+}
+function Set-MigPrivateFile($Path) {
+    Assert-MigPlainPath $Path
+    $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl=[Security.AccessControl.FileSecurity]::new()
+    $acl.SetAccessRuleProtection($true,$false)
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','Allow'))
+    $item=Get-Item -LiteralPath $Path -Force
+    if ($PSVersionTable.PSVersion.Major -lt 6) { $item.SetAccessControl($acl) }
+    else { [IO.FileSystemAclExtensions]::SetAccessControl($item,$acl) }
+}
+function Assert-MigWorkPath($Path) {
+    $full=[IO.Path]::GetFullPath($Path)
+    $setup=[regex]::Escape([IO.Path]::GetFullPath("$env:SystemDrive\MM"))
+    $export=[regex]::Escape([IO.Path]::GetFullPath("$env:TEMP\MM"))
+    if ($full -notmatch ("^(?:$setup\\w|$export\\e)[0-9a-f]{8}(?:\\secrets)?$")) {
+        throw '작업 경로 확인 필요'
+    }
+    Assert-MigPlainPath $full
 }
 function Assert-MigNoLinks($Root) {
     foreach ($entry in Get-ChildItem -LiteralPath $Root -Force -ErrorAction Stop) {
@@ -245,10 +306,8 @@ function Assert-MigNoLinks($Root) {
     }
 }
 function Remove-MigWork($Path) {
-    $root=[IO.Path]::GetFullPath("$env:LOCALAPPDATA\MungchiMigration\work")
     $full=[IO.Path]::GetFullPath($Path)
-    if (!$full.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -or
-        $full.Substring($root.Length+1) -notmatch '^(setup|export)_[a-z0-9_]+(\\secrets)?$') { throw '작업 경로 확인 필요' }
+    Assert-MigWorkPath $full
     if (Test-Path -LiteralPath $full) {
         Assert-MigPlainPath $full
         Assert-MigNoLinks $full
@@ -286,9 +345,100 @@ function Get-MigFirewallRules {
         if ($ports -contains '8765' -or $ports -contains '8770') { $rule.DisplayName }
     }
 }
-function Test-MigRevenueOwner($Listener) {
-    $proc=Get-CimInstance Win32_Process -Filter "ProcessId=$($Listener.OwningProcess)" -ErrorAction SilentlyContinue
-    $proc.Name -match '^pythonw?\.exe$' -and $proc.CommandLine -match '(?:^|[\\/"\s])ui[\\/]server\.py(?:["\s]|$)'
+function Test-MigPythonCommand($Process,$ScriptPath,$Flags,$Prefix='') {
+    if (!$Process.ExecutablePath -or [IO.Path]::GetFileName($Process.ExecutablePath) -ne $Process.Name) { return $false }
+    $exe=[regex]::Escape($Process.ExecutablePath)
+    $scriptName=[regex]::Escape($ScriptPath)
+    $Process.Name -match '^pythonw?\.exe$' -and $exe -and
+        $Process.CommandLine -match ('^"?'+$exe+'"?\s+'+$Prefix+'"?'+$scriptName+'"?'+$Flags+'\s*$')
+}
+function Test-MigRevenueOwner($Listener,$RevenuePath) {
+    $proc=Get-CimInstance Win32_Process -Filter "ProcessId=$($Listener.OwningProcess)" -ErrorAction Stop
+    if (!$proc) { return $false }
+    Test-MigPythonCommand $proc "$RevenuePath\ui\server.py" '' '-B\s+'
+}
+function Get-MigBridgeOwner($RepoPath,[bool]$Staging) {
+    $listeners=@(Get-MigListeners 8765)
+    if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1') { throw '8765 리스너 확인' }
+    $owner=Get-CimInstance Win32_Process -Filter "ProcessId=$($listeners[0].OwningProcess)"
+    if (!$owner -or !(Test-MigPythonCommand $owner "$RepoPath\scripts\pc_office_server.py" '\s+--port\s+8765')) {
+        throw '8765 서버 경로 불일치'
+    }
+    $parent=Get-CimInstance Win32_Process -Filter "ProcessId=$($owner.ParentProcessId)"
+    $flags=if ($Staging) { '\s+--no-tunnel\s+--no-open\s+--no-update\s+--no-proxy' } else { '\s+--no-open' }
+    if (!$parent -or $parent.CreationDate -gt $owner.CreationDate -or
+        !(Test-MigPythonCommand $parent "$RepoPath\scripts\launch_office.py" $flags)) {
+        throw '8765 런처 경로 또는 인자 불일치'
+    }
+    [pscustomobject]@{listener=$owner.ProcessId;launcher=$parent.ProcessId;started=$parent.CreationDate.ToUniversalTime().Ticks.ToString()}
+}
+function Start-MigLimitedTask($Name,$FilePath,$ArgumentList,$WorkingDirectory,[int]$Port,[int]$WaitSeconds=60) {
+    if (![IO.Path]::IsPathRooted($FilePath) -or ![IO.File]::Exists($FilePath)) { throw '실행 파일 경로 확인' }
+    $key=@{TaskPath='\Mungchi\';TaskName="Migration-$Name-$([guid]::NewGuid().ToString('N'))"}
+    $user=[Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $principal=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+    $action=New-ScheduledTaskAction -Execute $FilePath -Argument $ArgumentList -WorkingDirectory $WorkingDirectory
+    $settings=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
+    Register-ScheduledTask @key -Principal $principal -Action $action -Settings $settings | Out-Null
+    try {
+        Start-ScheduledTask @key
+        $until=(Get-Date).AddSeconds($WaitSeconds)
+        do {
+            Start-Sleep -Milliseconds 500
+            if (Get-MigListeners $Port) { return }
+        } while ((Get-Date) -lt $until)
+        throw "$Port 일반 권한 기동 시간 초과"
+    } finally { Unregister-ScheduledTask @key -Confirm:$false }
+}
+function Wait-MigTunnelState($Expected,[int]$Seconds=90) {
+    $until=(Get-Date).AddSeconds($Seconds)
+    do {
+        $health=Get-MigHealth
+        if ($health.ok -and $health.tunnel.state -eq $Expected) { return $health }
+        Start-Sleep -Seconds 2
+    } while ((Get-Date) -lt $until)
+    throw "터널 상태 확인 실패 $Expected"
+}
+function Get-MigPendingNames { '.office_ngrok.json','.office_desk_relay.json' }
+function Set-MigGate($RepoPath,$Machine) {
+    $gate="$RepoPath\_work\migration\publish.pending"
+    Assert-MigPlainPath $gate
+    New-MigFolder ([IO.Path]::GetDirectoryName($gate))
+    [IO.File]::WriteAllText($gate,$Machine)
+}
+function Complete-MigPending($BasePath,$RepoPath) {
+    $pending="$BasePath\pending_repo"
+    Assert-MigPlainPath $pending
+    if (![IO.Directory]::Exists($pending)) { return }
+    $backup="$BasePath\backup\cutover_$([guid]::NewGuid().ToString('N'))"
+    foreach ($name in Get-MigPendingNames) {
+        $src="$pending\$name"
+        $dest="$RepoPath\$name"
+        Assert-MigPlainPath $src
+        Assert-MigPlainPath $dest
+        if (![IO.File]::Exists($src)) { continue }
+        Set-MigPrivateFile $src
+        if ([IO.File]::Exists($dest)) {
+            New-MigPrivateFolder $backup
+            [IO.File]::Copy($dest,"$backup\$name")
+            Set-MigPrivateFile "$backup\$name"
+        }
+        # Create a restricted empty file on the destination volume before copying bytes.
+        $tmp=$dest+'.'+[guid]::NewGuid()+'.tmp'
+        try {
+            [IO.File]::Create($tmp).Dispose()
+            Set-MigPrivateFile $tmp
+            [IO.File]::Copy($src,$tmp,$true)
+            if ([IO.File]::Exists($dest)) {
+                Set-MigPrivateFile $dest
+                [IO.File]::Delete($dest)
+            }
+            [IO.File]::Move($tmp,$dest)
+            Set-MigPrivateFile $dest
+            [IO.File]::Delete($src)
+        } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
+    }
+    [IO.Directory]::Delete($pending)
 }
 function Test-MigRevenueHttp {
     try {
@@ -320,15 +470,17 @@ function Wait-MigHealth($Origin='http://127.0.0.1:8765',$Seconds=120) {
 function Get-MigGitInfo($Path) {
     $result=@{exists=(Test-Path -LiteralPath $Path);git=(Test-Path -LiteralPath "$Path\.git")}
     if (!$result.git) { return $result }
-    $origin=git -C $Path remote get-url origin 2>$null
+    $baseArgs=@('-C',$Path)
+    $origin=Get-MigGitOutput ($baseArgs+@('remote','get-url','origin'))
     $result.origin=if ($origin -match '^(?:https://github\.com/|git@github\.com:)([a-z0-9._/-]+)$') { $origin } else { '확인 필요' }
-    $result.branch=git -C $Path branch --show-current
-    $result.head=git -C $Path rev-parse HEAD
-    if ($LASTEXITCODE) { throw 'Git HEAD' }
-    $result.dirty=@(git --no-optional-locks -C $Path status --porcelain).Count
-    if ($LASTEXITCODE) { throw 'Git status' }
-    $result.branches=@(git -C $Path for-each-ref '--format=%(refname)' refs/heads/).Count
-    $result.unpushed=git -C $Path rev-list --count --branches --not --remotes=origin
+    $result.branch=Get-MigGitOutput ($baseArgs+@('branch','--show-current'))
+    $result.head=Get-MigGitOutput ($baseArgs+@('rev-parse','HEAD'))
+    $dirty=@(Get-MigGitOutput ($baseArgs+@('--no-optional-locks','status','--porcelain','--untracked-files=all')))
+    $result.dirty=$dirty.Count
+    $result.untracked=@($dirty | Where-Object { $_ -like '[?][?] *' }).Count
+    $result.tracked=$result.dirty-$result.untracked
+    $result.branches=@(Get-MigGitOutput ($baseArgs+@('for-each-ref','--format=%(refname)','refs/heads/'))).Count
+    $result.unpushed=Get-MigGitOutput ($baseArgs+@('rev-list','--count','--branches','--not','--remotes=origin'))
     $result
 }
 function Show-MigLogins($RevenuePath) {

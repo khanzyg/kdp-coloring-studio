@@ -88,3 +88,4 @@
 | 작업 | 담당 | 적용 스킬 | 확인 범위 |
 | --- | --- | --- | --- |
 | 설치 스크립트와 운영권 게시, 문서 | 코덱스 단독 | astra-playbook | 임시 저장소 시험, 사전 점검 모의 입력과 파서 검사. 운영 실행 제외 |
+| 서버 이전 크로스체크 지적 수정 및 회귀 검사 | 코덱스 단독 | astra-playbook, debugging-and-error-recovery, fp-check, verification-before-completion | 격리된 파일·Git·모의 예약작업과 프로세스 검사. 운영 실행 제외 |

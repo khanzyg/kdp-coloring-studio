@@ -16,22 +16,22 @@ try {
         $tail=Get-Content -LiteralPath $log -Encoding UTF8 -Tail 500
         [IO.File]::WriteAllLines($log,[string[]]$tail)
     }
-    $listeners=@(Get-MigListeners 8770)
-    if ($listeners.Count) {
-        if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1' -or !(Test-MigRevenueOwner $listeners[0])) {
-            Write-MigWarn '8770 점유자 확인 필요. 종료하지 않습니다.' $log
-        }
-        return
-    }
     if (!$RevenuePath -and [IO.File]::Exists("$dir\runtime_state.json")) {
         $state=Read-MigJson "$dir\runtime_state.json"
         if ($state.repo -eq $repo) { $RevenuePath=$state.revenue }
     }
     if (!$RevenuePath) { $RevenuePath="$env:USERPROFILE\revenue" }
     $RevenuePath=[IO.Path]::GetFullPath($RevenuePath)
+    $listeners=@(Get-MigListeners 8770)
+    if ($listeners.Count) {
+        if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1' -or !(Test-MigRevenueOwner $listeners[0] $RevenuePath)) {
+            Write-MigWarn '8770 점유자 확인 필요. 종료하지 않습니다.' $log
+        }
+        return
+    }
     $exe=Resolve-MigRealPythonw
     if (!$exe -or ![IO.File]::Exists("$RevenuePath\ui\server.py")) { throw '경로' }
-    Start-Process -FilePath $exe -ArgumentList @('-B','ui\server.py') -WorkingDirectory $RevenuePath -WindowStyle Hidden
+    Start-Process -FilePath $exe -ArgumentList @('-B',('"'+$RevenuePath+'\ui\server.py"')) -WorkingDirectory $RevenuePath -WindowStyle Hidden
     for ($i=0; $i -lt 30; $i++) {
         Start-Sleep -Seconds 1
         $tcp=[Net.Sockets.TcpClient]::new()

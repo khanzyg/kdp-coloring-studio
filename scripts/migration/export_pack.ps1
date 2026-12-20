@@ -4,7 +4,7 @@
     [string]$SevenZipPath,
     [string]$BackupPrefix=('backup/local-branches-'+(Get-Date -Format yyyyMMdd)),
     [switch]$DryRun,[switch]$NoPushBackup,[switch]$SkipGitBackup,
-    [switch]$IncludeOptional,[switch]$IncludeAllEnvSecrets,[int]$MinFreeGb=2
+    [switch]$IncludeOptional,[switch]$IncludeAllEnvSecrets,[int]$MinFreeGb=5
 )
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\migration_common.ps1"
@@ -14,13 +14,17 @@ $RevenueDir=[IO.Path]::GetFullPath($RevenueDir).TrimEnd('\')
 $stamp=Get-Date -Format yyyyMMdd_HHmmssfff
 if (!$OutDir) { $OutDir="$env:USERPROFILE\Desktop\MungchiPack_$stamp" }
 $OutDir=[IO.Path]::GetFullPath($OutDir)
-$work="$env:LOCALAPPDATA\MungchiMigration\work\export_$stamp"
+$work="$env:TEMP\MM\e"+[guid]::NewGuid().ToString('N').Substring(0,8)
+$archiveBase="$env:LOCALAPPDATA\MungchiMigration\export_$stamp"
+$scanPath=$archiveBase+'_scan_report.json'
+$pushPath=$archiveBase+'_push.json'
 $stage="$work\config"
 $private="$work\secrets"
 $helper="$PSScriptRoot\server_migrate.py"
 $forbidden='(^|\\)(auth\.json|\.credentials\.json|oauth_creds\.json|\.claude\.json|.*\.(dpapi|lock|pid|tmp|log)|\.office_bridge\.(token|tunnel|failover\.json)|tunnel_state\.last\.json|bridge_watchdog[^\\]*|cookies|logs|worktrees|\.git|__pycache__|\.venv|node_modules|tokens|\.ui_token|\.env(?:\..*)?|User Data|Tailscale)(\\|$)'
 $report=@{status='running';git_backup=@{status='skipped'};exclusions_removed=0;excluded=0}
 $log=$null
+$createdWork=$false
 function Step($Name) {
     $report.step=$Name
     Write-MigStep $Name $log
@@ -56,18 +60,19 @@ function New-SecretArchive($Exe,$Archive) {
             $b=Read-Host '같은 비밀번호 다시 입력' -AsSecureString
             try {
                 $plain=[Net.NetworkCredential]::new('',$a).Password
-                if ($plain.Length -ge 12 -and $plain -ceq [Net.NetworkCredential]::new('',$b).Password) { break }
+                if ((Test-MigPassword $plain) -and $plain -ceq [Net.NetworkCredential]::new('',$b).Password) { break }
                 $plain=$null
-                Write-MigWarn '길이나 두 입력이 다릅니다. 다시 입력하세요.'
+                Write-MigWarn '최소 12자, 공백·따옴표·제어문자 금지. 두 입력을 확인하세요. 다시 입력하세요.'
             } finally { $a.Dispose(); $b.Dispose() }
         }
-        & $Exe a -t7z -mhe=on -mx=9 "-p$plain" $Archive '*' *> $null
-        if ($LASTEXITCODE) { throw '압축' }
-        & $Exe t "-p$plain" $Archive *> $null
-        if ($LASTEXITCODE) { throw '압축 검사' }
+        $run=Invoke-MigNative $Exe @('a','-t7z','-mhe=on','-mx=9',"-p$plain",$Archive,'*')
+        if ($run.ExitCode) { throw '압축' }
+        $run=Invoke-MigNative $Exe @('t',"-p$plain",$Archive)
+        if ($run.ExitCode) { throw '압축 검사' }
         $plain=$null
-        '' | & $Exe l $Archive *> $null
-        if ($LASTEXITCODE -eq 0) { throw '헤더 암호화' }
+        # Supply a deliberately wrong, short password so listing cannot prompt.
+        $run=Invoke-MigNative $Exe @('l','-px',$Archive)
+        if ($run.ExitCode -ne 2) { throw '헤더 암호화' }
     } finally { $plain=$null; [GC]::Collect(); Pop-Location }
 }
 try {
@@ -79,8 +84,8 @@ try {
     $db="$RevenueDir\out\revenue.db"
     $rev.db_bytes=if ([IO.File]::Exists($db)) { (Get-Item -LiteralPath $db).Length } else { 0 }
     $backupCount=0
-    foreach ($branch in git -C $repo for-each-ref '--format=%(refname)' refs/heads/) {
-        if ($branch -notlike 'refs/heads/backup/*' -and (git -C $repo rev-list -1 $branch --not --remotes=origin)) { $backupCount++ }
+    foreach ($branch in (Get-MigGitOutput @('-C',$repo,'for-each-ref','--format=%(refname)','refs/heads/'))) {
+        if ($branch -notlike 'refs/heads/backup/*' -and (Get-MigGitOutput @('-C',$repo,'rev-list','-1',$branch,'--not','--remotes=origin'))) { $backupCount++ }
     }
     $health=[bool](Get-MigHealth)
     $tcp=[Net.Sockets.TcpClient]::new()
@@ -92,8 +97,12 @@ try {
     if ($DryRun) {
         Push-Location -LiteralPath $PSScriptRoot
         try {
-            $count=& $py -B -c "import server_migrate as m, pathlib; h=pathlib.Path.home(); print(sum(k=='link' for n in m.ROOTS for p,k in m.walk(h/n)))" 2>$null
-            if ($LASTEXITCODE) { throw '스킬 링크 확인 실패' }
+            $run=Invoke-MigNative $py @('-B','-c',"import server_migrate as m, pathlib; h=pathlib.Path.home(); print(sum(k=='link' for n in m.ROOTS for p,k in m.walk(h/n,m.SKILL_SKIP)))") -Capture
+            if ($run.ExitCode) { throw '스킬 링크 확인 실패' }
+            $count=$run.Output[0]
+            $scan=Invoke-MigPy $py $helper @('scan-git-secrets','--repo',$repo)
+            if ($scan.ExitCode -notin 0,2 -or $null -eq $scan.Json.blocking_count) { throw 'Git 검사 실패' }
+            Write-MigInfo "Git 비밀 검사 차단 $($scan.Json.blocking_count)건"
         } finally { Pop-Location }
         Write-MigInfo "스킬 링크 $count / 제외 $forbidden / 기본 제외 media, 브라우저, 자격 증명"
     }
@@ -108,15 +117,18 @@ try {
         Write-MigFail '새 빈 출력 폴더를 지정하세요.'; throw '출력 경로'
     }
     New-MigFolder $OutDir
+    Assert-MigWorkPath $work
+    if (Test-Path -LiteralPath $work) { throw '임시 경로 충돌' }
     New-MigPrivateFolder $work
+    $createdWork=$true
     New-MigFolder "$stage\home"
     New-MigFolder $private
     $log=New-MigLogPath export
     Step '2. Git 미푸시 커밋 검사와 백업'
     if (!$SkipGitBackup) {
-        $scan=Invoke-MigPy $py $helper @('scan-git-secrets','--repo',$repo,'--out',"$work\scan_report.json") $log
+        $scan=Invoke-MigPy $py $helper @('scan-git-secrets','--repo',$repo,'--out',$scanPath) $log
         if ($scan.ExitCode -eq 2) {
-            $findings=(Read-MigJson "$work\scan_report.json").blocking
+            $findings=(Read-MigJson $scanPath).blocking
             $files=@($findings.path | Sort-Object -Unique).Count
             $rules=@($findings.rule | Sort-Object -Unique).Count
             $report.git_backup=@{status='blocked_secrets';count=$scan.Json.blocking_count;files=$files;rules=$scan.Json.summary_by_rule}
@@ -127,6 +139,7 @@ try {
         } elseif ($NoPushBackup) { $report.git_backup.status='no_push' }
         else {
             $push=Invoke-MigPy $py $helper @('push-backup-branches','--repo',$repo,'--prefix',$BackupPrefix,'--remote','origin') $log
+            Save-MigJson $pushPath @{exit=$push.ExitCode;result=$push.Json}
             $report.git_backup=@{status='ok';result=$push.Json}
             if ($push.Json.blocked) {
                 $report.git_backup.status='blocked_secrets'
@@ -149,7 +162,7 @@ try {
     Step '5. 허용 파일과 비밀 분리'
     Copy-Selected $env:USERPROFILE "$stage\home" @(
         '.codex\config.toml','.codex\AGENTS.md','.codex\hooks.json','.codex\director.config.toml',
-        '.claude\settings.json','.claude\CLAUDE.md','.claude\hooks','.gemini\settings.json','.gemini\GEMINI.md',
+        '.claude\settings.json','.claude\CLAUDE.md','.claude\hooks','.claude\rules','.claude\agents','.claude\commands','.gemini\settings.json','.gemini\GEMINI.md',
         '.gemini\config\mcp_config.json','.gemini\antigravity-cli\settings.json','.grok\config.toml',
         '.grok\AGENTS.md','.grok\trusted_folders.toml','.gitconfig','.ssh\known_hosts'
     )
@@ -161,8 +174,7 @@ try {
     )
     if ($IncludeOptional) { Copy-Selected $repo "$stage\repo" @('_work\chef','.office_inbox_files') }
     if ($rev.git) {
-        $changed=@(git -C $RevenueDir -c core.quotePath=false ls-files --others --exclude-standard --modified)
-        if ($LASTEXITCODE) { throw '수익 파일 목록' }
+        $changed=@(Get-MigGitOutput @('-C',$RevenueDir,'-c','core.quotePath=false','ls-files','--others','--exclude-standard','--modified'))
         foreach ($path in $changed) {
             if ($path -match '^(data/(api_accounts|r2)\.json|media/|out/revenue\.db|")|(^|/)(.*secret.*|.*credential.*|.*\.pem|\.npmrc)$') {
                 $report.excluded++; continue
@@ -240,10 +252,13 @@ try {
         Write-MigOk "$name $((Get-Item -LiteralPath "$OutDir\$name").Length) bytes SHA-256 $((Get-FileHash -LiteralPath "$OutDir\$name").Hash)"
     }
     Get-ChildItem -LiteralPath $OutDir -Name
+    Write-MigTitle "git_backup.status=$($report.git_backup.status) / 검사 당시 미푸시 브랜치 $backupCount / 추적 변경 $($git.tracked) / 미추적 $($git.untracked)" $log
+    Write-MigInfo "검사 및 푸시 기록(실행한 항목만) $archiveBase*.json" $log
+    Write-MigWarn '미커밋 변경과 stash는 백업 브랜치에 포함되지 않습니다.'
     Write-MigTitle '비밀번호는 Drive에 절대 올리지 말고 휴대폰이나 비밀번호 관리자에 보관하세요.'
 } catch {
     $report.status='failed'
     Write-MigFail "$($report.step) 중단. 경로, 권한, 도구 설치와 디스크를 확인하세요." $log
     if ($log) { Save-MigJson "$OutDir\export_report.json" $report }
     exit 1
-} finally { if (!$DryRun -and [IO.Directory]::Exists($work)) { Remove-MigWork $work } }
+} finally { if ($createdWork -and [IO.Directory]::Exists($work)) { Remove-MigWork $work } }

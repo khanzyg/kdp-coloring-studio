@@ -45,6 +45,7 @@ if ($DeployCommit) {
   if ($LASTEXITCODE -ne 0 -or -not $common) { throw 'Cannot resolve primary checkout' }
   $repo = Split-Path -Parent $common
 }
+if (Test-Path -LiteralPath "$repo\_work\migration\publish.pending" -ErrorAction Stop) { return }
 $log     = Join-Path $repo '_work\bridge_watchdog.log'
 $lock    = Join-Path $repo '_work\bridge_watchdog.lock'
 $history = Join-Path $repo '_work\bridge_watchdog.history'

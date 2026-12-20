@@ -3,12 +3,15 @@
     [string]$ExpectedUser='YongMin',[switch]$DryRun,[switch]$Resume,
     [switch]$SkipRuntimeInstall,[switch]$IncludeOptional,[switch]$SkipOptional,
     [switch]$SkipAutologon,[switch]$SkipStartServers,[switch]$SkipDesktopDeps,
-    [switch]$SkipHashConfirm,[switch]$AllowUserMismatch,[switch]$NoElevate,[switch]$KeepDecrypted
+    [switch]$SkipHashConfirm,[switch]$AllowUserMismatch,[switch]$NoElevate,[switch]$SelfElevated,[switch]$NoPause,[switch]$AllowRedirectedDesktop,[switch]$KeepDecrypted
 )
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\migration_common.ps1"
 Set-MigrationUtf8Console
-if (!(Test-MigAdmin) -and !$NoElevate) { exit (Invoke-MigElevation $PSCommandPath $PSBoundParameters) }
+if (!(Test-MigAdmin) -and !$NoElevate) {
+    Write-MigInfo '관리자 창에서 진행됩니다'
+    exit (Invoke-MigElevation $PSCommandPath $PSBoundParameters)
+}
 if (!$TargetRepo) { $TargetRepo="$env:USERPROFILE\Desktop\kdp-coloring-studio" }
 if (!$TargetRevenue) { $TargetRevenue="$env:USERPROFILE\revenue" }
 $PackDir=[IO.Path]::GetFullPath($PackDir)
@@ -16,14 +19,18 @@ $TargetRepo=[IO.Path]::GetFullPath($TargetRepo).TrimEnd('\')
 $TargetRevenue=[IO.Path]::GetFullPath($TargetRevenue).TrimEnd('\')
 $base="$env:LOCALAPPDATA\MungchiMigration"
 $stamp=Get-Date -Format yyyyMMdd_HHmmssfff
-$work="$base\work\setup_$stamp"
+$workRoot="$env:SystemDrive\MM"
+$work="$workRoot\w"+[guid]::NewGuid().ToString('N').Substring(0,8)
+$pending="$base\pending_repo"
+$lock=$null
+$createdWork=$false
 $config="$work\config"
 $private="$work\secrets"
 $backup="$base\backup\$stamp"
 $statePath="$base\setup_state.json"
 $log=if (!$DryRun) { New-MigLogPath setup }
 $helper="$PackDir\server_migrate.py"
-$labels='팩 검증','사전 점검','암호 해제','전원과 자동 로그인','런타임 설치','GitHub와 저장소','설정과 DB 복원','로컬 기동과 작업 등록','최종 검증'
+$labels='팩 검증','사전 점검','설정 ZIP 해제','전원과 자동 로그인','런타임 설치','GitHub와 저장소','비밀 해제 및 설정과 DB 복원','로컬 기동과 작업 등록','최종 검증'
 $state=[pscustomobject]@{repo=$TargetRepo;revenue=$TargetRevenue;machine=Get-MigMachineId;hash='';issues=@();steps=@(
     foreach ($title in $labels) { [pscustomobject]@{name=$title;status='PENDING';time='';summary=''} }
 )}
@@ -48,7 +55,8 @@ function Check-Pack {
         }
         $seen[$name]=$true
     }
-    foreach ($name in 'config_pack.zip','secrets.7z','server_migrate.py','migration_common.ps1','setup_server.ps1','verify_server.ps1','register_server_tasks.ps1','cutover_server.ps1') {
+    foreach ($name in 'config_pack.zip','secrets.7z','server_migrate.py','migration_common.ps1','setup_server.ps1','verify_server.ps1','register_server_tasks.ps1','cutover_server.ps1',
+        'bootstrap.cmd','revenue_8770_watchdog.ps1','revenue_8770_watchdog_hidden.vbs','junctions_map.json','path_map.json','README-서버이전.txt') {
         if (!$seen[$name]) { Stop-Setup "목록 누락 $name" }
     }
     if ([IO.File]::Exists("$PackDir\manifest.sha256") -and ([IO.File]::ReadAllText("$PackDir\manifest.sha256") -split '\s+')[0] -ne $state.hash) {
@@ -60,18 +68,18 @@ function Check-Pack {
     if (!$DryRun -and !$SkipHashConfirm -and (Read-Host '휴대폰에 적어 둔 SHA-256과 같으면 OK 입력') -cne 'OK') { Stop-Setup '해시 확인 취소' }
 }
 function Expand-Pack {
-    New-MigPrivateFolder $work
-    & $seven x "-o$config" -y "$PackDir\config_pack.zip" *> $null
-    if ($LASTEXITCODE) { Stop-Setup '설정 ZIP 해제 실패' }
+    $run=Invoke-MigNative $seven @('x',"-o$config",'-y',"$PackDir\config_pack.zip")
+    if ($run.ExitCode) { Stop-Setup '설정 ZIP 해제 실패' }
+}
+function Expand-Secrets {
     do {
         $secret=Read-Host '팩 비밀번호' -AsSecureString
         try {
             $plain=[Net.NetworkCredential]::new('',$secret).Password
             $code=1
-            if ($plain) {
-                & $seven x "-p$plain" "-o$private" -y "$PackDir\secrets.7z" *> $null
-                $code=$LASTEXITCODE
-            }
+            if (Test-MigPassword $plain) {
+                $code=(Invoke-MigNative $seven @('x',"-p$plain","-o$private",'-y',"$PackDir\secrets.7z")).ExitCode
+            } else { Write-MigWarn '최소 12자, 공백·따옴표·제어문자 금지' }
         } finally { $plain=$null; $secret.Dispose(); [GC]::Collect() }
         if ($code) {
             Remove-MigWork $private
@@ -86,11 +94,11 @@ function Invoke-OsServerize {
         '/hibernate off','/setacvalueindex SCHEME_CURRENT 4f971e89-eebd-4455-a8de-9e59040e7347 5ca83367-6e45-459f-a27b-476b1d01c936 0',
         "/setacvalueindex SCHEME_CURRENT $wifi 0","/setdcvalueindex SCHEME_CURRENT $wifi 0",'/setactive SCHEME_CURRENT')) {
         $argv=$cmd.Split(' ')
-        & powercfg.exe @argv *> $null
-        $changes.power+=@{command=$cmd;exit=$LASTEXITCODE}
-        if ($LASTEXITCODE) { Write-MigWarn "전원 설정 미적용 $cmd" $log }
+        $run=Invoke-MigNative powercfg.exe $argv
+        $changes.power+=@{command=$cmd;exit=$run.ExitCode}
+        if ($run.ExitCode) { Write-MigWarn "전원 설정 미적용 $cmd" $log }
     }
-    $changes.s0=[bool]((powercfg.exe /a) -match 'S0')
+    $changes.s0=[bool]((Invoke-MigNative powercfg.exe @('/a') -Capture).Output -match 'S0')
     Write-MigInfo "S0 항목 감지 $($changes.s0)" $log
     try {
         Get-NetAdapter -Physical | Where-Object MediaType -Match '802.11' | ForEach-Object {
@@ -125,12 +133,12 @@ function Ensure-WingetPackage($Id,$Name,$Pin,$VersionArgs='--version',[switch]$S
     if ($current -and (!$Pin -or $current.Version -eq $Pin)) { return }
     $argv=@('install','--id',$Id,'--exact','--silent','--accept-package-agreements','--accept-source-agreements')
     if (Get-Command winget.exe -ErrorAction SilentlyContinue) {
-        if ($Pin) { & winget.exe @argv --version $Pin *> $null }
-        if (!$Pin -or $LASTEXITCODE) {
+        if ($Pin) { $run=Invoke-MigNative winget.exe ($argv+@('--version',$Pin)) }
+        if (!$Pin -or $run.ExitCode) {
             if ($Pin) { Write-MigWarn "$Id $Pin 설치 실패. 기본 버전으로 재시도합니다." $log }
-            & winget.exe @argv *> $null
+            $run=Invoke-MigNative winget.exe $argv
         }
-        $code=$LASTEXITCODE
+        $code=$run.ExitCode
         Update-MigSessionPathFromRegistry
         if ($Soft -and !$code) { return }
         if (Get-MigCommandVersion $Name @($VersionArgs)) { return }
@@ -178,15 +186,15 @@ function Install-Runtimes {
         Stop-Setup 'Python 3.12를 설치하고 설정의 앱 실행 별칭에서 Python을 끄세요.'
     }
     $state.issues=@($state.issues | Where-Object { !(Get-Command $_ -CommandType Application -ErrorAction SilentlyContinue) })
-    & $python -B -m pip --version *> $null
-    if ($LASTEXITCODE) { Runtime-Issue pip }
+    $run=Invoke-MigNative $python @('-B','-m','pip','--version')
+    if ($run.ExitCode) { Runtime-Issue pip }
     $packages='@openai/codex@0.178.0','@google/gemini-cli@0.72.0','@anthropic-ai/claude-code@2.1.345','playwright@1.65.0','@playwright/test@1.65.0'
     if (Get-Command npm.cmd -ErrorAction SilentlyContinue) {
-        & npm.cmd install -g @packages --no-audit --no-fund *> $null
-        if ($LASTEXITCODE) {
+        $run=Invoke-MigNative npm.cmd (@('install','-g')+$packages+@('--no-audit','--no-fund'))
+        if ($run.ExitCode) {
             foreach ($package in $packages) {
-                & npm.cmd install -g $package --no-audit --no-fund *> $null
-                if ($LASTEXITCODE) { Runtime-Issue $package }
+                $run=Invoke-MigNative npm.cmd @('install','-g',$package,'--no-audit','--no-fund')
+                if ($run.ExitCode) { Runtime-Issue $package }
             }
         }
     } else { Runtime-Issue npm }
@@ -196,16 +204,25 @@ function Install-Runtimes {
         }
         Write-MigInfo 'Pickle과 Aside는 수동 설치하세요.'
         if (Get-Command npx.cmd -ErrorAction SilentlyContinue) {
-            & npx.cmd playwright install chromium *> $null
-            if ($LASTEXITCODE) { Write-MigWarn 'Chromium 설치 확인 필요' $log }
+            $run=Invoke-MigNative npx.cmd @('playwright','install','chromium')
+            if ($run.ExitCode) { Write-MigWarn 'Chromium 설치 확인 필요' $log }
         }
     }
     Update-MigSessionPathFromRegistry
 }
 function Test-GitHub {
     if (!(Get-Command gh.exe -ErrorAction SilentlyContinue)) { return $false }
-    & gh.exe auth status --hostname github.com *> $null
-    return $LASTEXITCODE -eq 0
+    $run=Invoke-MigNative gh.exe @('auth','status','--hostname','github.com')
+    return $run.ExitCode -eq 0
+}
+function Add-MigSafeDirectory($Path) {
+    $safe=$Path.Replace('\','/')
+    $paths=Invoke-MigNative git @('config','--global','--get-all','safe.directory') -Capture
+    if ($paths.ExitCode -notin 0,1) { Stop-Setup 'Git safe.directory 조회 실패' }
+    if (@($paths.Output | ForEach-Object { $_.Replace('\','/').TrimEnd('/') }) -notcontains $safe) {
+        $added=Invoke-MigNative git @('config','--global','--add','safe.directory',$safe)
+        if ($added.ExitCode) { Stop-Setup 'Git safe.directory 등록 실패' }
+    }
 }
 function Sync-Repository($Path,$Name,$Branch) {
     if (Test-Path -LiteralPath "$Path\.git") {
@@ -213,22 +230,32 @@ function Sync-Repository($Path,$Name,$Branch) {
         if ($old.origin -notmatch ("[:/]khanzyg/"+[regex]::Escape($Name)+'(?:\.git)?$')) { Stop-Setup "origin 확인 필요 $Name" }
         foreach ($cmd in 'fetch origin',"checkout $Branch",'pull --ff-only') {
             $argv=$cmd.Split(' ')
-            & git -C $Path @argv *> $null
-            if ($LASTEXITCODE) { Write-MigWarn "$Name $cmd 실패" $log; break }
+            $run=Invoke-MigNative git (@('-C',$Path)+$argv)
+            if ($run.ExitCode) { Stop-Setup "$Name $cmd 실패" }
         }
     } else {
         if ((Test-Path -LiteralPath $Path) -and (Get-ChildItem -LiteralPath $Path -Force | Select-Object -First 1)) { Stop-Setup "기존 파일 보호 $Path" }
         if (!(Test-GitHub)) { Stop-Setup 'gh auth login 후 재시도하세요.' }
-        & gh.exe repo clone "khanzyg/$Name" $Path *> $null
-        if ($LASTEXITCODE) {
-            & git clone "https://github.com/khanzyg/$Name.git" $Path *> $null
-            if ($LASTEXITCODE) { Stop-Setup "$Name 복제 실패" }
+        $run=Invoke-MigNative gh.exe @('repo','clone',"khanzyg/$Name",$Path)
+        if ($run.ExitCode) {
+            $run=Invoke-MigNative git @('clone',"https://github.com/khanzyg/$Name.git",$Path)
+            if ($run.ExitCode) { Stop-Setup "$Name 복제 실패" }
         }
-        & git -C $Path checkout $Branch *> $null
+        $run=Invoke-MigNative git @('-C',$Path,'checkout',$Branch)
+        if ($run.ExitCode) { Stop-Setup "$Name checkout 실패" }
     }
     $info=Get-MigGitInfo $Path
     if (!$info.git -or $info.branch -ne $Branch) { Stop-Setup "$Name $Branch 확인 필요" }
-    Write-MigInfo "$Name $Branch $($info.head)" $log
+    Add-MigSafeDirectory $Path
+    Write-MigInfo "$Name $Branch $($info.head) / safe.directory $Path" $log
+}
+function Assert-GateSupport {
+    foreach ($file in 'launch_office.py','tunnel_state.py','bridge_watchdog.ps1') {
+        if (![IO.File]::ReadAllText("$TargetRepo\scripts\$file").Contains('publish.pending')) {
+            Stop-Setup 'main에 서버 이전 보호 기능을 먼저 병합하세요.'
+        }
+    }
+    if (![IO.File]::ReadAllText("$TargetRepo\scripts\tunnel_state.py").Contains('_authority_allows')) { Stop-Setup '운영권 강제 버전 필요' }
 }
 function Install-Repositories {
     for ($i=0;$i -lt 5 -and !(Test-GitHub);$i++) {
@@ -236,13 +263,13 @@ function Install-Repositories {
     }
     Sync-Repository $TargetRepo kdp-coloring-studio main
     Sync-Repository $TargetRevenue revenue master
-    if (![IO.Directory]::Exists("$TargetRepo\scripts\migration")) { Write-MigWarn 'main에 이전 도구 없음. 워치독 사용 전 병합 필요' $log }
+    Assert-GateSupport
     if (!$SkipDesktopDeps -and !$SkipRuntimeInstall -and [IO.Directory]::Exists("$TargetRepo\desktop")) {
         Push-Location -LiteralPath "$TargetRepo\desktop"
         try {
             $op=if ([IO.File]::Exists("$TargetRepo\desktop\package-lock.json")) { 'ci' } else { 'install' }
-            & npm.cmd $op --no-audit --no-fund *> $null
-            if ($LASTEXITCODE) { throw 'npm' }
+            $run=Invoke-MigNative npm.cmd @($op,'--no-audit','--no-fund')
+            if ($run.ExitCode) { throw 'npm' }
         } catch { Write-MigWarn '데스크톱 의존성 확인 필요' $log }
         finally { Pop-Location }
     }
@@ -256,10 +283,18 @@ function Copy-MigRestoreTree($Source,$Dest,$Area) {
     foreach ($file in Get-MigFiles $Source) {
         $rel=$file.FullName.Substring($Source.Length+1)
         $target=[IO.Path]::GetFullPath("$Dest\$rel")
+        if ($Area -eq 'repo' -and $rel -in (Get-MigPendingNames)) {
+            $target="$pending\$rel"
+        }
         Assert-MigPlainPath $target
         if ([IO.File]::Exists($target)) {
             if ((Get-FileHash -LiteralPath $target).Hash -eq (Get-FileHash -LiteralPath $file.FullName).Hash) { continue }
             $save="$backup\$Area\$rel"
+            if ($save.Length -ge 248) {
+                $short="$backup\long_$([guid]::NewGuid().ToString('N'))"
+                Save-MigJson "$short.json" @{area=$Area;relative=$rel}
+                $save="$short.bak"
+            }
             New-MigFolder ([IO.Path]::GetDirectoryName($save))
             [IO.File]::Copy($target,$save)
         }
@@ -309,70 +344,125 @@ function Restore-Pack {
     foreach ($area in 'home','repo','revenue') { Copy-MigRestoreTree "$private\$area" $destinations[$area] $area }
     Restore-Environment "$private\env_secrets.json"
     if (!$KeepDecrypted) { Remove-MigWork $private }
+    foreach ($name in Get-MigPendingNames) {
+        if ([IO.File]::Exists("$pending\$name")) { Set-MigPrivateFile "$pending\$name" }
+    }
     $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    foreach ($file in "$TargetRepo\.office_bridge.secret","$TargetRepo\.office_desk_relay.json","$TargetRepo\.office_ngrok.json",
+    foreach ($file in "$TargetRepo\.office_bridge.secret",
         "$TargetRevenue\data\api_accounts.json","$TargetRevenue\data\r2.json","$env:USERPROFILE\.npmrc") {
         if ([IO.File]::Exists($file)) {
-            & icacls.exe $file /inheritance:r /grant:r ("*"+$sid+':R') *> $null
-            if ($LASTEXITCODE) { Write-MigWarn '비밀 파일 ACL 수동 확인 필요' $log }
+            $run=Invoke-MigNative icacls.exe @($file,'/inheritance:r','/grant:r',("*"+$sid+':R'))
+            if ($run.ExitCode) { Write-MigWarn '비밀 파일 ACL 수동 확인 필요' $log }
         }
     }
+    # Restoring the user's .gitconfig can replace the entries added during clone.
+    Add-MigSafeDirectory $TargetRepo
+    Add-MigSafeDirectory $TargetRevenue
     $junction="$config\junctions_map.json"
     $argsMap=@('--home',$env:USERPROFILE,'--map',$junction)
     $created=Run-Restore (@('junctions-restore')+$argsMap)
     $checked=Run-Restore (@('junctions-verify')+$argsMap)
-    Write-MigOk "링크 생성 $($created.created) 복구 $($created.repaired) 정상 $($checked.ok) / $($checked.total)" $log
+    Write-MigOk "링크 생성 $($created.created) 복구 $($created.repaired) 정상 $($checked.ok) / $($checked.total) 원본 끊김 제외 $($checked.skipped_broken.Count)" $log
     foreach ($dir in $base,"$TargetRepo\scripts\migration") {
         New-MigFolder $dir
         [IO.File]::Copy($junction,"$dir\junctions_map.json",$true)
     }
 }
+function Initialize-MigRestore {
+    Assert-GateSupport
+    Set-MigGate $TargetRepo $state.machine
+    New-MigPrivateFolder $pending
+    $binding="$base\pending_binding.json"
+    if (Get-ChildItem -LiteralPath $pending -Force) {
+        $old=Read-MigJson $binding
+        if ($old.hash -ne $state.hash -or $old.repo -ne $TargetRepo) { Stop-Setup '이전 팩의 보류 파일을 먼저 확인하세요.' }
+    }
+    Save-MigJson $binding @{hash=$state.hash;repo=$TargetRepo}
+    foreach ($name in Get-MigPendingNames) {
+        $old="$TargetRepo\$name"
+        Assert-MigPlainPath $old
+        if ([IO.File]::Exists($old)) {
+            New-MigPrivateFolder "$backup\before_staging"
+            [IO.File]::Copy($old,"$backup\before_staging\$name")
+            if (![IO.File]::Exists("$pending\$name")) { [IO.File]::Copy($old,"$pending\$name") }
+            [IO.File]::Delete($old)
+        }
+    }
+}
+function Register-MigStaging {
+    & "$PackDir\register_server_tasks.ps1" -RepoPath $TargetRepo -RevenuePath $TargetRevenue -Mode Staging
+    Assert-MigTasks $true
+}
 function Start-Staging {
-    $env:PYTHONUTF8='1'
+    Assert-GateSupport
+    Set-MigGate $TargetRepo $state.machine
+    foreach ($name in Get-MigPendingNames) {
+        if ([IO.File]::Exists("$TargetRepo\$name")) { Stop-Setup 'Staging 저장소에 보류 대상 파일이 있습니다.' }
+    }
     $python=Resolve-MigRealPython
     $pythonw=Resolve-MigRealPythonw
     $runtimePath="$base\runtime_state.json"
     $runtime=@{repo=$TargetRepo;revenue=$TargetRevenue;time=Get-MigTimestamp;mode='Staging'}
     if (!$pythonw -or !$python) { Stop-Setup 'python.exe와 pythonw.exe를 확인하세요.' }
-    if (Get-MigListeners 8770) { Stop-Setup '8770 사용 중. 기존 프로세스를 확인하세요.' }
-    $ui=Start-Process $pythonw -ArgumentList @('-B','ui\server.py') -WorkingDirectory $TargetRevenue -WindowStyle Hidden -PassThru
-    $runtime.pid8770=$ui.Id
-    Save-MigJson $runtimePath $runtime
-    $until=(Get-Date).AddSeconds(30)
-    do {
-        Start-Sleep -Milliseconds 500
-        $ready=!$ui.HasExited -and (Test-MigRevenueHttp)
-    } until ($ready -or (Get-Date) -ge $until)
-    if (!$ready) { Stop-Setup '8770 기동 실패. 수익 서버 환경을 확인하세요.' }
-    if (Get-MigListeners 8765) { Stop-Setup '8765 사용 중' }
-    $env:MUNGCHI_NO_UPDATE='1'
-    $env:MUNGCHI_MIGRATION_STAGING='1'
-    $launcher=Start-Process $python -ArgumentList @('scripts\launch_office.py','--no-tunnel','--no-open','--no-update','--no-proxy') -WorkingDirectory $TargetRepo -WindowStyle Hidden -PassThru
-    $runtime.pid8765=$launcher.Id
-    $runtime.started=$launcher.StartTime.ToUniversalTime().Ticks.ToString()
-    Save-MigJson $runtimePath $runtime
-    $runtime.health=Wait-MigHealth
-    $deadline=(Get-Date).AddSeconds(25)
-    while ($runtime.health.tunnel.state -eq 'unknown' -and (Get-Date) -lt $deadline) {
-        Start-Sleep -Seconds 1
-        $runtime.health=Get-MigHealth
+    if (Get-MigListeners 8765) { $null=Get-MigBridgeOwner $TargetRepo $true }
+    if (!(Get-MigListeners 8770)) {
+        Start-MigLimitedTask Revenue $pythonw ('-B "'+$TargetRevenue+'\ui\server.py"') $TargetRevenue 8770
     }
+    $ui=@(Get-MigListeners 8770)
+    if ($ui.Count -ne 1 -or $ui[0].LocalAddress -ne '127.0.0.1' -or !(Test-MigRevenueOwner $ui[0] $TargetRevenue)) {
+        Stop-Setup '8770 소유자 불일치'
+    }
+    $until=(Get-Date).AddSeconds(30)
+    while (!(Test-MigRevenueHttp)) {
+        if ((Get-Date) -ge $until) { Stop-Setup '8770 응답 실패' }
+        Start-Sleep -Milliseconds 500
+    }
+    $runtime.pid8770=$ui[0].OwningProcess
     Save-MigJson $runtimePath $runtime
-    if ($launcher.HasExited -or $runtime.health.tunnel.state -ne 'off') { Stop-Setup '브리지 PID 또는 터널 꺼짐 확인 실패' }
-    & "$PackDir\register_server_tasks.ps1" -RepoPath $TargetRepo -RevenuePath $TargetRevenue -Mode Staging
-    Assert-MigTasks $true
+    if (!(Get-MigListeners 8765)) {
+        $cmd='"'+$TargetRepo+'\scripts\launch_office.py" --no-tunnel --no-open --no-update --no-proxy'
+        Start-MigLimitedTask Bridge $python $cmd $TargetRepo 8765
+    }
+    $owner=Get-MigBridgeOwner $TargetRepo $true
+    $runtime.pid8765=$owner.listener
+    $runtime.launcher=$owner.launcher
+    $runtime.started=$owner.started
+    $runtime.health=Wait-MigTunnelState off
+    if ($runtime.health.pid -ne $owner.listener) { Stop-Setup '8765 응답 PID 불일치' }
+    Save-MigJson $runtimePath $runtime
+    Register-MigStaging
 }
 $index=0
 $persist=$false
 try {
+    if (!$DryRun) {
+        Assert-MigPlainPath $workRoot
+        New-MigFolder $workRoot
+        Assert-MigPlainPath "$workRoot\setup.lock"
+        $lock=[IO.File]::Open("$workRoot\setup.lock",'OpenOrCreate','ReadWrite','None')
+        foreach ($item in Get-ChildItem -LiteralPath $workRoot -Directory -Filter 'w*' -Force) {
+            if ($item.Name -match '^w[0-9a-f]{8}$' -and $item.FullName -ne $work) {
+                Assert-MigPlainPath $item.FullName
+                if ([IO.File]::Exists("$($item.FullName)\.migration-work")) { Remove-MigWork $item.FullName }
+            }
+        }
+        Assert-MigWorkPath $work
+        if (Test-Path -LiteralPath $work) { Stop-Setup '임시 경로 충돌' }
+        New-MigPrivateFolder $work
+        $createdWork=$true
+        [IO.File]::WriteAllText("$work\.migration-work",'setup')
+    }
     $hash=(Get-FileHash -LiteralPath "$PackDir\manifest.json" -Algorithm SHA256).Hash
     $manifest=Read-MigJson "$PackDir\manifest.json"
-    if ($Resume -and !$DryRun -and [IO.File]::Exists($statePath)) {
+    if (!$DryRun -and [IO.File]::Exists($statePath)) {
         $saved=Read-MigJson $statePath
-        if ($saved.hash -ne $hash -or $saved.machine -ne $state.machine -or $saved.repo -ne $TargetRepo -or $saved.revenue -ne $TargetRevenue) {
-            Stop-Setup '다른 팩 또는 대상입니다. 재개할 수 없습니다.'
+        $samePack=$saved.hash -eq $hash -and $saved.machine -eq $state.machine -and $saved.repo -eq $TargetRepo -and $saved.revenue -eq $TargetRevenue
+        if ($Resume -and !$samePack) { Stop-Setup '다른 팩 또는 대상입니다. 재개할 수 없습니다.' }
+        if ($Resume -or ($samePack -and $saved.steps[6].status -eq 'VERIFIED' -and [IO.File]::Exists("$TargetRepo\_work\migration\publish.pending"))) {
+            $Resume=$true
+            $state=$saved
+            foreach ($i in 0..8) { $state.steps[$i].name=$labels[$i] }
         }
-        $state=$saved
     }
     if ([IO.File]::Exists("$TargetRepo\_work\server_authority.json")) { Stop-Setup '운영권 파일이 있는 저장소입니다. 설치를 중지합니다.' }
     $state.hash=$hash
@@ -382,14 +472,14 @@ try {
         $waiting=$false
         Write-MigStep "$index. $title" $log
         # Recheck the pack on every run. Decrypted scratch files never persist by default.
-        if ($Resume -and !$DryRun -and $index -notin 0,2,8 -and $state.steps[$index].status -eq 'VERIFIED') { continue }
+        if ($Resume -and !$DryRun -and $index -notin 0,2,7,8 -and $state.steps[$index].status -eq 'VERIFIED') { continue }
         if ($index -eq 2 -and $Resume -and $state.steps[6].status -eq 'VERIFIED' -and $state.steps[4].status -eq 'VERIFIED') { continue }
         Record-Step RUNNING $title
         switch ($index) {
             0 { Check-Pack }
             1 {
                 $facts=Get-MigPreflightFacts $TargetRepo $TargetRevenue $ExpectedUser (!$SkipRuntimeInstall)
-                $checks=Test-MigPreflight $facts -AllowUserMismatch:$AllowUserMismatch
+                $checks=Test-MigPreflight $facts -AllowUserMismatch:$AllowUserMismatch -AllowRedirectedDesktop:$AllowRedirectedDesktop
                 $checks | Format-Table -AutoSize -Wrap | Out-Host
                 if (Test-MigPreflightHasFailure $checks) { Stop-Setup '표의 실패 항목을 먼저 해결하세요.' }
                 if ($DryRun) {
@@ -407,6 +497,8 @@ try {
             5 { Install-Repositories }
             6 {
                 if ((Get-MigListeners 8770) -or (Get-MigListeners 8765)) { Stop-Setup '복원 전 포트 점유를 확인하세요.' }
+                Initialize-MigRestore
+                Expand-Secrets
                 Restore-Pack
             }
             7 { if (!$SkipStartServers) { Start-Staging } }
@@ -430,5 +522,10 @@ try {
     Write-MigFail "단계 $index 중단. 팩, 권한, 설치 도구와 상태 파일 확인 후 bootstrap.cmd -Resume" $log
     exit 1
 } finally {
-    if (!$DryRun -and !$KeepDecrypted -and [IO.Directory]::Exists($work)) { Remove-MigWork $work }
+    try {
+        if ($createdWork -and !$KeepDecrypted -and [IO.File]::Exists("$work\.migration-work")) { Remove-MigWork $work }
+    } finally {
+        if ($lock) { $lock.Dispose() }
+        if ($SelfElevated -and !$DryRun -and !$NoPause) { [void](Read-Host '계속하려면 Enter') }
+    }
 }

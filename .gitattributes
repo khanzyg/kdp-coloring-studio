@@ -5,3 +5,4 @@
 scripts/migration/**/*.ps1 -text whitespace=cr-at-eol
 scripts/migration/*.cmd -text whitespace=cr-at-eol
 scripts/migration/*.vbs -text whitespace=cr-at-eol
+scripts/bridge_watchdog.ps1 -text whitespace=cr-at-eol

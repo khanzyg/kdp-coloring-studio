@@ -55,11 +55,12 @@ Inspect repo {
 }
 Inspect health8765 {
     $health=Get-MigHealth
-    Require health8765 ($health.ok -and (!$Staging -or !$health.tunnel.state -or $health.tunnel.state -eq 'off')) "브리지 응답 및 터널 $($health.tunnel.state)"
+    $expected=if ($Staging) { 'off' } else { 'ok' }
+    Require health8765 ($health.ok -and $health.tunnel.state -eq $expected) "브리지 응답 및 터널 $($health.tunnel.state)"
 }
 Inspect revenue8770 {
     $listeners=@(Get-MigListeners 8770 | Where-Object LocalAddress -eq '127.0.0.1')
-    Require revenue8770 ($listeners.Count -eq 1 -and (Test-MigRevenueOwner $listeners[0]) -and (Test-MigRevenueHttp)) '수익 UI 소유자와 HTTP'
+    Require revenue8770 ($listeners.Count -eq 1 -and (Test-MigRevenueOwner $listeners[0] $RevenuePath) -and (Test-MigRevenueHttp)) '수익 UI 소유자와 HTTP'
 }
 Inspect loopback_firewall {
     foreach ($port in 8765,8770) {
@@ -84,17 +85,19 @@ Inspect tasks {
 Inspect junctions {
     $map="$env:LOCALAPPDATA\MungchiMigration\junctions_map.json"
     $r=Invoke-MigPy $python $helper @('junctions-verify','--home',$env:USERPROFILE,'--map',$map)
-    Require junctions ($r.ExitCode -eq 0 -and $r.Json -and !$r.Json.broken.Count -and !$r.Json.missing.Count) "정상 $($r.Json.ok) / 전체 $($r.Json.total)"
+    Require junctions ($r.ExitCode -eq 0 -and $r.Json -and !$r.Json.broken.Count -and !$r.Json.missing.Count) "정상 $($r.Json.ok) / 전체 $($r.Json.total) / 원본 끊김 제외 $($r.Json.skipped_broken.Count)"
 }
 Inspect utf8_korean {
-    $out=& $python -B -c "print('한글 확인 OK')" 2>$null
+    $run=Invoke-MigNative $python @('-B','-c',"print('한글 확인 OK')") -Capture
+    $out=$run.Output[0]
     $utf8=[Environment]::GetEnvironmentVariable('PYTHONUTF8','User')
-    Require utf8_korean ($LASTEXITCODE -eq 0 -and $out -ceq '한글 확인 OK' -and $utf8 -eq '1' -and [Console]::OutputEncoding.CodePage -eq 65001 -and (Test-MigKoreanPath)) 'Python, 콘솔, 한글 파일'
+    Require utf8_korean ($run.ExitCode -eq 0 -and $out -ceq '한글 확인 OK' -and $utf8 -eq '1' -and [Console]::OutputEncoding.CodePage -eq 65001 -and (Test-MigKoreanPath)) 'Python, 콘솔, 한글 파일'
 }
 function Read-Power($Group,$Setting) {
-    $lines=powercfg.exe /qh SCHEME_CURRENT $Group $Setting
+    $run=Invoke-MigNative powercfg.exe @('/qh','SCHEME_CURRENT',$Group,$Setting) -Capture
+    $lines=$run.Output
     $values=@(foreach ($line in $lines) { if ($line -match '0x([0-9a-f]+)\s*$') { [Convert]::ToInt32($Matches[1],16) } })
-    if ($LASTEXITCODE -ne 0 -or $values.Count -lt 2) { return -1,-1 }
+    if ($run.ExitCode -ne 0 -or $values.Count -lt 2) { return -1,-1 }
     return $values[-2],$values[-1]
 }
 Inspect os_server {
@@ -103,17 +106,24 @@ Inspect os_server {
     $hib=Read-Power SUB_SLEEP HIBERNATEIDLE
     $display=Read-Power SUB_VIDEO VIDEOIDLE
     $wifi=Read-Power '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1' '12bbebe6-58d6-4636-95bb-3217ef867c1a'
-    Require os_server ($lid[0] -eq 0 -and $sleep[0] -eq 0 -and $hib[0] -eq 0) "AC 덮개 $($lid[0]) 절전 $($sleep[0]) 최대절전 $($hib[0])"
-    Require os_server ($display[0] -ge 60 -and $display[0] -le 1800) "화면 꺼짐 $($display[0])초"
-    Require os_server ($wifi[0] -eq 0 -and $wifi[1] -eq 0) "Wi-Fi AC/DC $wifi"
+    $available=Invoke-MigNative powercfg.exe @('/a') -Capture
+    $s0=!$available.ExitCode -and (($available.Output -join ' ') -match '\bS0\b')
+    foreach ($entry in @(
+        @{label='AC 덮개';value=$lid[0]},@{label='절전';value=$sleep[0]},@{label='최대절전';value=$hib[0]},
+        @{label='화면 꺼짐';value=$display[0]},@{label='Wi-Fi AC';value=$wifi[0]},@{label='Wi-Fi DC';value=$wifi[1]})) {
+        $v=$entry.value
+        $ok=if ($entry.label -eq '화면 꺼짐') { $v -ge 60 -and $v -le 1800 } else { $v -eq 0 }
+        $bad=if ($s0 -and $v -eq -1) { 'warn' } else { 'fail' }
+        Require os_server $ok "$($entry.label) $v" $bad
+    }
     $auto=(Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name AutoAdminLogon -ErrorAction SilentlyContinue).AutoAdminLogon
     Require os_server ($auto -eq '1') '자동 로그인' warn
     Require os_server ((Get-MigBitLocker) -eq 'on') 'BitLocker' warn
 }
 foreach ($name in 'gh','tailscale') {
     try {
-        if ($name -eq 'gh') { & gh auth status *> $null } else { & tailscale status *> $null }
-        Require human_login ($LASTEXITCODE -eq 0) $name warn
+        $run=if ($name -eq 'gh') { Invoke-MigNative gh @('auth','status') } else { Invoke-MigNative tailscale @('status') }
+        Require human_login ($run.ExitCode -eq 0) $name warn
     } catch { Result human_login warn "$name 로그인 확인 필요" }
 }
 $files=@{codex="$env:USERPROFILE\.codex\auth.json";claude="$env:USERPROFILE\.claude\.credentials.json"
