@@ -343,7 +343,9 @@
     transform:translateX(-110%)}
   #app[data-chef="on"][data-motion=low] .ck-station[data-state=running]{
     box-shadow:inset 0 0 0 1px rgba(255,180,84,.85),inset 0 0 24px rgba(255,150,60,.25),0 10px 26px rgba(0,0,0,.3)}
-  .ck-station[data-state=running] .ck-name::before{animation:ck-breathe 1.6s ease-in-out infinite}
+  @media (prefers-reduced-motion:no-preference){
+    #app[data-chef="on"][data-motion="full"] .ck-station[data-state=running] .ck-name::before{animation:ck-breathe 1.6s ease-in-out infinite}
+  }
   .ck-station[data-state=running] .ck-current{color:#ffe7c4}
   @media (prefers-reduced-motion:no-preference){
     #app[data-chef="on"][data-motion=full] .ck-station[data-state=running]{

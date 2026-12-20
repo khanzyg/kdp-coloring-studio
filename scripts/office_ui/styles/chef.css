@@ -88,6 +88,8 @@
   #app #pitwall .pw-proj-chip :is(.pw-badge-run,.pw-badge-work){color:#ffe0b6;background:rgba(255,180,84,.18);border-color:rgba(255,180,84,.55)}
   #app #pitwall .pw-proj-chip :is(.pw-badge-run,.pw-badge-work) i{width:6px;height:6px;border-radius:50%;flex:none;
     background:#ffb454;box-shadow:0 0 8px #ffb454}
+  #app #pitwall .pw-proj-chip .pw-badge-wait{color:#ffe9c4;background:rgba(255,205,110,.12);border-color:rgba(255,205,110,.45)}
+  #app #pitwall .pw-proj-chip .pw-badge-wait i{width:6px;height:6px;border-radius:50%;flex:none;background:#ffcd6e;opacity:.9}
   #app #pitwall .pw-proj-chip .pw-badge-change{color:#d8c6a6;background:rgba(255,180,84,.10);border-color:rgba(255,180,84,.3);font-weight:700}
   #app #pitwall .pw-proj-chip .pw-badge-change i{width:5px;height:5px;border-radius:50%;flex:none;background:#d9a04f;opacity:.85}
   #app #pitwall .pw-proj-chip .pw-badge-cur{color:#c8f6ff;background:rgba(94,231,255,.16);border-color:rgba(94,231,255,.6)}
@@ -96,6 +98,8 @@
     background:linear-gradient(180deg,rgba(94,231,255,.2),rgba(94,231,255,.07));
     box-shadow:0 0 0 1px rgba(94,231,255,.28),0 0 14px rgba(94,231,255,.22)}
   #app #pitwall .pw-proj-chip.is-dirty:not(.is-active){border-color:rgba(255,180,84,.45)}
+  #app #pitwall .pw-proj-chip.is-waiting{border-color:rgba(255,205,110,.6);
+    background:linear-gradient(180deg,rgba(255,205,110,.12),rgba(255,205,110,.03))}
   #app #pitwall .pw-proj-chip.is-active.is-dirty{border-color:rgba(94,231,255,.9);
     background:linear-gradient(180deg,rgba(94,231,255,.18),rgba(255,180,84,.08));color:#fff8ec}
   #app #pitwall .pw-proj-chip.is-running{border-color:#ffb454;color:#fff6e6;
@@ -126,6 +130,8 @@
   .pw-pop .pw-pop-state[data-state=active] i{background:#5ee7ff;box-shadow:0 0 8px #5ee7ff}
   .pw-pop .pw-pop-state[data-state=dirty],.pw-pop .pw-pop-state[data-state=running]{color:#ffe0b6}
   .pw-pop .pw-pop-state[data-state=dirty] i,.pw-pop .pw-pop-state[data-state=running] i{background:#ffb454;box-shadow:0 0 8px #ffb454}
+  .pw-pop .pw-pop-state[data-state=waiting]{color:#ffe9c4}
+  .pw-pop .pw-pop-state[data-state=waiting] i{background:#ffcd6e;box-shadow:0 0 8px #ffcd6e}
   .pw-pop .pw-pop-note{display:block;margin-top:6px;color:var(--chef-warn)}
   .pw-pop .pw-pop-hint{display:block;margin-top:8px;color:#7fe7ff;font-weight:750}
 
