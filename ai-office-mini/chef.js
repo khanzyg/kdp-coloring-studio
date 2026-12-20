@@ -2732,6 +2732,22 @@
       setProjectsBusy(false, e && e.code === "aborted" ? "프로젝트 조회 취소됨" : "프로젝트 조회 실패");
     });
   }
+  /* 전광판 정렬 — 작업 중(커밋 안 한 변경)을 맨 앞으로, 임시 워크트리·복사본은 뒤로. PC 오피스와 같은 규칙. */
+  var TEMP_PROJECT_RE = [/(^|[-_])deploy([-_]|$)/i, /^wt[-_]/i, /[-_]wt$/i, /(^|[-_])step\d+([-_]|$)/i, /(^|[-_])review([-_]|$)/i];
+  function isTempProject(name) {
+    return TEMP_PROJECT_RE.some(function (re) { return re.test(String(name || "")); });
+  }
+  function projectRows() {
+    return projects.map(function (p, i) {
+      var name = String((p && p.name) || "");
+      return { p: p, i: i, dirty: !!(p && p.dirty), temp: isTempProject(name) };
+    }).sort(function (a, b) {
+      var ra = a.temp ? 3 : (a.dirty ? 0 : 1);
+      var rb = b.temp ? 3 : (b.dirty ? 0 : 1);
+      if (ra !== rb) return ra - rb;
+      return String((b.p && b.p.last_commit_at) || "").localeCompare(String((a.p && a.p.last_commit_at) || ""));
+    });
+  }
   function renderProjects() {
     var track = $("#f1Track", ROOT);
     if (!track) return;
@@ -2739,11 +2755,17 @@
       track.innerHTML = '<span class="f1-empty">Git 프로젝트를 찾지 못했어요</span>';
       return;
     }
-    track.innerHTML = projects.map(function (p, i) {
-      return '<button class="f1-proj" type="button" role="listitem" data-i="' + i + '" aria-label="' +
-        esc(p.name) + (p.dirty ? ", 변경 있음" : "") + '">' + esc(p.name) +
-        (p.dirty ? " <b>●</b>" : "") + "</button>";
+    var scroll = track.scrollLeft;
+    track.innerHTML = projectRows().map(function (r) {
+      var p = r.p;
+      var cls = "f1-proj" + (r.dirty ? " is-dirty" : "") + (r.temp ? " is-temp" : "");
+      var badges = (r.dirty ? '<span class="f1-badge f1-badge-work"><i></i>작업 중</span>' : "") +
+        (r.temp ? '<span class="f1-badge f1-badge-temp">임시</span>' : "");
+      return '<button class="' + cls + '" type="button" role="listitem" data-i="' + r.i + '" aria-label="' +
+        esc(p.name) + (r.dirty ? ", 변경 있음" : "") + (r.temp ? ", 임시 폴더로 보임" : "") + '">' +
+        '<span class="f1-proj-name">' + esc(p.name) + "</span>" + badges + "</button>";
     }).join("");
+    track.scrollLeft = scroll;
     $$(".f1-proj", track).forEach(function (b) {
       var show = function () { showProject(b); };
       b.addEventListener("click", show);
@@ -2755,10 +2777,15 @@
     var pop = $("#f1Pop", ROOT);
     if (!p || !pop) { if (pop) pop.hidden = true; return; }
     var mins = p.last_commit_at ? Math.floor((Date.now() - Date.parse(p.last_commit_at)) / 60000) : null;
-    pop.innerHTML = "<strong>" + esc(p.name) + (p.branch ? " · " + esc(p.branch) : "") + "</strong>" +
+    var state = p.dirty
+      ? '<p class="f1-pop-state" data-state="dirty"><i></i>작업 중 — 커밋하지 않은 변경이 있습니다.</p>'
+      : '<p class="f1-pop-state" data-state="idle"><i></i>변경 없음</p>';
+    pop.innerHTML = "<strong>" + esc(p.name) + (p.branch ? " · " + esc(p.branch) : "") + "</strong>" + state +
       "<p>" + esc(clip(p.description || "설명 없음", 160)) + "</p>" +
       "<small>최근 커밋: " + esc(clip(p.commit_subject || "—", 60)) +
-      (isFinite(mins) ? " · " + Math.max(0, mins) + "분 전" : "") + "</small>";
+      (isFinite(mins) ? " · " + Math.max(0, mins) + "분 전" : "") + "</small>" +
+      (isTempProject(p.name) ? '<small class="f1-pop-note">임시 작업 트리·복사본으로 보입니다 — 전광판 뒤쪽에 모아 둡니다.</small>' : "") +
+      '<small class="f1-pop-hint">프로젝트 전환은 PC 오피스 화면에서 클릭해 하세요.</small>';
     pop.hidden = false;
     var r = btn.getBoundingClientRect();
     pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + "px";

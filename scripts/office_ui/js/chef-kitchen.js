@@ -134,6 +134,7 @@
       set('ck-job-title',job?.title || job?.job_id || '작업을 기다리는 중');
       set('ck-job-status',state==='done' && (job.unreviewed || view.snapshot.unreviewed)?'완료 · 미검수':status(state || 'idle'));
       byId('ck-job-status').dataset.status=state || 'idle';
+      stage.dataset.job=state || 'idle';
       set('ck-dag-count',count);
     }
 
@@ -297,13 +298,14 @@
     function createStation(agent){
       const item=node('article','ck-station'), header=node('header'), chip=node('span','ck-chip');
       const model=node('p','ck-model'), current=node('strong','ck-current'), meta=node('p','ck-meta');
+      const idle=node('p','ck-idle','다음 배정을 기다리는 중');
       const crew=node('ul','ck-crew'), plate=node('span','ck-plate','✓');
       item.dataset.agent=agent;
       header.append(node('strong','ck-name',team(agent)),chip);
       plate.setAttribute('aria-label','완료');
-      item.append(header,model,current,meta,crew,plate);
+      item.append(header,model,current,meta,idle,crew,plate);
       byId('ck-stations').append(item);
-      return {item,chip,model,current,meta,crew,plate};
+      return {item,chip,model,current,meta,idle,crew,plate};
     }
     function renderCrew(station,tasks){
       const target=station.crew;
@@ -358,6 +360,7 @@
         station.item.dataset.state=state;
         put(station.chip,taskStatus(state));
         station.model.hidden=station.current.hidden=station.meta.hidden=!current;
+        station.idle.hidden=!!current;
         const observed=array(current?.observed_models);
         put(station.model,current?(observed.length?observed.join(' · '):current.model || '모델 미제공'):'');
         put(station.current,current?.title || '');
@@ -598,6 +601,83 @@
       catch(e){ return String(Date.now()); }
     }
 
+    /* 인라인 마크다운 — **굵게**, `코드`, [이름](주소) 만 안전한 DOM 노드로 바꾼다.
+       http(s) 주소는 새 탭 링크로, file://·상대 주소는 파일 배지로 보여 준다. */
+    function inlineMd(text, root){
+      const src=String(text || '');
+      const pattern=/\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]*)\)?/g;
+      let last=0, m;
+      const push=s=>{ if(s) root.append(document.createTextNode(s)); };
+      while((m=pattern.exec(src))){
+        push(src.slice(last,m.index));
+        if(m[1]!=null) root.append(node('strong','',m[1]));
+        else if(m[2]!=null) root.append(node('code','',m[2]));
+        else{
+          const label=m[3], url=m[4] || '';
+          if(/^https?:\/\//i.test(url)){
+            const a=node('a','ck-link',label);
+            a.href=url; a.target='_blank'; a.rel='noopener noreferrer';
+            root.append(a);
+          }else{
+            const badge=node('span','ck-file','📎 '+label);
+            badge.title=url || label;
+            root.append(badge);
+          }
+        }
+        last=pattern.lastIndex;
+      }
+      push(src.slice(last));
+      return root;
+    }
+    /* 출동 결과의 700자 요약을 제목·번호 목록·굵게·코드·링크로 나눠 읽기 쉽게 그린다. */
+    function renderMarkdown(text){
+      const frag=document.createDocumentFragment();
+      let list=null, listTag='';
+      const flush=()=>{ if(list){ frag.append(list); list=null; listTag=''; } };
+      for(const raw of String(text || '').replace(/\r\n?/g,'\n').split('\n')){
+        const line=raw.trim();
+        if(!line){ flush(); continue; }
+        let m;
+        if((m=/^#+\s+(.*)$/.exec(line))){
+          flush();
+          const h=node('h4','ck-md-h');
+          inlineMd(m[1],h);
+          frag.append(h);
+          continue;
+        }
+        if((m=/^\*\*([^*]+?)\*\*\s*(.*)$/.exec(line))){
+          flush();
+          const h=node('h4','ck-md-h');
+          h.append(node('span','ck-md-h-t',m[1]));
+          if(m[2]) inlineMd(' '+m[2],h);
+          frag.append(h);
+          continue;
+        }
+        if((m=/^(\d+)[.)]\s+(.+)$/.exec(line))){
+          if(!list || listTag!=='ol'){ flush(); list=document.createElement('ol'); listTag='ol'; list.className='ck-md-list'; }
+          const li=document.createElement('li');
+          li.append(node('span','ck-md-n',m[1]));
+          const body=node('span','ck-md-t');
+          inlineMd(m[2],body);
+          li.append(body);
+          list.append(li);
+          continue;
+        }
+        if((m=/^[-*•]\s+(.+)$/.exec(line))){
+          if(!list || listTag!=='ul'){ flush(); list=document.createElement('ul'); listTag='ul'; list.className='ck-md-list ck-md-ul'; }
+          const li=document.createElement('li');
+          inlineMd(m[1],li);
+          list.append(li);
+          continue;
+        }
+        flush();
+        const p=node('p','ck-md-p');
+        inlineMd(line,p);
+        frag.append(p);
+      }
+      flush();
+      return frag;
+    }
     /* 출동 결과 — 시도 폴더에만 있는 답변 요약을 화면에 보여 준다. */
     function renderResults(tasks){
       const box=byId('ck-results'), list=byId('ck-results-list');
@@ -605,9 +685,18 @@
       const rows=tasks.filter(t=>t.output_summary);
       box.hidden=!rows.length;
       if(!rows.length){ list.replaceChildren(); return; }
+      const note=byId('ck-results-note');
+      if(note) put(note,rows.some(t=>String(t.output_summary).length>=700)
+        ? '시도 로그의 앞 700자 요약 · 전문은 시도 로그' : '시도 로그의 요약');
       list.replaceChildren(...rows.map(t=>{
-        const li=node('li');
-        li.append(node('b','','#'+t.task_id+' '+(t.title || '')),node('p','',t.output_summary));
+        const li=node('li','ck-result');
+        const head=node('div','ck-result-head');
+        head.append(node('span','ck-result-id','#'+t.task_id),node('strong','ck-result-title',t.title || ''));
+        const meta=join(team(t.agent),t.model || array(t.observed_models).join(' · '));
+        if(meta) head.append(node('span','ck-result-meta',meta));
+        const body=node('div','ck-result-body');
+        body.append(renderMarkdown(t.output_summary));
+        li.append(head,body);
         return li;
       }));
     }
