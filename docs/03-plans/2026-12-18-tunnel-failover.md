@@ -33,8 +33,9 @@ Port 8770 is not a target of this manager.
 "preferred" now describe priority 2.
 
 - The Funnel candidate comes from `TAILSCALE_FUNNEL_URL`, then `funnel_url` in `.office_tailscale.json`,
-  then `Self.DNSName` from `tailscale status --json`. The scripts only detect and probe; they never
-  turn Funnel on or off.
+  then `Self.DNSName` from `tailscale status --json`. When the Funnel probe fails, the manager runs a
+  backoff-limited `tailscale funnel --bg 8765` recovery attempt and re-probes once before falling back
+  to ngrok and then Cloudflare (no other Tailscale settings are modified).
 - While Tailscale is selected, ngrok health is still recorded and an offline ngrok endpoint still gets
   the rate-limited recovery attempt, so priority 2 stays warm. Cloudflare is not started.
 - If the Funnel stops answering, its address is dropped at once and selection falls to ngrok, then Cloudflare.

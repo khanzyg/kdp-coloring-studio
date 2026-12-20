@@ -253,6 +253,43 @@ function Invoke-TunnelPublish {
   }
 }
 
+function Invoke-TailscaleFunnelRecover([int]$Port = 8765) {
+  $proc = $null
+  try {
+    $exe = $null
+    $cmd = Get-Command tailscale.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cmd -and $cmd.Source) { $exe = $cmd.Source }
+    if (-not $exe) {
+      foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)) {
+        if (-not $base) { continue }
+        $candidate = Join-Path $base 'Tailscale\tailscale.exe'
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { $exe = $candidate; break }
+      }
+    }
+    if (-not $exe) {
+      L 'tailscale funnel recover: tailscale.exe not found'
+      return $false
+    }
+    $proc = Start-Process -FilePath $exe -ArgumentList @('funnel', '--bg', [string]$Port) -WindowStyle Hidden -PassThru -ErrorAction Stop
+    if (-not $proc.WaitForExit(12000)) {
+      try { $proc.Kill() } catch { }
+      L ('tailscale funnel recover: timeout port=' + $Port)
+      return $false
+    }
+    if ($proc.ExitCode -eq 0) {
+      L ('tailscale funnel recover: ok port=' + $Port)
+      return $true
+    }
+    L ('tailscale funnel recover: exit=' + $proc.ExitCode + ' port=' + $Port)
+    return $false
+  } catch {
+    L ('tailscale funnel recover: error ' + $_.Exception.Message)
+    return $false
+  } finally {
+    if ($proc) { try { $proc.Dispose() } catch { } }
+  }
+}
+
 function Get-PublicUrlState([string]$url, [string]$mode) {
   if (-not $url) { return 'failed' }
   $target = $url.Trim().TrimEnd('/')
@@ -536,7 +573,15 @@ try {
         $action = 'nothing (no tunnel expected)'
         $publicCount = 0
       } else {
-        switch (Get-PublicUrlState $url $probe.Mode) {
+        $pubState = Get-PublicUrlState $url $probe.Mode
+        if (-not $CheckOnly -and -not $DeployCommit -and $url -match '\.ts\.net/?$' -and $pubState -notin 'ok', 'warning' -and $publicCount -eq 0) {
+          if (Invoke-TailscaleFunnelRecover 8765) {
+            Start-Sleep -Seconds 3
+            $pubState = Get-PublicUrlState $url $probe.Mode
+            if ($pubState -eq 'ok') { L 'tailscale funnel recovered' }
+          }
+        }
+        switch ($pubState) {
           'ok' {
             $action = 'nothing (public url answers)'
             $publicCount = 0

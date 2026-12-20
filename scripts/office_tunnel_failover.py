@@ -97,7 +97,7 @@ def find_tailscale():
 
 
 def tailscale_url(root=ROOT):
-    """Candidate Funnel origin, or "". Detection only: never changes Tailscale settings."""
+    """Candidate Funnel origin, or "". The caller may re-enable Funnel via recover_tailscale()."""
     url = os.environ.get("TAILSCALE_FUNNEL_URL", "")
     if not url:
         try:
@@ -163,9 +163,28 @@ def recover_ngrok():
         stop_process(proc)
 
 
+def recover_tailscale():
+    exe = find_tailscale()
+    if not exe:
+        return False
+    try:
+        proc = subprocess.run(
+            [exe, "funnel", "--bg", "8765"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=12,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 class Manager:
     def __init__(self, root=ROOT, probe=health, launch_cf=cloudflare,
-                 ensure_ngrok=recover_ngrok, clock=time.time, tailscale=tailscale_url):
+                 ensure_ngrok=recover_ngrok, clock=time.time, tailscale=tailscale_url,
+                 ensure_tailscale=recover_tailscale):
         self.state_path = root / STATE_FILE
         self.url_path = root / URL_FILE
         self.probe = probe
@@ -173,6 +192,7 @@ class Manager:
         self.ensure_ngrok = ensure_ngrok
         self.clock = clock
         self.tailscale = tailscale
+        self.ensure_tailscale = ensure_tailscale
 
     def tick(self, enable=False, adopt=""):
         if not enable and not self.state_path.is_file():
@@ -210,6 +230,12 @@ class Manager:
         # Priority 1: Tailscale Funnel. Stale addresses never stay selected once it stops answering.
         ts = self.tailscale()
         ts_ok = bool(ts and self.probe(ts) == "ok")
+        if ts and not ts_ok and now >= state.get("next_tailscale_attempt", 0):
+            state["next_tailscale_attempt"] = now + RETRY_SECONDS
+            self.ensure_tailscale()
+            ts_ok = bool(self.probe(ts) == "ok")
+        if ts_ok:
+            state.pop("next_tailscale_attempt", None)
         if TS.fullmatch(selected) and not (ts_ok and selected == ts):
             selected = ""
         ngrok = self.probe(NGROK)
