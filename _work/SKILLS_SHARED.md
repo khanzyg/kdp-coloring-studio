@@ -129,3 +129,7 @@
 | 폰 인앱과 승인 알림 | 6.2 솔 중간 | webapp-testing |
 | 운영 전환과 전후 원장 검증 | 6.2 아스트라 높음 | debugging-and-error-recovery, fp-check |
 | 서버 통합과 최종 판정 | 6.3 아스트라 높음 | verification-before-completion |
+
+## 오르카 5단계 · 2026-12-21
+
+[배정표](orca5/PLAN.md). 코덱스 6.2 솔 중간 세 명이 도시와 상태 연결에 frontend-design, 독립 모바일 검증에 webapp-testing을 사용했다. 지휘자는 astra-playbook, avengers, claudex-route, fable-playbook, verification-before-completion 기준으로 통합과 운영 검수를 맡았다.
