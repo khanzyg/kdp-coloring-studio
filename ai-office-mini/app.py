@@ -2789,7 +2789,25 @@ def api_orca():
             stamp = None
     else:
         stamp = None
+    executions = None
+    if isinstance(data.get("executions"), list):
+        executions = []
+        _, bridge_secret = _pc_cfg()
+        for row in data["executions"]:
+            if not isinstance(row, dict) or not isinstance(row.get("task_id"), str):
+                continue
+            entry = {}
+            for field in ("task_id", "run_id", "orca_task_id", "dispatch_id", "agent", "state", "request_id",
+                          "worker_status", "task_status", "dispatch_status", "terminal_state", "result"):
+                value = row.get(field)
+                if isinstance(value, str):
+                    clean = _redact(value, bridge_secret)
+                    entry[field] = clean[:2000] if _safe(clean) else ""
+            if isinstance(row.get("residual_possible"), bool):
+                entry["residual_possible"] = row["residual_possible"]
+            executions.append(entry)
     result = {"ok": data.get("ok") is True, "synced_at": stamp,
+              "executions": executions, "dispatch": {"enabled": False, "reason": "human_required"},
               "coordination": _orca_coordination(data.get("coordination")),
               "agents": safe_rows("agents", ("id", "name")),
               "runs": safe_rows("runs", ("id", "status")),
@@ -2797,6 +2815,13 @@ def api_orca():
     if data.get("error") in ("orca_unavailable", "orca_partial"):
         result["error"] = data["error"]
     return respond(result)
+
+
+@app.post("/api/orca/dispatch")
+@app.post("/api/orca/stop")
+def api_orca_write():
+    # A configured bridge credential authenticates the service, never the viewer.
+    return _chef_decide("orca")
 
 
 @app.get("/api/approvals")

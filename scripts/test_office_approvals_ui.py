@@ -147,6 +147,16 @@ def main():
                     expect(page.locator("#approvalNotice")).to_be_hidden(timeout=7000)
                     panel.locator(".approval-refresh").click()
                     expect(page.locator("#approvalNotice")).to_be_hidden()
+                    new_events = [dict(id=f"bulk_{i}", request_id="approval_test", kind="requested") for i in range(40)]
+                    server.snapshot = {**fixture, "events":[*fixture["events"], *new_events, *new_events]}
+                    panel.locator(".approval-refresh").click()
+                    notice = page.locator("#approvalNotice")
+                    expect(notice).to_have_text("승인 알림 40건")
+                    assert notice.bounding_box()["height"] < 70
+                    page.screenshot(path=OUT / f"bulk-notice-{width}.png")
+                    expect(notice).to_be_hidden(timeout=7000)
+                    panel.locator(".approval-refresh").click()
+                    expect(notice).to_be_hidden()
                     server.snapshot = {**fixture, "items":[], "events":[]}
                     panel.locator(".approval-refresh").click()
                     expect(panel).to_contain_text("등록된 승인 요청 없음")

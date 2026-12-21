@@ -5,12 +5,11 @@
   const pane = document.createElement("section");
   pane.id = "orcaView";
   pane.hidden = true;
-  pane.setAttribute("aria-label", "오르카 조회 모드");
+  pane.setAttribute("aria-label", "오르카 작업실");
   pane.innerHTML = `
     <div class="orca-shell">
       <header class="orca-header">
         <button id="orcaBack" type="button">‹ 브리지 모드</button>
-        <span>조회 전용</span>
       </header>
       <h1>오르카</h1>
       <div class="orca-summary">
@@ -20,6 +19,18 @@
         <dt>경과</dt><dd id="orcaAge">—</dd></dl>
         <p id="orcaNotice" role="status"></p>
       </div>
+      <section class="orca-section"><h2>작업 지시</h2>
+        <form id="orcaOrder">
+          <label>담당<select name="agent"><option value="codex">코덱스</option><option value="claude">클로드</option><option value="gemini">제미나이</option><option value="grok">그록</option></select></label>
+          <label>제목<input name="title" required maxlength="120"></label>
+          <label>지시 내용<textarea name="instruction" required rows="3" maxlength="2000"></textarea></label>
+          <button type="submit" id="orcaSend" disabled>작업 요청</button>
+          <button type="button" id="orcaNewOrder" hidden>새 작업 작성</button>
+        </form>
+        <p id="orcaPermission" role="status">실행 권한 확인 중</p>
+        <p id="orcaOrderMessage" role="status"></p>
+      </section>
+      <section class="orca-section"><h2>실행 현황</h2><ul id="orcaExecutions"></ul></section>
       <section class="orca-section" id="orcaApprovals"></section>
       <section class="orca-section orca-coordination"><h2>지휘·감시 및 실행권</h2>
         <ul id="orcaCoordination"></ul>
@@ -47,6 +58,111 @@
     server_error: "브리지 응답 오류", unknown: "연결 실패 · 원인 미확인"
   };
   const refreshMs = 12000;
+  let dispatchEnabled = false, sending = false, draft = null, acknowledged = false;
+  const stopping = new Set();
+  const order = el("orcaOrder");
+  const executionLabel = state => ({
+    approval_required:"승인 대기", approval_pending:"승인 대기", stop_requested:"중지 요청 · 취소 미확인",
+    stop_unconfirmed:"중지 요청 · 취소 미확인", stopping:"중지 요청 · 취소 미확인",
+    reserved:"예약됨", run_created:"Run 생성됨", task_created:"작업 생성됨", unknown:"미확인"
+  })[state] || statusLabel(state);
+  function updateOrder() {
+    el("orcaSend").disabled = !dispatchEnabled || sending || acknowledged;
+    el("orcaSend").textContent = draft && !acknowledged ? "같은 작업 ID로 재확인" : "작업 요청";
+    el("orcaNewOrder").hidden = !acknowledged;
+    for (const input of order.querySelectorAll("input,textarea,select")) input.disabled = sending || !!draft;
+  }
+  const post = async (path, body) => {
+    const response = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(body), signal:AbortSignal.timeout(30000)});
+    return [response, await response.json()];
+  };
+  order.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!dispatchEnabled || sending || acknowledged) return;
+    if (!draft) {
+      const fields = new FormData(order);
+      draft = {task_id:"task_" + crypto.randomUUID(), agent:fields.get("agent"),
+        title:fields.get("title").trim(), instruction:fields.get("instruction").trim(), scope:"project"};
+      if (!draft.title || !draft.instruction) {
+        draft = null;
+        el("orcaOrderMessage").textContent = "제목과 지시 내용을 입력해 주세요.";
+        return;
+      }
+    }
+    sending = true;
+    updateOrder();
+    try {
+      const [response, data] = await post("api/orca/dispatch", draft);
+      acknowledged = response.ok && data.task_id === draft.task_id &&
+        (data.ok === true || data.state === "approval_required");
+      el("orcaOrderMessage").textContent = acknowledged ?
+        draft.task_id + " · " + executionLabel(data.state) :
+        "접수 미확인 · 작업 ID " + draft.task_id;
+    } catch (_) {
+      el("orcaOrderMessage").textContent = "접수 미확인 · 작업 ID " + draft.task_id;
+    } finally { sending = false; updateOrder(); refresh(); }
+  });
+  el("orcaNewOrder").onclick = () => {
+    if (!acknowledged) return;
+    draft = null; acknowledged = false; order.reset(); updateOrder();
+    el("orcaOrderMessage").textContent = "";
+    order.elements.title.focus();
+  };
+  async function stop(row, button) {
+    if (!dispatchEnabled || stopping.has(row.task_id)) return;
+    stopping.add(row.task_id);
+    button.disabled = true;
+    let message = "중지 결과 미확인";
+    try {
+      const [response, data] = await post("api/orca/stop", {task_id:row.task_id});
+      if (response.ok && data.ok === true && data.task_id === row.task_id) {
+        message = executionLabel(data.state) + (data.residual_possible === false ? "" : " · 취소 미확인");
+      }
+    } catch (_) {} finally {
+      el("orcaOrderMessage").textContent = row.task_id + " · " + message;
+      stopping.delete(row.task_id);
+      refresh();
+    }
+  }
+  function paintExecutions(data) {
+    dispatchEnabled = data?.ok === true && !data.error && data.dispatch?.enabled === true;
+    el("orcaPermission").textContent = dispatchEnabled ? "프로젝트 범위에서 요청할 수 있어요." :
+      data?.dispatch?.reason === "human_required" ? "회장 본인 인증이 연결되지 않아 이 화면에서 실행하거나 중지할 수 없어요." :
+      "현재 실행 권한을 확인할 수 없어요.";
+    updateOrder();
+    const list = el("orcaExecutions");
+    list.replaceChildren();
+    if (!Array.isArray(data?.executions)) {item(list, "실행 기록 미확인", "—"); return;}
+    if (!data.executions.length) item(list, "등록된 실행 없음", "—");
+    for (const row of data.executions) {
+      const li = document.createElement("li"), title = document.createElement("b");
+      title.textContent = row.task_id;
+      li.append(title);
+      const details = document.createElement("dl");
+      const fields = [["상태",executionLabel(row.state)],["담당",row.agent],["Run ID",row.run_id],
+        ["오르카 작업 ID",row.orca_task_id],["출동 ID",row.dispatch_id],["승인 요청 ID",row.request_id],
+        ["작업 상태",row.task_status && statusLabel(row.task_status)],
+        ["직원 상태",row.worker_status && statusLabel(row.worker_status)],
+        ["출동 상태",row.dispatch_status && statusLabel(row.dispatch_status)],
+        ["터미널 상태",row.terminal_state && statusLabel(row.terminal_state)],["결과",row.result]];
+      if (row.residual_possible === true) fields.push(["종료 확인","미확인 · 작업이 남아 있을 수 있어요."]);
+      for (const [label,value] of fields) {
+        if (!value) continue;
+        const dt = document.createElement("dt"), dd = document.createElement("dd");
+        dt.textContent = label; dd.textContent = value; details.append(dt,dd);
+      }
+      li.append(details);
+      if (row.run_id && !["completed","done","cancelled","canceled","failed","stopped"].includes(row.state)) {
+        const button = document.createElement("button");
+        button.type = "button"; button.textContent = "중지 요청";
+        button.disabled = !dispatchEnabled || stopping.has(row.task_id);
+        button.onclick = () => stop(row, button);
+        li.append(button);
+      }
+      list.append(li);
+    }
+  }
   function item(list, title, value, tone) {
     const li = document.createElement("li"), name = document.createElement("b"), meta = document.createElement("span");
     name.textContent = title;
@@ -57,7 +173,9 @@
   }
   const statusLabel = status => ({done:"완료", completed:"완료", running:"실행 중", pending:"대기",
     queued:"대기", failed:"실패", error:"오류", cancelled:"취소", canceled:"취소",
-    idle:"대기", unknown:"상태 미제공", active:"활성", stopped:"중지"})[status] || status || "상태 미제공";
+    idle:"대기", unknown:"상태 미제공", active:"활성", stopped:"중지", dispatched:"출동됨",
+    ready:"준비됨", released:"해제", reclaimable:"회수 가능", retained:"유지됨", closed:"닫힘",
+    release_unknown:"해제 미확인", release_pending:"해제 대기"})[status] || status || "상태 미제공";
   function sessionSummary(sessions) {
     if (!Array.isArray(sessions)) return "세션 확인 불가";
     if (!sessions.length) return "세션 없음";
@@ -158,6 +276,7 @@
       const data = await response.json();
       if (!active || version !== generation) return;
       paintCoordination(data.coordination);
+      paintExecutions(data);
       if (data.ok === true || data.error === "orca_partial") {
         snapshot = data;
         if (data.ok === true && !data.error && Number.isFinite(Date.parse(data.synced_at))) {
@@ -174,6 +293,7 @@
     } catch (_) {
       if (active && version === generation) {
         paintCoordination(null);
+        paintExecutions(null);
         el("orcaConnection").textContent = failures.unknown;
         el("orcaConnection").dataset.tone = "bad";
         el("orcaNotice").textContent = snapshot ? "이전 조회 결과를 표시하고 있어요." : "연결 상태를 다시 확인해 주세요.";
@@ -226,6 +346,7 @@
         child.inert = true;
       }
       paint(snapshot);
+      paintExecutions(null);
       paintCoordination(null);
       age();
       refresh();

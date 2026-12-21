@@ -48,7 +48,7 @@
     }
     if (!fresh.length) return;
     try { localStorage.setItem("office.approval.events", JSON.stringify([...seen])); } catch (_) {}
-    notice.textContent = fresh.map(eventLabel).join(" · ");
+    notice.textContent = fresh.length === 1 ? eventLabel(fresh[0]) : `승인 알림 ${fresh.length}건`;
     notice.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { notice.hidden = true; }, 5000);

@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MINI = ROOT / "ai-office-mini"
 OUT = ROOT / "output/orca-qa"
 COORD_OUT = ROOT / "output/orca2/ui"
+DISPATCH_OUT = ROOT / "output/orca4-resume/ui"
 HOST = "127.0.0.1"
 
 
@@ -47,7 +48,7 @@ def bridge(root):
 
     class ReadOnly(pc.BridgeHandler):
         def _dispatch(self, method):
-            if urlsplit(self.path).path != "/api/orca":
+            if urlsplit(self.path).path not in {"/api/orca", "/api/approvals"}:
                 self.send_error(404)
                 return
             # The real route table decides which methods and arguments it accepts.
@@ -82,10 +83,11 @@ def mini(root, url, token, port=0):
             if request.host != f"{HOST}:{server.server_address[1]}":
                 abort(403)
             if request.path.startswith("/api/"):
-                if request.path not in {"/api/orca", "/api/settings", "/api/approvals", "/api/chef/approve", "/api/chef/reject"}:
+                write_paths = {"/api/settings", "/api/chef/approve", "/api/chef/reject", "/api/orca/dispatch", "/api/orca/stop"}
+                if request.path not in write_paths | {"/api/orca", "/api/approvals"}:
                     abort(404)
                 if request.method not in {"GET", "HEAD"}:
-                    if request.path not in {"/api/settings", "/api/chef/approve", "/api/chef/reject"} or request.method != "POST":
+                    if request.path not in write_paths or request.method != "POST":
                         abort(405)
                     if request.headers.get("Origin") not in {None, request.host_url.rstrip("/")}:
                         abort(403)
@@ -129,7 +131,8 @@ def query_http(url, path, token=None, method="GET"):
 
 
 def check_snapshot(data):
-    assert set(data) == {"ok", "agents", "runs", "tasks", "synced_at", "coordination"} and data["ok"] is True
+    assert {"ok", "agents", "runs", "tasks", "synced_at", "coordination"} <= set(data) and data["ok"] is True
+    assert set(data) <= {"ok", "agents", "runs", "tasks", "synced_at", "coordination", "executions", "dispatch"}
     assert datetime.fromisoformat(data["synced_at"]).tzinfo
     fields = {"agents": {"id", "name", "installed", "sessions"}, "runs": {"id", "status", "legacy"}, "tasks": {"id", "status", "run_id"}}
     for kind, keys in fields.items():
@@ -369,15 +372,118 @@ def coordination_qa(root, browser):
             print(f"PASS {width}px coordination / leases / missing assignment / unavailable / last sync", flush=True)
 
 
+def dispatch_qa(root, browser):
+    from playwright.sync_api import expect
+
+    stamp = datetime.now().astimezone().isoformat()
+    task = "task_isolated_example"
+    row = dict(task_id=task, run_id="run_fixture", orca_task_id="task_fixture", agent="codex",
+               state="stopping", residual_possible=True, request_id="request_fixture",
+               dispatch_id="ctx_fixture", dispatch_status="dispatched", terminal_state="active",
+               worker_status="ready", task_status="dispatched", result="격리 시험 결과")
+    snapshot = dict(ok=True, synced_at=stamp, agents=[], runs=[], tasks=[], executions=[row],
+                    dispatch={"enabled": True, "reason": ""})
+    approvals = dict(ok=True, synced_at=stamp, events=[], items=[
+        dict(id="request_fixture", status="pending", scope="project", summary="격리 시험 승인 요청")])
+    credential = secrets.token_urlsafe(32)
+    writes = []
+
+    class Fixture(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.headers.get("Authorization") != "Bearer " + credential:
+                self.send_error(401)
+                return
+            data = {"/api/orca": snapshot, "/api/approvals": approvals}.get(self.path)
+            if data is None:
+                self.send_error(404)
+                return
+            body = json.dumps(data).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            writes.append(self.path)
+            self.send_error(405)
+
+        def log_message(self, *args):
+            pass
+
+    with serve(HTTPServer((HOST, 0), Fixture)) as url, mini(root, url, credential) as base:
+        for width in (320, 375):
+            page = browser.new_page(viewport={"width": width, "height": 780}, locale="ko-KR")
+            page.goto(base, wait_until="domcontentloaded")
+            if not page.locator("#orcaView").is_visible():
+                page.locator("#orcaModeBtn").click()
+            expect(page.locator("#orcaConnection")).to_have_text("오르카 연결됨")
+            expect(page.locator("#orcaPermission")).to_contain_text("본인 인증")
+            expect(page.locator("#orcaSend")).to_be_disabled()
+            expect(page.locator("#orcaExecutions button")).to_be_disabled()
+            expect(page.locator("#orcaExecutions")).to_contain_text("작업이 남아")
+            expect(page.locator("#orcaExecutions")).to_contain_text(row["result"])
+            expect(page.locator("#orcaExecutions")).to_contain_text(row["dispatch_id"])
+            expect(page.locator("#orcaExecutions")).to_contain_text("터미널 상태활성")
+            expect(page.locator("#orcaExecutions")).to_contain_text("중지 요청 · 취소 미확인")
+            expect(page.locator("#orcaApprovals h3")).to_have_text("승인 대기 1건")
+            expect(page.locator("#orcaApprovals").get_by_role("button", name="승인", exact=True)).to_be_disabled()
+            for path in ("/api/orca/dispatch", "/api/orca/stop"):
+                res = page.request.post(base + path, data={"task_id": task})
+                assert res.status == 403 and res.json()["code"] == "human_required"
+            assert not writes
+            for selector, name in [("#orcaOrder", "form"), ("#orcaExecutions", "status"), ("#orcaApprovals", "approval")]:
+                panel = page.locator(selector)
+                panel.evaluate("el => el.scrollIntoView({block:'center'})")
+                assert page.locator("#orcaView").evaluate("el => el.scrollWidth <= el.clientWidth")
+                page.screenshot(path=DISPATCH_OUT / f"{name}-{width}.png")
+
+            # Browser-only enabled transport fixture exercises recovery with the same task ID.
+            # Neither the gateway nor the bridge is enabled by these page-local interceptions.
+            page.route("**/api/orca", lambda route: route.fulfill(json=snapshot))
+            page.locator("#orcaRefresh").click()
+            send = page.locator("#orcaSend")
+            expect(send).to_be_enabled()
+            order = page.locator("#orcaOrder")
+            order.get_by_label("제목").fill("격리 시험")
+            order.get_by_label("지시 내용").fill("승인 대기 표시 확인")
+            attempts = []
+
+            def simulated_submit(route):
+                body = route.request.post_data_json
+                attempts.append(body)
+                if len(attempts) == 1:
+                    route.abort()
+                else:
+                    route.fulfill(status=202, json=dict(ok=False, task_id=body["task_id"],
+                                                       state="approval_required", request_id="request_fixture"))
+
+            page.route("**/api/orca/dispatch", simulated_submit)
+            send.click()
+            expect(page.locator("#orcaOrderMessage")).to_contain_text("접수 미확인")
+            send.click()
+            expect(page.locator("#orcaOrderMessage")).to_contain_text("승인 대기")
+            assert len(attempts) == 2 and attempts[0] == attempts[1] and attempts[0]["scope"] == "project"
+            expect(send).to_be_disabled()
+            page.route("**/api/orca/stop", lambda route: route.fulfill(json={
+                "ok": True, "task_id": task, "state": "stop_requested", "residual_possible": True}))
+            page.locator("#orcaExecutions button").click()
+            expect(page.locator("#orcaOrderMessage")).to_contain_text("취소 미확인")
+            assert not writes
+            page.context.close()
+            print(f"PASS {width}px gateway read, two 403s, no upstream writes, form/status/approval, same-ID retry and stop fixtures")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preview", action="store_true")
     parser.add_argument("--coordination-fixtures", action="store_true", help="isolated fixture bridge, no Orca CLI calls")
+    parser.add_argument("--dispatch-fixtures", action="store_true", help="isolated dispatch UI and human gate, no Orca CLI calls")
     parser.add_argument("--port", type=int, default=0, help="loopback preview port (default: ephemeral)")
     args = parser.parse_args()
     if args.port in (8765, 8770):
         parser.error("reserved office port")
-    destination = COORD_OUT if args.coordination_fixtures else OUT
+    destination = DISPATCH_OUT if args.dispatch_fixtures else COORD_OUT if args.coordination_fixtures else OUT
     destination.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=destination) as temp:
         root = Path(temp)
@@ -396,7 +502,9 @@ def main():
                 options["executable_path"] = os.environ["QA_CHROMIUM"]
             browser = api.chromium.launch(**options)
             try:
-                if args.coordination_fixtures:
+                if args.dispatch_fixtures:
+                    dispatch_qa(root, browser)
+                elif args.coordination_fixtures:
                     coordination_qa(root, browser)
                 else:
                     browser_qa(root, browser)

@@ -118,3 +118,14 @@
 | 서버 경계 검증 · 코덱스 6.2 아스트라 높음 | scripts/test_office_approval_http.py, scripts/test_office_bridge.py | 별도 격리 HTTP에서 승인 전 생성 0회, 승인 후 1회와 재접수 대조 |
 
 운영 8765 자식인 현재 요청과 대기 작업을 중단하지 않는다. 유휴 후 output/orca3/bridge/result.json과 보드 재조회로 확인한다. 본인 인증, 실물 폰, 실제 오르카 영수증은 독립 확인 전까지 미확인이다.
+
+## 오르카 4단계 재개 · 2026-12-21
+
+공통 원본 C:/Users/YongMin/.agents/skills/ 아래 astra-playbook, avengers, claudex-route, fable-playbook과 verification-before-completion을 적용했다. 단건 자동 위임의 [배정과 검사](orca4/PLAN.md)를 따른다.
+
+| 작업 | 코덱스 담당 | 전문 스킬 |
+| --- | --- | --- |
+| 중지·실행권·원장 회귀 | 6.2 아스트라 높음 | debugging-and-error-recovery, fp-check |
+| 폰 인앱과 승인 알림 | 6.2 솔 중간 | webapp-testing |
+| 운영 전환과 전후 원장 검증 | 6.2 아스트라 높음 | debugging-and-error-recovery, fp-check |
+| 서버 통합과 최종 판정 | 6.3 아스트라 높음 | verification-before-completion |

@@ -125,6 +125,8 @@ if str(SCRIPTS_DIR) not in sys.path:
 import chef.api as chef_api  # noqa: E402
 import chef.delegation as chef_delegation  # noqa: E402  (2단 직원 위임 규칙 — /exec 자동 주입)
 import office_orca
+import office_orca_cli
+import office_orca_dispatch
 import office_orca_lease
 import office_approvals
 from chef.approvals import classify_action, action_requires_approval
@@ -2637,6 +2639,7 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         self._replies: List[Dict[str, Any]] = []
         self._shutdown_lock = threading.Lock()
         self._shutdown_requested = False
+        self._orca_inflight = 0
         self._health_lock = threading.Lock()
         self._health_cache: Tuple[float, Optional[Dict[str, Any]]] = (0.0, None)
         self._auth_lock = threading.Lock()
@@ -3498,7 +3501,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             # 주소창의 `?t=토큰` 이 표준 오류 로그에 남지 않게 쿼리 값은 가린다.
             text = re.sub(r"([?&](?:t|token)=)[^\s&\"']*", r"\1[가림]", fmt % args)
             # Orca query strings may contain rejected user input.
-            text = re.sub(r"(/api/(?:orca|approvals)/?)\?[^\s\"]*", r"\1", text)
+            text = re.sub(r"(/api/(?:orca|approvals)[^?\s\"]*)\?[^\s\"]*", r"\1", text)
             sys.stderr.write("[%s] %s %s\n" % (clock_kst(), self.address_string(), text))
         except Exception:  # noqa: BLE001
             pass
@@ -3818,6 +3821,59 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "request_only"})
         self._request_approval(body["summary"], body["scope"], body["target"], body["request_key"], body)
 
+    def _orca_caller(self):
+        # Never infer identity from a loopback origin or a caller supplied in JSON.
+        principal = self._bearer_caller() or {}
+        if principal.get("role") == office_callers.ROLE_EXEC:
+            return principal.get("id")
+        return None
+
+    def route_orca_action(self, query):
+        caller = self._orca_caller()
+        if caller not in office_orca_dispatch.CALLERS:
+            self.close_connection = True
+            return self._send_json(403, {"ok": False, "error": "commander_required"})
+        try:
+            body = self._read_chef_body(limit=65536)
+            if query or "?" in self.path or len(self.headers.get_all("Authorization", [])) != 1:
+                raise ValueError
+        except (ValueError, OSError, RecursionError):
+            self.close_connection = True
+            return self._bad_request("invalid_request", "출동 요청 형식을 확인하세요.")
+        db, approvals = self.server.orca_db, self.server.approval_db
+        if not db or not approvals:
+            return self._approval_unavailable()
+        action = urlparse(self.path).path.rstrip("/").rsplit("/", 1)[-1]
+        with self.server._shutdown_lock:
+            if self.server._shutdown_requested:
+                return self._send_json(503, {"ok": False, "error": "bridge_draining"})
+            self.server._orca_inflight += 1
+        try:
+            if action == "dispatch":
+                value = office_orca_dispatch.dispatch(db, approvals, caller, body)
+            elif action == "stop" and set(body) == {"task_id"} and isinstance(body["task_id"], str):
+                value = office_orca_dispatch.stop(db, approvals, caller, body["task_id"])
+            elif action == "deliver" and set(body) == {"request_id"} and isinstance(body["request_id"], str):
+                # Only deliver an existing authenticated decision. Never decide here.
+                value = office_orca_dispatch.deliver_approval(db, approvals, caller, body["request_id"])
+            else:
+                raise office_orca_dispatch.DispatchError("invalid_request")
+        except office_orca_dispatch.DispatchError as error:
+            code = error.code
+            status = 409
+            if code == "invalid_request":
+                status = 400
+            elif code in ("commander_required", "not_commander", "forbidden") or code.startswith("approval_"):
+                status = 403
+            elif code.endswith("_unavailable"):
+                status = 503
+            return self._send_json(status, {"ok": False, "error": code})
+        finally:
+            with self.server._shutdown_lock:
+                self.server._orca_inflight -= 1
+        return self._send_json(202 if value.get("state") in ("approval_required", "unknown", "stopping")
+                               else 200, value)
+
     def route_orca(self, query: Dict[str, List[str]]) -> None:
         try:
             payload = office_orca.response(query)
@@ -3826,12 +3882,34 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
         if not query:
             payload["coordination"] = None
+            payload["executions"] = []
+            payload["dispatch"] = {"enabled": False, "reason": "ledger_unavailable"}
             if self.server.orca_db is not None:
                 try:
-                    payload["coordination"] = office_orca_lease.snapshot(self.server.orca_db)
-                except (office_orca_lease.LeaseError, OSError, sqlite3.Error):
+                    db, approvals = self.server.orca_db, self.server.approval_db
+                    if approvals:
+                        observed = office_orca_dispatch.sync(db, approvals)
+                        payload["executions"] = observed["runs"]
+                        if observed["partial"]:
+                            payload.update(ok=False, synced_at=None, error="orca_partial")
+                    slot = payload["coordination"] = office_orca_lease.snapshot(db)
+                    actor = office_orca_dispatch.CALLERS.get(self._orca_caller())
+                    if not approvals:
+                        reason = "approval_unavailable"
+                    elif slot["status"] != "active" or actor != slot["commander"]:
+                        reason = "commander_required"
+                    elif any(row["state"] != "released" for row in slot["leases"]):
+                        reason = "resource_busy"
+                    elif not payload.get("ok"):
+                        reason = "orca_unavailable"
+                    else:
+                        availability = office_orca_cli.readiness()
+                        reason = "" if availability.get("enabled") is True else (
+                            availability.get("reason") or "orca_unavailable")
+                    payload["dispatch"] = {"enabled": not reason, "reason": reason}
+                except (office_orca_dispatch.DispatchError, office_orca_lease.LeaseError, OSError, sqlite3.Error):
                     # No inferred leader or empty lease list on storage failure.
-                    pass
+                    payload.update(ok=False, synced_at=None, error="ledger_unavailable")
         self._send_json(HTTPStatus.OK, payload)
 
     def route_live(self, query: Dict[str, List[str]]) -> None:
@@ -4964,7 +5042,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if idle_only:
             # 잡 확인과 접수 차단을 분리하면 ACK 뒤 강제 정리 직전에 새 잡이 시작될 수 있다.
             with server._shutdown_lock:
-                accepted = not server._shutdown_requested and server.jobs.close_if_idle()
+                accepted = not server._shutdown_requested and not server._orca_inflight
+                if accepted and server.orca_db is not None:
+                    try:
+                        accepted = all(item["state"] == "released" for item in
+                                       office_orca_lease.snapshot(server.orca_db)["leases"])
+                    except office_orca_lease.LeaseError:
+                        accepted = False
+                accepted = accepted and server.jobs.close_if_idle()
                 if accepted:
                     server._shutdown_requested = True
             if not accepted:

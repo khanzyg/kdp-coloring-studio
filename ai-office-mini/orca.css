@@ -20,6 +20,14 @@ body.orca-on > :not(#orcaView):not(#approvalNotice):not(script){visibility:hidde
 #orcaNotice:empty{display:none}
 .orca-section{margin-top:24px}
 .orca-section h2{font-size:18px;margin:0 0 8px}
+#orcaOrder{display:grid;gap:10px}
+#orcaOrder label{display:grid;gap:4px}
+#orcaOrder :is(input,textarea,select){width:100%;min-width:0;box-sizing:border-box;border:1px solid #4e7881;border-radius:6px;background:#112c36;color:inherit;font:inherit;padding:9px;min-height:44px}
+#orcaOrder textarea{resize:vertical}
+#orcaPermission,#orcaOrderMessage{font-size:14px;color:#bcd4d5;overflow-wrap:anywhere}
+#orcaExecutions li:has(dl){display:block}
+#orcaExecutions dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px;margin:8px 0;font-size:14px}
+#orcaExecutions dd{margin:0;text-align:right;white-space:pre-wrap;overflow-wrap:anywhere}
 .orca-section ul{list-style:none;margin:0;padding:0;border-top:1px solid #35505b}
 .orca-section li,.orca-preference>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:center;border-bottom:1px solid #35505b;padding:12px 0;overflow-wrap:anywhere}
 .orca-section li span,.orca-preference span{text-align:right;font-size:13px;color:#bcd4d5}

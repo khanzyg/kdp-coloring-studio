@@ -249,25 +249,31 @@ def _resource_keys(worktree):
 def claim_lease(db_path, *, actor, task_id, engine, execution_id, repo_id, worktree, git_common=False):
     """Reserve bookkeeping IDs and scope only. Released task/execution IDs stay spent."""
     with _transaction(db_path, write=True) as conn:
-        _current(conn, actor)
-        task_id = _id(task_id, TASK_ID)
-        execution_id = _id(execution_id, EXECUTION_ID)
-        repo_id = _id(repo_id, REPO_ID).casefold()
-        if engine not in ENGINES or type(git_common) is not bool:
-            raise LeaseError("invalid_scope")
-        tree_key, common_key = _resource_keys(worktree)
-        busy = conn.execute("""
-            SELECT 1 FROM leases WHERE state <> 'released'
-            AND (tree_key = ? OR ((repo_id = ? OR common_key = ?) AND (git_common = 1 OR ? = 1)))
-            LIMIT 1
-            """, (tree_key, repo_id, common_key, git_common)).fetchone()
-        if busy:
-            raise LeaseError("resource_busy")
-        conn.execute("""
-            INSERT INTO leases(task_id,engine,execution_id,repo_id,tree_key,common_key,git_common,state)
-            VALUES (?,?,?,?,?,?,?,'active')
-            """, (task_id, engine, execution_id, repo_id, tree_key, common_key, git_common))
-        _bump(conn)
+        reserve(conn, actor=actor, task_id=task_id, engine=engine, execution_id=execution_id,
+                repo_id=repo_id, worktree=worktree, git_common=git_common)
+
+
+def reserve(conn, *, actor, task_id, engine, execution_id, repo_id, worktree, git_common=False):
+    """Use the caller's write transaction to reserve scope together with its intent."""
+    _current(conn, actor)
+    task_id = _id(task_id, TASK_ID)
+    execution_id = _id(execution_id, EXECUTION_ID)
+    repo_id = _id(repo_id, REPO_ID).casefold()
+    if engine not in ENGINES or type(git_common) is not bool:
+        raise LeaseError("invalid_scope")
+    tree_key, common_key = _resource_keys(worktree)
+    busy = conn.execute("""
+        SELECT 1 FROM leases WHERE state <> 'released'
+        AND (tree_key = ? OR ((repo_id = ? OR common_key = ?) AND (git_common = 1 OR ? = 1)))
+        LIMIT 1
+        """, (tree_key, repo_id, common_key, git_common)).fetchone()
+    if busy:
+        raise LeaseError("resource_busy")
+    conn.execute("""
+        INSERT INTO leases(task_id,engine,execution_id,repo_id,tree_key,common_key,git_common,state)
+        VALUES (?,?,?,?,?,?,?,'active')
+        """, (task_id, engine, execution_id, repo_id, tree_key, common_key, git_common))
+    _bump(conn)
 
 
 def mark_unknown(db_path, *, actor, task_id):

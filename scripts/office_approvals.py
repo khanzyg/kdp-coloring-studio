@@ -1,6 +1,6 @@
 """Local approval ledger. All inputs except display fields come from trusted bridge code.
 
-No command, network or engine client is used here. Orca delivery is a simulation.
+This module stores decisions and receipts. Engine clients remain in the dispatch layer.
 The content digest binds an action without retaining its full prompt or arguments.
 """
 from __future__ import annotations
@@ -150,8 +150,9 @@ def register_request(path, *, mode, caller, summary, scope, target, dispatch_id,
             "SELECT 1 FROM approval_requests WHERE mode='orca' AND approval_id=? AND dispatch_id<>?",
             (approval_id, dispatch_id)).fetchone():
             raise ApprovalError("approval_conflict")
-        old = db.execute("SELECT * FROM approval_requests WHERE mode=? AND dispatch_id=? ORDER BY rowid DESC LIMIT 1",
-                         (mode, dispatch_id)).fetchone()
+        old = db.execute("""SELECT * FROM approval_requests WHERE mode=? AND dispatch_id=?
+                          AND (mode<>'orca' OR approval_id=?) ORDER BY rowid DESC LIMIT 1""",
+                         (mode, dispatch_id, approval_id)).fetchone()
         if old:
             if old["execution_status"] != "unused":
                 raise ApprovalError("already_claimed")
@@ -381,3 +382,56 @@ def register_orca(path, request, lookup_task, *, caller, summary, scope, target,
                             dispatch_id=worker.get("dispatchId"), run_id=run_id, task_id=task_id,
                             approval_id=request.get("approvalId"), content=content,
                             bridge_id=bridge_id, ttl_seconds=ttl_seconds)
+
+def claim_remote_decision(path, request_id, *, run_id, task_id, dispatch_id, prompt_id):
+    """Claim a verified local human decision once, after the caller checked the remote prompt."""
+    with _db(path, write=True) as db:
+        row = _get(db, request_id)
+        if (row["mode"] != "orca" or row["status"] not in ("approved", "denied") or row["decided_by"] != "yongmin"
+                or row["caller"].casefold() in ("yongmin", "용민")
+                or (row["run_id"], row["task_id"], row["dispatch_id"], row["approval_id"])
+                != (run_id, task_id, dispatch_id, prompt_id)):
+            raise ApprovalError("approval_mismatch")
+        latest = db.execute("""SELECT id FROM approval_requests WHERE mode='orca' AND dispatch_id=? AND approval_id=?
+                            ORDER BY rowid DESC LIMIT 1""", (dispatch_id, prompt_id)).fetchone()
+        if latest[0] != request_id:
+            raise ApprovalError("approval_mismatch")
+        if time.time() >= row["expires_at"]:
+            raise ApprovalError("approval_expired")
+        _claim(db, row, time.time())
+
+
+def remote_decision(path, request_id):
+    with _db(path) as db:
+        row = _get(db, request_id)
+        if row["mode"] != "orca":
+            raise ApprovalError("approval_mismatch")
+        return _view(row, time.time())
+
+
+def confirm_remote_decision(path, request_id):
+    with _db(path, write=True) as db:
+        row = _get(db, request_id)
+        if row["mode"] != "orca" or row["status"] not in ("approved", "denied"):
+            raise ApprovalError("approval_mismatch")
+        return _finish(db, row, "orca_" + row["status"])
+
+
+def check_dispatch_authority(path, request_id):
+    """Each new creation step still requires a live, claimed human decision."""
+    with _db(path) as db:
+        row = _get(db, request_id)
+        if (row["mode"] != "bridge" or row["status"] != "approved" or row["decided_by"] != "yongmin"
+                or row["execution_status"] != "claimed"):
+            raise ApprovalError("approval_mismatch")
+        if time.time() >= row["expires_at"]:
+            raise ApprovalError("approval_expired")
+
+def finish_dispatch(path, request_id, run_id):
+    """Close the preflight approval after the execution ledger has a worker identity."""
+    _id(run_id, True)
+    with _db(path, write=True) as db:
+        row = _get(db, request_id)
+        if row["mode"] != "bridge" or not row["dispatch_id"].startswith("orca:"):
+            raise ApprovalError("approval_mismatch")
+        return _finish(db, row, "accepted:" + run_id)
