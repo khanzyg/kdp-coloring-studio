@@ -15,7 +15,12 @@ import office_orca_lease as leases
 ROOT = Path(__file__).resolve().parents[1]
 CALLERS = {"muse": "말랑이", "mungchi": "뭉치"}
 SAFE_TITLE = "Orca read check"
-SAFE_INSTRUCTION = "Reply exactly ORCA_READ_OK. Do not use tools or change files."
+LEGACY_READ_INSTRUCTION = "Reply exactly ORCA_READ_OK. Do not use tools or change files."
+SAFE_INSTRUCTION = (
+    "Perform this read check without reading or modifying files or running project tools. "
+    "From your own assigned worker session, run only the worker_done command in your Orca "
+    "dispatch brief with outcome succeeded and body ORCA_READ_OK. Reply exactly ORCA_READ_OK."
+)
 START = {"reserved": "run-create", "run_created": "task-create", "task_created": "worker-start"}
 NEXT = {"run-create": ("run_id", "run_created"), "task-create": ("orca_task_id", "task_created"),
         "worker-start": ("dispatch_id", "running")}
@@ -93,10 +98,11 @@ def digest_of(body):
     return hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
 
 
-def reserve(db, approvals, caller, body):
+def reserve(db, approvals, caller, body, approved_id=None):
     task = body["task_id"]
     digest = digest_of(body)
-    safe = (body["agent"], body["title"], body["instruction"]) == ("codex", SAFE_TITLE, SAFE_INSTRUCTION)
+    safe = (body["agent"] == "codex" and body["title"] == SAFE_TITLE and
+            body["instruction"] in (LEGACY_READ_INSTRUCTION, SAFE_INSTRUCTION))
     with leases._transaction(db, write=True) as c:
         leases._current(c, actor(caller))
         schema(c)
@@ -104,12 +110,22 @@ def reserve(db, approvals, caller, body):
         if previous:
             if previous["digest"] != digest or previous["caller"] != caller:
                 raise DispatchError("task_conflict")
+            if approved_id and approved_id != previous["request_id"]:
+                raise DispatchError("approval_mismatch")
             return None
         request_id = None
+        if safe and approved_id:
+            raise DispatchError("approval_mismatch")
         if not safe:
             fields = dict(caller=caller, summary=body["title"], target=body["agent"], scope="project",
                           task_id=task, dispatch_id="orca:" + task, content=body)
-            record = approval.register_request(approvals, mode="bridge", **fields)
+            if approved_id:
+                record = approval.read_request(approvals, approved_id)
+                if record["status"] != "approved":
+                    raise DispatchError("approval_" + record["status"])
+            else:
+                record = approval.register_request(approvals, mode="bridge", **fields,
+                    pending_exec={"kind": "orca", "body": body})
             request_id = record["id"]
             if record["status"] == "pending":
                 return dict(ok=False, state="approval_required", task_id=task, request_id=request_id)
@@ -224,8 +240,20 @@ def advance(db, approvals, caller, task, body=None):
 
 @public
 def dispatch(db, approvals, caller, body):
+    return _dispatch(db, approvals, caller, body)
+
+
+@public
+def resume_approved(db, approvals, request_id, body):
+    record = approval.read_request(approvals, request_id)
+    if record["mode"] != "bridge" or record["status"] != "approved":
+        raise DispatchError("approval_mismatch")
+    return _dispatch(db, approvals, record["caller"], body, request_id)
+
+
+def _dispatch(db, approvals, caller, body, approved_id=None):
     validate(body)
-    pending = reserve(db, approvals, caller, body)
+    pending = reserve(db, approvals, caller, body, approved_id)
     if pending:
         return pending
     reconcile(db, body["task_id"], body)
@@ -250,7 +278,7 @@ def reconcile_failed_stop(db, original, observation):
         current = get(c, original["task_id"])
         if current["ticket"] != original["ticket"] or current["operation"] != "task-update":
             return False
-        result = "ORCA_READ_OK" if current["safe"] and observation.get("result") == "ORCA_READ_OK" else None
+        result = "ORCA_READ_OK" if observation.get("result") == "ORCA_READ_OK" else None
         c.execute("""UPDATE orca_dispatch SET state='failed',worker_status=?,task_status='failed',
                      terminal_state='released',result=COALESCE(?,result),operation=NULL,ticket=NULL,
                      remote_request=NULL WHERE task_id=?""", (worker, result, current["task_id"]))
@@ -280,7 +308,14 @@ def reconcile(db, task, body=None, approvals=None, observations=None):
             required = {"run-create": "run_id", "task-create": "task_id", "worker-start": "dispatch_id"}
             if receipt.get("status") != "applied" or (op in required and not receipt.get(required[op])):
                 if op in NEXT:
-                    spec = body["instruction"] if body else SAFE_INSTRUCTION if row["safe"] else None
+                    spec = body["instruction"] if body else None
+                    if not body and row["safe"]:
+                        for instruction in (LEGACY_READ_INSTRUCTION, SAFE_INSTRUCTION):
+                            original = dict(task_id=task, agent="codex", title=SAFE_TITLE,
+                                            instruction=instruction, scope="project")
+                            if digest_of(original) == row["digest"]:
+                                spec = instruction
+                                break
                     if op == "task-create" and spec is None:
                         return False
                     found = cli.discover(objective=row["marker"], run_id=row["run_id"],
@@ -341,7 +376,7 @@ def reconcile(db, task, body=None, approvals=None, observations=None):
         if approvals and not current["stopping"] and not terminal and row["dispatch_id"]:
             for prompt_id in obs.get("prompt_ids", []):
                 record_prompt(approvals, row, obs, prompt_id)
-        result = "ORCA_READ_OK" if row["safe"] and obs.get("result") == "ORCA_READ_OK" else None
+        result = "ORCA_READ_OK" if obs.get("result") == "ORCA_READ_OK" else None
         c.execute("UPDATE orca_dispatch SET worker_status=?,terminal_state=?,task_status=?,result=COALESCE(?,result) WHERE task_id=?",
                   (worker, resource, task_state, result, task))
         if terminal:

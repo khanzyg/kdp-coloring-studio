@@ -83,3 +83,22 @@ def preserve_corrupt(path: Path) -> Path:
     except Exception:  # noqa: BLE001
         pass
     return dest
+
+
+def phone_approval_allowed(channel, supplied_keys, owner_file, bridge_token):
+    """The sole remote decision exception requires an independent owner credential."""
+    import hmac
+    import re
+
+    if channel != "phone" or len(supplied_keys) != 1:
+        return False
+    key = supplied_keys[0]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", key):
+        return False
+    try:
+        with owner_file.open("rb") as handle:
+            expected = handle.read(132).strip()
+    except OSError:
+        return False
+    return (not hmac.compare_digest(expected, bridge_token.encode())
+            and hmac.compare_digest(key.encode("ascii"), expected))

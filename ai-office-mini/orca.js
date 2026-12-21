@@ -35,7 +35,7 @@
         <p id="orcaPermission" role="status">실행 권한 확인 중</p>
         <p id="orcaOrderMessage" role="status"></p>
       </section>
-      <section class="orca-section"><h2>실행 현황</h2><ul id="orcaExecutions"></ul></section>
+      <section class="orca-section"><h2>4사 최근 실행 결과</h2><ul id="orcaCompanyResults"></ul><h2>실행 현황</h2><ul id="orcaExecutions"></ul></section>
       <section class="orca-section" id="orcaApprovals"></section>
       <section class="orca-section orca-coordination"><h2>지휘·감시 및 실행권</h2>
         <ul id="orcaCoordination"></ul>
@@ -156,6 +156,9 @@
       data?.dispatch?.reason === "human_required" ? "회장 본인 인증이 연결되지 않아 이 화면에서 실행하거나 중지할 수 없어요." :
       "현재 실행 권한을 확인할 수 없어요.";
     updateOrder();
+    const results = el("orcaCompanyResults");
+    results.replaceChildren();
+    for (const [name,value] of window.orcaCompanyResults(data?.ok === true && !data.error ? data : null)) item(results,name,data?.ok === true && !data.error ? value : "미확인");
     const list = el("orcaExecutions");
     list.replaceChildren();
     if (!Array.isArray(data?.executions)) {item(list, "실행 기록 미확인", "—"); return;}

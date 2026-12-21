@@ -61,6 +61,7 @@ ROUTES: Tuple[Route, ...] = (
     Route(("POST",), "exact", "/api/orca/dispatch", "route_orca_action", "orca", with_query=True),
     Route(("POST",), "exact", "/api/orca/stop", "route_orca_action", "orca", with_query=True),
     Route(("POST",), "exact", "/api/orca/deliver", "route_orca_action", "orca", with_query=True),
+    Route(("POST",), "wrap", "/api/approvals/|/decide", "route_phone_decision", "orca"),
     Route(ANY, "exact", "/api/approvals", "route_approvals", "orca", with_query=True),
     Route(("GET",), "exact", "/api/live", "route_live", "jobs", with_query=True),
     Route(("POST",), "exact", "/run", "_handle_run", "jobs"),

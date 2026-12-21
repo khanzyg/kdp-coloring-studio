@@ -10,7 +10,7 @@
   };
   const failures = {auth:"브리지 인증 실패", not_configured:"브리지 연결 설정 필요",
     bridge_down:"PC 브리지 중단", tunnel_down:"터널 연결 실패", http_404:"승인 API 경로 없음"};
-  const reason = "회장 본인 인증이 연결되지 않아 여기서 결정할 수 없어요.";
+  const reason = "결정할 때 회장 소유자 인증 키를 직접 입력하세요.";
   const panels = new Set();
   const seen = new Set();
   try {
@@ -53,6 +53,19 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { notice.hidden = true; }, 5000);
   }
+  let controller;
+  function decision() {
+    if (!controller && window.makeOrcaDecision) controller = window.makeOrcaDecision({
+      send: (id,choice,idem,key) => fetch("api/approvals/" + encodeURIComponent(id) + "/decide", {
+        method:"POST", headers:{"Content-Type":"application/json","X-Office-Approval-Key":key},
+        body:JSON.stringify({channel:"phone",decision:choice,idempotency_key:idem})
+      }),
+      read: async () => (await fetch("api/approvals",{cache:"no-store"})).json(),
+      update: (next,id) => {if(next) data=next; else if(data) data={...data,items:data.items.filter(row=>row.id!==id)};},
+      repaint: render
+    });
+    return controller;
+  }
   function paint(panel) {
     panel.replaceChildren();
     panel.classList.add("approval-panel");
@@ -65,12 +78,16 @@
     refresh.onclick = () => request();
     panel.append(refresh);
     if (!data) return;
-    const pending = data.items.filter(row => ["pending", "approval_pending"].includes(row.status)).length;
+    const control = decision();
+    const visible = control ? control.filter(data).items : data.items;
+    const pending = visible.filter(row => control?.pending(row)).length;
     panel.append(node("h3", "승인 대기 " + pending + "건"), node("p", reason, "approval-reason"));
     if (!data.items.length) panel.append(node("p", "등록된 승인 요청 없음", "approval-empty"));
     else if (!pending) panel.append(node("p", "대기 중인 승인 없음", "approval-empty"));
     const list = node("div", null, "approval-list");
-    for (const row of data.items) {
+    if (control?.status()) panel.append(node("p",control.status(),"approval-state"));
+    for (const row of visible) {
+      if (["pending","approval_pending"].includes(row.status) && !control?.pending(row)) continue;
       const card = node("article", null, "approval-card");
       card.append(node("strong", labels[row.status] || row.status || "상태 미제공"),
         node("p", show(row.summary)));
@@ -80,23 +97,13 @@
         detail.append(node("dt", label), node("dd", show(value)));
       }
       card.append(detail);
-      if (["pending", "approval_pending"].includes(row.status)) {
-        const actions = node("div", null, "approval-actions");
-        for (const label of ["승인", "거절"]) {
-          const button = node("button", label);
-          button.type = "button";
-          button.disabled = true;
-          button.title = reason;
-          actions.append(button);
-        }
-        card.append(actions);
-      }
+      if (control?.pending(row) && state === "승인 동기화 완료") card.append(control.controls(row));
       list.append(card);
     }
     panel.append(list);
   }
   function pendingRows() {
-    return state === "승인 동기화 완료" && data ? data.items.filter(row => ["pending", "approval_pending"].includes(row.status)) : null;
+    return state === "승인 동기화 완료" && data ? data.items.filter(row => decision()?.pending(row)) : null;
   }
   function render() {
     for (const panel of panels) {
@@ -116,7 +123,7 @@
         const next = await response.json();
         if (!response.ok || next.ok !== true || !Array.isArray(next.items) || !Array.isArray(next.events))
           throw new Error(next.reason || "unknown");
-        data = next;
+        data = decision()?.filter(next) || next;
         state = "승인 동기화 완료";
         notify(next.events);
       } catch (err) {
@@ -139,9 +146,10 @@
     },
     unmount(panel) { panels.delete(panel); },
     pendingRows,
-    snapshot() { return state === "승인 동기화 완료" ? data : null; },
+    snapshot() { return state === "승인 동기화 완료" ? (decision()?.filter(data) || data) : null; },
     refresh: request
   };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) request(); });
   setInterval(request, 12000);
+  setInterval(() => {if (data?.items.some(row => ["pending","approval_pending"].includes(row.status) && row.expires_at && Date.parse(row.expires_at)<=Date.now())) render();},1000);
 })();

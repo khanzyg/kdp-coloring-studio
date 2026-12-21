@@ -33,3 +33,9 @@
 @media(prefers-reduced-motion:reduce){#orcaCity .oc-typing{animation:none}}
 #orcaCity .oc-car-rest{display:none}
 @media(prefers-reduced-motion:reduce){#orcaCity .oc-car-moving{display:none}#orcaCity .oc-car-rest{display:inline}}
+.orca-decision-dialog{width:min(360px,90vw);max-width:90vw;box-sizing:border-box;border:1px solid #588281;border-radius:12px;background:#103a3c;color:#f2fbec;padding:16px;overflow-wrap:anywhere}
+.orca-decision-dialog::backdrop{background:#001b24bd}
+.orca-decision-dialog form,.orca-decision-dialog label{display:grid;gap:10px}
+.orca-decision-dialog input{width:100%;box-sizing:border-box;font-size:16px;min-height:44px}
+.orca-decision-dialog button,.orca-decision-actions button{min-height:44px;padding:8px 12px;background:#215354;color:#f2fbec;border:1px solid #588281;border-radius:8px;cursor:pointer}
+.orca-decision-actions{display:flex;gap:8px}

@@ -7,7 +7,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import office_approvals as approvals
 import office_orca as dashboard
 import office_orca_cli as cli
 import office_orca_dispatch as dispatch
@@ -87,11 +86,13 @@ class SimulatedOrca:
         raise AssertionError(f"unexpected simulated dashboard read {op}")
 
 
-def http(url, path, token=None, body=None):
+def http(url, path, token=None, body=None, *, owner_key=None):
     conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=10)
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
+    if owner_key:
+        headers["X-Office-Approval-Key"] = owner_key
     try:
         conn.request("GET" if body is None else "POST", path,
                      None if body is None else json.dumps(body), headers)
@@ -110,6 +111,7 @@ class Roundtrip(unittest.TestCase):
             muse, _ = office_callers.CallerRegistry(registry).add("muse", "말랑이", role="exec")
             self.assertTrue(muse)
             legacy = secrets.token_urlsafe(32)
+            owner_key = secrets.token_urlsafe(32)
             with patch.object(pc, "REPO_ROOT", root), patch.object(dispatch, "ROOT", root), \
                  patch.object(cli, "ROOT", root), patch.object(pc.chef_api, "build_chef_app", return_value=None), \
                  patch.object(cli, "_caller", return_value="term_fixture"), \
@@ -128,8 +130,10 @@ class Roundtrip(unittest.TestCase):
                         if restart:
                             self.assertEqual(len(snap["executions"]), 4)
                             self.assertTrue(all(r["state"] == "completed" for r in snap["executions"]))
-                            self.assertEqual(next(r for r in snap['executions'] if r['agent'] == 'codex')['result'], 'ORCA_READ_OK')
+                            self.assertTrue(all(r["result"] == "ORCA_READ_OK" for r in snap["executions"]))
                             continue
+                        server.owner_approval_file.parent.mkdir(parents=True, exist_ok=True)
+                        server.owner_approval_file.write_text(owner_key, encoding="ascii")
                         lease.initialize_commander(server.orca_db, actor="operator", commander="말랑이")
                         self.assertEqual({r["id"] for r in snap["agents"] if r["installed"]},
                                          set(dashboard.DASHBOARD_AGENTS))
@@ -144,9 +148,12 @@ class Roundtrip(unittest.TestCase):
                                 if agent != "codex":
                                     self.assertEqual((code, accepted["state"]), (202, "approval_required"))
                                     self.assertEqual(len(fake.calls), before)
-                                    approvals.decide(server.approval_db, accepted["request_id"], "approve",
-                                                     principal="yongmin", verifier=lambda _: True)
-                                    code, accepted = http(url, "/api/orca/dispatch", muse, body)
+                                    route = "/api/approvals/" + accepted["request_id"] + "/decide"
+                                    decision = dict(channel="phone", decision="approve", idempotency_key=agent)
+                                    code, voted = http(url, route, muse, decision, owner_key=owner_key)
+                                    self.assertEqual((code, voted.get("execution_status")), (200, "completed"), voted)
+                                    accepted = voted["dispatch"]
+                                    self.assertEqual(http(url, route, muse, decision, owner_key=owner_key)[0], 200)
                                 self.assertEqual((code, accepted["state"]), (200, "running"), accepted)
                                 self.assertEqual((accepted["caller"], accepted["commander"]), ("muse", "말랑이"))
                                 rid = accepted["run_id"]
@@ -165,10 +172,9 @@ class Roundtrip(unittest.TestCase):
                                 row = next(r for r in complete["executions"] if r["task_id"] == body["task_id"])
                                 self.assertEqual((row["agent"], row["state"], row["terminal_state"]),
                                                  (agent, "completed", "released"))
-                                self.assertEqual(row.get("result"), "ORCA_READ_OK" if agent == "codex" else None)
+                                self.assertEqual(row.get("result"), "ORCA_READ_OK")
                                 self.assertEqual({r["state"] for r in complete["coordination"]["leases"]}, {"released"})
-                                print(f"SIMULATED {agent}: create/start/execution/released/replay; "
-                                      f"result={'visible' if agent == 'codex' else 'withheld'}")
+                                print(f"SIMULATED {agent}: create/start/execution/released/replay; result=visible")
             self.assertEqual(len(fake.calls), 12)
 
 

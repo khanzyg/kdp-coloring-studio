@@ -2,7 +2,7 @@
 #orcaView[hidden]{display:none!important}
 #orcaView{position:fixed;inset:0;z-index:2147483000;overflow:auto;background:#0b1b25;color:#e9f6f5;padding:calc(var(--app-top,0px) + env(safe-area-inset-top,0px) + 16px) 16px calc(env(safe-area-inset-bottom,0px) + 24px);font-size:15px;line-height:1.45;overscroll-behavior:contain}
 body.orca-on{overflow:hidden}
-body.orca-on > :not(#orcaView):not(#approvalNotice):not(script){visibility:hidden}
+body.orca-on > :not(#orcaView):not(#approvalNotice):not(.orca-decision-dialog):not(script){visibility:hidden}
 .orca-shell{width:min(100%,650px);margin:0 auto}
 .orca-header{display:flex;justify-content:space-between;align-items:center;color:#aac9ce;gap:12px}
 .orca-view-switch{display:flex;gap:4px;flex-shrink:0}

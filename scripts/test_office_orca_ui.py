@@ -13,6 +13,7 @@ import importlib.util
 import json
 import logging
 import os
+import re
 from pathlib import Path
 import secrets
 import subprocess
@@ -84,6 +85,8 @@ def mini(root, url, token, port=0):
                 abort(403)
             if request.path.startswith("/api/"):
                 write_paths = {"/api/settings", "/api/chef/approve", "/api/chef/reject", "/api/orca/dispatch", "/api/orca/stop"}
+                if re.fullmatch(r"/api/approvals/apr_[0-9a-f]{32}/decide", request.path):
+                    write_paths.add(request.path)
                 if request.path not in write_paths | {"/api/orca", "/api/approvals"}:
                     abort(404)
                 if request.method not in {"GET", "HEAD"}:

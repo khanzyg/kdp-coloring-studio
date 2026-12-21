@@ -116,6 +116,7 @@ _ROLE_RULES: Tuple[Tuple[str, str, str, str], ...] = (
     ("POST", "exact", "/api/orca/dispatch", ROLE_EXEC),
     ("POST", "exact", "/api/orca/stop", ROLE_EXEC),
     ("POST", "exact", "/api/orca/deliver", ROLE_EXEC),
+    ("POST", "wrap", "/api/approvals/|/decide", ROLE_READ),
     ("GET", "exact", "/api/approvals", ROLE_READ),
     ("POST", "exact", "/api/approvals", ROLE_EXEC),
     ("GET", "exact", "/api/projects", ROLE_READ),

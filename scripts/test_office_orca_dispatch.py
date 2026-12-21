@@ -128,6 +128,34 @@ class DispatchTests(unittest.TestCase):
         with self.assertRaisesRegex(d.DispatchError, "resource_busy"):
             self.start(task_id="task_another")
 
+    def check_approved_resume(self, agent):
+        body = dict(self.body, agent=agent)
+        request = self.start(agent=agent)
+        self.assertEqual(request["state"], "approval_required")
+        rid = request["request_id"]
+        with self.assertRaisesRegex(d.DispatchError, "approval_mismatch"):
+            d.resume_approved(self.db, self.ap, rid, body)
+        self.vote(rid)
+        with self.assertRaisesRegex(d.DispatchError, "approval_mismatch"):
+            d.resume_approved(self.db, self.ap, rid, dict(body, instruction="different"))
+        self.assertEqual(self.fake.calls, [])
+        for _ in range(2):
+            self.assertEqual(d.resume_approved(self.db, self.ap, rid, body)["state"], "running")
+        self.fake.worker_status = self.fake.task_status = "completed"
+        self.fake.result = "ORCA_READ_OK"
+        observed = self.sync()
+        self.assertEqual((observed["state"], observed["result"]), ("completed", "ORCA_READ_OK"))
+        self.assertEqual(self.fake.calls.count("worker-start"), 1)
+
+    def test_claude_approved_resume(self):
+        self.check_approved_resume("claude")
+
+    def test_gemini_approved_resume(self):
+        self.check_approved_resume("gemini")
+
+    def test_grok_approved_resume(self):
+        self.check_approved_resume("grok")
+
     def test_office_lease_blocks(self):
         leases.claim_lease(self.db, actor="말랑이", task_id="task_office", engine="office",
                            execution_id="job_a", repo_id=d.ROOT.name, worktree=d.ROOT)

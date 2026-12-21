@@ -1,7 +1,8 @@
 """Local approval ledger. All inputs except display fields come from trusted bridge code.
 
 This module stores decisions and receipts. Engine clients remain in the dispatch layer.
-The content digest binds an action without retaining its full prompt or arguments.
+The public ledger exposes digests and receipts only. A private pending queue holds
+server-validated resume data until a decision, expiry cleanup or execution claim.
 """
 from __future__ import annotations
 
@@ -57,6 +58,12 @@ def init_db(path):
         db.execute("""CREATE TABLE IF NOT EXISTS approval_events (
             id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES approval_requests(id),
             kind TEXT NOT NULL, created_at REAL NOT NULL, UNIQUE(request_id, kind))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS phone_decisions (
+            key TEXT PRIMARY KEY, request_id TEXT NOT NULL UNIQUE REFERENCES approval_requests(id),
+            decision TEXT NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS pending_exec (
+            request_id TEXT PRIMARY KEY REFERENCES approval_requests(id), payload TEXT NOT NULL)""")
+
 
 
 def _label(value, limit):
@@ -130,13 +137,15 @@ def _fields(mode, caller, summary, scope, target, dispatch_id, task_id, run_id, 
 
 def register_request(path, *, mode, caller, summary, scope, target, dispatch_id, task_id="",
                      run_id="", approval_id="", bridge_id="", ttl_seconds=900, content=None,
-                     created_at=None, expires_at=None):
+                     created_at=None, expires_at=None, pending_exec=None):
     fields = _fields(mode, caller, summary, scope, target, dispatch_id, task_id, run_id, approval_id, bridge_id)
     digest = _fingerprint(fields, content)
     with _db(path, write=True) as db:
         now = time.time()
         start = _epoch(now if created_at is None else created_at)
         end = _epoch(start + _epoch(ttl_seconds) if expires_at is None else expires_at)
+        db.execute("""DELETE FROM pending_exec WHERE request_id IN (SELECT id FROM approval_requests
+                      WHERE expires_at <= ? OR status IN ('denied','cancelled') OR execution_status <> 'unused')""", (now,))
         if start > now or end <= start:
             raise ApprovalError("invalid_time")
         same = db.execute("""SELECT * FROM approval_requests WHERE mode=? AND dispatch_id=? AND digest=?""",
@@ -144,6 +153,9 @@ def register_request(path, *, mode, caller, summary, scope, target, dispatch_id,
         if same:
             if expires_at is not None and same["expires_at"] != end:
                 raise ApprovalError("expiry_conflict")
+            if pending_exec and same["status"] == "pending" and not _expired(same, now):
+                db.execute("INSERT OR IGNORE INTO pending_exec VALUES (?,?)",
+                           (same["id"], json.dumps(pending_exec)))
             return _view(same, now)
         # A remote approval has exactly one delivery owner, even after a crash.
         if mode == "orca" and db.execute(
@@ -164,6 +176,8 @@ def register_request(path, *, mode, caller, summary, scope, target, dispatch_id,
         db.execute("""INSERT INTO approval_requests(id,mode,caller,summary,scope,target,dispatch_id,task_id,
                     run_id,approval_id,bridge_id,digest,status,created_at,expires_at,execution_status)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,'unused')""", (rid, fields[0], *[mask_payload(v) for v in fields[1:5]], *fields[5:], digest, start, end))
+        if pending_exec is not None:
+            db.execute("INSERT INTO pending_exec VALUES (?,?)", (rid, json.dumps(pending_exec)))
         _event(db, rid, "requested", now)
         return _view(_get(db, rid), now)
 
@@ -212,6 +226,56 @@ def decide(path, request_id, decision, *, principal, verifier=None, reason=""):
                    (status, now, principal, mask_payload(reason), request_id))
         _event(db, request_id, status, now)
         return _view(_get(db, request_id), now)
+
+
+def decide_phone(path, request_id, decision, key):
+    """Record an authenticated phone decision and reserve its original /exec once."""
+    if decision not in ("approve", "deny"):
+        raise ApprovalError("invalid_decision")
+    _id(key, True)
+    with _db(path, write=True) as db:
+        now = time.time()
+        row = _get(db, request_id)
+        if row["mode"] != "bridge" or row["caller"].casefold() in ("yongmin", "용민"):
+            raise ApprovalError("forbidden")
+        record = db.execute("SELECT payload FROM pending_exec WHERE request_id=?", (request_id,)).fetchone()
+        plan = json.loads(record[0]) if record else None
+        orca = row["dispatch_id"].startswith("orca:")
+        previous = db.execute("SELECT * FROM phone_decisions WHERE key=? OR request_id=?",
+                              (key, request_id)).fetchall()
+        if previous:
+            if len(previous) != 1 or tuple(previous[0]) != (key, request_id, decision):
+                raise ApprovalError("idempotency_conflict")
+            if orca and decision == "approve" and row["execution_status"] == "unused":
+                if now >= row["expires_at"]:
+                    raise ApprovalError("approval_expired")
+                return _view(row, now), plan
+            return _view(row, now), None
+        if now >= row["expires_at"]:
+            raise ApprovalError("approval_expired")
+        if row["status"] != "pending":
+            raise ApprovalError("already_decided")
+        status = "approved" if decision == "approve" else "denied"
+        if orca and decision == "approve" and not plan:
+            raise ApprovalError("resume_input_missing")
+        db.execute("INSERT INTO phone_decisions VALUES (?,?,?)", (key, request_id, decision))
+        db.execute("UPDATE approval_requests SET status=?,decided_at=?,decided_by='yongmin' WHERE id=?",
+                   (status, now, request_id))
+        _event(db, request_id, status, now)
+        if orca and decision == "approve":
+            # ORCA reserves the lease and consumes this plan in one transaction.
+            return _view(_get(db, request_id), now), plan
+        db.execute("DELETE FROM pending_exec WHERE request_id=?", (request_id,))
+        if plan and decision == "approve":
+            _claim(db, row, now)
+        else:
+            plan = None
+        return _view(_get(db, request_id), now), plan
+
+
+def read_request(path, request_id):
+    with _db(path) as db:
+        return _view(_get(db, request_id), time.time())
 
 
 def cancel(path, request_id, *, reason="cancelled"):
@@ -264,16 +328,18 @@ def claim_bridge(path, request_id, *, content, scope, target, summary, caller, d
         if row["status"] != "approved" or row["digest"] != digest:
             raise ApprovalError("approval_mismatch")
         _claim(db, row, now, schema=schema)
+        db.execute(f"DELETE FROM {schema}.pending_exec WHERE request_id=?", (request_id,))
         return _view(_get(db, request_id, schema=schema), now)
 
 
 def _finish(db, row, result):
     now = time.time()
-    if row["execution_status"] == "completed" and row["receipt"] == result:
+    status = "failed" if result.startswith("rejected:") else "completed"
+    if row["execution_status"] == status and row["receipt"] == result:
         return _view(row, now)
     if row["execution_status"] != "claimed":
         raise ApprovalError("receipt_conflict")
-    db.execute("UPDATE approval_requests SET execution_status='completed',receipt=? WHERE id=?", (result, row["id"]))
+    db.execute("UPDATE approval_requests SET execution_status=?,receipt=? WHERE id=?", (status, result, row["id"]))
     _event(db, row["id"], "receipt", now)
     return _view(_get(db, row["id"]), now)
 

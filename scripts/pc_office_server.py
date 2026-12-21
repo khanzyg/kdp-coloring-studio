@@ -142,7 +142,7 @@ import office_loop  # noqa: E402  (순차 회의 러너)
 import office_callers  # noqa: E402  (외부 AI 호출자 명부·권한 등급)
 import office_proc  # noqa: E402  (git 실행 — 매달리지 않는 실행기)
 import office_tunnel  # noqa: E402  (터널 상태 감시 — 원격 구분 신호)
-from office_permissions import restrict_to_owner
+from office_permissions import phone_approval_allowed, restrict_to_owner
 from office_redaction import mask_tail
 from office_talk import bubble_summary
 
@@ -303,7 +303,7 @@ PROXY_HEADERS = ("CF-Connecting-IP", "CF-Ray", "CDN-Loop", "X-Forwarded-For", "X
 #   · ngrok-skip-browser-warning 은 무료 터널의 안내 HTML 을 건너뛰는 헤더다.
 CORS_ALLOW_METHODS = "GET, POST, OPTIONS"
 CORS_ALLOW_HEADERS = ("Authorization, Content-Type, ngrok-skip-browser-warning, "
-                      "X-Office-Client, Idempotency-Key")
+                      "X-Office-Client, Idempotency-Key, X-Office-Approval-Key")
 CORS_MAX_AGE = "86400"
 # 브라우저에서 직접 불러도 되는 출처 목록(와일드카드 금지).
 #   · 로컬 UI(http://127.0.0.1:<포트>·localhost) 는 서버가 포트를 알고 있어 자동 포함한다.
@@ -2584,11 +2584,13 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         self.token_file = token_file
         self.tunnel_file = tunnel_file
         self.state_file = state_file
+        self.owner_approval_file = REPO_ROOT / "output/orca6finish/private/owner.key"
         self.approval_db = state_file.with_suffix(".approvals.sqlite3") if state_file else None
         if self.approval_db is not None:
             try:
                 self.approval_db.parent.mkdir(parents=True, exist_ok=True)
                 office_approvals.init_db(self.approval_db)
+                restrict_to_owner(self.approval_db)
             except (office_approvals.ApprovalError, OSError):
                 self.approval_db = None
                 emit("[warn] 승인 원장 초기화 실패. 승인이 필요한 작업은 실행하지 않습니다.")
@@ -3765,7 +3767,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         digest = hashlib.sha256(json.dumps(source, sort_keys=True, allow_nan=False).encode()).hexdigest()
         return caller, "bridge_" + digest[:32]
 
-    def _request_approval(self, summary, scope, target, key, content, *, blocked=False):
+    def _request_approval(self, summary, scope, target, key, content, *, blocked=False, pending_exec=None):
         # Bind the server identity and request key independently of the display text.
         db = self.server.approval_db
         if db is None:
@@ -3776,7 +3778,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             caller, dispatch = self._approval_identity(blocked, key, content)
             fields = dict(caller=caller, dispatch_id=dispatch, bridge_id=dispatch,
                 summary=display(summary), scope=display(scope), target=display(target), content=content)
-            row = office_approvals.register_request(db, mode="bridge", **fields)
+            row = office_approvals.register_request(db, mode="bridge", pending_exec=pending_exec, **fields)
             if blocked and row["status"] == "approved" and row["execution_status"] == "unused":
                 # A body flag cannot substitute for the independent owner decision.
                 return office_approvals.claim_bridge(db, row["id"], **fields)["id"]
@@ -3800,6 +3802,85 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "ok": False, "error": "manual_approval_required", "approval": row})
         self._send_json(HTTPStatus.OK, {"ok": True, "approval": row})
 
+    def _phone_owner_authenticated(self, channel):
+        supplied = self.headers.get_all("X-Office-Approval-Key", [])
+        bearer = self.headers.get("Authorization", "").split()
+        return (len(self.headers.get_all("Authorization", [])) == 1 and len(bearer) == 2
+                and supplied != [bearer[1]] and phone_approval_allowed(
+                    channel, supplied, self.server.owner_approval_file, self.server.token))
+
+    def route_phone_decision(self, request_id):
+        try:
+            body = self._read_chef_body(limit=2048)
+        except (ValueError, OSError, RecursionError):
+            self.close_connection = True
+            return self._bad_request("invalid_decision", "JSON 요청을 확인하세요.")
+        if ("?" in self.path or not re.fullmatch(r"apr_[0-9a-f]{32}", request_id)
+                or set(body) != {"channel", "decision", "idempotency_key"}
+                or body["decision"] not in ("approve", "deny")
+                or not isinstance(body["idempotency_key"], str)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", body["idempotency_key"])):
+            return self._bad_request("invalid_decision", "승인 요청 형식을 확인하세요.")
+        if not self._phone_owner_authenticated(body["channel"]):
+            return self._send_json(403, {"ok": False, "error": "owner_required"})
+        db = self.server.approval_db
+        if not db:
+            return self._approval_unavailable()
+        with self.server._shutdown_lock:
+            if self.server._shutdown_requested:
+                return self._send_json(503, {"ok": False, "error": "bridge_draining"})
+            self.server._orca_inflight += 1
+        try:
+            row, plan = office_approvals.decide_phone(db, request_id, body["decision"], body["idempotency_key"])
+            if plan and plan["kind"] == "orca":
+                if not self.server.orca_db:
+                    return self._approval_unavailable()
+                if row["caller"] != office_callers.LEGACY_CALLER_ID:
+                    current = self.server.callers.get(row["caller"])
+                    if not current or not current.get("enabled") or current["role"] != office_callers.ROLE_EXEC:
+                        return self._send_json(403, {"ok": False, "error": "commander_required"})
+                result = office_orca_dispatch.resume_approved(self.server.orca_db, db, request_id, plan["body"])
+                row = office_approvals.read_request(db, request_id)
+                return self._send_json(202 if result["state"] == "unknown" else 200,
+                                       {"ok": True, "approval": row, "execution_status": row["execution_status"],
+                                        "dispatch": result})
+            if plan:
+                # Only the original server-validated submission is available here.
+                # Revoked caller or project scope must never be resurrected.
+                caller = plan["caller"]
+                current = self.server.callers.get(caller["id"]) if caller.get("kind") == "external" else caller
+                project = plan["project"]
+                registered = self.server.projects.get(project["id"]) if project else None
+                if (not current or not current.get("enabled", True) or not office_callers.role_allows(current["role"], office_callers.ROLE_EXEC)
+                        or any(agent not in self.server.presets for agent in plan["agents"])
+                        or project and (not registered or registered["canonical_root"] != project["canonical_root"]
+                                        or not Path(registered["canonical_root"]).is_dir())):
+                    office_approvals.finish_bridge(db, request_id, result="rejected:scope_changed")
+                    return self._send_json(409, {"ok": False, "error": "resume_scope_changed"})
+                code, payload, *_ = self._enqueue_job(claim=request_id, **plan)
+                if not payload.get("ok"):
+                    if not payload.get("job_id"):
+                        office_approvals.finish_bridge(db, request_id, result="rejected:" + payload["error"])
+                    return self._send_json(code, {"ok": False, "error": payload["error"],
+                                                  "approval": office_approvals.read_request(db, request_id)})
+                row = office_approvals.read_request(db, request_id)
+            if (row.get("receipt") or "").startswith("rejected:"):
+                return self._send_json(409, {"ok": False, "error": "resume_rejected", "approval": row})
+            status = 202 if row["execution_status"] == "claimed" else 200
+            return self._send_json(status, {"ok": True, "approval": row, "execution_status": row["execution_status"]})
+        except office_orca_dispatch.DispatchError as exc:
+            code = 503 if exc.code.endswith("_unavailable") else 410 if exc.code == "approval_expired" else 409
+            return self._send_json(code, {"ok": False, "error": exc.code, "approval": row})
+        except office_approvals.ApprovalError as exc:
+            if exc.code == "ledger_unavailable":
+                return self._approval_unavailable()
+            code = {"approval_expired": 410, "unknown_request": 404, "forbidden": 403}.get(exc.code, 409)
+            return self._send_json(code, {"ok": False, "error": exc.code})
+
+        finally:
+            with self.server._shutdown_lock:
+                self.server._orca_inflight -= 1
+
     def route_approvals(self, query: Dict[str, List[str]]) -> None:
         if query:
             return self._bad_request("invalid_approval", "조회 매개변수를 지원하지 않습니다.")
@@ -3810,6 +3891,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 snapshot = office_approvals.snapshot(self.server.approval_db)
             except office_approvals.ApprovalError:
                 return self._approval_unavailable()
+            snapshot["can_decide"] = self._phone_owner_authenticated("phone")
             return self._send_json(HTTPStatus.OK, {"ok": True, **snapshot})
         try:
             body = self._read_chef_body(limit=4096)
@@ -4049,11 +4131,12 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self.close_connection = True
         self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": error, "detail": detail})
 
-    def _busy(self, detail: str = "") -> None:
-        message = detail or (f"동시에 돌릴 수 있는 작업이 {MAX_ACTIVE_JOBS}개이거나 "
+    def _busy_detail(self) -> str:
+        return (f"동시에 돌릴 수 있는 작업이 {MAX_ACTIVE_JOBS}개이거나 "
                              f"대기열({MAX_QUEUED_JOBS}건)이 가득 찼습니다. 잠시 뒤 다시 시도하세요.")
+    def _busy(self, detail: str = "") -> None:
         self._send_json(HTTPStatus.TOO_MANY_REQUESTS,
-                        {"ok": False, "error": "busy", "detail": message},
+                        {"ok": False, "error": "busy", "detail": detail or self._busy_detail()},
                         {"Retry-After": "10"})
 
     # -- 로컬/인증 ---------------------------------------------------------
@@ -4527,18 +4610,30 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 prior = office_approvals.find_dispatch(self.server.approval_db, "bridge", dispatch)
             except office_approvals.ApprovalError:
                 return self._approval_unavailable()
+        job_args = dict(kind=kind, topic=topic, agents=agents, timeout=timeout, prompts=prompts,
+                        via=via, project=project, context=context, caller=caller, board_id=board_id,
+                        loop=loop, queue_if_busy=queue_if_busy, task_kind=task_kind, submission=submission,
+                        request_key=keys[0] if keys else "", stall_after_s=stall_after_s)
         if prior or action_requires_approval(action):
             binding = dict(kind=kind, agents=agents, project=project.get("id", ""),
                            root=project.get("canonical_root", ""), board=board_id,
                            context=context.get("digest", ""), submission=submission, prompts=prompts)
             target = str(submission.get("target") or project.get("id") or board_id or "office")
             claim = self._request_approval(prompt, action, target, keys[0] if keys else "",
-                                           binding, blocked=True)
+                                           binding, blocked=True,
+                                           pending_exec={**job_args, "caller": {
+                                               **office_callers.public_caller(caller), "kind": (caller or {}).get("kind")
+                                           }} if kind == "exec" and via == "external" else None)
             if claim is None:
                 return
+        self._send_json(*self._enqueue_job(claim=claim, **job_args))
+
+    def _enqueue_job(self, *, kind, topic, agents, timeout, prompts, via, project, context,
+                     caller, board_id, loop, queue_if_busy, task_kind, submission, request_key,
+                     stall_after_s, claim):
         try:
             job = self.server.jobs.create(
-                kind, topic, agents, timeout, request_key=keys[0] if keys else "",
+                kind, topic, agents, timeout, request_key=request_key,
                 request_input={k: v for k, v in submission.items()
                                if k not in ("request_key", "idempotency_key", "job_id", "topic",
                                             "agent", "agents", "timeout", "project_id", "board_id")},
@@ -4550,16 +4645,17 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 stall_after_s=stall_after_s,
             )
         except IdempotencyConflict:
-            self._send_json(HTTPStatus.CONFLICT, {"ok": False, "error": "idempotency_conflict",
+            return (HTTPStatus.CONFLICT, {"ok": False, "error": "idempotency_conflict",
                             "detail": "같은 키의 기존 요청과 내용이 다르거나 원래 요청을 확인할 수 없습니다."})
-            return
         except ReplayedJob as replay:
-            self._send_json(HTTPStatus.OK, {"ok": True, "replayed": True, **replay.snapshot})
-            return
+            if claim:
+                office_approvals.finish_bridge(self.server.approval_db, claim, result="accepted:" + replay.snapshot["job_id"])
+            return (HTTPStatus.OK, {"ok": True, "replayed": True, **replay.snapshot})
         if job is None:
-            self._busy()
-            return
-        if claim:
+            return (HTTPStatus.TOO_MANY_REQUESTS, {"ok": False, "error": "busy", "detail": self._busy_detail()}, {"Retry-After": "10"})
+        def acknowledge_enqueue():
+            if not claim:
+                return
             # This receipt means accepted by the queue, never task completion.
             # A crash between claim and receipt leaves an unrepeatable claim for review.
             try:
@@ -4578,13 +4674,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
         started_here = self.server.jobs.launch(job["job_id"])
         snapshot = self.server.jobs.snapshot(job["job_id"]) or {}
         if snapshot.get("status") == "queued":
+            acknowledge_enqueue()
             position = snapshot.get("queue_position")
             self.server.add_timeline(
                 "job", f"대기열 접수({via}){where}{how} · {mask_tail(str(topic))[:60]} · {position}번째",
                 agent="mungchi", caller=caller)
             emit(f"[{clock_kst()}] {job['job_id']} 대기열 접수 · {', '.join(agents)} · "
                  f"{position}번째 · {via}")
-            self._send_json(HTTPStatus.ACCEPTED, {
+            return (HTTPStatus.ACCEPTED, {
                 "ok": True,
                 "job_id": job["job_id"],
                 "status": "queued",
@@ -4611,7 +4708,6 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "timeout_starts_at": "started_at",
                 "detail": "앞 작업이 끝나면 자동으로 시작됩니다. 제한시간은 실행 시작부터 계산합니다(취소: POST /jobs/<id>/cancel).",
             })
-            return
         if started_here:
             # 이 요청이 시작 책임을 가져갔다 — 취소됐더라도 워커를 반드시 띄운다.
             # (취소된 잡의 워커가 즉시 끝나며 슬롯을 돌려준다. 띄우지 않으면 슬롯이 잠긴다.)
@@ -4621,18 +4717,20 @@ class BridgeHandler(BaseHTTPRequestHandler):
                                      agent="mungchi", caller=caller)
             if not self.server.spawn_job_worker(job, via=via):
                 # 슬롯을 잡아 두고 스레드를 못 띄우면 4슬롯이 영구 고갈된다 — abort_start 가 돌려줬다.
-                self._send_json(HTTPStatus.SERVICE_UNAVAILABLE,
+                if claim:
+                    office_approvals.finish_bridge(self.server.approval_db, claim, result="rejected:worker_start_failed")
+                return (HTTPStatus.SERVICE_UNAVAILABLE,
                                 {"ok": False, "error": "worker_start_failed",
                                  "job_id": job["job_id"],
                                  "detail": "작업 스레드를 시작하지 못했습니다."})
-                return
             snapshot = self.server.jobs.snapshot(job["job_id"]) or {}
+        acknowledge_enqueue()
         if snapshot.get("status") != "running":
             # 접수 직후(또는 응답 전에) 취소·완료된 잡 — 'running' 이라고 거짓말하지 않는다.
             status_now = snapshot.get("status")
             detail = ("작업이 취소되었습니다." if status_now == "canceled"
                       else "응답 전에 이미 끝난 작업입니다.")
-            self._send_json(HTTPStatus.ACCEPTED, {
+            return (HTTPStatus.ACCEPTED, {
                 "ok": True,
                 "job_id": job["job_id"],
                 "status": status_now,
@@ -4656,13 +4754,12 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "board_id": board_id,
                 "detail": detail,
             })
-            return
         # started_here 가 False 이고 스냅숏이 running: 대기열 훅이 이미 이 잡을 띄웠다.
         # 이 핸들러는 스레드를 또 띄우지 않고 응답만 한다(같은 job_id 워커 2개 방지).
         emit(f"[{clock_kst()}] {job['job_id']} 시작 · {', '.join(agents)} · {timeout}s · {via}"
              f" · {job.get('cwd') or REPO_ROOT}"
              + (f" · 실행권한 {' '.join(exec_flags)}" if kind == "exec" else ""))
-        self._send_json(HTTPStatus.ACCEPTED, {
+        return (HTTPStatus.ACCEPTED, {
             "ok": True,
             "job_id": job["job_id"],
             "status": "running",

@@ -35,3 +35,15 @@
 @media(max-width:480px){
   #orca-map{height:100%;max-height:100%;border-radius:0;padding:0 8px 12px}
 }
+
+#orcaDecisionPanel,#orcaCompanyResults{margin:8px 0;padding:10px;background:#174446;border-radius:10px;overflow-wrap:anywhere}
+#orcaDecisionPanel article{padding:8px 0;border-top:1px solid #588281}
+#orcaDecisionPanel h3,#orcaDecisionPanel p{font-size:13px;margin:6px 0}
+#orcaCompanyResults{display:grid;grid-template-columns:70px minmax(0,1fr);gap:6px;font-size:12px}
+#orcaCompanyResults dd{margin:0}
+
+#orcaReadChecks{margin:8px 0;padding:10px;background:#174446;border-radius:10px}
+#orcaReadChecks h3,#orcaReadChecks p{margin:6px 0;font-size:13px}
+#orcaReadChecks>div{display:flex;align-items:center;gap:10px;margin:6px 0;font-size:12px}
+#orcaReadChecks button{min-height:44px;min-width:93px;background:#215354;color:#f2fbec;border:1px solid #588281;border-radius:8px}
+#orcaReadChecks button:disabled{opacity:.55}

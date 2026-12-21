@@ -2865,13 +2865,65 @@ def api_approvals():
                                         "status", "created_at", "expires_at", "decided_at",
                                         "dispatch_id", "task_id", "run_id", "bridge_id", "execution_status"))
         events = project(data["events"], ("id", "request_id", "kind", "created_at", "status"))
-        return respond(dict(ok=True, items=items, events=events, synced_at=stamp, can_decide=False))
+        return respond(dict(ok=True, items=items, events=events, synced_at=stamp, can_decide=data.get("can_decide") is True))
     except BridgeOffline as exc:
         reason = exc.reason if exc.reason in ("auth", "not_configured", "bridge_down",
                     "tunnel_down", "tunnel_suspect", "http_404", "server_error") else "unknown"
         return respond({"ok": False, "reason": reason})
     except Exception:
         return respond({"ok": False, "reason": "invalid_snapshot"})
+
+
+@app.post("/api/approvals/<request_id>/decide")
+def api_approval_decide(request_id):
+    """Relay a human-entered owner key for this single approval decision."""
+    def response(body, status):
+        out = jsonify(body)
+        out.headers["Cache-Control"] = "no-store"
+        return out, status
+
+    key = request.headers.get("X-Office-Approval-Key", "")
+    payload = request.get_json(silent=True)
+    if (request.query_string or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", request_id)
+            or not isinstance(payload, dict) or set(payload) != {"channel", "decision", "idempotency_key"}
+            or payload.get("channel") != "phone" or payload.get("decision") not in ("approve", "deny")
+            or not isinstance(payload.get("idempotency_key"), str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", payload["idempotency_key"])):
+        return response({"ok": False, "code": "bad_request"}, 400)
+    if not key or len(key) > 512 or any(ord(c) < 33 or ord(c) > 126 for c in key):
+        return response({"ok": False, "code": "human_required"}, 403)
+    url, token = _pc_cfg()
+    if not url or not token:
+        return response({"ok": False, "code": "not_configured"}, 503)
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    req = urllib.request.Request(
+        url + "/api/approvals/" + request_id + "/decide",
+        data=json.dumps(payload).encode("utf-8"), method="POST",
+        headers={"Authorization": "Bearer " + token,
+                 "X-Office-Client": "mungchi-office",
+                 "X-Office-Approval-Key": key,
+                 "Content-Type": "application/json",
+                 "ngrok-skip-browser-warning": "true"},
+    )
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(req, timeout=15) as res:
+            data = json.loads(res.read(500_000))
+            return response({"ok": isinstance(data, dict) and data.get("ok") is True}, res.status)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 410:
+            try:
+                data = json.loads(exc.read(4000))
+                if isinstance(data, dict) and "approval_expired" in (data.get("code"), data.get("error")):
+                    return response({"ok": False, "code": "approval_expired"}, 410)
+            except Exception:
+                pass
+        return response({"ok": False, "code": "decision_failed"}, exc.code if 400 <= exc.code < 600 else 502)
+    except Exception:
+        return response({"ok": False, "code": "decision_unconfirmed"}, 502)
 
 
 @app.get("/api/pc/live")
