@@ -137,3 +137,7 @@
 ## 오르카 6단계 · 2026-12-21
 
 [배정표](orca6/PLAN.md). 공용 astra-playbook, avengers, claudex-route, fable-playbook을 따랐다. 재시작 결함은 debugging-and-error-recovery와 fp-check, 화면은 webapp-testing, 최종 대조는 verification-before-completion을 적용했다.
+
+## 오르카 6단계 마무리 · 2026-12-22
+
+[배정표](orca6finish/PLAN.md). 지휘는 astra-playbook, avengers, claudex-route, fable-playbook, 결정·출동·전환은 debugging-and-error-recovery, fp-check, verification-before-completion, 화면·독립 검증은 webapp-testing을 사용했다.
