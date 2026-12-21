@@ -14,7 +14,7 @@ import time
 import uuid
 
 from chef.redact import mask_payload
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -93,13 +93,13 @@ def _fingerprint(fields, content):
     return hashlib.sha256(raw).hexdigest()
 
 
-def _event(db, rid, kind, now):
-    db.execute("INSERT INTO approval_events VALUES (?,?,?,?)",
+def _event(db, rid, kind, now, *, schema="main"):
+    db.execute(f"INSERT INTO {schema}.approval_events VALUES (?,?,?,?)",
                ("evt_" + uuid.uuid4().hex, rid, kind, now))
 
 
-def _get(db, rid):
-    row = db.execute("SELECT * FROM approval_requests WHERE id=?", (rid,)).fetchone()
+def _get(db, rid, *, schema="main"):
+    row = db.execute(f"SELECT * FROM {schema}.approval_requests WHERE id=?", (rid,)).fetchone()
     if row is None:
         raise ApprovalError("unknown_request")
     return row
@@ -229,26 +229,42 @@ def cancel(path, request_id, *, reason="cancelled"):
         return _view(_get(db, request_id), now)
 
 
-def _claim(db, row, now):
+def _claim(db, row, now, *, schema="main"):
     if _expired(row, now):
         raise ApprovalError("expired")
     if row["execution_status"] != "unused":
         raise ApprovalError("already_claimed")
-    db.execute("UPDATE approval_requests SET execution_status='claimed' WHERE id=?", (row["id"],))
-    _event(db, row["id"], "claimed", now)
+    db.execute(f"UPDATE {schema}.approval_requests SET execution_status='claimed' WHERE id=?", (row["id"],))
+    _event(db, row["id"], "claimed", now, schema=schema)
+
+
+def _attach_approval_ledger(connection, path):
+    """Use SQLite's multi-file rollback journal for the lease and the approval claim."""
+    if not connection.in_transaction:
+        raise ApprovalError("ledger_unavailable")
+    connection.execute("ATTACH DATABASE ? AS approval_ledger", (Path(path).absolute().as_uri() + "?mode=rw",))
+    for schema in ("main", "approval_ledger"):
+        journal = connection.execute(f"PRAGMA {schema}.journal_mode").fetchone()[0]
+        synchronous = connection.execute(f"PRAGMA {schema}.synchronous").fetchone()[0]
+        if journal not in ("delete", "truncate", "persist") or synchronous < 2:
+            raise ApprovalError("ledger_unavailable")
 
 
 def claim_bridge(path, request_id, *, content, scope, target, summary, caller, dispatch_id,
-                 task_id="", run_id="", approval_id="", bridge_id=""):
+                 task_id="", run_id="", approval_id="", bridge_id="", lease_connection=None):
     fields = _fields("bridge", caller, summary, scope, target, dispatch_id, task_id, run_id, approval_id, bridge_id)
     digest = _fingerprint(fields, content)
-    with _db(path, write=True) as db:
+    with (_db(path, write=True) if lease_connection is None else nullcontext(lease_connection)) as db:
+        schema = "main"
+        if lease_connection is not None:
+            _attach_approval_ledger(db, path)
+            schema = "approval_ledger"
         now = time.time()
-        row = _get(db, request_id)
+        row = _get(db, request_id, schema=schema)
         if row["status"] != "approved" or row["digest"] != digest:
             raise ApprovalError("approval_mismatch")
-        _claim(db, row, now)
-        return _view(_get(db, request_id), now)
+        _claim(db, row, now, schema=schema)
+        return _view(_get(db, request_id, schema=schema), now)
 
 
 def _finish(db, row, result):

@@ -121,7 +121,7 @@ def reserve(db, approvals, caller, body):
         leases.reserve(c, actor=actor(caller), task_id=task, engine="orca", execution_id="run_" + marker,
                        repo_id=ROOT.name, worktree=ROOT, git_common=True)
         if request_id:
-            approval.claim_bridge(approvals, request_id, **fields)
+            approval.claim_bridge(approvals, request_id, lease_connection=c, **fields)
         c.execute("""INSERT INTO orca_dispatch(task_id,digest,agent,caller,commander,safe,request_id,marker,state)
                      VALUES(?,?,?,?,?,?,?,?,'reserved')""", (task, digest, body["agent"], caller, actor(caller), safe, request_id, marker))
 

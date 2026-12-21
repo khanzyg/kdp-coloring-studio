@@ -16,6 +16,22 @@
   background:#215354;color:inherit;border:1px solid #588281;border-radius:12px;
 }
 #orca-dismiss:focus-visible{outline:2px solid #b0ffcf;outline-offset:2px}
+#orca-records {
+  margin:0 0 8px;border:1px solid #588281;border-radius:12px;
+  background:#174446;color:#f2fbec;font-size:12px;overflow-wrap:anywhere;
+}
+#orca-records summary{
+  min-height:44px;padding:12px;cursor:pointer;font-size:13px;font-weight:600;
+  box-sizing:border-box;
+}
+#orca-records summary:focus-visible{outline:2px solid #b0ffcf;outline-offset:-3px}
+#orca-records dl{
+  display:grid;grid-template-columns:minmax(0,90px) minmax(0,1fr);
+  gap:6px 8px;margin:0;padding:0 12px 12px;line-height:1.45;
+}
+#orca-records dt{color:#c7dfd6}
+#orca-records dd{margin:0;min-width:0;white-space:normal}
+#orca-records h3{font-size:12px;margin:0 12px 8px;padding-top:8px;border-top:1px solid #588281}
 @media(max-width:480px){
   #orca-map{height:100%;max-height:100%;border-radius:0;padding:0 8px 12px}
 }
