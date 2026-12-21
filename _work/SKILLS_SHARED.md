@@ -133,3 +133,7 @@
 ## 오르카 5단계 · 2026-12-21
 
 [배정표](orca5/PLAN.md). 코덱스 6.2 솔 중간 세 명이 도시와 상태 연결에 frontend-design, 독립 모바일 검증에 webapp-testing을 사용했다. 지휘자는 astra-playbook, avengers, claudex-route, fable-playbook, verification-before-completion 기준으로 통합과 운영 검수를 맡았다.
+
+## 오르카 6단계 · 2026-12-21
+
+[배정표](orca6/PLAN.md). 공용 astra-playbook, avengers, claudex-route, fable-playbook을 따랐다. 재시작 결함은 debugging-and-error-recovery와 fp-check, 화면은 webapp-testing, 최종 대조는 verification-before-completion을 적용했다.
