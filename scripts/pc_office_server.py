@@ -124,6 +124,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import chef.api as chef_api  # noqa: E402
 import chef.delegation as chef_delegation  # noqa: E402  (2단 직원 위임 규칙 — /exec 자동 주입)
+import office_orca
 import office_routes  # noqa: E402  (경로표 — if/elif 대신)
 import desk_proxy_worker  # noqa: E402  (피클 데스크 대리 초안 — 릴레이 설정 공용)
 import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
@@ -3473,6 +3474,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
         try:
             # 주소창의 `?t=토큰` 이 표준 오류 로그에 남지 않게 쿼리 값은 가린다.
             text = re.sub(r"([?&](?:t|token)=)[^\s&\"']*", r"\1[가림]", fmt % args)
+            # Orca query strings may contain rejected user input.
+            text = re.sub(r"(/api/orca/?)\?[^\s\"]*", r"\1", text)
             sys.stderr.write("[%s] %s %s\n" % (clock_kst(), self.address_string(), text))
         except Exception:  # noqa: BLE001
             pass
@@ -3503,7 +3506,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self._caller = None
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
-        query = parse_qs(parsed.query)
+        query = parse_qs(parsed.query, keep_blank_values=path == "/api/orca")
         # 터널이 살아 있었다는 마지막 증거 — 인증 실패 요청도 "요청이 닿았다"는 사실은 남는다.
         try:
             self.server.note_contact(self._is_local_request())
@@ -3527,7 +3530,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self._not_found()
                 return
             if not route.public:
-                if not self._require_token(bearer_only=route.group == "chef") or not self._require_role(method, path):
+                if not self._require_token(bearer_only=route.group in ("chef", "orca")) or not self._require_role(method, path):
                     return
             if route.with_query:
                 args.append(query)
@@ -3726,6 +3729,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
         limit = min(MAX_JOBS_KEPT, max(1, limit))
         payload = self.server.jobs.recent_payload(limit, pid, pid == self.server.projects.default_id())
         self._send_json(HTTPStatus.OK, {"ok": True, **payload})
+
+    def route_orca(self, query: Dict[str, List[str]]) -> None:
+        try:
+            payload = office_orca.response(query)
+        except ValueError:
+            self._bad_request("invalid_query", "허용된 오르카 조회와 식별자를 확인하세요.")
+            return
+        self._send_json(HTTPStatus.OK, payload)
 
     def route_live(self, query: Dict[str, List[str]]) -> None:
         pid = (query.get("project_id") or [""])[0] or None

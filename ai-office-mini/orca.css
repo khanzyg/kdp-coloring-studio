@@ -1,0 +1,81 @@
+#orcaModeBtn{color:#8eddd6;font-weight:700;white-space:nowrap;padding:0 9px}
+#orcaView[hidden]{display:none!important}
+#orcaView{position:fixed;inset:0;z-index:2147483000;overflow:auto;background:#0b1b25;color:#e9f6f5;padding:calc(var(--app-top,0px) + env(safe-area-inset-top,0px) + 16px) 16px calc(env(safe-area-inset-bottom,0px) + 24px);font-size:15px;line-height:1.45;overscroll-behavior:contain}
+body.orca-on{overflow:hidden}
+body.orca-on > :not(#orcaView):not(script){visibility:hidden}
+.orca-shell{width:min(100%,650px);margin:0 auto}
+.orca-header{display:flex;justify-content:space-between;align-items:center;color:#aac9ce;gap:12px}
+#orcaView button{min-height:44px;background:#173741;color:#e9f6f5;border:1px solid #4e7881;border-radius:9px;padding:8px 13px;font:inherit;cursor:pointer}
+#orcaView button:focus-visible{outline:3px solid #9df5df;outline-offset:2px}
+#orcaView button:disabled{opacity:.6;cursor:wait}
+#orcaView h1{font-size:36px;letter-spacing:-.04em;margin:20px 0 12px}
+.orca-summary{display:grid;grid-template-columns:1fr auto;align-items:start;background:#14303a;border-left:4px solid #85ddd1;padding:17px;border-radius:0 12px 12px 0;gap:12px}
+.orca-summary>div>span{display:block;color:#aec9cc;font-size:13px}
+#orcaConnection{display:block;font-size:20px;margin-top:5px;overflow-wrap:anywhere}
+#orcaConnection[data-tone=good],#orcaView [data-tone=good]{color:#9aefd5}
+#orcaConnection[data-tone=bad],#orcaView [data-tone=bad],#orcaAge.orca-late{color:#ffbb9b}
+.orca-summary dl{grid-column:1/-1;margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 16px;color:#b9d2d6;font-size:14px}
+.orca-summary dd{margin:0;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#orcaNotice{grid-column:1/-1;margin:0;color:#ffc4a9;font-size:13px}
+#orcaNotice:empty{display:none}
+.orca-section{margin-top:24px}
+.orca-section h2{font-size:18px;margin:0 0 8px}
+.orca-section ul{list-style:none;margin:0;padding:0;border-top:1px solid #35505b}
+.orca-section li,.orca-preference>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:center;border-bottom:1px solid #35505b;padding:12px 0;overflow-wrap:anywhere}
+.orca-section li span,.orca-preference span{text-align:right;font-size:13px;color:#bcd4d5}
+#orcaSetting{color:#ffc4a9;font-size:13px}
+@media(max-width:360px){#orcaView{padding-left:12px;padding-right:12px}.orca-summary{padding:12px}.orca-summary strong{font-size:17px}}
+
+.modesw.orca-modes{grid-template-columns:1fr 1fr 1fr}
+.modesw #orcaModeBtn{color:#8eddd6;border-color:#355c65}
+
+#orcaAgents li{grid-template-columns:minmax(0,30%) minmax(0,1fr)}
+#orcaAgents li span{word-break:keep-all;overflow-wrap:normal}
+#orcaSynced{word-break:keep-all;overflow-wrap:normal}
+#orcaSynced span{white-space:nowrap;display:inline-block}
+.modesw #orcaModeBtn{min-height:44px}
+@media(max-width:360px){.orca-summary dl{gap:5px 8px}}
+
+/* Keep existing office controls visible when the third mode joins the mobile header. */
+@media(max-width:520px){
+  .top.has-modesw,
+  body.chef-on .top.has-modesw{
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto;
+    grid-template-rows:auto auto;
+    gap:6px 8px;
+    height:auto;
+    min-height:0;
+    padding:calc(env(safe-area-inset-top,0px) + var(--app-top,0px) + 6px) 8px 6px;
+    overflow:visible;
+  }
+  .top.has-modesw .brand,
+  body.chef-on .top.has-modesw .brand{
+    grid-column:1;grid-row:1;min-width:0;flex:none;gap:6px;
+  }
+  .top.has-modesw .brand > div{min-width:0}
+  .top.has-modesw .brand b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .top.has-modesw .tools,
+  body.chef-on .top.has-modesw .tools{
+    grid-column:2;grid-row:1;min-width:0;gap:4px;justify-content:flex-end;
+  }
+  .top.has-modesw .tools #syncText{display:none}
+  .top.has-modesw .tools .tool.sync,
+  .top.has-modesw .tools .tool.icon{
+    width:34px;min-width:34px;height:34px;padding:0;justify-content:center;
+  }
+  .top.has-modesw .tools #webgl-diag button{
+    white-space:nowrap;padding:0 7px!important;height:34px!important;
+  }
+  .top.has-modesw .modesw,
+  body.chef-on .top.has-modesw .modesw{
+    grid-column:1/-1;grid-row:2;width:100%;min-width:0;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:4px;padding:2px;
+  }
+  .top.has-modesw .modesw button,
+  body.chef-on .top.has-modesw .modesw button{
+    min-width:0;min-height:44px;padding:4px;font-size:12px;
+  }
+  .top.has-modesw .modesw button i{display:none}
+}

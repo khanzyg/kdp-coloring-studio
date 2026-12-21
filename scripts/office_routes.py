@@ -57,6 +57,7 @@ ROUTES: Tuple[Route, ...] = (
     Route(("GET",), "exact", "/jobs", "route_jobs_list", "jobs", with_query=True),
     Route(("GET",), "prefix", "/jobs/", "_send_job", "jobs"),
     Route(ANY, "prefix", "/api/chef", "_handle_chef", "chef", with_query=True),
+    Route(("GET",), "exact", "/api/orca", "route_orca", "orca", with_query=True),
     Route(("GET",), "exact", "/api/live", "route_live", "jobs", with_query=True),
     Route(("POST",), "exact", "/run", "_handle_run", "jobs"),
     Route(("POST",), "exact", "/exec", "_handle_exec", "jobs"),

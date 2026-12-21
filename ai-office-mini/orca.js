@@ -1,0 +1,226 @@
+(function () {
+  "use strict";
+  const el = id => document.getElementById(id);
+  const launcher = el("orcaModeBtn");
+  const pane = document.createElement("section");
+  pane.id = "orcaView";
+  pane.hidden = true;
+  pane.setAttribute("aria-label", "오르카 조회 모드");
+  pane.innerHTML = `
+    <div class="orca-shell">
+      <header class="orca-header">
+        <button id="orcaBack" type="button">‹ 브리지 모드</button>
+        <span>조회 전용</span>
+      </header>
+      <h1>오르카</h1>
+      <div class="orca-summary">
+        <div><span>연결 상태</span><strong id="orcaConnection" role="status">확인 중</strong></div>
+        <button id="orcaRefresh" type="button">새로고침</button>
+        <dl><dt>마지막 동기화</dt><dd id="orcaSynced">확인 전</dd>
+        <dt>경과</dt><dd id="orcaAge">—</dd></dl>
+        <p id="orcaNotice" role="status"></p>
+      </div>
+      <section class="orca-section"><h2>4대장 설치·세션</h2><ul id="orcaAgents"></ul></section>
+      <section class="orca-section"><h2>Run 목록</h2><ul id="orcaRuns"></ul></section>
+      <section class="orca-section"><h2>Task 목록</h2><ul id="orcaTasks"></ul></section>
+      <section class="orca-section orca-preference"><h2>화면 설정</h2>
+        <div>기본 테마 <span>사용 중</span></div>
+        <div>3D 시티 <span>Phase 5 예정</span></div>
+        <p id="orcaSetting" role="status"></p>
+      </section>
+    </div>`;
+  document.body.appendChild(pane);
+  let active = false, busy = false, writing = false, settingTouched = false;
+  let snapshot = null, stamp = null, generation = 0, timer = null, ageTimer = null;
+  let requestAt = null, delayed = false, controller = null, previousChef = false;
+  const inerted = new Map();
+  const failures = {
+    auth: "브리지 인증 실패", not_configured: "브리지 연결 설정 필요",
+    bridge_down: "PC 브리지 중단", tunnel_down: "터널 연결 실패",
+    tunnel_suspect: "터널 응답 이상", http_404: "오르카 API 경로 없음 (브리지 버전 확인)",
+    server_error: "브리지 응답 오류", unknown: "연결 실패 · 원인 미확인"
+  };
+  const refreshMs = 12000;
+  function item(list, title, value, tone) {
+    const li = document.createElement("li"), name = document.createElement("b"), meta = document.createElement("span");
+    name.textContent = title;
+    meta.textContent = value;
+    if (tone) meta.dataset.tone = tone;
+    li.append(name, meta);
+    list.append(li);
+  }
+  const statusLabel = status => ({done:"완료", completed:"완료", running:"실행 중", pending:"대기",
+    queued:"대기", failed:"실패", error:"오류", cancelled:"취소", canceled:"취소",
+    idle:"대기", unknown:"상태 미제공", active:"활성", stopped:"중지"})[status] || status || "상태 미제공";
+  function sessionSummary(sessions) {
+    if (!Array.isArray(sessions)) return "세션 확인 불가";
+    if (!sessions.length) return "세션 없음";
+    const counts = new Map();
+    sessions.forEach(status => {
+      const label = statusLabel(status);
+      counts.set(label, (counts.get(label) || 0) + 1);
+    });
+    return Array.from(counts, ([label, count]) => label + " " + count + "건").join(", ");
+  }
+  function paint(data) {
+    const agents = el("orcaAgents"), runs = el("orcaRuns"), tasks = el("orcaTasks");
+    [agents, runs, tasks].forEach(list => list.replaceChildren());
+    if (!data) {
+      [agents, runs, tasks].forEach(list => item(list,"데이터 미확인","—"));
+      return;
+    }
+    (data.agents || []).forEach(a => {
+      const install = a.installed === true ? "설치 감지" : a.installed === false ? "미설치" : "설치 확인 불가";
+      const sessions = sessionSummary(a.sessions);
+      item(agents, a.name || a.id, install + " · " + sessions,
+        a.installed === true ? "good" : a.installed === false ? "bad" : "");
+    });
+    (data.runs || []).forEach(r => item(runs, r.id, (r.legacy === true ? "구형 · " : "") + statusLabel(r.status)));
+    (data.tasks || []).forEach(t => item(tasks, t.id, statusLabel(t.status) + (t.run_id ? " · Run " + t.run_id : "")));
+    [agents, runs, tasks].forEach(list => {
+      if (!list.children.length) item(list, data.ok ? "조회된 항목 없음" : "데이터 미확인", "—");
+    });
+  }
+  function age() {
+    const valid = Number.isFinite(stamp) && stamp !== null && Date.now() >= stamp;
+    const synced = el("orcaSynced");
+    if (valid) {
+      const date = new Date(stamp);
+      const label = date.toLocaleDateString("ko-KR"), time = date.toLocaleTimeString("ko-KR");
+      const datePart = document.createElement("span"), timePart = document.createElement("span");
+      datePart.textContent = label;
+      timePart.textContent = time;
+      synced.replaceChildren(datePart, document.createTextNode(" "), timePart);
+    } else {
+      synced.textContent = "확인 전";
+    }
+    const elapsed = valid ? Math.floor((Date.now() - stamp) / 1000) : null;
+    const overdue = delayed || (requestAt !== null && Date.now() - requestAt >= 30000) || (elapsed !== null && elapsed >= 30);
+    el("orcaAge").textContent = (elapsed === null ? "—" : elapsed + "초 전") + (overdue ? " · 갱신 지연" : "");
+    el("orcaAge").classList.toggle("orca-late", overdue);
+  }
+  async function refresh() {
+    if (!active || busy || document.hidden) return;
+    busy = true;
+    delayed = false;
+    requestAt = Date.now();
+    const version = generation;
+    controller = new AbortController();
+    const requestController = controller;
+    const deadline = setTimeout(() => {
+      delayed = true;
+      age();
+      requestController.abort();
+    }, 30000);
+    el("orcaRefresh").disabled = true;
+    el("orcaRefresh").textContent = "조회 중…";
+    try {
+      const response = await fetch("api/orca", {cache:"no-store", signal:requestController.signal});
+      if (!response.ok) throw Error("HTTP");
+      const data = await response.json();
+      if (!active || version !== generation) return;
+      if (data.ok === true || data.error === "orca_partial") {
+        snapshot = data;
+        if (data.ok === true && !data.error && Number.isFinite(Date.parse(data.synced_at))) {
+          stamp = Date.parse(data.synced_at);
+        }
+        paint(snapshot);
+      }
+      const connected = data.ok === true && !data.error;
+      el("orcaConnection").textContent = connected ? "오르카 연결됨" :
+        data.error === "orca_partial" ? "오르카 일부 조회 실패" :
+        data.error === "orca_unavailable" ? "오르카 미응답" : failures[data.reason] || failures.unknown;
+      el("orcaConnection").dataset.tone = connected ? "good" : "bad";
+      el("orcaNotice").textContent = connected ? "" : (snapshot && data.error !== "orca_partial" ? "이전 조회 결과를 표시하고 있어요." : "확인된 데이터만 표시합니다.");
+    } catch (_) {
+      if (active && version === generation) {
+        el("orcaConnection").textContent = failures.unknown;
+        el("orcaConnection").dataset.tone = "bad";
+        el("orcaNotice").textContent = snapshot ? "이전 조회 결과를 표시하고 있어요." : "연결 상태를 다시 확인해 주세요.";
+      }
+    } finally {
+      clearTimeout(deadline);
+      controller = null;
+      requestAt = null;
+      busy = false;
+      el("orcaRefresh").disabled = false;
+      el("orcaRefresh").textContent = "새로고침";
+      age();
+      if (active && version !== generation) refresh();
+    }
+  }
+  async function save(mode) {
+    if (writing) return;
+    writing = true;
+    launcher.disabled = true;
+    el("orcaBack").disabled = true;
+    try {
+      const response = await fetch("api/settings", {method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({office_mode:mode, orca_theme:"default"})});
+      const data = await response.json();
+      if (!response.ok || !data.ok || data.settings?.office_mode !== mode) throw Error("save");
+      el("orcaSetting").textContent = "";
+    } catch (_) {
+      el("orcaSetting").textContent = "화면 설정 저장 실패 · 다시 열면 이전 설정을 사용할 수 있어요.";
+      launcher.title = "화면 설정 저장 실패";
+    } finally {
+      writing = false;
+      launcher.disabled = false;
+      el("orcaBack").disabled = false;
+    }
+  }
+  function mode(next, persist) {
+    if (next === active) return;
+    active = next;
+    generation++;
+    document.body.classList.toggle("orca-on", active);
+    pane.hidden = !active;
+    if (active) {
+      previousChef = document.body.classList.contains("chef-on");
+      if (previousChef) window.__CHEF_UI?.setMode("normal", false);
+      window.OFFICE_LIFE?.pause();
+      window.HOLO?.suspend();
+      for (const child of document.body.children) {
+        if (child === pane || child.tagName === "SCRIPT") continue;
+        inerted.set(child, child.inert);
+        child.inert = true;
+      }
+      paint(snapshot);
+      age();
+      refresh();
+      timer = setInterval(refresh, refreshMs);
+      ageTimer = setInterval(age, 1000);
+      el("orcaBack").focus();
+    } else {
+      clearInterval(timer);
+      clearInterval(ageTimer);
+      if (controller) controller.abort();
+      for (const [child, previous] of inerted) child.inert = previous;
+      inerted.clear();
+      if (previousChef) window.__CHEF_UI?.setMode("chef", false);
+      else {
+        window.OFFICE_LIFE?.resume();
+        window.HOLO?.resume();
+      }
+      launcher.focus();
+    }
+    if (persist) save(active ? "orca" : "bridge");
+  }
+  function placeLauncher() {
+    const modes = el("chefModeSw");
+    if (modes) {
+      launcher.classList.remove("tool");
+      modes.classList.add("orca-modes");
+      modes.append(launcher);
+    }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", placeLauncher);
+  else placeLauncher();
+  launcher.addEventListener("click", () => {settingTouched = true; mode(true,true);});
+  el("orcaBack").addEventListener("click", () => {settingTouched = true; mode(false,true);});
+  el("orcaRefresh").addEventListener("click", refresh);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+  fetch("api/settings", {cache:"no-store"}).then(r => r.json()).then(data => {
+    if (!settingTouched && data.ok && data.settings?.office_mode === "orca") mode(true,false);
+  }).catch(() => {});
+})();

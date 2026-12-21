@@ -82,3 +82,14 @@
 | 승인·대화 기록 | 코덱스 톡방 담당 | approvals, talkroom, redact, config, events 및 관련 시험 | 선착 결정, 중복 요청, 가림, 미디어 제한 |
 | 감시·저장소 격리 | 코덱스 감시 담당 | watchdog, projects, worktree 및 관련 시험 | 가상 시각 판정, 임시 Git 저장소 재사용과 경계 검사 |
 | 최종 검수 | 코덱스 지휘자 | 1-B 검수 기록 | 변경 범위, 통합 시험, 기존 오피스 회귀, 원격 커밋 대조 |
+
+## 2026-12-21 오르카 1단계 조회 전용
+
+공용 원본은 `C:/Users/YongMin/.agents/skills/<이름>/SKILL.md`다. 승인 범위는 보드 top_82b95a70ef 338번이다.
+
+| 작업 | 단독 담당 · 추론 | 스킬과 입력 | 쓰기 범위 | 검증 |
+|---|---|---|---|---|
+| 브릿지 | 코덱스 6.2 아스트라 높음 | astra-playbook, Phase 0 | scripts/의 office_orca, office_routes, office_callers, pc_office_server 및 어댑터·경로 시험 | 명령 허용 목록, 인증과 비밀 제거, 실측 대조 |
+| 인앱 | 코덱스 6.2 솔 중간 | astra-playbook, frontend-design, 스냅샷 계약 | ai-office-mini/의 app.py, index.html, orca.js, orca.css | 화면 설정 저장, 읽기 전용 모드, 장애 분리 |
+| 통합 시험 | 코덱스 6.2 아스트라 높음 | astra-playbook, webapp-testing, 위 두 산출물 읽기 | scripts/test_office_orca_ui.py, output/orca-qa/ | 격리 재시작 후 복원, 모바일 캡처, 실측과 장애 구분 |
+| 설계와 최종 판정 | 코덱스 지휘자 | astra-playbook, avengers, claudex-route, fable-playbook, verification-before-completion | 배정표, 통합 보고서, 장부와 보드 답글 | 실제 화면과 근거 대조, 운영 반영 범위 구분 |

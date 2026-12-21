@@ -69,7 +69,7 @@ UI_ACTIONS = ("roam", "dance", "rest")
 
 
 def _ui_all():
-    out = {"env": "", "action": "", "cam": None, "muted": None, "at": ""}
+    out = {"env": "", "action": "", "cam": None, "muted": None, "office_mode": "bridge", "orca_theme": "default", "at": ""}
     try:
         conn = _db()
         rows = conn.execute("SELECT key, val, ts FROM ui_settings").fetchall()
@@ -103,6 +103,13 @@ def _ui_patch(body):
     saved = []
     if not isinstance(body, dict):
         return saved, "설정 형식이 올바르지 않아요."
+    for key, values in (("office_mode", ("bridge", "orca")), ("orca_theme", ("default",))):
+        if key in body:
+            value = body[key]
+            if value not in values:
+                return saved, "지원하지 않는 화면 설정이에요."
+            _ui_set(key, value)
+            saved.append(key)
     if "env" in body:
         env = str(body.get("env") or "").strip()
         if env not in UI_ENVS:
@@ -2705,6 +2712,65 @@ def _pc_live_offline(err):
                    bridge={"version": bridge_version, "reachable": bool(health)},
                    tunnel={"state": tunnel_state, "last_remote_ok_at": tunnel_last_ok},
                    last=_cache_get("pc_last"))
+
+
+@app.get("/api/orca")
+def api_orca():
+    """Read-only snapshot through the authenticated PC bridge."""
+    def respond(body, status=200):
+        response = jsonify(body)
+        response.headers["Cache-Control"] = "no-store"
+        return response, status
+
+    if request.query_string:
+        return respond({"ok": False, "reason": "bad_request"}, 400)
+    try:
+        data = _pc_http("/api/orca", 15.0, allow=lambda path: path == "/api/orca")
+    except BridgeOffline as exc:
+        reason = exc.reason
+        if reason not in ("auth", "not_configured", "bridge_down", "tunnel_down",
+                          "tunnel_suspect", "http_404", "server_error"):
+            reason = "unknown"
+        return respond({"ok": False, "reason": reason})
+    except Exception:
+        return respond({"ok": False, "reason": "unknown"})
+
+    def safe_rows(key, fields):
+        rows = data.get(key)
+        if not isinstance(rows, list):
+            return []
+        result = []
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+                continue
+            item = {field: row[field][:256] for field in fields if isinstance(row.get(field), str)}
+            if key == "agents":
+                installed = row.get("installed")
+                item["installed"] = installed if isinstance(installed, bool) else None
+                sessions = row.get("sessions")
+                item["sessions"] = ([value[:64] for value in sessions if isinstance(value, str)]
+                                    if isinstance(sessions, list) else None)
+            if key == "runs":
+                legacy = row.get("legacy")
+                item["legacy"] = legacy if isinstance(legacy, bool) else None
+            result.append(item)
+        return result
+
+    stamp = data.get("synced_at")
+    if isinstance(stamp, str):
+        try:
+            datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        except ValueError:
+            stamp = None
+    else:
+        stamp = None
+    result = {"ok": data.get("ok") is True, "synced_at": stamp,
+              "agents": safe_rows("agents", ("id", "name")),
+              "runs": safe_rows("runs", ("id", "status")),
+              "tasks": safe_rows("tasks", ("id", "status", "run_id"))}
+    if data.get("error") in ("orca_unavailable", "orca_partial"):
+        result["error"] = data["error"]
+    return respond(result)
 
 
 @app.get("/api/pc/live")

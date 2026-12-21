@@ -1807,6 +1807,7 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
 }
 </style>
 <link rel="stylesheet" href="v5.css?v=4">
+<link rel="stylesheet" href="orca.css?v=1">
 <link rel="stylesheet" href="chef.css?v=7">
 <link rel="stylesheet" href="room25d.css?v=1">
 <link rel="stylesheet" href="room3d.css?v=1">
@@ -1871,6 +1872,7 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
   </div>
   <div class="tools">
     <div id="webgl-diag"></div>
+    <button class="tool" id="orcaModeBtn" type="button">오르카</button>
     <button class="tool icon" id="themeBtn" type="button" aria-label="테마 바꾸기" aria-haspopup="dialog">🎨</button>
     <button class="tool icon" id="soundBtn" type="button" aria-label="효과음 켜기/끄기" aria-pressed="true">🔊</button>
     <button class="tool sync" id="syncBtn" type="button" aria-label="최신 데이터로 동기화">
@@ -4399,6 +4401,7 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
   }
 
   function pclLoad(manual){
+    if (document.body.classList.contains("orca-on")) return;
     if (PCL.loading) return;
     PCL.loading = true;
     var bar = el("pcBar");
@@ -4420,6 +4423,7 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
 
   function pclSchedule(){
     clearTimeout(PCL.timer);
+    if (document.body.classList.contains("orca-on")) return;
     PCL.timer = setTimeout(function(){
       if (document.hidden){ pclSchedule(); return; }
       pclLoad(false);
@@ -4774,6 +4778,7 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
       (reason === "http_404" || reason === "pc_outdated" ? uptodate : retry));
   }
   function extLoad(manual){
+    if (document.body.classList.contains("orca-on")) return;
     if (EXT.loading) return;
     EXT.loading = true;
     EXT.lastTry = Date.now();
@@ -4788,6 +4793,7 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
   }
   function extSchedule(){
     clearTimeout(EXT.timer);
+    if (document.body.classList.contains("orca-on")) return;
     /* 화면이 열려 있으면 20초, 백그라운드면 5분 (말랑이 노하우 #3) */
     var wait = document.hidden ? EXT.offPoll : EXT.poll;
     EXT.timer = setTimeout(function(){
@@ -5242,5 +5248,6 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
 <script src="v5.js?v=10"></script>
 <script src="ken.js?v=1"></script>
 <script src="chef.js?v=8"></script>
+<script src="orca.js?v=1"></script>
 </body>
 </html>
