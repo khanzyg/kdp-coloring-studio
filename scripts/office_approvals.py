@@ -1,0 +1,383 @@
+"""Local approval ledger. All inputs except display fields come from trusted bridge code.
+
+No command, network or engine client is used here. Orca delivery is a simulation.
+The content digest binds an action without retaining its full prompt or arguments.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+import sqlite3
+import time
+import uuid
+
+from chef.redact import mask_payload
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+class ApprovalError(ValueError):
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
+
+
+@contextmanager
+def _db(path, *, write=False, create=False):
+    mode = "rwc" if create else "rw" if write else "ro"
+    conn = None
+    try:
+        conn = sqlite3.connect(Path(path).absolute().as_uri() + "?mode=" + mode,
+                               uri=True, isolation_level=None, timeout=8)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        yield conn
+        conn.commit()
+    except sqlite3.Error:
+        raise ApprovalError("ledger_unavailable") from None
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def init_db(path):
+    with _db(path, write=True, create=True) as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS approval_requests (
+            id TEXT PRIMARY KEY, mode TEXT NOT NULL, caller TEXT NOT NULL,
+            summary TEXT NOT NULL, scope TEXT NOT NULL, target TEXT NOT NULL,
+            dispatch_id TEXT NOT NULL, task_id TEXT NOT NULL, run_id TEXT NOT NULL,
+            approval_id TEXT NOT NULL, bridge_id TEXT NOT NULL, digest TEXT NOT NULL,
+            status TEXT NOT NULL, created_at REAL NOT NULL, expires_at REAL NOT NULL,
+            decided_at REAL, decided_by TEXT, reason TEXT, execution_status TEXT NOT NULL,
+            receipt TEXT, cancellation_reason TEXT, UNIQUE(mode, dispatch_id, digest))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS approval_events (
+            id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES approval_requests(id),
+            kind TEXT NOT NULL, created_at REAL NOT NULL, UNIQUE(request_id, kind))""")
+
+
+def _label(value, limit):
+    if (not isinstance(value, str) or not value.strip() or len(value) > limit
+            or any(not c.isprintable() for c in value)):
+        raise ApprovalError("invalid_field")
+    return value
+
+
+def _id(value, required=False):
+    if value == "" and not required:
+        return ""
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", value):
+        raise ApprovalError("invalid_id")
+    return value
+
+
+def _epoch(value):
+    if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value < 253402300799:
+        raise ApprovalError("invalid_time")
+    return value
+
+
+def _iso(epoch):
+    return datetime.fromtimestamp(epoch, timezone.utc).isoformat() if epoch is not None else None
+
+
+def _fingerprint(fields, content):
+    try:
+        raw = json.dumps([fields, content], ensure_ascii=True, allow_nan=False,
+                         sort_keys=True, separators=(",", ":")).encode()
+    except (TypeError, ValueError, RecursionError):
+        raise ApprovalError("invalid_content") from None
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _event(db, rid, kind, now):
+    db.execute("INSERT INTO approval_events VALUES (?,?,?,?)",
+               ("evt_" + uuid.uuid4().hex, rid, kind, now))
+
+
+def _get(db, rid):
+    row = db.execute("SELECT * FROM approval_requests WHERE id=?", (rid,)).fetchone()
+    if row is None:
+        raise ApprovalError("unknown_request")
+    return row
+
+
+def _expired(row, now):
+    return (row["status"] in ("pending", "approved") and row["execution_status"] == "unused"
+            and now >= row["expires_at"])
+
+
+def _view(row, now):
+    result = dict(row)
+    result.pop("digest")
+    if _expired(row, now):
+        result["status"] = "expired"
+    for key in ("created_at", "expires_at", "decided_at"):
+        result[key] = _iso(result[key])
+    return result
+
+
+def _fields(mode, caller, summary, scope, target, dispatch_id, task_id, run_id, approval_id, bridge_id):
+    if mode not in ("bridge", "orca"):
+        raise ApprovalError("invalid_mode")
+    return (mode, _label(caller, 40), _label(summary, 240), _label(scope, 240), _label(target, 240),
+            _id(dispatch_id, True), _id(task_id, mode == "orca"), _id(run_id, mode == "orca"),
+            _id(approval_id, mode == "orca"), _id(bridge_id))
+
+
+def register_request(path, *, mode, caller, summary, scope, target, dispatch_id, task_id="",
+                     run_id="", approval_id="", bridge_id="", ttl_seconds=900, content=None,
+                     created_at=None, expires_at=None):
+    fields = _fields(mode, caller, summary, scope, target, dispatch_id, task_id, run_id, approval_id, bridge_id)
+    digest = _fingerprint(fields, content)
+    with _db(path, write=True) as db:
+        now = time.time()
+        start = _epoch(now if created_at is None else created_at)
+        end = _epoch(start + _epoch(ttl_seconds) if expires_at is None else expires_at)
+        if start > now or end <= start:
+            raise ApprovalError("invalid_time")
+        same = db.execute("""SELECT * FROM approval_requests WHERE mode=? AND dispatch_id=? AND digest=?""",
+                          (mode, dispatch_id, digest)).fetchone()
+        if same:
+            if expires_at is not None and same["expires_at"] != end:
+                raise ApprovalError("expiry_conflict")
+            return _view(same, now)
+        # A remote approval has exactly one delivery owner, even after a crash.
+        if mode == "orca" and db.execute(
+            "SELECT 1 FROM approval_requests WHERE mode='orca' AND approval_id=? AND dispatch_id<>?",
+            (approval_id, dispatch_id)).fetchone():
+            raise ApprovalError("approval_conflict")
+        old = db.execute("SELECT * FROM approval_requests WHERE mode=? AND dispatch_id=? ORDER BY rowid DESC LIMIT 1",
+                         (mode, dispatch_id)).fetchone()
+        if old:
+            if old["execution_status"] != "unused":
+                raise ApprovalError("already_claimed")
+            if old["status"] in ("pending", "approved") and not _expired(old, now):
+                db.execute("UPDATE approval_requests SET status='cancelled', cancellation_reason=? WHERE id=?",
+                           ("scope_changed", old["id"]))
+                _event(db, old["id"], "cancelled", now)
+        rid = "apr_" + uuid.uuid4().hex
+        db.execute("""INSERT INTO approval_requests(id,mode,caller,summary,scope,target,dispatch_id,task_id,
+                    run_id,approval_id,bridge_id,digest,status,created_at,expires_at,execution_status)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,'unused')""", (rid, fields[0], *[mask_payload(v) for v in fields[1:5]], *fields[5:], digest, start, end))
+        _event(db, rid, "requested", now)
+        return _view(_get(db, rid), now)
+
+
+def find_dispatch(path, mode, dispatch_id):
+    """Return the latest version of a request through a read-only connection."""
+    if path is None:
+        raise ApprovalError("ledger_unavailable")
+    with _db(path) as db:
+        row = db.execute("SELECT * FROM approval_requests WHERE mode=? AND dispatch_id=? ORDER BY rowid DESC LIMIT 1",
+                         (mode, dispatch_id)).fetchone()
+        return _view(row, time.time()) if row else None
+
+
+def snapshot(path):
+    with _db(path) as db:
+        now = time.time()
+        items = [_view(r, now) for r in db.execute("SELECT * FROM approval_requests ORDER BY rowid DESC")]
+        events = [dict(r, created_at=_iso(r["created_at"]))
+                  for r in db.execute("SELECT * FROM approval_events ORDER BY rowid")]
+        return dict(items=items, events=events, synced_at=_iso(now), can_decide=False)
+
+
+def decide(path, request_id, decision, *, principal, verifier=None, reason=""):
+    """verifier is supplied by authenticated server code and never by a request body."""
+    if principal != "yongmin" or verifier is None or verifier(principal) is not True:
+        raise ApprovalError("forbidden")
+    statuses = {"approve": "approved", "deny": "denied"}
+    if decision not in statuses:
+        raise ApprovalError("invalid_decision")
+    if reason != "":
+        _label(reason, 240)
+    status = statuses[decision]
+    with _db(path, write=True) as db:
+        now = time.time()
+        row = _get(db, request_id)
+        if row["caller"].casefold() in ("yongmin", "용민"):
+            raise ApprovalError("self_approval")
+        if _expired(row, now):
+            raise ApprovalError("expired")
+        if row["status"] in ("approved", "denied"):
+            return _view(row, now)
+        if row["status"] != "pending":
+            raise ApprovalError("already_decided")
+        db.execute("UPDATE approval_requests SET status=?, decided_at=?,decided_by=?,reason=? WHERE id=?",
+                   (status, now, principal, mask_payload(reason), request_id))
+        _event(db, request_id, status, now)
+        return _view(_get(db, request_id), now)
+
+
+def cancel(path, request_id, *, reason="cancelled"):
+    """Trusted dispatch lifecycle hook. Never expose directly as a public endpoint."""
+    _label(reason, 240)
+    with _db(path, write=True) as db:
+        now = time.time()
+        row = _get(db, request_id)
+        if _expired(row, now) or row["status"] == "cancelled":
+            return _view(row, now)
+        if row["execution_status"] != "unused" or row["status"] not in ("pending", "approved"):
+            raise ApprovalError("already_final")
+        db.execute("UPDATE approval_requests SET status='cancelled',cancellation_reason=? WHERE id=?", (mask_payload(reason), request_id))
+        _event(db, request_id, "cancelled", now)
+        return _view(_get(db, request_id), now)
+
+
+def _claim(db, row, now):
+    if _expired(row, now):
+        raise ApprovalError("expired")
+    if row["execution_status"] != "unused":
+        raise ApprovalError("already_claimed")
+    db.execute("UPDATE approval_requests SET execution_status='claimed' WHERE id=?", (row["id"],))
+    _event(db, row["id"], "claimed", now)
+
+
+def claim_bridge(path, request_id, *, content, scope, target, summary, caller, dispatch_id,
+                 task_id="", run_id="", approval_id="", bridge_id=""):
+    fields = _fields("bridge", caller, summary, scope, target, dispatch_id, task_id, run_id, approval_id, bridge_id)
+    digest = _fingerprint(fields, content)
+    with _db(path, write=True) as db:
+        now = time.time()
+        row = _get(db, request_id)
+        if row["status"] != "approved" or row["digest"] != digest:
+            raise ApprovalError("approval_mismatch")
+        _claim(db, row, now)
+        return _view(_get(db, request_id), now)
+
+
+def _finish(db, row, result):
+    now = time.time()
+    if row["execution_status"] == "completed" and row["receipt"] == result:
+        return _view(row, now)
+    if row["execution_status"] != "claimed":
+        raise ApprovalError("receipt_conflict")
+    db.execute("UPDATE approval_requests SET execution_status='completed',receipt=? WHERE id=?", (result, row["id"]))
+    _event(db, row["id"], "receipt", now)
+    return _view(_get(db, row["id"]), now)
+
+
+def finish_bridge(path, request_id, *, result):
+    # JobStore issues exactly these two ID forms. Redacting the stable 32-hex
+    # form would make acknowledgement recovery impossible on a replay.
+    result = _label(result, 240)
+    if not re.fullmatch(r"accepted:job_(?:[0-9a-f]{12}|[0-9a-f]{32})", result):
+        result = mask_payload(result)
+    with _db(path, write=True) as db:
+        row = _get(db, request_id)
+        if row["mode"] != "bridge":
+            raise ApprovalError("approval_mismatch")
+        return _finish(db, row, result)
+
+class MockOrca:
+    """In-memory worker, task and approval fixtures. This adapter has no I/O methods."""
+    def __init__(self, *, workers, tasks, approvals):
+        self.workers = workers
+        self.tasks = tasks
+        self.approvals = approvals
+        self.calls = []
+        self.receipts = {}
+        self.argv = []
+
+    def resolve(self, row):
+        worker = self.workers.get(row["dispatch_id"], {})
+        task_id = worker.get("taskId")
+        task = self.tasks.get(task_id, {})
+        run_id = task.get("runId")
+        approval = self.approvals.get(row["approval_id"], {})
+        if (not task_id or task_id != row["task_id"] or run_id != row["run_id"]
+                or approval.get("taskId") != task_id or approval.get("runId") != run_id
+                or worker.get("approvalId") != row["approval_id"]
+                or worker.get("runId", run_id) != run_id):
+            raise ApprovalError("orca_identity_mismatch")
+        fields = _fields("orca", approval.get("caller"), approval.get("summary"), approval.get("scope"),
+                         approval.get("target"), row["dispatch_id"], task_id, run_id, row["approval_id"],
+                         row["bridge_id"])
+        if _fingerprint(fields, approval.get("content")) != row["digest"]:
+            raise ApprovalError("orca_approval_mismatch")
+        return approval
+
+    def apply(self, *, run_id, task_id, approval_id, dispatch_id, decision, reason):
+        # Structured values only. This function cannot construct or execute a command.
+        args = dict(run_id=run_id, task_id=task_id, approval_id=approval_id, decision=decision)
+        self.calls.append(args)
+        self.argv.append(("orca", "orchestration", decision, "--dispatch", dispatch_id, "--prompt", approval_id, "--reason", reason))
+        self.receipts[approval_id] = {"approvalId": approval_id, "dispatchId": dispatch_id, "decision": decision}
+        self.approvals[approval_id]["status"] = "approved" if decision == "approve" else "denied"
+
+
+def _matches_receipt(adapter, row):
+    expected = {"approvalId": row["approval_id"], "dispatchId": row["dispatch_id"],
+                "decision": "approve" if row["status"] == "approved" else "deny"}
+    return adapter.receipts.get(row["approval_id"]) == expected
+
+
+def simulate_orca(path, request_id, adapter, *, lose_reply=False):
+    """Persist the claim before a mock send. Retries observe, and never resend."""
+    if type(adapter) is not MockOrca:
+        raise ApprovalError("mock_required")
+    with _db(path, write=True) as db:
+        row = _get(db, request_id)
+        if row["mode"] != "orca" or row["status"] not in ("approved", "denied"):
+            raise ApprovalError("approval_mismatch")
+        remote = adapter.resolve(row)
+        if row["execution_status"] != "unused":
+            if remote.get("status") != row["status"] or not _matches_receipt(adapter, row):
+                raise ApprovalError("receipt_unconfirmed")
+            return _finish(db, row, "mock_" + row["status"])
+        if remote.get("status") != "pending" or row["expires_at"] <= time.time():
+            raise ApprovalError("orca_not_pending")
+        _claim(db, row, time.time())
+    adapter.apply(run_id=row["run_id"], task_id=row["task_id"], approval_id=row["approval_id"],
+                  dispatch_id=row["dispatch_id"], reason=row["reason"] or "",
+                  decision="approve" if row["status"] == "approved" else "deny")
+    if lose_reply:
+        raise ApprovalError("receipt_unconfirmed")
+    with _db(path, write=True) as db:
+        current = _get(db, request_id)
+        if adapter.resolve(current).get("status") != current["status"] or not _matches_receipt(adapter, current):
+            raise ApprovalError("receipt_unconfirmed")
+        return _finish(db, current, "mock_" + current["status"])
+
+def register_mock_orca(path, adapter, *, dispatch_id, expected_run_id="", bridge_id="", ttl_seconds=900):
+    """Resolve the run via worker.taskId before persisting the proposed action."""
+    if type(adapter) is not MockOrca:
+        raise ApprovalError("mock_required")
+    dispatch_id = _id(dispatch_id, True)
+    worker = adapter.workers.get(dispatch_id, {})
+    task_id = _id(worker.get("taskId"), True)
+    approval_id = _id(worker.get("approvalId"), True)
+    run_id = _id(adapter.tasks.get(task_id, {}).get("runId"), True)
+    approval = adapter.approvals.get(approval_id, {})
+    if (expected_run_id and expected_run_id != run_id or worker.get("runId", run_id) != run_id
+            or approval.get("runId") != run_id or approval.get("taskId") != task_id):
+        raise ApprovalError("orca_identity_mismatch")
+    if approval.get("status") != "pending":
+        raise ApprovalError("orca_not_pending")
+    return register_request(path, mode="orca", caller=approval.get("caller"), summary=approval.get("summary"),
+                            scope=approval.get("scope"), target=approval.get("target"), dispatch_id=dispatch_id,
+                            task_id=task_id, run_id=run_id, approval_id=approval_id, bridge_id=bridge_id,
+                            ttl_seconds=ttl_seconds, content=approval.get("content"))
+
+def register_orca(path, request, lookup_task, *, caller, summary, scope, target, content=None,
+                  expected_run_id="", bridge_id="", ttl_seconds=900):
+    """Ingest one trusted worker notification using an injected read-only task lookup."""
+    if not isinstance(request, dict) or not isinstance(request.get("worker"), dict):
+        raise ApprovalError("invalid_worker")
+    worker = request["worker"]
+    task_id = _id(worker.get("taskId"), True)
+    task = lookup_task(task_id)
+    if not isinstance(task, dict) or task.get("taskId", task.get("id")) != task_id:
+        raise ApprovalError("orca_identity_mismatch")
+    run_id = _id(task.get("runId"), True)
+    if any(value != run_id for value in (worker.get("runId", run_id), request.get("runId", run_id),
+                                        expected_run_id or run_id)):
+        raise ApprovalError("orca_identity_mismatch")
+    return register_request(path, mode="orca", caller=caller, summary=summary, scope=scope, target=target,
+                            dispatch_id=worker.get("dispatchId"), run_id=run_id, task_id=task_id,
+                            approval_id=request.get("approvalId"), content=content,
+                            bridge_id=bridge_id, ttl_seconds=ttl_seconds)

@@ -126,6 +126,9 @@ import chef.api as chef_api  # noqa: E402
 import chef.delegation as chef_delegation  # noqa: E402  (2단 직원 위임 규칙 — /exec 자동 주입)
 import office_orca
 import office_orca_lease
+import office_approvals
+from chef.approvals import classify_action, action_requires_approval
+from chef.redact import mask_payload
 import sqlite3
 import office_routes  # noqa: E402  (경로표 — if/elif 대신)
 import desk_proxy_worker  # noqa: E402  (피클 데스크 대리 초안 — 릴레이 설정 공용)
@@ -2579,6 +2582,14 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         self.token_file = token_file
         self.tunnel_file = tunnel_file
         self.state_file = state_file
+        self.approval_db = state_file.with_suffix(".approvals.sqlite3") if state_file else None
+        if self.approval_db is not None:
+            try:
+                self.approval_db.parent.mkdir(parents=True, exist_ok=True)
+                office_approvals.init_db(self.approval_db)
+            except (office_approvals.ApprovalError, OSError):
+                self.approval_db = None
+                emit("[warn] 승인 원장 초기화 실패. 승인이 필요한 작업은 실행하지 않습니다.")
         # Keep coordination outside the replaceable JSON snapshot and job retention window.
         self.orca_db = state_file.with_suffix(".orca.sqlite3") if state_file else None
         if self.orca_db is not None:
@@ -2650,7 +2661,8 @@ class OfficeBridgeServer(ThreadingHTTPServer):
             if address[1] == 0 and chef_state_dir is None and "CHEF_STATE_DIR" not in os.environ:
                 self._chef_temp = tempfile.TemporaryDirectory(prefix="office-chef-")
                 chef_state_dir = Path(self._chef_temp.name)
-            self.chef = chef_api.build_chef_app(REPO_ROOT, state_dir=chef_state_dir)
+            self.chef = chef_api.build_chef_app(REPO_ROOT, state_dir=chef_state_dir,
+                                                approval_db=self.approval_db, unified=True)
         except Exception as exc:
             if isinstance(exc, chef_api.ChefError) and exc.code == "instance_locked":
                 self.chef_disabled_reason = exc.code
@@ -3486,7 +3498,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             # 주소창의 `?t=토큰` 이 표준 오류 로그에 남지 않게 쿼리 값은 가린다.
             text = re.sub(r"([?&](?:t|token)=)[^\s&\"']*", r"\1[가림]", fmt % args)
             # Orca query strings may contain rejected user input.
-            text = re.sub(r"(/api/orca/?)\?[^\s\"]*", r"\1", text)
+            text = re.sub(r"(/api/(?:orca|approvals)/?)\?[^\s\"]*", r"\1", text)
             sys.stderr.write("[%s] %s %s\n" % (clock_kst(), self.address_string(), text))
         except Exception:  # noqa: BLE001
             pass
@@ -3517,7 +3529,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self._caller = None
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
-        query = parse_qs(parsed.query, keep_blank_values=path == "/api/orca")
+        query = parse_qs(parsed.query, keep_blank_values=path in ("/api/orca", "/api/approvals"))
         # 터널이 살아 있었다는 마지막 증거 — 인증 실패 요청도 "요청이 닿았다"는 사실은 남는다.
         try:
             self.server.note_contact(self._is_local_request())
@@ -3740,6 +3752,71 @@ class BridgeHandler(BaseHTTPRequestHandler):
         limit = min(MAX_JOBS_KEPT, max(1, limit))
         payload = self.server.jobs.recent_payload(limit, pid, pid == self.server.projects.default_id())
         self._send_json(HTTPStatus.OK, {"ok": True, **payload})
+
+    def _approval_unavailable(self) -> None:
+        self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": "approval_unavailable"})
+
+    def _approval_identity(self, blocked, key, content):
+        caller = (self._bearer_caller() or self._caller)["id"]
+        source = ["job" if blocked else "request", caller, key or content]
+        digest = hashlib.sha256(json.dumps(source, sort_keys=True, allow_nan=False).encode()).hexdigest()
+        return caller, "bridge_" + digest[:32]
+
+    def _request_approval(self, summary, scope, target, key, content, *, blocked=False):
+        # Bind the server identity and request key independently of the display text.
+        db = self.server.approval_db
+        if db is None:
+            return self._approval_unavailable()
+        def display(value):
+            return " ".join(mask_payload(value.replace(self.server.token, "***")).split())[:240]
+        try:
+            caller, dispatch = self._approval_identity(blocked, key, content)
+            fields = dict(caller=caller, dispatch_id=dispatch, bridge_id=dispatch,
+                summary=display(summary), scope=display(scope), target=display(target), content=content)
+            row = office_approvals.register_request(db, mode="bridge", **fields)
+            if blocked and row["status"] == "approved" and row["execution_status"] == "unused":
+                # A body flag cannot substitute for the independent owner decision.
+                return office_approvals.claim_bridge(db, row["id"], **fields)["id"]
+            if blocked and row["execution_status"] == "completed":
+                receipt = row.get("receipt") or ""
+                if receipt.startswith("accepted:"):
+                    snapshot = self.server.jobs.snapshot(receipt.split(":", 1)[1])
+                    if snapshot:
+                        return self._send_json(HTTPStatus.OK, {"ok": True, "replayed": True, **snapshot})
+        except office_approvals.ApprovalError as exc:
+            if exc.code == "ledger_unavailable":
+                return self._approval_unavailable()
+            if exc.code == "already_claimed":
+                return self._send_json(HTTPStatus.CONFLICT, {"ok": False, "error": "idempotency_conflict"})
+            return self._bad_request("approval_rejected", "승인 요청 범위와 식별자를 확인하세요.")
+        except (ValueError, RecursionError):
+            return self._bad_request("invalid_approval", "승인 요청 내용을 확인하세요.")
+        # No shared bridge credential proves owner identity.
+        if blocked:
+            return self._send_json(HTTPStatus.FORBIDDEN, {
+                "ok": False, "error": "manual_approval_required", "approval": row})
+        self._send_json(HTTPStatus.OK, {"ok": True, "approval": row})
+
+    def route_approvals(self, query: Dict[str, List[str]]) -> None:
+        if query:
+            return self._bad_request("invalid_approval", "조회 매개변수를 지원하지 않습니다.")
+        if self.command == "GET":
+            if self.server.approval_db is None:
+                return self._approval_unavailable()
+            try:
+                snapshot = office_approvals.snapshot(self.server.approval_db)
+            except office_approvals.ApprovalError:
+                return self._approval_unavailable()
+            return self._send_json(HTTPStatus.OK, {"ok": True, **snapshot})
+        try:
+            body = self._read_chef_body(limit=4096)
+        except (ValueError, OSError, RecursionError):
+            self.close_connection = True
+            return self._bad_request("invalid_approval", "JSON 요청을 확인하세요.")
+        if set(body) != {"summary", "scope", "target", "request_key"} or not all(
+                isinstance(v, str) and v.strip() and len(v) <= 240 for v in body.values()):
+            return self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "request_only"})
+        self._request_approval(body["summary"], body["scope"], body["target"], body["request_key"], body)
 
     def route_orca(self, query: Dict[str, List[str]]) -> None:
         try:
@@ -4353,6 +4430,34 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if keys and not bridge_feature("IDEMPOTENCY"):
             self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": "idempotency_disabled"})
             return
+        # Classify the submitted work before adding any bridge policy text. A caller
+        # cannot clear a manual action by declaring it local_write, or by sending
+        # an approval ID, a decision or an auto-delegation flag.
+        prompt = str(submission.get("prompt") or topic)
+        action = classify_action(prompt + "\n" + topic)
+        for field in ("action_type", "permission", "action", "scope"):
+            if field in submission and action_requires_approval(str(submission[field])):
+                action = str(submission[field]) or "unknown"
+                break
+        if task_kind == office_job_policy.IMAGE_TASK:
+            action = "paid_ai"
+        claim = None
+        prior = None
+        if keys and self.server.approval_db:
+            try:
+                _, dispatch = self._approval_identity(True, keys[0], None)
+                prior = office_approvals.find_dispatch(self.server.approval_db, "bridge", dispatch)
+            except office_approvals.ApprovalError:
+                return self._approval_unavailable()
+        if prior or action_requires_approval(action):
+            binding = dict(kind=kind, agents=agents, project=project.get("id", ""),
+                           root=project.get("canonical_root", ""), board=board_id,
+                           context=context.get("digest", ""), submission=submission, prompts=prompts)
+            target = str(submission.get("target") or project.get("id") or board_id or "office")
+            claim = self._request_approval(prompt, action, target, keys[0] if keys else "",
+                                           binding, blocked=True)
+            if claim is None:
+                return
         try:
             job = self.server.jobs.create(
                 kind, topic, agents, timeout, request_key=keys[0] if keys else "",
@@ -4376,6 +4481,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if job is None:
             self._busy()
             return
+        if claim:
+            # This receipt means accepted by the queue, never task completion.
+            # A crash between claim and receipt leaves an unrepeatable claim for review.
+            try:
+                office_approvals.finish_bridge(self.server.approval_db, claim,
+                                               result="accepted:" + job["job_id"])
+            except office_approvals.ApprovalError:
+                emit("[warn] 승인 접수 영수증 대조 대기. 자동 재전송 금지.")
         where = f" · {project['label']}" if project else ""
         how = " · 실행권한" if kind == "exec" else ""
         exec_flags: List[str] = []

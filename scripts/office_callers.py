@@ -113,6 +113,8 @@ _ROLE_RULES: Tuple[Tuple[str, str, str, str], ...] = (
     ("GET", "prefix", "/jobs/", ROLE_READ),
     ("GET", "exact", "/api/live", ROLE_READ),
     ("GET", "exact", "/api/orca", ROLE_READ),
+    ("GET", "exact", "/api/approvals", ROLE_READ),
+    ("POST", "exact", "/api/approvals", ROLE_EXEC),
     ("GET", "exact", "/api/projects", ROLE_READ),
     ("GET", "prefix", "/api/projects/", ROLE_READ),
     ("GET", "exact", "/api/inbox", ROLE_READ),

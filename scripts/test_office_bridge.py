@@ -1354,7 +1354,7 @@ class ExecPermissionBridgeTest(unittest.TestCase):
         }
         self.server = pc_office_server.OfficeBridgeServer(
             ("127.0.0.1", 0), pc_office_server.BridgeHandler, token="exec-test-token",
-            presets=self.presets, token_file=None, tunnel_file=None, state_file=None,
+            presets=self.presets, token_file=None, tunnel_file=None, state_file=self.tmp / "state.json",
             save_minutes_enabled=False,
             projects=pc_office_server.ProjectRegistry(None, self.tmp),
             inbox_dir=self.tmp / "inbox",
@@ -1382,6 +1382,14 @@ class ExecPermissionBridgeTest(unittest.TestCase):
             return response.status, json.loads(response.read().decode("utf-8") or "{}")
         finally:
             conn.close()
+
+    def _approved_post(self, path: str, payload: dict) -> tuple:
+        status, response = self._post(path, payload)
+        self.assertEqual((status, response.get("error")), (403, "manual_approval_required"))
+        pc_office_server.office_approvals.decide(
+            self.server.approval_db, response["approval"]["id"], "approve",
+            principal="yongmin", verifier=lambda _: True)
+        return self._post(path, payload)
 
     def _wait_done(self, job_id: str, seconds: float = 20.0) -> dict:
         deadline = time.time() + seconds
@@ -1592,7 +1600,7 @@ class ExecPermissionBridgeTest(unittest.TestCase):
         self.assertIn("허용된 후보 중 상위 등급", prompt)
         self.assertIn("서브에이전트", prompt)
 
-        status, body = self._post("/exec", {"agent": "claude", "prompt": "node 로 올려줘"})
+        status, body = self._approved_post("/exec", {"agent": "claude", "prompt": "node 로 올려줘"})
         self.assertEqual(status, 202, body)
         self._wait_done(body["job_id"])
         self.assertEqual(self._argv_log("claude"),
@@ -1657,7 +1665,7 @@ class ExecPermissionBridgeTest(unittest.TestCase):
 
             image_request = {"agent": "gemini", "task_kind": "image", "prompt": "이미지 제작",
                              "request_key": "image-fixture"}
-            status, body = self._post("/exec", image_request)
+            status, body = self._approved_post("/exec", image_request)
             self.assertEqual(status, 202, body)
             self.assertEqual(body["task_kind"], "image")
             image_result = self._wait_done(body["job_id"])
@@ -1708,7 +1716,7 @@ class ExecPermissionBridgeTest(unittest.TestCase):
 
         with mock.patch.object(local_council, "run_cli", side_effect=run_cli), \
                 mock.patch.object(pc_office_server, "REPO_ROOT", self.tmp):
-            status, body = self._post("/exec", {
+            status, body = self._approved_post("/exec", {
                 "agent": "gemini", "task_kind": "image", "prompt": "이미지 제작"})
             self.assertEqual(status, 202, body)
             result = self._wait_done(body["job_id"])
@@ -1732,7 +1740,7 @@ class ExecPermissionBridgeTest(unittest.TestCase):
         self.server.presets["gemini"] = local_council.CLI_PRESETS["gemini"]
         result = {"status": "error", "output": "", "error": "unknown model", "seconds": 0.01}
         with mock.patch.object(local_council, "run_cli", return_value=result) as cli:
-            status, body = self._post("/exec", {
+            status, body = self._approved_post("/exec", {
                 "agent": "gemini", "task_kind": "image", "prompt": "이미지 제작"})
             self.assertEqual(status, 202, body)
             result = self._wait_done(body["job_id"])["agents"]["gemini"]
@@ -1813,7 +1821,7 @@ class ExecPermissionBridgeTest(unittest.TestCase):
             "cmd": ["agy", "--model", "gemini-4-carbon-high", "--effort", "high"]}
         ok = {"status": "ok", "output": "완료", "error": "", "seconds": 0.01}
         with mock.patch.object(local_council, "run_cli", side_effect=lambda *_a, **_kw: dict(ok)) as cli:
-            status, body = self._post("/exec", {
+            status, body = self._approved_post("/exec", {
                 "agent": "gemini", "task_kind": "image", "prompt": "이미지 제작"})
             self.assertEqual(status, 202, body)
             self._wait_done(body["job_id"])

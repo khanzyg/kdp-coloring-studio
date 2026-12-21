@@ -40,7 +40,7 @@ _ERRORS = {
     "unsupported_project": (400, "현재 셰프 실행 저장소를 선택하세요."),
     "instruction_too_long": (400, "지시가 너무 깁니다."),
     "forbidden_role": (403, "실행 권한이 필요합니다."),
-    "human_required": (403, "승인·거절과 자동 승인 위임은 PC 사무실이나 뭉치에서만 가능합니다."),
+    "human_required": (403, "이 작업에는 사람의 인증이 필요합니다. 통합 승인 결정권자는 용민입니다."),
     "not_found": (404, "요청한 항목을 찾을 수 없습니다."),
     "media_missing": (404, "미디어를 찾지 못했습니다."),
     "already_decided": (409, "이미 처리된 요청입니다."),
@@ -50,6 +50,7 @@ _ERRORS = {
     "busy": (429, "전략 제안 요청이 많습니다. 잠시 후 다시 시도하세요."),
     "quota": (429, "모델 사용 한도에 도달했습니다."),
     "agent_failed": (502, "에이전트 실행에 실패했습니다."),
+    "ledger_unavailable": (503, "승인 원장을 확인할 수 없습니다."),
     "chef_disabled": (503, "셰프 기능이 꺼져 있습니다."),
     "timeout": (504, "전략 제안 시간이 초과되었습니다."),
     "internal_error": (500, "셰프 요청을 처리하지 못했습니다."),
@@ -146,17 +147,20 @@ def _queued(jobs):
     return sum(job["status"] == "queued" for job in jobs)
 
 
-def build_chef_app(repo_root, *, state_dir=None, executor=None, clock=None):
+def build_chef_app(repo_root, *, state_dir=None, executor=None, clock=None, approval_db=None, unified=False):
     """이벤트와 작업 복구 전에 같은 상태 디렉터리의 중복 실행을 차단한다."""
     cfg = ChefConfig.load(repo_root, state_dir=state_dir)
     api = ChefAPI(cfg)
+    api.unified = unified
     if not api.enabled:
         return api
     root = cfg.state_root()
     api.instance_lock, boot_id = acquire_instance(root)
     try:
         events, store = EventLog(root, boot_id=boot_id), ChefStore(root)
-        gate = ApprovalGate(store, events, cfg, clock)
+        gate = ApprovalGate(store, events, cfg, clock, approval_db=approval_db, unified=unified)
+        if unified:
+            gate.sync_pending()
         if executor is None:
             executor = SubprocessExecutor(root)
         api.engine = ChefEngine(cfg, events, store, gate, executor, clock or time.time)
@@ -352,6 +356,9 @@ def _post(api, route, body, *, actor, channel, human):
     _require(isinstance(body, dict))
     engine, root = api.engine, api.cfg.repo_root
     key = _text(body, "idempotency_key")
+    if api.unified and (body.get("auto_approve", False) is not False
+                        or body.get("auto_approve_steps", []) != []):
+        raise ChefError("human_required", "용민의 인증이 필요합니다.")
     if route == "quick-plan":
         _require(human, "human_required")
         text = _text(body, "text")
@@ -383,7 +390,7 @@ def _post(api, route, body, *, actor, channel, human):
         phone_ai = "none" if raw_phone_ai is None else _text(body, "phone_ai")
         _require(phone_ai in api.cfg.get("phone_ai.options"))
         created = engine.create_job(
-            {"title": title, "goal": prompt, "phone_ai": phone_ai, "meta": {"dispatch_agent": agent}},
+            {"title": title, "goal": prompt, "phone_ai": phone_ai, "meta": {"dispatch_agent": agent, **({"approval_caller": actor} if api.unified else {})}},
             key,
         )
         job_id = created["job_id"]
@@ -435,7 +442,7 @@ def _post(api, route, body, *, actor, channel, human):
                 # 발행·삭제·전송 같은 위험 행위도 마찬가지다.
                 phone_seen = ((state["job"].get("phone_ai") or {}).get("option") or "none") != "none"
                 risky = action_type not in approvals.AUTO_ACTIONS
-                if (not risky and not phone_seen and approval
+                if (not api.unified and not risky and not phone_seen and approval
                         and approval["kind"] == "step1_spec"
                         and approval["spec_sha256"] == dag.validate_plan(plan).spec_hash()):
                     engine.decide_approval(approval_id, "approve", actor, channel, key)
@@ -515,6 +522,8 @@ def _post(api, route, body, *, actor, channel, human):
         if "project_id" in body:
             _require(body["project_id"] == root.name, "unsupported_project")
             payload["meta"] = dict(project_id=root.name)
+        if api.unified:
+            payload.setdefault("meta", {})["approval_caller"] = actor
         payload.update({k: body[k] for k in ("auto_approve", "auto_approve_steps") if k in body})
         if approvals.delegated_steps(payload, api.cfg):
             _require(human, "human_required")
@@ -539,7 +548,7 @@ def _post(api, route, body, *, actor, channel, human):
     _require(match, "not_found")
     action = match[2]
     if action in ("approve", "reject"):
-        _require(human, "human_required")
+        _require(human and not api.unified, "human_required")
     job_id = _job_id({"job_id": match[1]})
     if action == "plan":
         plan = dag.validate_plan(body)
@@ -560,7 +569,7 @@ def _post(api, route, body, *, actor, channel, human):
         who = body.get("who", "")
         _require(isinstance(who, str), "bad_decision")
         if decision:
-            _require(human, "human_required")
+            _require(human and not api.unified, "human_required")
         with engine._lock:
             job = engine._get(job_id)
             if job.get("status") != "phone_ai_wait":
@@ -583,7 +592,10 @@ def _post(api, route, body, *, actor, channel, human):
         return dict(job=engine.resume(job_id, human=bool(human)))
     reason = _text(body, "reason", "")
     if action == "stop":
-        return dict(job=engine.stop(job_id, reason))
+        with engine._lock:
+            if api.unified:
+                engine.gate.cancel_pending(job_id)
+            return dict(job=engine.stop(job_id, reason))
     state = engine.state(job_id)
     approval_id = state["job"].get("approval_id")
     approval = next((row for row in state["approvals"] if row["approval_id"] == approval_id), None)

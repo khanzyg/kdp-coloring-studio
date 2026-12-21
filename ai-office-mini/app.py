@@ -2799,6 +2799,55 @@ def api_orca():
     return respond(result)
 
 
+@app.get("/api/approvals")
+def api_approvals():
+    """Read-only approval projection. The bridge token is not a human identity."""
+    def respond(body, status=200):
+        response = jsonify(body)
+        response.headers["Cache-Control"] = "no-store"
+        return response, status
+
+    if request.query_string:
+        return respond({"ok": False, "reason": "bad_request"}, 400)
+    try:
+        data = _pc_http("/api/approvals", 15.0, allow=lambda path: path == "/api/approvals")
+        if (not isinstance(data, dict) or data.get("ok") is not True
+                or not isinstance(data.get("items"), list) or not isinstance(data.get("events"), list)):
+            return respond({"ok": False, "reason": "invalid_snapshot"})
+        stamp = data.get("synced_at")
+        if not isinstance(stamp, str) or not datetime.fromisoformat(stamp.replace("Z", "+00:00")).tzinfo:
+            return respond({"ok": False, "reason": "invalid_snapshot"})
+
+        _, token = _pc_cfg()
+
+        def safe(value):
+            if isinstance(value, list):
+                return [safe(v) for v in value[:100] if isinstance(v, str)]
+            if not isinstance(value, str):
+                return ""
+            value = _redact(value, token)
+            return value[:2000] if _safe(value) else "민감한 내용 숨김"
+
+        def project(rows, fields):
+            results = []
+            for row in rows:
+                if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"]:
+                    raise ValueError("invalid row")
+                results.append({key: safe(row[key]) for key in fields if key in row})
+            return results
+
+        items = project(data["items"], ("id", "mode", "caller", "summary", "scope", "target",
+                                        "status", "created_at", "expires_at", "decided_at"))
+        events = project(data["events"], ("id", "request_id", "kind", "created_at", "status"))
+        return respond(dict(ok=True, items=items, events=events, synced_at=stamp, can_decide=False))
+    except BridgeOffline as exc:
+        reason = exc.reason if exc.reason in ("auth", "not_configured", "bridge_down",
+                    "tunnel_down", "tunnel_suspect", "http_404", "server_error") else "unknown"
+        return respond({"ok": False, "reason": reason})
+    except Exception:
+        return respond({"ok": False, "reason": "invalid_snapshot"})
+
+
 @app.get("/api/pc/live")
 def api_pc_live():
     """PC 브리지의 실시간 현황을 압축해 넘긴다. 꺼져 있으면 online:false 로 조용히 알린다."""
@@ -3942,26 +3991,9 @@ def api_chef_dispatch():
 
 
 def _chef_decide(action):
-    """✅/⛔ — 승인·거절 1회 클릭. 멱등키가 같으면 재전송해도 한 번만 처리된다."""
-    body = request.get_json(silent=True) or {}
-    job_id = re.sub(r"[^0-9A-Za-z_-]", "", str(body.get("job_id") or ""))[:40]
-    approval_id = re.sub(r"[^0-9A-Za-z_-]", "", str(body.get("approval_id") or ""))[:60]
-    key = str(body.get("idempotency_key") or "").strip()
-    if not job_id or not approval_id:
-        return jsonify(ok=False, code="bad_request", message="작업과 승인 번호가 필요해요."), 400
-    payload = {"approval_id": approval_id}
-    if key:
-        payload["idempotency_key"] = key[:120]
-    try:
-        out = _pc_http("/api/chef/jobs/%s/%s" % (job_id, action), timeout=7.5, method="POST",
-                       payload=payload, allow=_chef_allow_post)
-    except BridgeOffline as exc:
-        if str(exc.code or "").lower() == "already_decided" or exc.reason == "http_409":
-            # 이미 다른 화면(PC·다른 폰)에서 결정됨 — 누가·언제를 그대로 돌려줘 화면을 확정한다.
-            return jsonify(ok=False, code="already_decided", current=exc.current or {},
-                           message=exc.detail or "이미 결정된 승인이에요."), 409
-        return _chef_fail(exc, "결정을 내릴")
-    return jsonify(ok=True, approval=_chef_approval(out if isinstance(out, dict) else {}))
+    """Personal approval is unavailable until the mini app has human authentication."""
+    return jsonify(ok=False, code="human_required",
+                   message="회장 본인 인증이 연결되지 않아 여기서 결정할 수 없어요."), 403
 
 
 @app.post("/api/chef/approve")

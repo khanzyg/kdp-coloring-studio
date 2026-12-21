@@ -1,11 +1,13 @@
 """PC와 폰이 공유하는 승인 기록과 중복 요청 처리."""
 
 import hashlib
+import office_approvals
 import math
 import re
 import secrets
 import threading
 import time
+from datetime import datetime
 from dataclasses import asdict, dataclass, field
 from pathlib import PureWindowsPath
 
@@ -22,11 +24,11 @@ _ACTION_HINTS = tuple((action, re.compile(pattern, re.I)) for action, pattern in
     ("payment", r"결제|구매|주문|충전|송금|이체|payment|checkout|purchase|"
                 r"transfer\s+(?:the\s+)?(?:money|funds)|(?<![a-z])pay(?![a-z])"),
     ("delete", r"삭제|지워|지우|제거|비우|remove|delete|(?<![a-z])rm\s+-|del\s+/[fsq]"),
-    ("account_change", r"계정|비밀번호|패스워드|권한|로그인\s*정보|account|password|credential"),
-    ("publish", r"발행|출판|게시|게시물|포스팅|올려|올리기|올릴|올린|업로드|배포|publish|deploy|release|"
+    ("account_change", r"계정|비밀번호|패스워드|권한|로그인\s*정보|account[_ -]change|account|password|credential"),
+    ("publish", r"발행|출판|게시|게시물|포스팅|올려|올리기|올릴|올린|업로드|배포|푸시|푸쉬|upload|publish|deploy|release|"
                 r"(?<![a-z])post(?![a-z])|(?<![a-z])push(?![a-z])"),
-    ("send", r"보내|보낼|전송|메일|이메일|문자|카톡|쪽지|알림톡|(?<![a-z])send|email|e-mail|(?<![a-z])dm(?![a-z])"),
-    ("external_share", r"외부\s*공유|공유\s*링크|공개\s*링크|외부에\s*공개|share\s*link"),
+    ("send", r"보내|보낼|외부\s*전송|전송|메일|이메일|문자|카톡|쪽지|알림톡|(?<![a-z])send|email|e-mail|(?<![a-z])dm(?![a-z])"),
+    ("external_share", r"external[_ -]share|외부\s*공유|공유\s*링크|공개\s*링크|외부에\s*공개|share\s*link"),
     ("paid_ai", r"유료\s*(?:api|ai|모델|크레딧|서비스|도구|플랜)|크레딧\s*충전|과금|구독\s*결제|"
                 r"paid\s*(?:api|ai|model|credit|plan)"),
 ))
@@ -156,6 +158,7 @@ class Approval:
     replayed: bool = False
     tasks: list = field(default_factory=list)
     spec_sha256: str = ""
+    ledger_bound: bool = False
 
 
 def _task_summary(tasks):
@@ -170,12 +173,52 @@ def _task_summary(tasks):
 class ApprovalGate:
     """하나의 요청에 최초 결정만 허용하고 만료와 판정 이벤트를 기록한다."""
 
-    def __init__(self, store, events, cfg, clock=None):
+    def __init__(self, store, events, cfg, clock=None, *, approval_db=None, unified=False):
         """시계와 공용 기록 저장소를 연결한다."""
         self.store, self.events, self.cfg = store, events, cfg
         self.clock = clock or time.time
+        self.approval_db, self.unified = approval_db, unified
         self.folder = store._safe(store.root / "approvals")
         self.keys = Idempotency(store, "approvals", cfg.get("approval.idempotency_keep"))
+
+    def _register(self, record):
+        job = self.store.load_job(record.job_id)
+        caller = (job.get("meta") or {}).get("approval_caller", "unknown")
+        task_id = record.payload.get("task_id", "")
+        scope = record.payload.get("action_type") or record.kind
+        try:
+            if self.approval_db is None:
+                raise office_approvals.ApprovalError("ledger_unavailable")
+            return office_approvals.register_request(
+                self.approval_db, mode="bridge", caller=caller,
+                summary=" ".join(record.summary.split())[:240] or record.kind,
+                scope=scope, target=record.job_id, task_id=task_id,
+                dispatch_id=record.approval_id, approval_id=record.approval_id,
+                bridge_id=record.approval_id, created_at=record.created_at,
+                expires_at=record.expires_at,
+                content={"detail": record.detail, "payload": record.payload, "tasks": record.tasks,
+                         "summary": record.summary, "risk": record.risk, "spec": record.spec_sha256})
+        except office_approvals.ApprovalError as exc:
+            raise ChefError("ledger_unavailable", "승인 원장을 확인할 수 없습니다.") from exc
+
+    def _existing(self, approval_id):
+        try:
+            return office_approvals.find_dispatch(self.approval_db, "bridge", approval_id)
+        except office_approvals.ApprovalError as exc:
+            raise ChefError("ledger_unavailable", "승인 원장을 확인할 수 없습니다.") from exc
+
+    def sync_pending(self):
+        """Import only outstanding requests, leaving all historical grants intact."""
+        for path in self.folder.glob("apr_*.json"):
+            record = Approval(**_read(path))
+            if record.status == "pending" and self.clock() < record.expires_at:
+                self._register(record)
+
+    def cancel_pending(self, job_id):
+        for record in self.list_for_job(job_id):
+            if record.status == "pending":
+                item = self._register(record)
+                office_approvals.cancel(self.approval_db, item["id"], reason="job_stopped")
 
     def _path(self, approval_id):
         """승인 파일 이름으로 단일 식별자만 받는다."""
@@ -210,19 +253,26 @@ class ApprovalGate:
         digest = detail if kind == "step1_spec" and re.fullmatch("[0-9a-f]{64}", detail) else ""
 
         def create():
-            now = self.clock()
-            record = Approval("apr_" + secrets.token_hex(6), job_id, kind, mask_payload(summary),
+            now = round(self.clock(), 6) if self.unified else self.clock()
+            approval_id = "apr_" + (_digest([job_id, inputs])[:12] if self.unified else secrets.token_hex(6))
+            if self.unified:
+                existing = self._existing(approval_id)
+                if existing:
+                    now = datetime.fromisoformat(existing["created_at"]).timestamp()
+            record = Approval(approval_id, job_id, kind, mask_payload(summary),
                               detail, mask_payload(risk), now, now + ttl, idempotency_key,
                               payload=mask_payload(payload) if payload is not None else {},
-                              tasks=shown, spec_sha256=digest)
+                              tasks=shown, spec_sha256=digest, ledger_bound=self.unified)
             # 요청 본문이 위임 권한을 부여할 수 없도록 해당 작업의 저장 기록만 읽는다.
             step = record.payload.get("action_type") if kind == "task_action" else kind
-            if step in DELEGABLE and ttl > 0:
+            if not self.unified and step in DELEGABLE and ttl > 0:
                 steps = job_delegation(self.store.load_job(job_id), self.cfg)
                 if step in steps:
                     record.status, record.decided_at = "granted", now
                     record.decided_by = record.channel = "auto"
                     record.payload.update(delegated_by="user", delegated_steps=steps)
+            if self.unified:
+                self._register(record)
             self._save(record)
             return {"approval_id": record.approval_id}
 
@@ -243,6 +293,16 @@ class ApprovalGate:
             if not path.is_file():
                 raise ChefError("approval_not_found", "승인 요청을 찾을 수 없습니다.")
             record = Approval(**_read(path))
+            if self.unified:
+                item = self._existing(record.approval_id)
+                if record.ledger_bound and not item:
+                    raise ChefError("ledger_unavailable", "승인 기록을 확인할 수 없습니다.")
+                if item:
+                    # Merely reading an approved row must never start a Chef job.
+                    # Only a separate trusted consumer may spend the execution right.
+                    record.status = {"cancelled": "rejected", "denied": "rejected",
+                                     "expired": "expired"}.get(item["status"], "pending")
+                    return record
             if record.status == "pending" and self.clock() >= record.expires_at:
                 record.status = "expired"
                 record.decided_at = record.expires_at
@@ -261,6 +321,8 @@ class ApprovalGate:
 
     def decide(self, approval_id, decision, actor, channel, idempotency_key=None):
         """최초 결정을 저장하고 같은 결정과 키를 재전송하면 원래 판정을 돌려준다."""
+        if self.unified:
+            raise ChefError("human_required", "용민의 인증이 필요합니다.")
         if (channel not in ("pc", "phone") or not isinstance(decision, str) or decision not in _DECISIONS
                 or not isinstance(actor, str) or not actor.strip() or len(actor) > 100):
             raise ChefError("bad_decision", "결정 종류와 결정자, 채널을 확인하세요.")

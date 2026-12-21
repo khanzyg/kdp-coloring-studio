@@ -20,6 +20,7 @@
         <dt>경과</dt><dd id="orcaAge">—</dd></dl>
         <p id="orcaNotice" role="status"></p>
       </div>
+      <section class="orca-section" id="orcaApprovals"></section>
       <section class="orca-section orca-coordination"><h2>지휘·감시 및 실행권</h2>
         <ul id="orcaCoordination"></ul>
         <h3>작업 실행권 (Lease)</h3><ul id="orcaLeases"></ul>
@@ -34,6 +35,7 @@
       </section>
     </div>`;
   document.body.appendChild(pane);
+  window.OfficeApprovals.mount(el("orcaApprovals"));
   let active = false, busy = false, writing = false, settingTouched = false;
   let snapshot = null, stamp = null, generation = 0, timer = null, ageTimer = null;
   let requestAt = null, delayed = false, controller = null, previousChef = false;
@@ -136,6 +138,7 @@
   }
   async function refresh() {
     if (!active || busy || document.hidden) return;
+    window.OfficeApprovals.refresh();
     busy = true;
     delayed = false;
     requestAt = Date.now();
@@ -218,7 +221,7 @@
       window.OFFICE_LIFE?.pause();
       window.HOLO?.suspend();
       for (const child of document.body.children) {
-        if (child === pane || child.tagName === "SCRIPT") continue;
+        if (child === pane || child.id === "approvalNotice" || child.tagName === "SCRIPT") continue;
         inerted.set(child, child.inert);
         child.inert = true;
       }

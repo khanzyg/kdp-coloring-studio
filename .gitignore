@@ -35,6 +35,7 @@ secrets*
 .office_bridge.tunnel
 .office_bridge_state.json
 .office_bridge_state.orca.sqlite3*
+.office_bridge_state.approvals.sqlite3*
 .office_bridge_state.jobs/
 .office_bridge.lock
 .office_projects.json

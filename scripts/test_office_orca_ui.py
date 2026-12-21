@@ -82,10 +82,10 @@ def mini(root, url, token, port=0):
             if request.host != f"{HOST}:{server.server_address[1]}":
                 abort(403)
             if request.path.startswith("/api/"):
-                if request.path not in {"/api/orca", "/api/settings"}:
+                if request.path not in {"/api/orca", "/api/settings", "/api/approvals", "/api/chef/approve", "/api/chef/reject"}:
                     abort(404)
                 if request.method not in {"GET", "HEAD"}:
-                    if request.path != "/api/settings" or request.method != "POST":
+                    if request.path not in {"/api/settings", "/api/chef/approve", "/api/chef/reject"} or request.method != "POST":
                         abort(405)
                     if request.headers.get("Origin") not in {None, request.host_url.rstrip("/")}:
                         abort(403)
@@ -299,7 +299,9 @@ def coordination_qa(root, browser):
 
     class FixtureBridge(BaseHTTPRequestHandler):
         def do_GET(self):
-            assert self.path == "/api/orca"
+            if self.path != "/api/orca":
+                self.send_error(404)
+                return
             body = json.dumps(self.server.snapshot).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

@@ -344,7 +344,20 @@
     }
 
     // Recycle a variable-height window. Keep the first visible row anchored when shifting.
+    let approvalPanel;
     function paint(tail) {
+      if (tab === "approval" && window.OfficeApprovals) {
+        if (!approvalPanel) {
+          approvalPanel = element("section", "tr-approvals");
+          feed.replaceChildren(approvalPanel);
+          window.OfficeApprovals.mount(approvalPanel);
+        }
+        return;
+      }
+      if (approvalPanel) {
+        window.OfficeApprovals.unmount(approvalPanel);
+        approvalPanel = null;
+      }
       const anchor = !tail && [...feed.children].find(n => n.offsetTop + n.offsetHeight > feed.scrollTop);
       const delta = anchor && anchor.offsetTop - feed.scrollTop;
       feed.replaceChildren(...filtered.slice(start,start+200).map(bubble));
@@ -356,6 +369,7 @@
       else if (match) feed.scrollTop = match.offsetTop - delta;
     }
     feed.onscroll = () => {
+      if (tab === "approval" && window.OfficeApprovals) return;
       if (feed.scrollTop < 60 && start > 0) {
         start = Math.max(0, start-80);
         paint(false);
@@ -364,6 +378,14 @@
         paint(false);
       }
     };
+    function updateApprovalBadge() {
+      if (window.OfficeApprovals) {
+        const pending = window.OfficeApprovals.pendingRows();
+        counts.approval = pending === null ? null : pending.length;
+      }
+      badge.textContent = counts.approval ?? "—";
+    }
+    document.addEventListener("office-approvals-updated", updateApprovalBadge);
     function render(force = false) {
       if (!alive) return;
       const pending = queue.map(q => schema.normalize(q.route === "both" ? "board" : q.route,
@@ -387,7 +409,7 @@
         b.setAttribute("aria-selected", String(key === tab));
         b.tabIndex = key === tab ? 0 : -1;
       }
-      badge.textContent = counts.approval;
+      updateApprovalBadge();
       filtered = rows.filter(r => schema.inTab(r,tab));
       const next = JSON.stringify(filtered);
       if (force || signature !== next) {
@@ -557,6 +579,8 @@
     room = {
       destroy() {
         alive = false;
+        document.removeEventListener("office-approvals-updated", updateApprovalBadge);
+        if (approvalPanel) window.OfficeApprovals?.unmount(approvalPanel);
         stop();
         observer.disconnect();
         document.removeEventListener("visibilitychange",check);

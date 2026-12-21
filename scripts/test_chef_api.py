@@ -107,6 +107,13 @@ class ChefHTTPTests(unittest.TestCase):
         self.enterContext(patch.object(office.BridgeHandler, "log_message", lambda *args: None))
         self.enterContext(patch.object(api, "HEARTBEAT_SECONDS", 0.1))
         self.enterContext(patch.object(api, "SubprocessExecutor", return_value=FakeExecutor(attempts)))
+        # Standalone, legacy Chef fixture. Unified bridge authorization is exercised
+        # independently in test_chef_unified with the real ledger and server contract.
+        standalone = api.build_chef_app
+        def build_standalone(*args, **kwargs):
+            kwargs.update(unified=False, approval_db=None)
+            return standalone(*args, **kwargs)
+        self.enterContext(patch.object(api, "build_chef_app", side_effect=build_standalone))
         if locked:
             os.environ["CHEF_STATE_DIR"] = str(self.root / "shared")
             self.owner = api.build_chef_app(self.root)

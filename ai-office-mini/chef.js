@@ -461,7 +461,7 @@
 
   var HTML = [
     /* 1. 승인요청 배너 (sticky, 있을 때만 · §5-1) */
-    '<div class="ap-banner" id="apBanner" hidden role="region" aria-label="승인 요청 알림" data-tone="approval">',
+    '<div class="ap-banner" id="apBanner" hidden role="region" aria-label="셰프 승인 대기 상태" data-tone="approval">',
     '  <span class="ap-ban-ic" aria-hidden="true">' + TONE_SVG.approval + '</span>',
     '  <span class="ap-ban-txt"><strong id="apBannerTitle">승인 대기</strong><span id="apBannerSub"></span></span>',
     '  <button class="ap-ban-btn" id="apBannerGo" type="button">확인</button>',
@@ -1202,7 +1202,8 @@
     put($("#f1LifeTxtSheet", ROOT), lifeTxt);
     if (chefBtn) chefBtn.dataset.stale = String(!!stale || !!failed);
 
-    var pending = S.approvals.filter(function (a) { return a.status === "pending"; }).length;
+    var ledgerRows = window.OfficeApprovals?.pendingRows();
+    var pending = ledgerRows == null ? null : ledgerRows.length;
     var queueLen = S.queue ? S.queue.length : (S.health.queue || 0);
     var queuePos = (S.queue && S.queue.queue_position) || (S.job && S.job.queue_position) || 0;
     var execRun = 0, execWait = 0;
@@ -1212,7 +1213,7 @@
       queuePos > 0 ? ("대기 " + queuePos + "번째") : (queueTotal ? ("대기열 " + queueTotal + "건") : "대기열 없음"));
     put($("#f1Queue", ROOT), qTxt);
     put($("#f1QueueSheet", ROOT), qTxt);
-    put($("#f1Appr", ROOT), pending ? ("승인 " + pending + "건") : "승인 없음");
+    put($("#f1Appr", ROOT), pending == null ? "승인 —" : pending ? ("승인 " + pending + "건") : "승인 없음");
     var apprBtn = $("#f1Appr", ROOT);
     if (apprBtn) apprBtn.dataset.hot = pending ? "1" : "0";
 
@@ -1725,13 +1726,13 @@
     }
     if (!target) target = pending[0] || null;
 
-    /* 1. 상단 sticky 승인요청 배너: 승인 대기가 있으면 어느 탭에서나 표시 */
+    // All pending counts use the shared approval ledger, independently of job-local history.
     if (banner) {
-      banner.hidden = !target;
-      if (target) {
-        var bKind = label(KIND_LABEL, target.kind, "작업");
-        put($("#apBannerTitle", ROOT), "승인 대기 " + pending.length + "건");
-        put($("#apBannerSub", ROOT), join(bKind, clip(target.summary || "", 42)));
+      var ledger = window.OfficeApprovals?.pendingRows();
+      banner.hidden = !(ledger && ledger.length);
+      if (!banner.hidden) {
+        put($("#apBannerTitle", ROOT), "승인 대기 " + ledger.length + "건");
+        put($("#apBannerSub", ROOT), clip(ledger[0].summary || "", 42));
       }
     }
 
@@ -1769,50 +1770,18 @@
 
     var st = $("#apState", ROOT);
     st.dataset.error = String(!!S.ap.error);
-    put(st, S.ap.busy ? "처리 중…" : (S.ap.msg || ""));
-    $("#apOk", ROOT).disabled = $("#apNo", ROOT).disabled = !!(S.ap.busy || S.ap.closed);
+    put(st, "회장 본인 인증이 연결되지 않아 여기서 결정할 수 없어요.");
+    $("#apOk", ROOT).disabled = $("#apNo", ROOT).disabled = true;
     var retryBtn = $("#apRetry", ROOT);
     if (retryBtn) {
-      retryBtn.hidden = !(S.ap.error && S.ap.lastAction && !S.ap.closed);
+      retryBtn.hidden = true;
       retryBtn.disabled = !!S.ap.busy;
     }
   }
 
-  function decide(action) {
-    var d = S.ap;
-    if (document.hidden || !d || !d.id || !S.jobId || d.busy || d.closed) return;
-    d.busy = true; d.error = false; d.msg = ""; d.lastAction = action;
+  function decide() {
+    // The mini app has no authenticated human decision identity.
     renderApproval();
-    if (!d.key) d.key = uuid();
-    api(action, { method: "POST", body: { job_id: S.jobId, approval_id: d.id, idempotency_key: d.key } })
-      .then(function (out) {
-        var ap = out.approval || {};
-        var channel = { pc: "PC", phone: "폰", auto: "자동" }[ap.channel] || "폰";
-        d.closed = true;
-        d.msg = join(label(STATE_LABEL, ap.status || (action === "approve" ? "granted" : "rejected")), channel + "에서 결정");
-        if (S.ap === d && S.mode === "chef") {
-          toast(d.msg);
-          if (action === "approve") burstDone($("#apOk", ROOT));
-          else triggerOneShot($("#apBar", ROOT), "ck-anim-shake", 300);
-        }
-      })
-      .catch(function (e) {
-        if (e && e.code === "already_decided") {
-          d.closed = true;
-          var cur = e.current && typeof e.current === "object" ? e.current : null;
-          var done = cur ? label(STATE_LABEL, cur.status || (cur.granted ? "granted" : "rejected")) : "";
-          d.msg = "이미 결정된 승인이에요" + (done ? " — " + done + "로 확정" : " — 새 상태를 불러옵니다");
-        } else {
-          d.error = true;
-          d.msg = (e && e.message) || "결정을 보내지 못했어요";
-          if (S.ap === d && S.mode === "chef") triggerOneShot($("#apBar", ROOT), "ck-anim-shake", 300);
-        }
-      })
-      .finally(function () {
-        d.busy = false;
-        if (S.ap === d) renderApproval();
-        if (S.mode === "chef" && !document.hidden) sync("refresh");
-      });
   }
 
   /* ---------------------------------------------------------------- 톡방 */
@@ -2715,7 +2684,7 @@
       var receipt = out.replayed ? "이미 접수된 작업" : "작업 접수";
       var detail = "";
       if (out.awaiting_phone) detail = "폰 AI 입장을 기다립니다";
-      else if (out.status === "approval_pending") detail = "승인 대기 — 승인하면 시작해요";
+      else if (out.status === "approval_pending") detail = "승인 대기 — 회장 본인 인증 필요";
       else if (out.queued) detail = out.queue_position ? "대기열 " + out.queue_position + "번" : "대기열 등록";
       toast(join(receipt, out.job_id, detail));
       if (card) card.hidden = true;
@@ -3061,12 +3030,12 @@
     if (drawerBtn) drawerBtn.addEventListener("click", function () { setDrawer(!S.drawerOpen); });
 
     var openApproval = function () {
-      S.ap.forceBar = true;
-      if (viewportBand() === "mobile" && S.tab !== "stage") setTab("stage");
-      renderApproval();
-      var bar = $("#apBar", ROOT);
-      if (bar && !bar.hidden) bar.scrollIntoView({ block: "nearest", behavior: prefersReduced() ? "auto" : "smooth" });
+      setTab("talk");
+      if (window.TalkRoom) window.TalkRoom.setTab("approval");
     };
+    document.addEventListener("office-approvals-updated", function () {
+      if (S.mode === "chef") { renderF1(); renderApproval(); }
+    });
     var apprChip = $("#f1Appr", ROOT);
     if (apprChip) apprChip.addEventListener("click", openApproval);
     var apBannerGo = $("#apBannerGo", ROOT);
