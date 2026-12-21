@@ -27,9 +27,17 @@ class OfficeUiBuildTests(unittest.TestCase):
                  if (m := build_office_ui.PART_RE.match(line))]
         self.assertGreater(len(parts), 10)
         self.assertEqual(len(parts), len(set(parts)), "같은 조각을 두 번 넣었습니다.")
+        shared = {"orca-city.css", "orca-city-model.js", "orca-city.js"}
+        self.assertEqual(build_office_ui.CITY_PARTS, shared)
+        self.assertTrue(shared.issubset(parts))
+        html = build_office_ui.build()
         for rel in parts:
             with self.subTest(part=rel):
-                self.assertTrue((build_office_ui.SRC_DIR / rel).is_file())
+                if rel in shared:
+                    source = build_office_ui.REPO_DIR / "ai-office-mini" / rel
+                    self.assertEqual(html.count(build_office_ui._read(source)), 1)
+                else:
+                    self.assertTrue((build_office_ui.SRC_DIR / rel).is_file())
 
     def test_config_marker_kept(self) -> None:
         self.assertIn("<!--OFFICE_CONFIG-->", build_office_ui.build())

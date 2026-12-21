@@ -21,6 +21,8 @@
   /*@part styles/themes/nano-studio.css*/
   /*@part styles/themes/abyss-lumen.css*/
   /*@part styles/themes/silk-loom.css*/
+  /*@part orca-city.css*/
+  /*@part styles/themes/orca-bridge.css*/
 </style>
 </head>
 <body>
@@ -44,6 +46,14 @@
 <!--@part parts/panel.html-->
 </div>
 <!--@part parts/modals.html-->
+<dialog id="orca-map" aria-labelledby="orca-map-title">
+  <header>
+    <div><h2 id="orca-map-title">오르카 3D 시티</h2>
+      <span id="orca-feed" role="status"></span></div>
+    <button id="orca-dismiss" type="button" autofocus>닫기</button>
+  </header>
+  <div id="orcaCity"></div>
+</dialog>
 
 <script>
 (function(){
@@ -65,6 +75,10 @@
   //@part js/chef-view.js
   //@part js/wire.js
   //@part js/theme-hooks.js
+  //@part orca-city-model.js
+  //@part orca-city.js
+
+  //@part js/orca-bridge.js
   //@part js/boot.js
 })();
 </script>

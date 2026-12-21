@@ -10,6 +10,10 @@
     <div class="orca-shell">
       <header class="orca-header">
         <button id="orcaBack" type="button">‹ 브리지 모드</button>
+        <div class="orca-view-switch" aria-label="오르카 화면 선택">
+          <button id="orcaCityBtn" type="button" aria-pressed="true">3D 시티</button>
+          <button id="orcaListBtn" type="button" aria-pressed="false">목록</button>
+        </div>
       </header>
       <h1>오르카</h1>
       <div class="orca-summary">
@@ -19,6 +23,7 @@
         <dt>경과</dt><dd id="orcaAge">—</dd></dl>
         <p id="orcaNotice" role="status"></p>
       </div>
+      <div id="orcaCity" aria-label="오르카 3D 시티"></div>
       <section class="orca-section"><h2>작업 지시</h2>
         <form id="orcaOrder">
           <label>담당<select name="agent"><option value="codex">코덱스</option><option value="claude">클로드</option><option value="gemini">제미나이</option><option value="grok">그록</option></select></label>
@@ -40,8 +45,7 @@
       <section class="orca-section"><h2>Run 목록</h2><ul id="orcaRuns"></ul></section>
       <section class="orca-section"><h2>Task 목록</h2><ul id="orcaTasks"></ul></section>
       <section class="orca-section orca-preference"><h2>화면 설정</h2>
-        <div>기본 테마 <span>사용 중</span></div>
-        <div>3D 시티 <span>Phase 5 예정</span></div>
+        <div>현재 화면 <span id="orcaThemeName">3D 시티</span></div>
         <p id="orcaSetting" role="status"></p>
       </section>
     </div>`;
@@ -58,6 +62,27 @@
     server_error: "브리지 응답 오류", unknown: "연결 실패 · 원인 미확인"
   };
   const refreshMs = 12000;
+  let cityView = true, cityConnected = false, cityKey = "";
+  function renderCity() {
+    if (!active || !cityView || typeof window.renderOrcaCity !== "function" || typeof window.orcaCityModel !== "function") return;
+    const model = window.orcaCityModel(snapshot, window.OfficeApprovals.snapshot?.(), cityConnected);
+    const key = JSON.stringify(model);
+    if (key === cityKey) return;
+    cityKey = key;
+    window.renderOrcaCity(el("orcaCity"), model);
+  }
+  function selectCity(next) {
+    cityView = next;
+    el("orcaCity").hidden = !next;
+    pane.classList.toggle("orca-city-on", next);
+    el("orcaCityBtn").setAttribute("aria-pressed", String(next));
+    el("orcaListBtn").setAttribute("aria-pressed", String(!next));
+    el("orcaThemeName").textContent = next ? "3D 시티" : "목록";
+    renderCity();
+  }
+  el("orcaCityBtn").onclick = () => selectCity(true);
+  el("orcaListBtn").onclick = () => selectCity(false);
+  document.addEventListener("office-approvals-updated", renderCity);
   let dispatchEnabled = false, sending = false, draft = null, acknowledged = false;
   const stopping = new Set();
   const order = el("orcaOrder");
@@ -253,6 +278,12 @@
     const overdue = delayed || (requestAt !== null && Date.now() - requestAt >= 30000) || (elapsed !== null && elapsed >= 30);
     el("orcaAge").textContent = (elapsed === null ? "—" : elapsed + "초 전") + (overdue ? " · 갱신 지연" : "");
     el("orcaAge").classList.toggle("orca-late", overdue);
+    if (overdue) {
+      dispatchEnabled = false;
+      updateOrder();
+      el("orcaExecutions").querySelectorAll("button").forEach(button => {button.disabled = true;});
+    }
+    renderCity();
   }
   async function refresh() {
     if (!active || busy || document.hidden) return;
@@ -285,6 +316,7 @@
         paint(snapshot);
       }
       const connected = data.ok === true && !data.error;
+      cityConnected = connected;
       el("orcaConnection").textContent = connected ? "오르카 연결됨" :
         data.error === "orca_partial" ? "오르카 일부 조회 실패" :
         data.error === "orca_unavailable" ? "오르카 미응답" : failures[data.reason] || failures.unknown;
@@ -292,6 +324,7 @@
       el("orcaNotice").textContent = connected ? "" : (snapshot && data.error !== "orca_partial" ? "이전 조회 결과를 표시하고 있어요." : "확인된 데이터만 표시합니다.");
     } catch (_) {
       if (active && version === generation) {
+        cityConnected = false;
         paintCoordination(null);
         paintExecutions(null);
         el("orcaConnection").textContent = failures.unknown;
@@ -346,6 +379,8 @@
         child.inert = true;
       }
       paint(snapshot);
+      cityConnected = false;
+      selectCity(true);
       paintExecutions(null);
       paintCoordination(null);
       age();
@@ -379,6 +414,7 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", placeLauncher);
   else placeLauncher();
   launcher.addEventListener("click", () => {settingTouched = true; mode(true,true);});
+  window.openOrcaCity = () => { settingTouched = true; mode(true,true); selectCity(true); };
   el("orcaBack").addEventListener("click", () => {settingTouched = true; mode(false,true);});
   el("orcaRefresh").addEventListener("click", refresh);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });

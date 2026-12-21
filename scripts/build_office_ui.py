@@ -32,6 +32,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_DIR = SCRIPTS_DIR.parent
 SRC_DIR = SCRIPTS_DIR / "office_ui"
 OUT_FILE = SCRIPTS_DIR / "pc_office_ui.html"
+CITY_PARTS = frozenset({"orca-city.css", "orca-city-model.js", "orca-city.js"})
 
 PART_RE = re.compile(r"^\s*(?:<!--@part (\S+)-->|/\*@part (\S+)\*/|//@part (\S+))\s*$")
 B64_RE = re.compile(r"\{\{b64:([^}]+)\}\}")
@@ -72,7 +73,11 @@ def build(src_dir: Path = SRC_DIR) -> str:
             out.append(line)
             continue
         rel = next(g for g in m.groups() if g)
-        out.append(_expand_b64(_read(_inside(src_dir, rel))))
+        # Only these shared city assets may come from the phone app.
+        if rel in CITY_PARTS:
+            out.append(_read(_inside(REPO_DIR / "ai-office-mini", rel)))
+        else:
+            out.append(_expand_b64(_read(_inside(src_dir, rel))))
     html = "".join(out)
     if "<!--OFFICE_CONFIG-->" not in html:
         raise BuildError("<!--OFFICE_CONFIG--> 표시가 없습니다. 서버가 설정을 넣을 자리가 사라집니다.")

@@ -1,0 +1,35 @@
+#orcaCity{width:100%;min-width:0}
+#orcaCity .oc-wrap{overflow:hidden;border-radius:14px;background:#d6eee1;color:#244d4b;box-shadow:0 8px 28px #071c2260}
+#orcaCity .oc-map{display:block;width:100%;height:auto;max-height:1100px;font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+#orcaCity .oc-name{font-size:16px;font-weight:800;letter-spacing:-.7px}
+#orcaCity .oc-status{font-size:14px;font-weight:800}
+#orcaCity .oc-small{font-size:13px;font-weight:700}
+#orcaCity .oc-building{outline:none;cursor:pointer}
+#orcaCity .oc-building:is(:focus-visible,.oc-selected) .oc-sign{stroke:#005b56;stroke-width:3}
+#orcaCity .oc-building:focus-visible .oc-hit{stroke:#005b56;stroke-width:2;stroke-dasharray:5 3}
+#orcaCity .oc-legend{display:flex;flex-wrap:wrap;gap:6px 11px;padding:11px 12px;background:#eefaf2;font-size:12px;font-weight:700}
+#orcaCity .oc-legend span{display:inline-flex;gap:5px;align-items:center}
+#orcaCity .oc-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#8b9c9c}
+#orcaCity .oc-busy{background:#137c5b}
+#orcaCity .oc-idle{background:#57736e}
+#orcaCity .oc-caricon{display:inline-block;width:11px;height:7px;border-radius:2px;background:#ed9e71;border:1px solid #516f72}
+#orcaCity .oc-detail{background:#fffdf4;padding:10px 13px;font-size:14px;min-height:42px;border-top:1px solid #b4d5c7;overflow-wrap:anywhere}
+#orcaCity .oc-detail strong{font-size:16px;color:#214e49}
+#orcaCity .oc-detail dl{margin:5px 0 0;display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:14px;color:#385c59}
+#orcaCity .oc-detail dd{margin:0;font-weight:700;text-align:right}
+#orcaCity .oc-worker{transform-box:fill-box;transform-origin:center bottom;animation:oc-work 1.7s ease-in-out infinite}
+#orcaCity .oc-screen{animation:oc-glow 2.2s ease-in-out infinite}
+@keyframes oc-work{0%,100%{transform:rotate(0)}40%{transform:rotate(-6deg) translateY(1px)}65%{transform:rotate(3deg)}}
+@keyframes oc-glow{0%,100%{opacity:1}50%{opacity:.64}}
+@media(prefers-reduced-motion:reduce){#orcaCity .oc-worker,#orcaCity .oc-screen,#orcaCity .oc-car-moving{animation:none}}
+#orcaCity .oc-name{font-size:17px}
+#orcaCity .oc-status{font-size:15px;letter-spacing:-.3px}
+#orcaCity .oc-small{font-size:14px;letter-spacing:-.3px}
+#orcaCity .oc-red{background:#d74830}
+#orcaCity .oc-green{background:#238c50}
+#orcaCity .oc-leader{filter:drop-shadow(0 1px 1px #365c5360)}
+#orcaCity .oc-typing{animation:oc-type .48s ease-in-out infinite alternate}
+@keyframes oc-type{to{transform:translate(0,-1.6px)}}
+@media(prefers-reduced-motion:reduce){#orcaCity .oc-typing{animation:none}}
+#orcaCity .oc-car-rest{display:none}
+@media(prefers-reduced-motion:reduce){#orcaCity .oc-car-moving{display:none}#orcaCity .oc-car-rest{display:inline}}

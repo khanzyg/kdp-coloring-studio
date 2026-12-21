@@ -1807,7 +1807,8 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
 }
 </style>
 <link rel="stylesheet" href="v5.css?v=4">
-<link rel="stylesheet" href="orca.css?v=4">
+<link rel="stylesheet" href="orca.css?v=5">
+<link rel="stylesheet" href="orca-city.css?v=5">
 <link rel="stylesheet" href="chef.css?v=7">
 <link rel="stylesheet" href="room25d.css?v=1">
 <link rel="stylesheet" href="room3d.css?v=1">
@@ -4539,10 +4540,16 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
         '<span class="sw">' + t.sw.map(function(c){ return '<i style="background:' + c + '"></i>'; }).join("") + '</span>' +
         '</button>';
     });
+    html += '<button class="tt" type="button" data-id="orca-city" aria-pressed="false"><span class="tn">🏙️ 오르카 3D 시티</span><span class="ts">오르카 작업실 열기</span></button>';
     grid.innerHTML = html;
     grid.addEventListener("click", function(e){
       var b = e.target.closest ? e.target.closest(".tt") : null;
       if (!b) return;
+      if (b.getAttribute("data-id") === "orca-city") {
+        themeOpen(false);
+        window.openOrcaCity?.();
+        return;
+      }
       themeApply(b.getAttribute("data-id"), true);
       sfx("pop", .3); haptic(8);
       setTimeout(function(){ themeOpen(false); }, 160);
@@ -5244,11 +5251,13 @@ html[data-theme="kenshi-dojo"] .ken-plate{display:flex}
 <script src="office-bubble.js?v=1"></script>
 <script src="room25d.js?v=2"></script>
 <script src="room3d.js?v=2"></script>
-<script src="approvals.js?v=3"></script>
+<script src="approvals.js?v=5"></script>
 <script src="talkroom.js?v=4"></script>
 <script src="v5.js?v=10"></script>
 <script src="ken.js?v=1"></script>
 <script src="chef.js?v=10"></script>
-<script src="orca.js?v=4"></script>
+<script src="orca-city.js?v=5"></script>
+<script src="orca-city-model.js?v=5"></script>
+<script src="orca.js?v=5"></script>
 </body>
 </html>

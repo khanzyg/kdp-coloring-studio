@@ -5,6 +5,11 @@ body.orca-on{overflow:hidden}
 body.orca-on > :not(#orcaView):not(#approvalNotice):not(script){visibility:hidden}
 .orca-shell{width:min(100%,650px);margin:0 auto}
 .orca-header{display:flex;justify-content:space-between;align-items:center;color:#aac9ce;gap:12px}
+.orca-view-switch{display:flex;gap:4px;flex-shrink:0}
+#orcaView .orca-view-switch button[aria-pressed=true]{background:#85ddd1;color:#0b1b25;border-color:#85ddd1;font-weight:700}
+#orcaCity[hidden]{display:none!important}
+#orcaCity{margin-top:16px;min-width:0}
+@media(max-width:360px){#orcaView .orca-header{gap:6px}#orcaView .orca-header button{padding:8px;font-size:13px}}
 #orcaView button{min-height:44px;background:#173741;color:#e9f6f5;border:1px solid #4e7881;border-radius:9px;padding:8px 13px;font:inherit;cursor:pointer}
 #orcaView button:focus-visible{outline:3px solid #9df5df;outline-offset:2px}
 #orcaView button:disabled{opacity:.6;cursor:wait}
@@ -106,3 +111,6 @@ body.orca-on > :not(#orcaView):not(#approvalNotice):not(script){visibility:hidde
 .approval-actions button{flex:1}
 #approvalNotice{position:fixed;bottom:calc(env(safe-area-inset-bottom,0px) + 72px);left:50%;transform:translateX(-50%);z-index:2147483600;color:#e9f6f5;background:#173741;border:1px solid #85ddd1;padding:12px 16px;border-radius:10px;width:max-content;max-width:calc(100vw - 28px);box-sizing:border-box;overflow-wrap:anywhere}
 #approvalNotice[hidden]{display:none}
+/* Make room for the existing live-region toast when the city is visible. */
+body.orca-on:has(#approvalNotice:not([hidden])) #orcaView.orca-city-on{bottom:calc(env(safe-area-inset-bottom,0px) + 72px)}
+body.orca-on:has(#orcaView.orca-city-on) #approvalNotice{bottom:calc(env(safe-area-inset-bottom,0px) + 10px);max-height:62px;overflow:auto}

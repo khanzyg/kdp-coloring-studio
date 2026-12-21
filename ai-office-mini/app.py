@@ -2862,7 +2862,8 @@ def api_approvals():
             return results
 
         items = project(data["items"], ("id", "mode", "caller", "summary", "scope", "target",
-                                        "status", "created_at", "expires_at", "decided_at"))
+                                        "status", "created_at", "expires_at", "decided_at",
+                                        "dispatch_id", "task_id", "run_id", "bridge_id", "execution_status"))
         events = project(data["events"], ("id", "request_id", "kind", "created_at", "status"))
         return respond(dict(ok=True, items=items, events=events, synced_at=stamp, can_decide=False))
     except BridgeOffline as exc:

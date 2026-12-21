@@ -139,6 +139,7 @@
     },
     unmount(panel) { panels.delete(panel); },
     pendingRows,
+    snapshot() { return state === "승인 동기화 완료" ? data : null; },
     refresh: request
   };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) request(); });
