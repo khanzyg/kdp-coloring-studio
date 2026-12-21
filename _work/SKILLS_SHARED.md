@@ -93,3 +93,14 @@
 | 인앱 | 코덱스 6.2 솔 중간 | astra-playbook, frontend-design, 스냅샷 계약 | ai-office-mini/의 app.py, index.html, orca.js, orca.css | 화면 설정 저장, 읽기 전용 모드, 장애 분리 |
 | 통합 시험 | 코덱스 6.2 아스트라 높음 | astra-playbook, webapp-testing, 위 두 산출물 읽기 | scripts/test_office_orca_ui.py, output/orca-qa/ | 격리 재시작 후 복원, 모바일 캡처, 실측과 장애 구분 |
 | 설계와 최종 판정 | 코덱스 지휘자 | astra-playbook, avengers, claudex-route, fable-playbook, verification-before-completion | 배정표, 통합 보고서, 장부와 보드 답글 | 실제 화면과 근거 대조, 운영 반영 범위 구분 |
+
+### 오르카 2단계 · 2026-12-21
+공용 원본 C:/Users/YongMin/.agents/skills/ 아래 astra-playbook, avengers, claudex-route, fable-playbook의 SKILL.md를 적용한다.
+
+| 작업 | 담당 | 기준과 검증 |
+| --- | --- | --- |
+| DB | 코덱스 6.2 아스트라 매우 높음 | 원자적 선점과 재확인 |
+| 독립 시험 | 코덱스 6.2 아스트라 매우 높음 | 경합 및 재시작 반례 |
+| 화면 | 코덱스 6.2 솔 중간 | 모바일 격리 검사 |
+| 유휴 배포기 | 코덱스 6.2 아스트라 매우 높음 | 기록 및 복구 검사 |
+| 통합 | 코덱스 6.3 아스트라 높음 | 서버와 앱의 조회 경계 및 최종 판정 |

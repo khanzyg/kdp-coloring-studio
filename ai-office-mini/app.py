@@ -2714,6 +2714,31 @@ def _pc_live_offline(err):
                    last=_cache_get("pc_last"))
 
 
+def _orca_coordination(value):
+    """Reject incomplete snapshots as a whole. Never forward arbitrary DB fields."""
+    if not isinstance(value, dict) or not isinstance(value.get("leases"), list):
+        return None
+    commander, watcher, status = (value.get(k) for k in ("commander", "watcher", "status"))
+    if status == "unassigned":
+        if commander is not None or watcher is not None or value["leases"]:
+            return None
+    elif status not in ("active", "absent") or (commander, watcher) not in (
+            ("말랑이", "뭉치"), ("뭉치", "말랑이")):
+        return None
+    leases = []
+    for row in value["leases"]:
+        if (not isinstance(row, dict) or row.get("engine") not in ("office", "orca")
+                or row.get("state") not in ("active", "unknown", "released")):
+            return None
+        for key, prefix in (("task_id", "task"), ("execution_id", "(?:run|job)")):
+            ident = row.get(key)
+            if not isinstance(ident, str) or not re.fullmatch(
+                    rf"(?:{prefix}_[A-Za-z0-9_-]{{1,96}}|[\da-fA-F]{{8}}(?:-[\da-fA-F]{{4}}){{3}}-[\da-fA-F]{{12}})", ident):
+                return None
+        leases.append({k: row[k] for k in ("task_id", "execution_id", "engine", "state")})
+    return dict(commander=commander, watcher=watcher, status=status, leases=leases)
+
+
 @app.get("/api/orca")
 def api_orca():
     """Read-only snapshot through the authenticated PC bridge."""
@@ -2765,6 +2790,7 @@ def api_orca():
     else:
         stamp = None
     result = {"ok": data.get("ok") is True, "synced_at": stamp,
+              "coordination": _orca_coordination(data.get("coordination")),
               "agents": safe_rows("agents", ("id", "name")),
               "runs": safe_rows("runs", ("id", "status")),
               "tasks": safe_rows("tasks", ("id", "status", "run_id"))}

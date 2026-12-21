@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 MINI = ROOT / "ai-office-mini"
 OUT = ROOT / "output/orca-qa"
+COORD_OUT = ROOT / "output/orca2/ui"
 HOST = "127.0.0.1"
 
 
@@ -58,7 +59,7 @@ def bridge(root):
     token = secrets.token_urlsafe(32)
     with patch.object(pc, "REPO_ROOT", root), patch.object(pc.chef_api, "build_chef_app", return_value=None):
         server = pc.OfficeBridgeServer(
-            (HOST, 0), ReadOnly, token=token, presets={}, state_file=None, token_file=None,
+            (HOST, 0), ReadOnly, token=token, presets={}, state_file=root / "state.json", token_file=None,
             tunnel_file=None, save_minutes_enabled=False, inbox_dir=root / "inbox",
             projects=pc.ProjectRegistry(None, root))
         with serve(server) as url:
@@ -128,7 +129,7 @@ def query_http(url, path, token=None, method="GET"):
 
 
 def check_snapshot(data):
-    assert set(data) == {"ok", "agents", "runs", "tasks", "synced_at"} and data["ok"] is True
+    assert set(data) == {"ok", "agents", "runs", "tasks", "synced_at", "coordination"} and data["ok"] is True
     assert datetime.fromisoformat(data["synced_at"]).tzinfo
     fields = {"agents": {"id", "name", "installed", "sessions"}, "runs": {"id", "status", "legacy"}, "tasks": {"id", "status", "run_id"}}
     for kind, keys in fields.items():
@@ -285,15 +286,98 @@ def browser_qa(root, browser):
             print(f"PASS {width}px live UI, settings and screenshot", flush=True)
 
 
+def coordination_qa(root, browser):
+    """Exercise the real in-app gateway and UI with an isolated fixture bridge."""
+    from playwright.sync_api import expect
+
+    snapshot = {"ok": True, "synced_at": datetime.now().astimezone().isoformat(),
+                "agents": [], "runs": [], "tasks": [], "coordination": {
+                    "commander": "말랑이", "watcher": "뭉치", "status": "active", "leases": [
+                        {"task_id": "task_01", "engine": "office", "execution_id": "job_1234567890", "state": "active"},
+                        {"task_id": "task_02", "engine": "orca", "execution_id": "run_02", "state": "unknown"},
+                        {"task_id": "task_03", "engine": "orca", "execution_id": "run_03", "state": "released"}]}}
+
+    class FixtureBridge(BaseHTTPRequestHandler):
+        def do_GET(self):
+            assert self.path == "/api/orca"
+            body = json.dumps(self.server.snapshot).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    COORD_OUT.mkdir(parents=True, exist_ok=True)
+    bridge_server = HTTPServer((HOST, 0), FixtureBridge)
+    with serve(bridge_server) as url, mini(root, url, secrets.token_urlsafe(32)) as base:
+        for width in (320, 375, 1280):
+            bridge_server.snapshot = snapshot
+            page = browser.new_page(viewport={"width": width, "height": 840}, locale="ko-KR")
+            page.goto(base, wait_until="domcontentloaded")
+            if not page.locator("#orcaView").is_visible():
+                page.locator("#orcaModeBtn").click()
+            expect(page.locator("#orcaConnection")).to_have_text("오르카 연결됨")
+            roles = page.locator("#orcaCoordination li")
+            leases = page.locator("#orcaLeases li")
+            expect(roles).to_contain_text(["말랑이", "뭉치", "활성"])
+            expect(leases).to_contain_text(["task_01", "task_02", "task_03"])
+            expect(leases.nth(0)).to_contain_text("job_1234567890")
+            expect(leases.nth(0)).to_contain_text("office")
+            expect(leases.nth(0)).to_contain_text("활성")
+            expect(leases.nth(1)).to_contain_text("미확인")
+            expect(leases.nth(1)).to_contain_text("orca")
+            expect(leases.nth(2)).to_contain_text("해제")
+            assert page.locator("#orcaView").evaluate("el => el.scrollWidth <= el.clientWidth")
+            page.locator("#orcaView").evaluate("el => el.scrollTop = 0")
+            page.screenshot(path=COORD_OUT / f"overview-{width}.png")
+            page.locator(".orca-coordination").scroll_into_view_if_needed()
+            page.screenshot(path=COORD_OUT / f"coordination-{width}.png")
+            last = page.locator("#orcaSynced").inner_text()
+            refresh = page.locator("#orcaRefresh")
+            bridge_server.snapshot = {**snapshot, "coordination": {"commander": None, "watcher": None,
+                                                                      "status": "unassigned", "leases": []}}
+            refresh.click()
+            expect(roles).to_contain_text(["미지정", "미지정", "미지정"])
+            expect(leases).to_contain_text(["등록된 실행권 없음"])
+            page.screenshot(path=COORD_OUT / f"unassigned-{width}.png")
+            bridge_server.snapshot = {**snapshot, "coordination": {"commander": "말랑이", "watcher": "뭉치",
+                                                                      "status": "absent", "leases": []}}
+            refresh.click()
+            expect(roles).to_contain_text(["말랑이", "뭉치", "부재"])
+            bridge_server.snapshot = {**snapshot, "coordination": None}
+            refresh.click()
+            expect(roles).to_contain_text(["미확인", "미확인", "미확인"])
+            expect(leases).to_contain_text(["실행권 미확인"])
+            bridge_server.snapshot = {key: value for key, value in snapshot.items() if key != "coordination"}
+            with page.expect_response("**/api/orca"):
+                refresh.click()
+            expect(refresh).to_be_enabled()
+            expect(roles).to_contain_text(["미확인", "미확인", "미확인"])
+            bridge_server.snapshot = {**snapshot, "ok": False, "error": "orca_unavailable", "coordination": None,
+                                      "synced_at": None}
+            refresh.click()
+            expect(page.locator("#orcaConnection")).to_have_text("오르카 미응답")
+            expect(page.locator("#orcaSynced")).to_have_text(last)
+            expect(roles).to_contain_text(["미확인", "미확인", "미확인"])
+            page.screenshot(path=COORD_OUT / f"unavailable-{width}.png")
+            page.context.close()
+            print(f"PASS {width}px coordination / leases / missing assignment / unavailable / last sync", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preview", action="store_true")
+    parser.add_argument("--coordination-fixtures", action="store_true", help="isolated fixture bridge, no Orca CLI calls")
     parser.add_argument("--port", type=int, default=0, help="loopback preview port (default: ephemeral)")
     args = parser.parse_args()
     if args.port in (8765, 8770):
         parser.error("reserved office port")
-    OUT.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=OUT) as temp:
+    destination = COORD_OUT if args.coordination_fixtures else OUT
+    destination.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination) as temp:
         root = Path(temp)
         if args.preview:
             with bridge(root) as (url, token), mini(root, url, token, args.port) as base:
@@ -310,7 +394,10 @@ def main():
                 options["executable_path"] = os.environ["QA_CHROMIUM"]
             browser = api.chromium.launch(**options)
             try:
-                browser_qa(root, browser)
+                if args.coordination_fixtures:
+                    coordination_qa(root, browser)
+                else:
+                    browser_qa(root, browser)
             finally:
                 browser.close()
 

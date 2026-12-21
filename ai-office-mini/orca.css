@@ -31,6 +31,10 @@ body.orca-on > :not(#orcaView):not(script){visibility:hidden}
 
 #orcaAgents li{grid-template-columns:minmax(0,30%) minmax(0,1fr)}
 #orcaAgents li span{word-break:keep-all;overflow-wrap:normal}
+.orca-coordination h3{font-size:14px;color:#aac9ce;margin:18px 0 8px}
+#orcaLeases li:has(dl){display:block}
+#orcaLeases dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:8px 0 0;font-size:13px;color:#bcd4d5}
+#orcaLeases dd{margin:0;text-align:right;overflow-wrap:anywhere}
 #orcaSynced{word-break:keep-all;overflow-wrap:normal}
 #orcaSynced span{white-space:nowrap;display:inline-block}
 .modesw #orcaModeBtn{min-height:44px}

@@ -1,8 +1,10 @@
 """Read-only Orca bridge contract and redaction regression checks."""
 import json
 import subprocess
+import tempfile
 import unittest
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import patch
 
 import office_callers
@@ -11,6 +13,31 @@ import office_routes
 
 
 class OrcaBridgeTests(unittest.TestCase):
+    @patch.object(orca, "response", side_effect=lambda _: {"ok": True})
+    def test_bridge_restart_reads_same_ledger_and_storage_failure_is_not_empty(self, _response):
+        import office_orca_lease as ledger
+        from test_office_orca_ui import bridge, query_http
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / "state.orca.sqlite3"
+            with bridge(root) as (url, token):
+                self.assertEqual(query_http(url, "/api/orca", token)[1]["coordination"]["status"],
+                                 "unassigned")
+                ledger.initialize_commander(db, actor="operator", commander="말랑이")
+                ledger.claim_lease(db, actor="말랑이", task_id="task_test", engine="orca",
+                                   execution_id="run_test", repo_id="repo_test", worktree=root)
+                ledger.handover(db, actor="말랑이", commander="뭉치")
+                expected = query_http(url, "/api/orca", token)[1]["coordination"]
+                self.assertEqual((expected["commander"], expected["watcher"]), ("뭉치", "말랑이"))
+                self.assertEqual(expected["leases"], [dict(task_id="task_test", engine="orca",
+                                                           execution_id="run_test", state="active")])
+            with bridge(root) as (url, token):
+                self.assertEqual(query_http(url, "/api/orca", token)[1]["coordination"], expected)
+                db.rename(root / "unavailable.sqlite3")
+                self.assertIsNone(query_http(url, "/api/orca", token)[1]["coordination"])
+                self.assertFalse(db.exists())
+
     def test_exact_protected_read_route(self):
         route, _ = office_routes.resolve("GET", "/api/orca")
         self.assertFalse(route.public)

@@ -20,6 +20,10 @@
         <dt>경과</dt><dd id="orcaAge">—</dd></dl>
         <p id="orcaNotice" role="status"></p>
       </div>
+      <section class="orca-section orca-coordination"><h2>지휘·감시 및 실행권</h2>
+        <ul id="orcaCoordination"></ul>
+        <h3>작업 실행권 (Lease)</h3><ul id="orcaLeases"></ul>
+      </section>
       <section class="orca-section"><h2>4대장 설치·세션</h2><ul id="orcaAgents"></ul></section>
       <section class="orca-section"><h2>Run 목록</h2><ul id="orcaRuns"></ul></section>
       <section class="orca-section"><h2>Task 목록</h2><ul id="orcaTasks"></ul></section>
@@ -61,6 +65,37 @@
       counts.set(label, (counts.get(label) || 0) + 1);
     });
     return Array.from(counts, ([label, count]) => label + " " + count + "건").join(", ");
+  }
+  function paintCoordination(coordination) {
+    const roles = el("orcaCoordination"), leases = el("orcaLeases");
+    roles.replaceChildren();
+    leases.replaceChildren();
+    const value = (input, empty = "미지정") => input === null ? empty :
+      typeof input === "string" && input.trim() ? input : "미확인";
+    const coordinationLabel = status => ({unassigned:"미지정", active:"활성", absent:"부재"})[status] || value(status, "미확인");
+    const leaseLabel = state => ({active:"활성", unknown:"미확인", released:"해제"})[state] || value(state, "미확인");
+    item(roles, "현재 지휘자", value(coordination?.commander));
+    item(roles, "감시자 (Watcher)", value(coordination?.watcher));
+    item(roles, "조정 상태", coordinationLabel(coordination?.status));
+    if (!Array.isArray(coordination?.leases)) {
+      item(leases, "실행권 미확인", "—");
+      return;
+    }
+    if (!coordination.leases.length) item(leases, "등록된 실행권 없음", "—");
+    coordination.leases.forEach(lease => {
+      const row = document.createElement("li");
+      const name = document.createElement("b");
+      const detail = document.createElement("dl");
+      name.textContent = "Task " + value(lease?.task_id);
+      for (const [label, field] of [["엔진", "engine"], ["실행 ID", "execution_id"], ["상태", "state"]]) {
+        const term = document.createElement("dt"), description = document.createElement("dd");
+        term.textContent = label;
+        description.textContent = field === "state" ? leaseLabel(lease?.[field]) : value(lease?.[field]);
+        detail.append(term, description);
+      }
+      row.append(name, detail);
+      leases.append(row);
+    });
   }
   function paint(data) {
     const agents = el("orcaAgents"), runs = el("orcaRuns"), tasks = el("orcaTasks");
@@ -119,6 +154,7 @@
       if (!response.ok) throw Error("HTTP");
       const data = await response.json();
       if (!active || version !== generation) return;
+      paintCoordination(data.coordination);
       if (data.ok === true || data.error === "orca_partial") {
         snapshot = data;
         if (data.ok === true && !data.error && Number.isFinite(Date.parse(data.synced_at))) {
@@ -134,6 +170,7 @@
       el("orcaNotice").textContent = connected ? "" : (snapshot && data.error !== "orca_partial" ? "이전 조회 결과를 표시하고 있어요." : "확인된 데이터만 표시합니다.");
     } catch (_) {
       if (active && version === generation) {
+        paintCoordination(null);
         el("orcaConnection").textContent = failures.unknown;
         el("orcaConnection").dataset.tone = "bad";
         el("orcaNotice").textContent = snapshot ? "이전 조회 결과를 표시하고 있어요." : "연결 상태를 다시 확인해 주세요.";
@@ -186,6 +223,7 @@
         child.inert = true;
       }
       paint(snapshot);
+      paintCoordination(null);
       age();
       refresh();
       timer = setInterval(refresh, refreshMs);

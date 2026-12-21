@@ -125,6 +125,8 @@ if str(SCRIPTS_DIR) not in sys.path:
 import chef.api as chef_api  # noqa: E402
 import chef.delegation as chef_delegation  # noqa: E402  (2단 직원 위임 규칙 — /exec 자동 주입)
 import office_orca
+import office_orca_lease
+import sqlite3
 import office_routes  # noqa: E402  (경로표 — if/elif 대신)
 import desk_proxy_worker  # noqa: E402  (피클 데스크 대리 초안 — 릴레이 설정 공용)
 import local_council  # noqa: E402  (CLI_PRESETS · run_one 재사용)
@@ -2577,6 +2579,15 @@ class OfficeBridgeServer(ThreadingHTTPServer):
         self.token_file = token_file
         self.tunnel_file = tunnel_file
         self.state_file = state_file
+        # Keep coordination outside the replaceable JSON snapshot and job retention window.
+        self.orca_db = state_file.with_suffix(".orca.sqlite3") if state_file else None
+        if self.orca_db is not None:
+            try:
+                self.orca_db.parent.mkdir(parents=True, exist_ok=True)
+                office_orca_lease.init_db(self.orca_db)
+            except (office_orca_lease.LeaseError, OSError, sqlite3.Error):
+                self.orca_db = None
+                emit("[warn] 오르카 실행권 DB 초기화 실패. 지휘 상태 조회를 중지합니다.")
         self.save_minutes_enabled = save_minutes_enabled
         # 브라우저에서 브리지를 직접 부를 수 있는 추가 출처(로컬 포트·터널 도메인은 자동 포함).
         self.allowed_origins = list(DEFAULT_ALLOWED_ORIGINS) + [
@@ -3736,6 +3747,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
         except ValueError:
             self._bad_request("invalid_query", "허용된 오르카 조회와 식별자를 확인하세요.")
             return
+        if not query:
+            payload["coordination"] = None
+            if self.server.orca_db is not None:
+                try:
+                    payload["coordination"] = office_orca_lease.snapshot(self.server.orca_db)
+                except (office_orca_lease.LeaseError, OSError, sqlite3.Error):
+                    # No inferred leader or empty lease list on storage failure.
+                    pass
         self._send_json(HTTPStatus.OK, payload)
 
     def route_live(self, query: Dict[str, List[str]]) -> None:
