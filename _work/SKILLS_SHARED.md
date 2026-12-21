@@ -141,3 +141,16 @@
 ## 오르카 6단계 마무리 · 2026-12-22
 
 [배정표](orca6finish/PLAN.md). 지휘는 astra-playbook, avengers, claudex-route, fable-playbook, 결정·출동·전환은 debugging-and-error-recovery, fp-check, verification-before-completion, 화면·독립 검증은 webapp-testing을 사용했다.
+
+## 오르카 359번 출동 거부 진단 · 2026-12-22
+
+[배정표](orca359/PLAN.md). 공용 스킬 원본 astra-playbook, avengers, claudex-route, fable-playbook, debugging-and-error-recovery, fp-check, verification-before-completion 기준으로 운영 한다.
+
+| 담당 | 지정 모델·강도 | 전담 업무 및 산출물 |
+| --- | --- | --- |
+| 지휘자 | 현재 대화 | 근거 통합·판정·보드 보고 |
+| reject | 코덱스 6.2 솔 중간 | 출동 검증·격리 회귀, output/orca359/validation/ |
+| records | 코덱스 6.2 솔 중간 | 원장과 런타임 대조, output/orca359/runtime/ |
+| report | 코덱스 6.2 솔 중간 | 계획·진단·검토 및 협업 장부 |
+
+모델과 강도는 배정값이다. 실제 요청 본문이 확인되기 전 수정·배포·재출동 보류.
