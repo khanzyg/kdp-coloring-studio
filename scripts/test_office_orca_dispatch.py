@@ -89,7 +89,7 @@ class Fake:
                     terminal_state="released" if self.worker_status in ("stopped", "completed") else ("active" if self.read_ready else "retained"),
                     result=self.result, task_result=self.task_result,
                     agent_status="done" if self.read_ready else None,
-                    result_agent="codex" if self.read_ready else None,
+                    result_agent=self.agent if self.read_ready else None,
                     result_source="worker_session" if self.read_ready else None, prompt_ids=list(self.prompts), prompt_digests=self.prompts.copy(),
                     approved_prompt_ids=[k for k, v in self.decided.items() if v == "approve"],
                     denied_prompt_ids=[k for k, v in self.decided.items() if v == "deny"])
@@ -142,7 +142,13 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(leases.snapshot(self.db)["leases"][0]["state"], "released")
 
     def test_finish_approved_read_only_with_bound_receipt(self):
-        self.body.update(title=d.APPROVED_READ_INSTRUCTION, instruction=d.APPROVED_READ_INSTRUCTION)
+        self.check_bound_read("codex")
+
+    def test_finish_approved_claude_read_only_with_bound_receipt(self):
+        self.check_bound_read("claude")
+
+    def check_bound_read(self, agent):
+        self.body.update(agent=agent, title=d.APPROVED_READ_INSTRUCTION, instruction=d.APPROVED_READ_INSTRUCTION)
         rid = self.start()["request_id"]
         self.vote(rid)
         self.start()
@@ -156,6 +162,17 @@ class DispatchTests(unittest.TestCase):
             c.execute("UPDATE approval_requests SET receipt='accepted:run_demo' WHERE id=?", (rid,))
         self.assertEqual(self.start()["state"], "completed")
         self.assertEqual(self.fake.calls[3:], ["worker-stop", "task-update"])
+
+    def test_read_templates_are_bound_to_provider_and_admission(self):
+        approved = dict(self.body, title=d.APPROVED_READ_INSTRUCTION, instruction=d.APPROVED_READ_INSTRUCTION)
+        for agent, body, safe in (("claude", self.body, True), ("claude", self.body, False),
+                                  ("claude", dict(approved, title="other"), False),
+                                  ("claude", dict(approved, instruction="other"), False),
+                                  ("gemini", approved, False), ("grok", approved, False)):
+            with self.subTest(agent=agent, body=body, safe=safe):
+                body = dict(body, agent=agent)
+                row = dict(body, digest=d.digest_of(body), safe=safe)
+                self.assertIsNone(d.read_body(row))
 
     def test_finish_needs_fresh_worker_result_and_correct_ids(self):
         self.start()

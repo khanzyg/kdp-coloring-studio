@@ -3963,6 +3963,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self._bad_request("invalid_query", "허용된 오르카 조회와 식별자를 확인하세요.")
             return
         if not query:
+            payload["partial"] = True
             payload["coordination"] = None
             payload["executions"] = []
             payload["dispatch"] = {"enabled": False, "reason": "ledger_unavailable"}
@@ -3972,7 +3973,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     if approvals:
                         observed = office_orca_dispatch.sync(db, approvals)
                         payload["executions"] = observed["runs"]
-                        if observed["partial"]:
+                        if not observed["ok"] or observed["partial"]:
                             payload.update(ok=False, synced_at=None, error="orca_partial")
                     slot = payload["coordination"] = office_orca_lease.snapshot(db)
                     actor = office_orca_dispatch.CALLERS.get(self._orca_caller())
@@ -3989,6 +3990,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         reason = "" if availability.get("enabled") is True else (
                             availability.get("reason") or "orca_unavailable")
                     payload["dispatch"] = {"enabled": not reason, "reason": reason}
+                    payload["partial"] = not approvals or payload.get("ok") is not True
                 except (office_orca_dispatch.DispatchError, office_orca_lease.LeaseError, OSError, sqlite3.Error):
                     # No inferred leader or empty lease list on storage failure.
                     payload.update(ok=False, synced_at=None, error="ledger_unavailable")

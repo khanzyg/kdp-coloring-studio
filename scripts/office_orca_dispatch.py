@@ -273,12 +273,15 @@ def _dispatch(db, approvals, caller, body, approved_id=None):
 
 def read_body(row):
     """Reconstruct only recognized read-only requests from their original dispatch digest."""
-    if row["agent"] != "codex":
+    agent = row["agent"]
+    if row["safe"] and agent == "codex":
+        templates = ((SAFE_TITLE, SAFE_INSTRUCTION), (SAFE_TITLE, LEGACY_READ_INSTRUCTION))
+    elif not row["safe"] and agent in ("codex", "claude"):
+        templates = ((APPROVED_READ_INSTRUCTION, APPROVED_READ_INSTRUCTION),)
+    else:
         return None
-    templates = ((SAFE_TITLE, SAFE_INSTRUCTION), (SAFE_TITLE, LEGACY_READ_INSTRUCTION)) if row["safe"] else (
-        (APPROVED_READ_INSTRUCTION, APPROVED_READ_INSTRUCTION),)
     for title, instruction in templates:
-        body = dict(task_id=row["task_id"], agent="codex", scope="project", title=title, instruction=instruction)
+        body = dict(task_id=row["task_id"], agent=agent, scope="project", title=title, instruction=instruction)
         if digest_of(body) == row["digest"]:
             return body
     return None
