@@ -24,6 +24,19 @@ class OrcaCliTests(unittest.TestCase):
                          "--model", "gpt-6.2-sol", "--effort", "high", "--from", "term_fixture", "--full"])
         self.assertEqual(execute.call_count, 1)
 
+    @patch.object(cli, "_caller", return_value="term_fixture")
+    @patch.object(cli, "_execute")
+    def test_gemini_start_uses_antigravity_neon_high(self, execute, caller):
+        execute.return_value = {"ok": True, "result": {"dispatchId": DID}}
+        self.assertEqual(cli.mutate("worker-start", agent="gemini", run_id="run_a", task_id="task_b"),
+                         {"status": "applied", "request_id": None, "dispatch_id": DID})
+        self.assertEqual(execute.call_args.args[0], ["orchestration", "worker-start", "--run", "run_a",
+                         "--task", "task_b", "--agent", "antigravity", "--worktree", "path:" + str(cli.ROOT),
+                         "--model", "gemini-4-neon", "--effort", "high", "--from", "term_fixture", "--full"])
+        execute.assert_called_once()
+        with self.assertRaisesRegex(ValueError, "invalid_agent"):
+            cli._args("worker-start", dict(agent="antigravity", run_id="run_a", task_id="task_b"))
+
     def test_read_update_preserves_fixed_cancel_command(self):
         ids = dict(run_id="run_a", task_id="task_b")
         self.assertEqual(cli._args("task-update", ids)[-4:], ["--status", "failed", "--result", "cancelled"])
@@ -99,6 +112,24 @@ class OrcaCliTests(unittest.TestCase):
         self.assertEqual(cli.discover(objective="marker"), {})
         self.assertEqual(cli.discover(objective="marker", spec="spec"), {"run_id": "run_ok", "task_id": "task_a"})
 
+    @patch.object(cli, "_result")
+    def test_gemini_recovery_preserves_history_and_rejects_ambiguity(self, result):
+        def worker(provider, dispatch):
+            return {"runId": "run_a", "taskId": "task_b", "dispatchId": dispatch,
+                    "projection": {"provider": {"id": provider}}}
+
+        old = worker("gemini", "dispatch_old")
+        new = worker("antigravity", "dispatch_new")
+        other = worker("grok", "dispatch_other")
+        base = {"run_id": "run_a", "task_id": "task_b"}
+        for rows, expected in (([new, other], dict(base, dispatch_id="dispatch_new")),
+                               ([old], dict(base, dispatch_id="dispatch_old")),
+                               ([old, new], base), ([other], base), ([worker(None, DID)], base)):
+            result.side_effect = [{"runs": [{"id": "run_a", "objective": "marker"}]},
+                                  {"runId": "run_a", "tasks": [{"id": "task_b", "spec": "spec"}]},
+                                  {"workers": rows}]
+            self.assertEqual(cli.discover(objective="marker", spec="spec", agent="gemini"), expected)
+
     @patch.object(cli, "_session_result")
     @patch.object(cli, "_result")
     def test_stopped_worker_can_be_observed_after_session_disappears(self, result, session):
@@ -130,6 +161,20 @@ class OrcaCliTests(unittest.TestCase):
             result.return_value = {"agents": [{**record, **changed}]}
             self.assertNotIn("result", cli._session_result(obs, "run_a", "task_b", did))
         self.assertEqual(cli._receipt({"result": {"mutation": {"requestId": RID}}}), RID)
+
+        for provider in ("gemini", "antigravity"):
+            obs["projection"]["provider"]["id"] = provider
+            gemini_record = {**record, "agent": provider}
+            result.return_value = {"agents": [gemini_record]}
+            evidence = cli._session_result(obs, "run_a", "task_b", did)
+            self.assertEqual(evidence["result_agent"], "gemini")
+            self.assertEqual(evidence["result"], "ORCA_READ_OK")
+            for changed in (dict(agent="grok"), dict(agent="gemini" if provider == "antigravity" else "antigravity"),
+                            dict(orcaSessionId="other"), dict(worktreeId="other")):
+                result.return_value = {"agents": [{**gemini_record, **changed}]}
+                self.assertNotIn("result", cli._session_result(obs, "run_a", "task_b", did))
+            result.return_value = {"agents": [gemini_record, gemini_record]}
+            self.assertNotIn("result", cli._session_result(obs, "run_a", "task_b", did))
 
     @patch.object(cli, "_caller", return_value="term_fixture")
     @patch.object(cli, "_execute")

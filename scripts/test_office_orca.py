@@ -136,6 +136,22 @@ class OrcaBridgeTests(unittest.TestCase):
                                  [str(orca.EXECUTABLE), *argv, "--environment", "local", "--json"])
                 self.assertFalse(spawn.call_args.kwargs["shell"])
 
+    @patch.object(orca, "read")
+    def test_gemini_snapshot_uses_antigravity_installation_and_preserves_old_sessions(self, read):
+        sessions = {"agents": [{"orcaSessionId": "session_old", "agent": "gemini", "state": "failed"},
+                               {"orcaSessionId": "session_new", "agent": "antigravity", "state": "done"},
+                               {"orcaSessionId": "session_other", "agent": "grok", "state": "working"}]}
+        for provider, expected in (("gemini", False), ("antigravity", True)):
+            read.side_effect = [{"runtime": {"reachable": True}}, {"agents": [{"id": provider}]}, sessions,
+                                {"runs": []}]
+            snapshot = orca.response({})
+            self.assertTrue(snapshot["ok"])
+            agents = {agent["id"]: agent for agent in snapshot["agents"]}
+            self.assertEqual(agents["gemini"], {"id": "gemini", "name": "Gemini", "installed": expected,
+                                               "sessions": ["failed", "done"]})
+            self.assertEqual(agents["grok"]["sessions"], ["working"])
+            self.assertNotIn("antigravity", agents)
+
     @patch.object(orca.subprocess, "run")
     def test_partial_and_unavailable(self, spawn):
         spawn.side_effect = [subprocess.CompletedProcess([], 0, b'{"ok":true,"result":{"runtime":{"reachable":true}}}'),

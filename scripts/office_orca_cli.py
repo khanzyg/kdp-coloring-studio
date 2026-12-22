@@ -8,7 +8,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from office_orca import EXECUTABLE, UUID, DASHBOARD_AGENTS, STATES, Unavailable, safe_id
+from office_orca import EXECUTABLE, UUID, DASHBOARD_AGENTS, GEMINI_PROVIDER, STATES, Unavailable, safe_id
 
 ROOT = Path(__file__).resolve().parents[1]
 COORDINATOR = ROOT / "output/orca4/coordinator.json"
@@ -154,10 +154,13 @@ def _args(op, fields):
         if f["agent"] not in DASHBOARD_AGENTS:
             raise ValueError("invalid_agent")
         # Existing worktrees reject all creation options, including --setup.
-        args = ["--run", f["run_id"], "--task", f["task_id"], "--agent", f["agent"],
+        provider = GEMINI_PROVIDER if f["agent"] == "gemini" else f["agent"]
+        args = ["--run", f["run_id"], "--task", f["task_id"], "--agent", provider,
                 "--worktree", "path:" + str(ROOT)]
         if f["agent"] == "codex":
             args += ["--model", "gpt-6.2-sol", "--effort", "high"]
+        elif f["agent"] == "gemini":
+            args += ["--model", "gemini-4-neon", "--effort", "high"]
         return args
     if op == "worker-stop":
         return ["--dispatch", f["dispatch_id"]]
@@ -330,6 +333,8 @@ def _worker_matches(row, run_id, task_id, agent=None):
     projection = row.get("projection")
     provider = projection.get("provider") if isinstance(projection, dict) else None
     observed = provider.get("id") if isinstance(provider, dict) else row.get("agent", row.get("agentId"))
+    if observed == GEMINI_PROVIDER:
+        observed = "gemini"
     return (_id(row, "run") == run_id and _id(row, "task") == task_id
             and (agent is None or observed == agent))
 
@@ -346,7 +351,7 @@ def _session_result(detail, run_id, task_id, dispatch_id):
             or not isinstance(projection, dict) or not _worker_matches(projection, run_id, task_id)):
         return {}
     provider = projection.get("provider")
-    if not isinstance(provider, dict) or provider.get("id") not in DASHBOARD_AGENTS:
+    if not isinstance(provider, dict) or provider.get("id") not in (*DASHBOARD_AGENTS, GEMINI_PROVIDER):
         return {}
     resources = worker.get("residualResources")
     if not isinstance(resources, list):
@@ -365,7 +370,7 @@ def _session_result(detail, run_id, task_id, dispatch_id):
     out = {"agent_status": _status(observed, "state")}
     if observed.get("state") == "done" and observed.get("lastAssistantMessage") == "ORCA_READ_OK":
         out.update(result="ORCA_READ_OK", result_available=True, result_source="worker_session",
-                   result_agent=provider["id"])
+                   result_agent="gemini" if provider["id"] == GEMINI_PROVIDER else provider["id"])
     return out
 
 

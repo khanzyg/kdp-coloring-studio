@@ -154,11 +154,16 @@ def compare_cli(snapshot):
     assert query(["status"])["runtime"]["reachable"] is True
     sessions = query(["agent", "list"])["agents"]
     for agent in snapshot["agents"]:
-        states = [s.get("status", s.get("state")) for s in sessions if s.get("agent") == agent["id"]]
+        providers = {"gemini", "antigravity"} if agent["id"] == "gemini" else {agent["id"]}
+        states = [s.get("status", s.get("state")) for s in sessions if s.get("agent") in providers]
         assert sorted(states) == sorted(agent["sessions"])
     agents = query(["agent", "installed"])["agents"]
     runs = query(["orchestration", "run-list"])["runs"]
-    assert ({row["id"] for row in agents} & {"claude", "codex", "gemini", "grok"}) == {row["id"] for row in snapshot["agents"] if row["installed"]}
+    installed_ids = {row["id"] for row in agents}
+    logical_ids = installed_ids & {"claude", "codex", "grok"}
+    if "antigravity" in installed_ids:
+        logical_ids.add("gemini")
+    assert logical_ids == {row["id"] for row in snapshot["agents"] if row["installed"]}
     assert {(r["id"], r.get("status", r.get("state", "unknown"))) for r in runs} == {(r["id"], r["status"]) for r in snapshot["runs"]}
     assert {r["id"]: r.get("legacy") for r in runs} == {r["id"]: r["legacy"] for r in snapshot["runs"]}
     tasks = set()

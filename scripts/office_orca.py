@@ -26,6 +26,7 @@ ID_FLAGS = {"run-show": "--id", "task-list": "--run", "gate-list": "--run",
 AGENTS = {"claude": "Claude", "codex": "Codex", "grok": "Grok", "gemini": "Gemini",
           "antigravity": "Antigravity"}
 DASHBOARD_AGENTS = ("codex", "claude", "gemini", "grok")
+GEMINI_PROVIDER = "antigravity"
 STATES = frozenset(("unknown pending queued running active done completed failed blocked waiting "
                     "working cancelled canceled archived approved denied dispatched ready open closed absent "
                     "applied rejected released retained succeeded idle stopped").split())
@@ -161,10 +162,12 @@ def response(query):
                 installed = collect("agent-installed").get("agents")
                 sessions = collect("agent-list").get("agents")
                 for agent in agents:
+                    provider = GEMINI_PROVIDER if agent["id"] == "gemini" else agent["id"]
                     if installed is not None:
-                        agent["installed"] = any(row["id"] == agent["id"] for row in installed)
+                        agent["installed"] = any(row["id"] == provider for row in installed)
                     if sessions is not None:
-                        agent["sessions"] = [row["status"] for row in sessions if row["name"] == agent["name"]]
+                        names = {agent["name"], AGENTS[provider]}
+                        agent["sessions"] = [row["status"] for row in sessions if row["name"] in names]
                 payload.update(collect("run-list"))
                 for run in payload["runs"]:
                     if time.monotonic() >= deadline:
