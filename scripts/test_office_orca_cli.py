@@ -24,6 +24,15 @@ class OrcaCliTests(unittest.TestCase):
                          "--model", "gpt-6.2-sol", "--effort", "high", "--from", "term_fixture", "--full"])
         self.assertEqual(execute.call_count, 1)
 
+    def test_read_update_preserves_fixed_cancel_command(self):
+        ids = dict(run_id="run_a", task_id="task_b")
+        self.assertEqual(cli._args("task-update", ids)[-4:], ["--status", "failed", "--result", "cancelled"])
+        self.assertEqual(cli._args("task-update", dict(ids, read_completed=True))[-4:],
+                         ["--status", "completed", "--result", "ORCA_READ_OK"])
+        for extra in (dict(read_completed=False), dict(status="completed"), dict(read_completed="yes")):
+            with self.assertRaisesRegex(ValueError, "invalid_operation"):
+                cli._args("task-update", dict(ids, **extra))
+
     @patch.object(cli, "_caller")
     def test_reject_untrusted_flags(self, caller):
         for op, fields in [("dispatch", {}), ("worker-start", dict(agent="codex", task_id="--full",
@@ -90,6 +99,18 @@ class OrcaCliTests(unittest.TestCase):
         self.assertEqual(cli.discover(objective="marker"), {})
         self.assertEqual(cli.discover(objective="marker", spec="spec"), {"run_id": "run_ok", "task_id": "task_a"})
 
+    @patch.object(cli, "_session_result")
+    @patch.object(cli, "_result")
+    def test_stopped_worker_can_be_observed_after_session_disappears(self, result, session):
+        row = {"dispatchId": DID, "runId": "run_a", "taskId": "task_a", "workerState": "stopped",
+               "dispatchStatus": "failed", "terminalState": "released"}
+        result.side_effect = [{"run": {"id": "run_a"}}, {"runId": "run_a", "tasks": [
+            {"id": "task_a", "status": "blocked"}]}, {"workers": [row]}, {"dispatchId": DID}]
+        session.side_effect = cli.Unavailable
+        obs = cli.inspect_run("run_a", "task_a", DID)
+        self.assertEqual((obs["worker_status"], obs["terminal_state"]), ("stopped", "released"))
+        self.assertNotIn("result_source", obs)
+
     @patch.object(cli, "_result")
     def test_worker_session_has_to_match_resource_and_project(self, result):
         did = "ctx_123456789abc"
@@ -102,7 +123,8 @@ class OrcaCliTests(unittest.TestCase):
         record = {"agent": "codex", "worktreeId": "tree", "orcaSessionId": RID, "state": "done",
                   "lastAssistantMessage": "ORCA_READ_OK"}
         result.return_value = {"agents": [record]}
-        self.assertEqual(cli._session_result(obs, "run_a", "task_b", did)["result_source"], "worker_session")
+        evidence = cli._session_result(obs, "run_a", "task_b", did)
+        self.assertEqual((evidence["result_source"], evidence["result_agent"]), ("worker_session", "codex"))
         for changed in (dict(orcaSessionId=None), dict(worktreeId="other"), dict(agent="grok"),
                         dict(lastAssistantMessage="private"), dict(state="working")):
             result.return_value = {"agents": [{**record, **changed}]}

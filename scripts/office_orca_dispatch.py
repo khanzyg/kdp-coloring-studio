@@ -21,6 +21,7 @@ SAFE_INSTRUCTION = (
     "From your own assigned worker session, run only the worker_done command in your Orca "
     "dispatch brief with outcome succeeded and body ORCA_READ_OK. Reply exactly ORCA_READ_OK."
 )
+APPROVED_READ_INSTRUCTION = "ORCA_READ_OK 한 줄만 반환해줘. 파일 수정, 명령 실행, 다른 작업은 하지 마."
 START = {"reserved": "run-create", "run_created": "task-create", "task_created": "worker-start"}
 NEXT = {"run-create": ("run_id", "run_created"), "task-create": ("orca_task_id", "task_created"),
         "worker-start": ("dispatch_id", "running")}
@@ -28,6 +29,7 @@ END = {"completed", "failed", "cancelled"}
 WORKER_END = END | {"done", "succeeded", "canceled", "stopped"}
 TASK_END = END | {"done", "succeeded", "canceled"}
 INACTIVE_WORKER = WORKER_END | {"released", "idle", "ready"}
+CLOSED_RESOURCE = {"closed", "stopped", "released"}
 
 
 class DispatchError(ValueError):
@@ -174,10 +176,12 @@ def accept(c, row, response):
                     return True
             else:
                 field = "stop_sent" if op == "worker-stop" else "update_sent"
-                c.execute(f"UPDATE orca_dispatch SET {field}=1,state='stopping',operation=NULL,ticket=NULL,"
-                          "remote_request=NULL WHERE task_id=?", (row["task_id"],))
+                state = "finishing" if row["state"] == "finishing" else "stopping"
+                c.execute(f"UPDATE orca_dispatch SET {field}=1,state=?,operation=NULL,ticket=NULL,"
+                          "remote_request=NULL WHERE task_id=?", (state, row["task_id"]))
                 return True
-    c.execute("UPDATE orca_dispatch SET state='unknown' WHERE task_id=?", (row["task_id"],))
+    state = "finishing" if row["state"] == "finishing" else "unknown"
+    c.execute("UPDATE orca_dispatch SET state=? WHERE task_id=?", (state, row["task_id"]))
     c.execute("UPDATE leases SET state='unknown' WHERE task_id=?", (row["task_id"],))
     return False
 
@@ -256,10 +260,125 @@ def _dispatch(db, approvals, caller, body, approved_id=None):
     pending = reserve(db, approvals, caller, body, approved_id)
     if pending:
         return pending
+    with leases._transaction(db) as c:
+        existing = get(c, body["task_id"])
+    if existing["dispatch_id"] and not existing["stopping"] and read_body(existing):
+        confirm_start(approvals, existing)
+        return finish_read(db, approvals, caller, body["task_id"])
     reconcile(db, body["task_id"], body)
     result = advance(db, approvals, caller, body["task_id"], body)
     confirm_start(approvals, result)
     return result
+
+
+def read_body(row):
+    """Reconstruct only recognized read-only requests from their original dispatch digest."""
+    if row["agent"] != "codex":
+        return None
+    templates = ((SAFE_TITLE, SAFE_INSTRUCTION), (SAFE_TITLE, LEGACY_READ_INSTRUCTION)) if row["safe"] else (
+        (APPROVED_READ_INSTRUCTION, APPROVED_READ_INSTRUCTION),)
+    for title, instruction in templates:
+        body = dict(task_id=row["task_id"], agent="codex", scope="project", title=title, instruction=instruction)
+        if digest_of(body) == row["digest"]:
+            return body
+    return None
+
+
+def check_read_authority(approvals, row, caller):
+    if row["caller"] != caller or row["commander"] != actor(caller):
+        raise DispatchError("commander_required")
+    body = read_body(row)
+    if not body:
+        raise DispatchError("read_required")
+    if row["safe"] and not row["request_id"]:
+        return
+    if row["safe"] or not approvals or not row["request_id"]:
+        raise DispatchError("approval_mismatch")
+    fields = approval._fields("bridge", caller, body["title"], body["scope"], body["agent"],
+                              "orca:" + row["task_id"], row["task_id"], "", "", "")
+    with approval._db(approvals) as c:
+        record = dict(approval._get(c, row["request_id"]))
+    expected = dict(mode="bridge", caller=caller, scope="project", target=body["agent"], summary=body["title"],
+                    dispatch_id="orca:" + row["task_id"], task_id=row["task_id"], status="approved",
+                    decided_by="yongmin", execution_status="completed", receipt="accepted:" + row["run_id"],
+                    digest=approval._fingerprint(fields, body))
+    if any(record.get(key) != value for key, value in expected.items()):
+        raise DispatchError("approval_mismatch")
+
+
+def read_updated(obs):
+    return obs.get("task_status") == "completed" and obs.get("task_result") == "ORCA_READ_OK"
+
+
+@public
+def finish_read(db, approvals, caller, task_id):
+    """Close one existing read. Replays can observe an intent but never send it twice."""
+    for _ in range(3):
+        with leases._transaction(db, write=True) as c:
+            leases._current(c, actor(caller))
+            schema(c)
+            row = get(c, task_id)
+            if not row:
+                raise DispatchError("unknown_task")
+            if not all(row[k] for k in ("run_id", "orca_task_id", "dispatch_id")):
+                raise DispatchError("read_not_started")
+            check_read_authority(approvals, row, caller)
+            if row["state"] in END or row["stopping"]:
+                return view(row)
+        if row["operation"]:
+            if not reconcile(db, task_id):
+                break
+            continue
+        if row["update_sent"]:
+            break
+        if row["state"] not in ("running", "finishing"):
+            break
+        ids = dict(run_id=row["run_id"], task_id=row["orca_task_id"], dispatch_id=row["dispatch_id"])
+        try:
+            obs = cli.inspect_run(**ids)
+        except (cli.Unavailable, ValueError):
+            break
+        if any(obs.get(k) != v for k, v in ids.items()):
+            break
+        if row["stop_sent"]:
+            if (row["state"] != "finishing" or row["result"] != "ORCA_READ_OK"
+                    or obs.get("worker_status") != "stopped" or obs.get("terminal_state") not in CLOSED_RESOURCE
+                    or obs.get("task_status") != "blocked" or obs.get("dispatch_status") != "failed"):
+                break
+            op, fields = "task-update", dict(run_id=row["run_id"], task_id=row["orca_task_id"], read_completed=True)
+        else:
+            if (obs.get("result"), obs.get("result_source"), obs.get("agent_status"), obs.get("task_status"),
+                obs.get("worker_status"), obs.get("terminal_state")) != (
+                    "ORCA_READ_OK", "worker_session", "done", "dispatched", "ready", "active"):
+                break
+            if obs.get("result_agent") != row["agent"]:
+                break
+            op, fields = "worker-stop", dict(dispatch_id=row["dispatch_id"])
+        ticket = uuid.uuid4().hex
+        with leases._transaction(db, write=True) as c:
+            leases._current(c, actor(caller))
+            current = get(c, task_id)
+            if any(current[k] != row[k] for k in ("state", "ticket", "stopping", "stop_sent", "update_sent")):
+                return view(current)
+            lease = c.execute("SELECT engine,execution_id,state FROM leases WHERE task_id=?", (task_id,)).fetchone()
+            if (not lease or lease["engine"] != "orca" or lease["execution_id"] != current["run_id"]
+                    or lease["state"] not in ("active", "unknown")):
+                raise DispatchError("lease_mismatch")
+            if op == "worker-stop":
+                c.execute("UPDATE orca_dispatch SET result='ORCA_READ_OK' WHERE task_id=?", (task_id,))
+            c.execute("UPDATE orca_dispatch SET state='finishing',operation=?,ticket=? WHERE task_id=?",
+                      (op, ticket, task_id))
+        try:
+            response = cli.mutate(op, request_id=None, **fields)
+        except Exception:
+            response = {}
+        with leases._transaction(db, write=True) as c:
+            current = get(c, task_id)
+            if current["ticket"] == ticket:
+                accept(c, current, response if isinstance(response, dict) else {})
+    reconcile(db, task_id)
+    with leases._transaction(db) as c:
+        return view(get(c, task_id))
 
 
 def confirm_start(approvals, row):
@@ -294,6 +413,9 @@ def reconcile(db, task, body=None, approvals=None, observations=None):
     if row["state"] in END:
         return True
     if row["operation"]:
+        if (row["state"] == "finishing" and
+                (row["result"] != "ORCA_READ_OK" or (row["operation"] == "task-update" and not row["stop_sent"]))):
+            return False
         try:
             receipt = {}
             if row["remote_request"]:
@@ -330,9 +452,16 @@ def reconcile(db, task, body=None, approvals=None, observations=None):
                     obs = cli.inspect_run(**ids)
                     if any(obs.get(k) != v for k, v in ids.items()):
                         return False
-                    if op == "worker-stop" and obs.get("terminal_state") not in ("stopped", "closed", "released"):
+                    if row["state"] == "finishing":
+                        if obs.get("worker_status") != "stopped":
+                            return False
+                        if op == "worker-stop" and (obs.get("dispatch_status"), obs.get("task_status")) != ("failed", "blocked"):
+                            return False
+                        if op == "task-update" and (not row["stop_sent"] or not read_updated(obs)):
+                            return False
+                    elif op == "worker-stop" and obs.get("terminal_state") not in ("stopped", "closed", "released"):
                         return False
-                    if op == "task-update" and (obs.get("task_status"), obs.get("result")) != ("failed", "cancelled"):
+                    elif op == "task-update" and (obs.get("task_status"), obs.get("result")) != ("failed", "cancelled"):
                         return reconcile_failed_stop(db, row, obs)
                     receipt = {**ids, "status": "applied"}
             with leases._transaction(db, write=True) as c:
@@ -367,11 +496,13 @@ def reconcile(db, task, body=None, approvals=None, observations=None):
     task_state = task_state if task_state in statuses else None
     # The terminal resource can stay writable after the task or worker has stopped.
     terminal = (task_state in TASK_END and row["dispatch_id"] and
-                resource in ("released", "closed", "stopped") and
+                resource in CLOSED_RESOURCE and
                 worker in INACTIVE_WORKER)
     with leases._transaction(db, write=True) as c:
         current = get(c, task)
-        if current["state"] in END or current["operation"] or current["dispatch_id"] != row["dispatch_id"]:
+        if current["state"] != row["state"] or current["operation"] or current["dispatch_id"] != row["dispatch_id"]:
+            return True
+        if (current["stop_sent"], current["update_sent"], current["stopping"]) != (row["stop_sent"], row["update_sent"], row["stopping"]):
             return True
         if approvals and not current["stopping"] and not terminal and row["dispatch_id"]:
             for prompt_id in obs.get("prompt_ids", []):
@@ -379,10 +510,19 @@ def reconcile(db, task, body=None, approvals=None, observations=None):
         result = "ORCA_READ_OK" if obs.get("result") == "ORCA_READ_OK" else None
         c.execute("UPDATE orca_dispatch SET worker_status=?,terminal_state=?,task_status=?,result=COALESCE(?,result) WHERE task_id=?",
                   (worker, resource, task_state, result, task))
+        if current["state"] == "finishing":
+            terminal = (terminal and current["result"] == "ORCA_READ_OK" and read_updated(obs) and current["stop_sent"]
+                        and current["update_sent"] and worker == "stopped")
+            if terminal:
+                lease = c.execute("SELECT engine,execution_id,state FROM leases WHERE task_id=?", (task,)).fetchone()
+                if (not lease or lease["engine"] != "orca" or lease["execution_id"] != current["run_id"]
+                        or lease["state"] not in ("active", "unknown")):
+                    return False
         if terminal:
             if current["stopping"] or task_state in ("cancelled", "canceled"):
                 state = "cancelled"
-            elif task_state == "failed" or worker in ("failed", "stopped", "canceled", "cancelled"):
+            elif task_state == "failed" or (worker in ("failed", "stopped", "canceled", "cancelled")
+                                           and current["state"] != "finishing"):
                 state = "failed"
             else:
                 state = "completed"
@@ -416,6 +556,8 @@ def stop(db, approvals, caller, task_id):
         row = get(c, task_id)
         if not row:
             raise DispatchError("unknown_task")
+        if row["state"] == "finishing":
+            raise DispatchError("finish_in_progress")
         # advance persists the command intent under this same write lock before invoking Orca.
         if row["state"] == "reserved" and row["operation"] is None:
             c.execute("UPDATE orca_dispatch SET stopping=1,state='cancelled' WHERE task_id=?", (task_id,))

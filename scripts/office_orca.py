@@ -27,7 +27,7 @@ AGENTS = {"claude": "Claude", "codex": "Codex", "grok": "Grok", "gemini": "Gemin
           "antigravity": "Antigravity"}
 DASHBOARD_AGENTS = ("codex", "claude", "gemini", "grok")
 STATES = frozenset(("unknown pending queued running active done completed failed blocked waiting "
-                    "working cancelled canceled archived approved denied ready open closed absent "
+                    "working cancelled canceled archived approved denied dispatched ready open closed absent "
                     "applied rejected released retained succeeded idle stopped").split())
 CAPACITY = threading.BoundedSemaphore(2)
 

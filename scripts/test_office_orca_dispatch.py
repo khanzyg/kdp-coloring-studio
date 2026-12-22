@@ -18,7 +18,8 @@ class Fake:
         self.run = self.task = self.worker = None
         self.task_status = self.worker_status = "running"
         self.lose = self.ambiguous = None
-        self.result = None
+        self.result = self.task_result = None
+        self.read_ready = False
         self.prompts = {}
         self.decided = {}
         self.stop_sticks = False
@@ -46,9 +47,20 @@ class Fake:
         elif op == "worker-stop":
             if not self.stop_sticks:
                 self.worker_status = "stopped"
+                if self.read_ready:
+                    self.task_status = "blocked"
+                    self.read_ready = False
+                    self.result = None
             out = {}
         elif op == "task-update":
-            self.task_status = "failed"
+            if fields.get("read_completed") is True:
+                if self.worker_status != "stopped":
+                    return {"status": "unknown", "error_code": "task_not_startable"}
+                self.task_status = "completed"
+                self.task_result = "ORCA_READ_OK"
+            else:
+                self.task_status = "failed"
+                self.task_result = "cancelled"
             out = {}
         elif op in ("approve", "deny"):
             prompt = fields["prompt_id"]
@@ -73,8 +85,12 @@ class Fake:
     def inspect_run(self, run_id, task_id=None, dispatch_id=None):
         return dict(run_id=self.run, task_id=self.task, dispatch_id=self.worker,
                     task_status=self.task_status, worker_status=self.worker_status,
-                    terminal_state="released" if self.worker_status in ("stopped", "completed") else "retained",
-                    result=self.result, prompt_ids=list(self.prompts), prompt_digests=self.prompts.copy(),
+                    dispatch_status="failed" if self.worker_status == "stopped" else "dispatched",
+                    terminal_state="released" if self.worker_status in ("stopped", "completed") else ("active" if self.read_ready else "retained"),
+                    result=self.result, task_result=self.task_result,
+                    agent_status="done" if self.read_ready else None,
+                    result_agent="codex" if self.read_ready else None,
+                    result_source="worker_session" if self.read_ready else None, prompt_ids=list(self.prompts), prompt_digests=self.prompts.copy(),
                     approved_prompt_ids=[k for k, v in self.decided.items() if v == "approve"],
                     denied_prompt_ids=[k for k, v in self.decided.items() if v == "deny"])
 
@@ -104,6 +120,171 @@ class DispatchTests(unittest.TestCase):
 
     def vote(self, rid, choice="approve"):
         approvals.decide(self.ap, rid, choice, principal="yongmin", verifier=lambda _: True)
+
+    def ready_read(self):
+        self.fake.result = "ORCA_READ_OK"
+        self.fake.read_ready = True
+        self.fake.worker_status = "ready"
+        self.fake.task_status = "dispatched"
+
+    def finish(self):
+        return d.finish_read(self.db, self.ap, "muse", self.body["task_id"])
+
+    def test_finish_concurrent_posts_order_and_release(self):
+        self.start()
+        self.ready_read()
+        self.assertTrue(self.sync()["residual_possible"])
+        self.assertEqual(len(self.fake.calls), 3)
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(lambda _: self.start(), range(6)))
+        self.assertEqual((self.finish()["state"], self.finish()["result"]), ("completed", "ORCA_READ_OK"))
+        self.assertEqual(self.fake.calls[3:], ["worker-stop", "task-update"])
+        self.assertEqual(leases.snapshot(self.db)["leases"][0]["state"], "released")
+
+    def test_finish_approved_read_only_with_bound_receipt(self):
+        self.body.update(title=d.APPROVED_READ_INSTRUCTION, instruction=d.APPROVED_READ_INSTRUCTION)
+        rid = self.start()["request_id"]
+        self.vote(rid)
+        self.start()
+        self.ready_read()
+        with approvals._db(self.ap, write=True) as c:
+            c.execute("UPDATE approval_requests SET receipt='accepted:run_other' WHERE id=?", (rid,))
+        with self.assertRaisesRegex(d.DispatchError, "approval_mismatch"):
+            self.finish()
+        self.assertEqual(len(self.fake.calls), 3)
+        with approvals._db(self.ap, write=True) as c:
+            c.execute("UPDATE approval_requests SET receipt='accepted:run_demo' WHERE id=?", (rid,))
+        self.assertEqual(self.start()["state"], "completed")
+        self.assertEqual(self.fake.calls[3:], ["worker-stop", "task-update"])
+
+    def test_finish_needs_fresh_worker_result_and_correct_ids(self):
+        self.start()
+        self.ready_read()
+        self.sync()
+        inspect = self.fake.inspect_run
+        for changes in (dict(result=None), dict(result_source=None), dict(agent_status="running"),
+                        dict(dispatch_id="dispatch_other"), dict(task_status="failed"),
+                        dict(result_agent="grok")):
+            with patch.object(self.fake, "inspect_run",
+                              side_effect=lambda *a, **kw: {**inspect(*a, **kw), **changes}):
+                self.assertTrue(self.finish()["residual_possible"])
+        self.assertEqual(len(self.fake.calls), 3)
+
+    def test_cancel_wins_while_finish_inspects(self):
+        self.start()
+        self.ready_read()
+        inspect = self.fake.inspect_run
+        def cancel_on_first_observation(*args, **kwargs):
+            obs = inspect(*args, **kwargs)
+            with patch.object(self.fake, "inspect_run", side_effect=inspect):
+                d.stop(self.db, self.ap, "muse", self.body["task_id"])
+            return obs
+        with patch.object(self.fake, "inspect_run", side_effect=cancel_on_first_observation):
+            self.assertEqual(self.finish()["state"], "cancelled")
+        self.assertEqual(self.fake.calls[3:], ["worker-stop", "task-update"])
+        self.assertEqual(self.fake.task_result, "cancelled")
+
+    def test_finish_requires_matching_active_lease(self):
+        self.start()
+        self.ready_read()
+        with leases._transaction(self.db, write=True) as c:
+            c.execute("UPDATE leases SET execution_id='run_other'")
+        with self.assertRaisesRegex(d.DispatchError, "lease_mismatch"):
+            self.finish()
+        self.assertEqual(len(self.fake.calls), 3)
+
+    def test_finish_lost_update_waits_for_task_record_without_resending(self):
+        self.start()
+        self.ready_read()
+        mutate = self.fake.mutate
+        def lose(op, **kwargs):
+            if op == "task-update":
+                self.fake.calls.append(op)
+                return {"status": "unknown"}
+            return mutate(op, **kwargs)
+        with patch.object(self.fake, "mutate", side_effect=lose):
+            self.assertTrue(self.finish()["residual_possible"])
+            self.fake.task_status = "completed"  # no task result yet
+            self.sync()
+            self.assertTrue(self.finish()["residual_possible"])
+            with self.assertRaisesRegex(d.DispatchError, "finish_in_progress"):
+                d.stop(self.db, self.ap, "muse", self.body["task_id"])
+            self.assertEqual(self.fake.calls[3:], ["worker-stop", "task-update"])
+            self.fake.task_result = "ORCA_READ_OK"
+            self.assertEqual(self.finish()["state"], "completed")
+        self.assertEqual(self.fake.calls[3:], ["worker-stop", "task-update"])
+
+    def test_finish_rejected_stop_holds_lease_after_restart(self):
+        self.start()
+        self.ready_read()
+        with patch.object(self.fake, "mutate", return_value={"status": "unknown", "error_code": "permission_denied"}) as send:
+            self.assertTrue(self.finish()["residual_possible"])
+            leases.init_db(self.db)
+            self.assertTrue(self.start()["residual_possible"])
+            self.assertEqual([c.args[0] for c in send.call_args_list], ["worker-stop"])
+        self.assertNotEqual(leases.snapshot(self.db)["leases"][0]["state"], "released")
+
+    def test_finish_recovers_lost_stop_and_checks_task_result_after_ack(self):
+        self.start()
+        self.ready_read()
+        mutate = self.fake.mutate
+        self.fake.lose = "worker-stop"
+        def stale(op, **kwargs):
+            reply = mutate(op, **kwargs)
+            if op == "task-update":
+                self.fake.task_result = "cancelled"
+            return reply
+        with patch.object(self.fake, "mutate", side_effect=stale):
+            self.assertTrue(self.finish()["residual_possible"])
+            self.assertEqual(self.fake.calls[3:], ["worker-stop", "task-update"])
+        self.fake.task_result = "ORCA_READ_OK"
+        self.assertEqual(self.finish()["state"], "completed")
+        self.assertEqual(self.fake.calls[3:], ["worker-stop", "task-update"])
+
+    def test_stop_ack_alone_does_not_settle_worker_or_release_resource(self):
+        self.start()
+        self.ready_read()
+        self.fake.stop_sticks = True
+        self.assertTrue(self.finish()["residual_possible"])
+        self.assertEqual(self.fake.calls[3:], ["worker-stop"])
+        with leases._transaction(self.db) as c:
+            row = d.get(c, self.body["task_id"])
+            self.assertEqual((row["result"], row["stop_sent"], row["update_sent"]), ("ORCA_READ_OK", 1, 0))
+        self.fake.worker_status, self.fake.task_status = "stopped", "blocked"
+        inspect = self.fake.inspect_run
+        with patch.object(self.fake, "inspect_run", side_effect=lambda *a, **kw: {
+                **inspect(*a, **kw), "terminal_state": "retained", "agent_status": None, "result": None}):
+            self.assertTrue(self.finish()["residual_possible"])
+            self.assertEqual(self.fake.calls[3:], ["worker-stop"])
+            self.assertNotEqual(leases.snapshot(self.db)["leases"][0]["state"], "released")
+        self.fake.worker_status = "ready"
+        with patch.object(self.fake, "inspect_run", side_effect=lambda *a, **kw: {
+                **inspect(*a, **kw), "terminal_state": "released"}):
+            self.assertTrue(self.finish()["residual_possible"])
+        self.fake.worker_status = "stopped"
+        self.assertEqual(self.finish()["state"], "completed")
+
+    def test_old_unconfirmed_update_stays_held(self):
+        self.start()
+        self.ready_read()
+        self.sync()
+        with leases._transaction(self.db, write=True) as c:
+            c.execute("UPDATE orca_dispatch SET state='finishing',operation='task-update',ticket='previous'")
+            c.execute("UPDATE leases SET state='unknown'")
+        self.assertTrue(self.start()["residual_possible"])
+        self.assertTrue(d.sync(self.db, self.ap)["partial"])
+        self.assertEqual(leases.snapshot(self.db)["leases"][0]["state"], "unknown")
+        self.assertEqual(self.fake.calls[3:], [])
+
+    def test_arbitrary_approved_read_marker_does_not_trigger_finish(self):
+        self.body["instruction"] = "Other approved work"
+        self.vote(self.start()["request_id"])
+        self.start()
+        self.ready_read()
+        self.assertEqual(self.start()["state"], "running")
+        with self.assertRaisesRegex(d.DispatchError, "read_required"):
+            self.finish()
+        self.assertEqual(len(self.fake.calls), 3)
 
     def test_success_restart_and_terminal(self):
         first = self.start()

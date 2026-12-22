@@ -138,7 +138,9 @@ def _prose(value):
 
 
 def _args(op, fields):
-    if op not in FIELDS or set(fields) != FIELDS[op]:
+    complete_read = op == "task-update" and fields.get("read_completed") is True
+    expected = FIELDS.get(op, set()) | ({"read_completed"} if complete_read else set())
+    if op not in FIELDS or set(fields) != expected:
         raise ValueError("invalid_operation")
     f = dict(fields)
     for key in f:
@@ -160,7 +162,8 @@ def _args(op, fields):
     if op == "worker-stop":
         return ["--dispatch", f["dispatch_id"]]
     if op == "task-update":
-        return ["--run", f["run_id"], "--id", f["task_id"], "--status", "failed", "--result", "cancelled"]
+        status, result = ("completed", "ORCA_READ_OK") if complete_read else ("failed", "cancelled")
+        return ["--run", f["run_id"], "--id", f["task_id"], "--status", status, "--result", result]
     return ["--dispatch", f["dispatch_id"], "--prompt", f["prompt_id"], "--reason", "Office operator decision"]
 
 
@@ -351,7 +354,7 @@ def _session_result(detail, run_id, task_id, dispatch_id):
     sessions = [r.get("sessionId") for r in resources if isinstance(r, dict) and
                 r.get("kind") == "terminal" and r.get("role") == "agent" and r.get("sessionId")]
     worktree = worker.get("worktreeId")
-    if len(sessions) != 1 or not worktree:
+    if len(sessions) != 1 or not isinstance(sessions[0], str) or not worktree:
         return {}
     agents = _rows(_result(["agent", "list", "--worktree", "path:" + str(ROOT)]), "agents")
     matches = [a for a in agents if a.get("orcaSessionId") == sessions[0]
@@ -361,7 +364,8 @@ def _session_result(detail, run_id, task_id, dispatch_id):
     observed = matches[0]
     out = {"agent_status": _status(observed, "state")}
     if observed.get("state") == "done" and observed.get("lastAssistantMessage") == "ORCA_READ_OK":
-        out.update(result="ORCA_READ_OK", result_available=True, result_source="worker_session")
+        out.update(result="ORCA_READ_OK", result_available=True, result_source="worker_session",
+                   result_agent=provider["id"])
     return out
 
 
@@ -380,18 +384,16 @@ def inspect_run(run_id, task_id=None, dispatch_id=None):
     out.update(task_id=task_id, task_status=_status(task, "status", "state"),
                result_available=bool(task.get("result")))
     if task.get("result") in ("ORCA_READ_OK", "cancelled"):
-        out["result"] = task["result"]
+        out["task_result"] = out["result"] = task["result"]
     if dispatch_id is not None:
         dispatch_id = _identifier(dispatch_id, "dispatch")
         row = _one([r for r in _listed(run_id, "worker") if _row_id(r, "dispatch") == dispatch_id
                     and _worker_matches(r, run_id, task_id)])
         resource = row.get("resource")
         terminal = _status(resource, "terminalState", "state") if isinstance(resource, dict) else "unknown"
-        out.update(dispatch_id=dispatch_id, worker_status=_status(row, "workerState", "status", "state", "terminalState"),
+        out.update(dispatch_id=dispatch_id, worker_status=_status(row, "workerState", "status", "state"),
                    dispatch_status=_status(row, "dispatchStatus"),
                    terminal_state=terminal if terminal != "unknown" else _status(row, "terminalState"))
-        if out["worker_status"] == "unknown":
-            out["worker_status"] = out["terminal_state"]
         detail = _result(["orchestration", "worker-show", "--dispatch", dispatch_id, "--full"])
         if _id(detail, "dispatch") != dispatch_id:
             raise Unavailable
@@ -400,7 +402,11 @@ def inspect_run(run_id, task_id=None, dispatch_id=None):
                                                   or _id(remote_dispatch, "task") != task_id):
             raise Unavailable
         out.update(_prompt_evidence(detail, dispatch_id))
-        out.update(_session_result(detail, run_id, task_id, dispatch_id))
+        try:
+            out.update(_session_result(detail, run_id, task_id, dispatch_id))
+        except Unavailable:
+            if out["worker_status"] != "stopped":
+                raise
     return out
 
 
