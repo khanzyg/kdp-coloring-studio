@@ -72,7 +72,16 @@ class DispatchHTTP(fixtures.unittest.TestCase):
                 self.assertIs(self.http("/api/orca")[1]["partial"], True)
 
     def test_approved_claude_read_finishes_only_on_identical_authenticated_post(self):
-        body = dict(self.body, agent="claude", title=dispatch.APPROVED_READ_INSTRUCTION,
+        self.check_approved_read("claude")
+
+    def test_approved_gemini_read_finishes_only_on_identical_authenticated_post(self):
+        self.check_approved_read("gemini")
+
+    def test_approved_grok_read_finishes_only_on_identical_authenticated_post(self):
+        self.check_approved_read("grok")
+
+    def check_approved_read(self, agent):
+        body = dict(self.body, agent=agent, title=dispatch.APPROVED_READ_INSTRUCTION,
                     instruction=dispatch.APPROVED_READ_INSTRUCTION)
         engine = Fake()
         with self.bridge() as (server, _), patch.object(dispatch, "cli", engine), \
@@ -88,6 +97,7 @@ class DispatchHTTP(fixtures.unittest.TestCase):
             engine.worker_status, engine.task_status = "ready", "dispatched"
             self.assertEqual(self.http("/api/orca")[1]["executions"][0]["state"], "running")
             self.assertEqual(self.http(self.path, body, authenticated=False)[0], 401)
+            self.assertEqual(self.http(self.path, dict(body, instruction="other"))[1]["error"], "task_conflict")
             inspect = engine.inspect_run
             for change in ({"dispatch_id": "ctx_abcdef000000"}, {"result_agent": "codex"},
                            {"result_source": None}, {"result": None}):

@@ -71,7 +71,8 @@ class SimulatedOrca:
         if op == "status":
             return {"runtime": {"reachable": True}}
         if op == "agent-installed":
-            return {"agents": [{"id": a} for a in dashboard.DASHBOARD_AGENTS]}
+            return {"agents": [{"id": dashboard.GEMINI_PROVIDER if a == "gemini" else a}
+                               for a in dashboard.DASHBOARD_AGENTS]}
         if op == "agent-list":
             return {"agents": []}
         if op == "run-list":
@@ -157,7 +158,8 @@ class Roundtrip(unittest.TestCase):
                                 self.assertEqual((code, accepted["state"]), (200, "running"), accepted)
                                 self.assertEqual((accepted["caller"], accepted["commander"]), ("muse", "말랑이"))
                                 rid = accepted["run_id"]
-                                self.assertEqual(fake.rows[rid]["agent"], agent)
+                                self.assertEqual(fake.rows[rid]["agent"],
+                                                 dashboard.GEMINI_PROVIDER if agent == "gemini" else agent)
                                 self.assertEqual(fake.rows[rid]["spec"], body["instruction"])
                                 self.assertEqual(fake.rows[rid]["task_id"], accepted["orca_task_id"])
                                 self.assertEqual(fake.rows[rid]["dispatch_id"], accepted["dispatch_id"])

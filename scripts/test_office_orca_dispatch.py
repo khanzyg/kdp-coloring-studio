@@ -147,6 +147,12 @@ class DispatchTests(unittest.TestCase):
     def test_finish_approved_claude_read_only_with_bound_receipt(self):
         self.check_bound_read("claude")
 
+    def test_finish_approved_gemini_read_only_with_bound_receipt(self):
+        self.check_bound_read("gemini")
+
+    def test_finish_approved_grok_read_only_with_bound_receipt(self):
+        self.check_bound_read("grok")
+
     def check_bound_read(self, agent):
         self.body.update(agent=agent, title=d.APPROVED_READ_INSTRUCTION, instruction=d.APPROVED_READ_INSTRUCTION)
         rid = self.start()["request_id"]
@@ -168,7 +174,10 @@ class DispatchTests(unittest.TestCase):
         for agent, body, safe in (("claude", self.body, True), ("claude", self.body, False),
                                   ("claude", dict(approved, title="other"), False),
                                   ("claude", dict(approved, instruction="other"), False),
-                                  ("gemini", approved, False), ("grok", approved, False)):
+                                  ("gemini", self.body, True), ("grok", self.body, True),
+                                  ("gemini", dict(approved, title="other"), False),
+                                  ("grok", dict(approved, instruction="other"), False),
+                                  ("unknown", approved, False)):
             with self.subTest(agent=agent, body=body, safe=safe):
                 body = dict(body, agent=agent)
                 row = dict(body, digest=d.digest_of(body), safe=safe)

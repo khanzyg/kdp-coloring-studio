@@ -276,7 +276,7 @@ def read_body(row):
     agent = row["agent"]
     if row["safe"] and agent == "codex":
         templates = ((SAFE_TITLE, SAFE_INSTRUCTION), (SAFE_TITLE, LEGACY_READ_INSTRUCTION))
-    elif not row["safe"] and agent in ("codex", "claude"):
+    elif not row["safe"] and agent in ("codex", "claude", "gemini", "grok"):
         templates = ((APPROVED_READ_INSTRUCTION, APPROVED_READ_INSTRUCTION),)
     else:
         return None
