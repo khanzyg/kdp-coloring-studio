@@ -5,6 +5,7 @@ from io import StringIO
 import json
 from pathlib import Path
 import tempfile
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -186,6 +187,75 @@ class TunnelStateTests(unittest.TestCase):
         self.assertIs(state.publish(PRIMARY, "ngrok"), False)
         self.assertIs(state.publish(PRIMARY, "ngrok"), True)
         self.assertEqual(self.push.call_count, 2)
+
+
+class TunnelBranchTests(unittest.TestCase):
+    """Local, isolated temporary repositories; never a network remote."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
+        self.remote = self.base / "remote.git"
+        self.source = self.base / "seed"
+        self.local = self.base / "local"
+        self.git("init", "--bare", str(self.remote), cwd=self.base)
+        self.git("init", str(self.source), cwd=self.base)
+        # _push now parses the remote file as JSON for the authority check.
+        (self.source / state.FILE).write_bytes(b"{}")
+        (self.source / "noncf_tunnel.json").write_bytes(b"companion")
+        self.git("add", ".", cwd=self.source)
+        self.git("commit", "-m", "seed", cwd=self.source)
+        self.git("push", str(self.remote), "HEAD:refs/heads/tunnel-state", cwd=self.source)
+        self.git("init", str(self.local), cwd=self.base)
+        (self.local / "_work").mkdir()
+        self.git("remote", "add", "origin", str(self.remote), cwd=self.local)
+        root = patch.object(state, "ROOT", self.local)
+        root.start()
+        self.addCleanup(root.stop)
+
+    def git(self, *args, cwd):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Tunnel Test", "-c",
+             "user.email=bot@example.invalid", "-c", "commit.gpgSign=false",
+             "-c", "core.hooksPath=/dev/null", *args],
+            cwd=cwd, stderr=subprocess.PIPE,
+        )
+
+    def update_seed(self, *args):
+        self.git(*args, cwd=self.source)
+        self.git("commit", "-m", "change", cwd=self.source)
+        self.git("push", str(self.remote), "HEAD:refs/heads/tunnel-state", cwd=self.source)
+
+    def test_companion_blob_preserved(self):
+        old_companion = self.git("rev-parse", "tunnel-state:noncf_tunnel.json", cwd=self.remote)
+        payload = {"active_url": ACTIVE}
+        state._push(payload)
+        self.assertEqual(self.git("show", "tunnel-state:bridge_tunnel.json", cwd=self.remote),
+                         json.dumps(payload).encode() + b"\n")
+        self.assertEqual(self.git("rev-parse", "tunnel-state:noncf_tunnel.json", cwd=self.remote),
+                         old_companion)
+
+    def test_unrelated_entry_rejected(self):
+        (self.source / "unrelated").write_bytes(b"unexpected")
+        self.update_seed("add", "unrelated")
+        with self.assertRaisesRegex(state._Failure, "unexpected branch contents"):
+            state._push({"active_url": ACTIVE})
+
+    def test_companion_symlink_rejected(self):
+        oid = self.git("rev-parse", "HEAD:noncf_tunnel.json", cwd=self.source).decode().strip()
+        self.update_seed("update-index", "--cacheinfo", f"120000,{oid},noncf_tunnel.json")
+        with self.assertRaisesRegex(state._Failure, "unexpected branch contents"):
+            state._push({"active_url": ACTIVE})
+
+    def test_companion_optional(self):
+        self.update_seed("rm", "noncf_tunnel.json")
+        state._push({"active_url": ACTIVE})
+
+    def test_bridge_required(self):
+        self.update_seed("rm", state.FILE)
+        with self.assertRaisesRegex(state._Failure, "unexpected branch contents"):
+            state._push({"active_url": ACTIVE})
 
 
 if __name__ == "__main__":

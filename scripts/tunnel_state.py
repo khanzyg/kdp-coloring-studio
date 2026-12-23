@@ -156,7 +156,12 @@ def _push(payload):
 
     def check_tree(oid):
         tree = git("ls-tree", "-z", oid)
-        if not re.fullmatch(r"100644 blob [0-9a-f]+\t" + re.escape(FILE) + r"\x00", tree):
+        # ls-tree emits names in sorted order. The main bridge file is
+        # required, and the independent tunnel may have one companion blob.
+        regular_blob = r"100644 blob (?:[0-9a-f]{40}|[0-9a-f]{64})\t"
+        allowed = (regular_blob + re.escape(FILE) + r"\x00"
+                   + "(?:" + regular_blob + r"noncf_tunnel\.json\x00)?")
+        if not re.fullmatch(allowed, tree):
             raise _Failure("unexpected branch contents")
 
     local = git("rev-parse", "--verify", "--quiet", REF, ok=(0, 1))
