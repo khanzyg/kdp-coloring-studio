@@ -106,7 +106,7 @@ def reserve(db, approvals, caller, body, approved_id=None):
     safe = (body["agent"] == "codex" and body["title"] == SAFE_TITLE and
             body["instruction"] in (LEGACY_READ_INSTRUCTION, SAFE_INSTRUCTION))
     with leases._transaction(db, write=True) as c:
-        leases._current(c, actor(caller))
+        leases.dispatch_current(c, actor(caller))
         schema(c)
         previous = get(c, task)
         if previous:
@@ -137,7 +137,7 @@ def reserve(db, approvals, caller, body, approved_id=None):
             raise DispatchError("orca_unavailable")
         marker = "office-" + uuid.uuid4().hex
         leases.reserve(c, actor=actor(caller), task_id=task, engine="orca", execution_id="run_" + marker,
-                       repo_id=ROOT.name, worktree=ROOT, git_common=True)
+                       repo_id=ROOT.name, worktree=ROOT, git_common=True, joint=True)
         if request_id:
             approval.claim_bridge(approvals, request_id, lease_connection=c, **fields)
         c.execute("""INSERT INTO orca_dispatch(task_id,digest,agent,caller,commander,safe,request_id,marker,state)
@@ -201,7 +201,7 @@ def command_fields(row, op, body):
 def advance(db, approvals, caller, task, body=None):
     for _ in range(4):
         with leases._transaction(db, write=True) as c:
-            leases._current(c, actor(caller))
+            leases.dispatch_current(c, actor(caller))
             row = get(c, task)
             if not row:
                 raise DispatchError("unknown_task")
@@ -318,7 +318,7 @@ def finish_read(db, approvals, caller, task_id):
     """Close one existing read. Replays can observe an intent but never send it twice."""
     for _ in range(3):
         with leases._transaction(db, write=True) as c:
-            leases._current(c, actor(caller))
+            leases.dispatch_current(c, actor(caller))
             schema(c)
             row = get(c, task_id)
             if not row:
@@ -359,7 +359,7 @@ def finish_read(db, approvals, caller, task_id):
             op, fields = "worker-stop", dict(dispatch_id=row["dispatch_id"])
         ticket = uuid.uuid4().hex
         with leases._transaction(db, write=True) as c:
-            leases._current(c, actor(caller))
+            leases.dispatch_current(c, actor(caller))
             current = get(c, task_id)
             if any(current[k] != row[k] for k in ("state", "ticket", "stopping", "stop_sent", "update_sent")):
                 return view(current)
@@ -554,7 +554,7 @@ def sync(db, approvals):
 @public
 def stop(db, approvals, caller, task_id):
     with leases._transaction(db, write=True) as c:
-        leases._current(c, actor(caller))
+        leases.dispatch_current(c, actor(caller))
         schema(c)
         row = get(c, task_id)
         if not row:
@@ -596,7 +596,7 @@ def deliver_approval(db, approvals, caller, request_id):
     if dec["status"] not in ("approved", "denied") or dec["decided_by"] != "yongmin":
         raise DispatchError("approval_mismatch")
     with leases._transaction(db) as c:
-        leases._current(c, actor(caller))
+        leases.dispatch_current(c, actor(caller))
         row = c.execute("SELECT * FROM orca_dispatch WHERE dispatch_id=?", (dec["dispatch_id"],)).fetchone()
         if not row or (row["run_id"], row["orca_task_id"]) != (dec["run_id"], dec["task_id"]):
             raise DispatchError("approval_mismatch")
@@ -616,7 +616,7 @@ def deliver_approval(db, approvals, caller, request_id):
                 or record_prompt(approvals, row, obs, dec["approval_id"])["id"] != request_id):
             raise DispatchError("approval_mismatch")
         with leases._transaction(db, write=True) as c:
-            leases._current(c, actor(caller))
+            leases.dispatch_current(c, actor(caller))
             current = get(c, row["task_id"])
             if current["stopping"] or current["state"] in END:
                 raise DispatchError("approval_mismatch")

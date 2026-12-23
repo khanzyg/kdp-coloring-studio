@@ -326,14 +326,33 @@ class DispatchTests(unittest.TestCase):
         with self.assertRaisesRegex(d.DispatchError, "task_conflict"):
             self.start(instruction="changed")
 
-    def test_commander_and_concurrency(self):
-        with self.assertRaisesRegex(d.DispatchError, "commander_required"):
-            d.dispatch(self.db, self.ap, "mungchi", self.body)
+    def test_joint_dispatch_by_watcher_caller(self):
+        # 공동 출동: 지휘자 슬롯이 말랑이여도 뭉치(mungchi) 호출자가 출동할 수 있다.
+        started = d.dispatch(self.db, self.ap, "mungchi", dict(self.body, task_id="task_mungchi"))
+        self.assertEqual((started["state"], started["caller"], started["commander"]),
+                         ("running", "mungchi", "뭉치"))
+        self.assertEqual(self.fake.calls, ["run-create", "task-create", "worker-start"])
+        # 활성 lease가 남아 있으면 호출자가 달라도 이중 출동은 resource_busy로 막힌다.
+        with self.assertRaisesRegex(d.DispatchError, "resource_busy"):
+            self.start()
+        # 다른 호출자가 같은 task_id를 보내면 task_conflict.
+        with self.assertRaisesRegex(d.DispatchError, "task_conflict"):
+            d.dispatch(self.db, self.ap, "muse", dict(self.body, task_id="task_mungchi"))
+
+    def test_concurrency_single_lease(self):
         with ThreadPoolExecutor(6) as pool:
             list(pool.map(lambda _: self.start(), range(12)))
         self.assertEqual(self.fake.calls, ["run-create", "task-create", "worker-start"])
         with self.assertRaisesRegex(d.DispatchError, "resource_busy"):
             self.start(task_id="task_another")
+
+    def test_inactive_slot_blocks_joint_dispatch(self):
+        leases.mark_absent(self.db, actor="operator", commander="말랑이",
+                           expected_version=leases.snapshot(self.db)["version"])
+        for caller in ("muse", "mungchi"):
+            with self.subTest(caller=caller), self.assertRaisesRegex(d.DispatchError, "commander_required"):
+                d.dispatch(self.db, self.ap, caller, self.body)
+        self.assertEqual(self.fake.calls, [])
 
     def check_approved_resume(self, agent):
         body = dict(self.body, agent=agent)
@@ -548,15 +567,17 @@ class DispatchTests(unittest.TestCase):
         self.assertTrue(current["residual_possible"])
         self.assertEqual(leases.snapshot(self.db)["leases"][0]["state"], "active")
 
-    def test_handover_cannot_resume_previous_caller(self):
+    def test_handover_keeps_joint_dispatch_and_row_owner(self):
         self.fake.lose = "task-create"
         self.start()
         leases.handover(self.db, actor="말랑이", commander="뭉치")
-        with self.assertRaisesRegex(d.DispatchError, "commander_required"):
-            self.start()
+        # 공동 출동: 핸드오버 뒤에도 원래 호출자(muse)가 자기 출동을 이어 간다.
+        resumed = self.start()
+        self.assertEqual((resumed["state"], resumed["dispatch_id"]), ("running", "ctx_abcdef012345"))
+        # 행 소유권은 그대로라 다른 호출자가 같은 task_id를 보내면 task_conflict.
         with self.assertRaisesRegex(d.DispatchError, "task_conflict"):
             d.dispatch(self.db, self.ap, "mungchi", self.body)
-        self.assertNotIn("worker-start", self.fake.calls)
+        self.assertEqual(self.fake.calls.count("worker-start"), 1)
 
     def test_terminal_worker_still_has_retained_resource(self):
         self.start()

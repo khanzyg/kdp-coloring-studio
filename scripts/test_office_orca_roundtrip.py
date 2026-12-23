@@ -138,14 +138,16 @@ class Roundtrip(unittest.TestCase):
                         lease.initialize_commander(server.orca_db, actor="operator", commander="말랑이")
                         self.assertEqual({r["id"] for r in snap["agents"] if r["installed"]},
                                          set(dashboard.DASHBOARD_AGENTS))
-                        for agent in dashboard.DASHBOARD_AGENTS:
+                        for index, agent in enumerate(dashboard.DASHBOARD_AGENTS):
                             with self.subTest(agent=agent):
                                 body = dict(task_id="task_" + agent, agent=agent, scope="project",
                                             title=dispatch.SAFE_TITLE, instruction=dispatch.SAFE_INSTRUCTION)
                                 self.assertEqual(http(app, "/api/orca/dispatch", body=body)[0], 403)
-                                self.assertEqual(http(url, "/api/orca/dispatch", legacy, body)[0], 403)
+                                # 공동 출동: 말랑이(muse)·뭉치(mungchi legacy 토큰) 둘 다 번갈아 출동한다.
+                                caller, caller_id, commander = (
+                                    (legacy, "mungchi", "뭉치") if index % 2 else (muse, "muse", "말랑이"))
                                 before = len(fake.calls)
-                                code, accepted = http(url, "/api/orca/dispatch", muse, body)
+                                code, accepted = http(url, "/api/orca/dispatch", caller, body)
                                 if agent != "codex":
                                     self.assertEqual((code, accepted["state"]), (202, "approval_required"))
                                     self.assertEqual(len(fake.calls), before)
@@ -156,14 +158,14 @@ class Roundtrip(unittest.TestCase):
                                     accepted = voted["dispatch"]
                                     self.assertEqual(http(url, route, muse, decision, owner_key=owner_key)[0], 200)
                                 self.assertEqual((code, accepted["state"]), (200, "running"), accepted)
-                                self.assertEqual((accepted["caller"], accepted["commander"]), ("muse", "말랑이"))
+                                self.assertEqual((accepted["caller"], accepted["commander"]), (caller_id, commander))
                                 rid = accepted["run_id"]
                                 self.assertEqual(fake.rows[rid]["agent"],
                                                  dashboard.GEMINI_PROVIDER if agent == "gemini" else agent)
                                 self.assertEqual(fake.rows[rid]["spec"], body["instruction"])
                                 self.assertEqual(fake.rows[rid]["task_id"], accepted["orca_task_id"])
                                 self.assertEqual(fake.rows[rid]["dispatch_id"], accepted["dispatch_id"])
-                                self.assertEqual(http(url, "/api/orca/dispatch", muse, body)[1]["dispatch_id"],
+                                self.assertEqual(http(url, "/api/orca/dispatch", caller, body)[1]["dispatch_id"],
                                                  accepted["dispatch_id"])
                                 self.assertEqual(len(fake.calls), before + 3)
                                 _, active = http(url, "/api/orca", muse)

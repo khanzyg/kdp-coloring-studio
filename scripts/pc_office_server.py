@@ -3979,7 +3979,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     actor = office_orca_dispatch.CALLERS.get(self._orca_caller())
                     if not approvals:
                         reason = "approval_unavailable"
-                    elif slot["status"] != "active" or actor != slot["commander"]:
+                    elif slot["status"] != "active" or actor is None:
                         reason = "commander_required"
                     elif any(row["state"] != "released" for row in slot["leases"]):
                         reason = "resource_busy"

@@ -152,7 +152,9 @@ class DurabilityTests(unittest.TestCase):
         self.assertEqual((recovered["state"], recovered["dispatch_id"]), ("running", "ctx_abcdef012345"))
         self.assertEqual(self.step("dispatch")["dispatch_id"], recovered["dispatch_id"])
         self.step("handover")
-        self.assertEqual(self.step("dispatch"), {"error": "commander_required"})
+        # 공동 출동: 핸드오버 뒤에도 원래 호출자는 자기 출동을 이어 간다.
+        resumed = self.step("dispatch")
+        self.assertEqual((resumed["state"], resumed["dispatch_id"]), ("running", "ctx_abcdef012345"))
         self.assertEqual(self.step("dispatch", caller="mungchi", task="task_neighbor"), {"error": "resource_busy"})
         after = self.step("snapshot")
         self.assertEqual(after["ledger"]["commander"], "뭉치")

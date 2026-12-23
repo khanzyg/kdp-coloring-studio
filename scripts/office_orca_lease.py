@@ -101,6 +101,14 @@ def _current(conn, actor):
     return row
 
 
+def dispatch_current(conn, actor):
+    """공동 출동: 활성 슬롯이면 두 지휘자(말랑이·뭉치) 모두 오르카 출동 권한을 가진다."""
+    row = _slot(conn)
+    if row["status"] != "active" or actor not in COMMANDERS:
+        raise LeaseError("commander_required")
+    return row
+
+
 def _version(row, expected_version):
     if type(expected_version) is not int or row["version"] != expected_version:
         raise LeaseError("version_changed")
@@ -253,9 +261,9 @@ def claim_lease(db_path, *, actor, task_id, engine, execution_id, repo_id, workt
                 repo_id=repo_id, worktree=worktree, git_common=git_common)
 
 
-def reserve(conn, *, actor, task_id, engine, execution_id, repo_id, worktree, git_common=False):
+def reserve(conn, *, actor, task_id, engine, execution_id, repo_id, worktree, git_common=False, joint=False):
     """Use the caller's write transaction to reserve scope together with its intent."""
-    _current(conn, actor)
+    (dispatch_current if joint else _current)(conn, actor)
     task_id = _id(task_id, TASK_ID)
     execution_id = _id(execution_id, EXECUTION_ID)
     repo_id = _id(repo_id, REPO_ID).casefold()

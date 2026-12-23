@@ -28,7 +28,7 @@ class DispatchHTTP(fixtures.unittest.TestCase):
 
     def test_approval_and_restart(self):
         with self.bridge() as (server, _), patch.object(cli, "mutate") as call:
-            lease.initialize_commander(server.orca_db, actor="operator", commander="뭉치")
+            lease.initialize_commander(server.orca_db, actor="operator", commander="말랑이")
             code, pending = self.http(self.path, self.body)
             self.assertEqual((code, pending["state"]), (202, "approval_required"))
             call.assert_not_called()
@@ -47,7 +47,7 @@ class DispatchHTTP(fixtures.unittest.TestCase):
                     dict(status="applied",run_id="run_a"), dict(status="applied",task_id="task_a"),
                     dict(status="applied",dispatch_id="dispatch_a")]) as call:
             self.assertFalse(self.http("/api/orca")[1]["dispatch"]["enabled"])
-            lease.initialize_commander(server.orca_db, actor="operator", commander="뭉치")
+            lease.initialize_commander(server.orca_db, actor="operator", commander="말랑이")
             self.assertTrue(self.http("/api/orca")[1]["dispatch"]["enabled"])
             for _ in range(2):
                 code, accepted = self.http(self.path, safe)
@@ -56,6 +56,16 @@ class DispatchHTTP(fixtures.unittest.TestCase):
             snapshot = self.http("/api/orca")[1]
             self.assertFalse(snapshot["dispatch"]["enabled"])
             self.assertEqual(snapshot["executions"][0]["orca_task_id"], "task_a")
+
+    def test_absent_slot_disables_dispatch_for_joint_caller(self):
+        with self.bridge() as (server, _), patch.object(office_orca, "response", side_effect=lambda q: {"ok": True}), \
+                patch.object(cli, "readiness", return_value={"enabled": True}):
+            lease.initialize_commander(server.orca_db, actor="operator", commander="말랑이")
+            self.assertTrue(self.http("/api/orca")[1]["dispatch"]["enabled"])
+            lease.mark_absent(server.orca_db, actor="operator", commander="말랑이",
+                              expected_version=lease.snapshot(server.orca_db)["version"])
+            shown = self.http("/api/orca")[1]["dispatch"]
+            self.assertEqual((shown["enabled"], shown["reason"]), (False, "commander_required"))
 
     def test_snapshot_partial_tracks_dashboard_sync_and_ledgers(self):
         with self.bridge() as (server, _), patch.object(office_orca, "response",
@@ -87,7 +97,7 @@ class DispatchHTTP(fixtures.unittest.TestCase):
         with self.bridge() as (server, _), patch.object(dispatch, "cli", engine), \
                 patch.object(office_orca, "response", side_effect=lambda q: {"ok": True}), \
                 patch.object(cli, "readiness", side_effect=engine.readiness):
-            lease.initialize_commander(server.orca_db, actor="operator", commander="뭉치")
+            lease.initialize_commander(server.orca_db, actor="operator", commander="말랑이")
             code, pending = self.http(self.path, body)
             self.assertEqual((code, pending["state"], engine.calls), (202, "approval_required", []))
             office_approvals.decide(server.approval_db, pending["request_id"], "approve",
