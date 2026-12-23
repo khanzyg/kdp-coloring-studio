@@ -41,15 +41,38 @@ def _origin(value):
     return value
 
 
-def _payload(url, provider, ngrok_url, when):
+def _validate_authority(machine_id, generation):
+    if not isinstance(machine_id, str) or not re.fullmatch(r"[a-zA-Z0-9._-]{1,64}", machine_id):
+        raise _Failure("invalid machine id")
+    if type(generation) is not int or generation < 0:
+        raise _Failure("invalid generation")
+
+
+def _authority(work):
+    try:
+        data = json.loads((work / "server_authority.json").read_text(encoding="utf-8-sig"))
+        pair = data["machine_id"], data["generation"]
+        _validate_authority(*pair)
+        return pair
+    except (OSError, ValueError, TypeError, KeyError, _Failure):
+        return "", 0
+
+
+def _payload(url, provider, ngrok_url, when, machine_id="", generation=0):
     if provider not in PROVIDERS:
         raise _Failure("invalid provider")
-    return {
+    payload = {
         "active_url": _origin(url),
         "provider": provider,
         "ngrok_url": "" if ngrok_url == "" else _origin(ngrok_url),
         "updated_at_kst": when.astimezone(KST).isoformat(timespec="seconds"),
     }
+    if machine_id != "":
+        _validate_authority(machine_id, generation)
+        payload.update(machine_id=machine_id, generation=generation)
+    elif type(generation) is not int or generation != 0:
+        raise _Failure("generation requires machine id")
+    return payload
 
 
 def _last():
@@ -58,7 +81,8 @@ def _last():
         path = ROOT / "_work" / "tunnel_state.last.json"
         data = json.loads(path.read_text(encoding="utf-8"))
         when = datetime.fromisoformat(data["updated_at_kst"])
-        clean = _payload(data["active_url"], data["provider"], data["ngrok_url"], when)
+        clean = _payload(data["active_url"], data["provider"], data["ngrok_url"], when,
+                         data.get("machine_id", ""), data.get("generation", 0))
         return clean if clean == data else {}
     except (OSError, ValueError, TypeError, KeyError, OverflowError, _Failure):
         return {}
@@ -86,6 +110,22 @@ def _locked(work):
         yield
 
 
+def _authority_allows(remote, machine_id, generation):
+    if remote is None or remote == "" or remote == {}:
+        return True
+    if not isinstance(remote, dict):
+        raise _Failure("invalid remote state")
+    owner = remote.get("machine_id")
+    if owner in (None, ""):
+        return True
+    previous = remote.get("generation", 0)
+    _validate_authority(owner, previous)
+    if not machine_id:
+        return False
+    _validate_authority(machine_id, generation)
+    return generation >= previous if owner == machine_id else generation > previous
+
+
 def _push(payload):
     # Inherited Git variables (especially from hooks) must not redirect the
     # temporary worktree's index or override the anonymous commit identity.
@@ -109,7 +149,10 @@ def _push(payload):
             raise _Failure("git " + args[0]) from None
         if result.returncode not in ok:
             raise _Failure("git " + args[0])
-        return result.stdout.decode("utf-8", "replace").strip()
+        try:
+            return result.stdout.decode("utf-8").strip()
+        except UnicodeDecodeError:
+            raise _Failure("invalid git output") from None
 
     def check_tree(oid):
         tree = git("ls-tree", "-z", oid)
@@ -121,10 +164,18 @@ def _push(payload):
     remote = lines.split()[0] if lines else ""
     if remote and not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", remote):
         raise _Failure("invalid remote ref")
-    if remote and remote != local:
+    if remote:
         git("fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
             "origin", remote)
         check_tree(remote)
+        raw = git("show", remote + ":" + FILE)
+        try:
+            authority = json.loads(raw) if raw else {}
+        except ValueError:
+            raise _Failure("invalid remote JSON") from None
+        if not isinstance(authority, dict) or not _authority_allows(
+                authority, payload.get("machine_id"), payload.get("generation", 0)):
+            raise _Failure("remote authority denied")
     if local:
         check_tree(local)
         if not remote:
@@ -177,16 +228,26 @@ def _push(payload):
                 git("worktree", "prune", "--expire=never", cleanup=True)
 
 
-def publish(url: str, provider: str, ngrok_url: str = "") -> bool:
+def publish(url: str, provider: str, ngrok_url: str = "", machine_id=None, generation=None) -> bool:
     """Return True for a confirmed push or a fresh, identical cached success."""
     work = ROOT / "_work"
     try:
         work.mkdir(exist_ok=True)
         with _locked(work):
             now = _now()
-            payload = _payload(url, provider, ngrok_url, now)
+            if machine_id is None and generation is None:
+                # Launch and watchdog can publish before cutover has verified the public URL.
+                if (work / "migration" / "publish.pending").exists():
+                    return False
+                machine_id, generation = _authority(work)
+            elif machine_id is None:
+                raise _Failure("generation requires machine id")
+            elif generation is None:
+                generation = 0
+            payload = _payload(url, provider, ngrok_url, now, machine_id, generation)
             last = _last()
-            if last and all(last[k] == payload[k] for k in ("active_url", "provider", "ngrok_url")):
+            if last and all(last.get(k) == payload.get(k) for k in (
+                    "active_url", "provider", "ngrok_url", "machine_id", "generation")):
                 age = (now - datetime.fromisoformat(last["updated_at_kst"])).total_seconds()
                 if 0 <= age < 300:
                     return True
@@ -214,11 +275,15 @@ def main(argv=None):
     parser.add_argument("--url")
     parser.add_argument("--provider", metavar="tailscale|ngrok|cloudflared|ssh")
     parser.add_argument("--ngrok-url", default="")
+    parser.add_argument("--machine-id")
+    parser.add_argument("--generation", type=int)
     args = parser.parse_args(argv)
     if args.status:
         print(json.dumps(_last()))
         return 0
-    return 0 if publish(args.url, args.provider, args.ngrok_url) else 1
+    if args.generation is not None and not args.machine_id:
+        return 1
+    return 0 if publish(args.url, args.provider, args.ngrok_url, args.machine_id, args.generation) else 1
 
 
 if __name__ == "__main__":

@@ -18,6 +18,32 @@ ACTIVE = "https://bridge.example.com"
 PRIMARY = "https://primary.example.com"
 
 
+class AuthorityTests(unittest.TestCase):
+    def test_generation_rules(self):
+        for legacy in (None, {}, {"active_url": ACTIVE}):
+            self.assertTrue(state._authority_allows(legacy, "", 0))
+        remote = {"machine_id": "new", "generation": 3}
+        for owner, generation, expected in [
+                ("", 8, False), ("old", 2, False), ("old", 3, False), ("old", 4, True),
+                ("new", 2, False), ("new", 3, True), ("new", 4, True)]:
+            with self.subTest(owner=owner, generation=generation):
+                self.assertEqual(state._authority_allows(remote, owner, generation), expected)
+
+    def test_push_checks_even_matching_tip_before_worktree(self):
+        oid = "a" * 40
+        for body in (b'{"machine_id":"new","generation":3}', b'{', b'null', None):
+            def run(cmd, **kwargs):
+                op = cmd[cmd.index("push.followTags=false") + 1]
+                calls.append(op)
+                data = {"rev-parse": oid.encode(), "ls-remote": oid.encode(), "fetch": b"",
+                        "ls-tree": f"100644 blob {oid}\t{state.FILE}\0".encode(), "show": body}
+                return state.subprocess.CompletedProcess(cmd, int(data[op] is None), data[op])
+            calls = []
+            with patch.object(state.subprocess, "run", run), self.assertRaises(state._Failure):
+                state._push({"machine_id": "old", "generation": 3})
+            self.assertEqual(calls, ["rev-parse", "ls-remote", "fetch", "ls-tree", "show"])
+
+
 class TunnelStateTests(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
@@ -47,6 +73,47 @@ class TunnelStateTests(unittest.TestCase):
     def test_default_ngrok_url_is_empty(self):
         self.assertIs(state.publish(ACTIVE, "ssh"), True)
         self.assertEqual(self.push.call_args.args[0]["ngrok_url"], "")
+
+    def test_legacy_no_authority(self):
+        self.assertTrue(state.publish(ACTIVE, "tailscale"))
+        self.assertEqual(set(self.read_status()), {"active_url", "provider", "updated_at_kst", "ngrok_url"})
+
+    def test_cli_authority(self):
+        args = ["--publish", "--url", ACTIVE, "--provider", "tailscale", "--generation", "2"]
+        self.assertEqual(state.main(args), 1)
+        self.assertEqual(state.main(args + ["--machine-id", "m-pc1"]), 0)
+        data = self.push.call_args.args[0]
+        self.assertEqual((data["machine_id"], data["generation"]), ("m-pc1", 2))
+        self.assertEqual(self.read_status(), data)
+
+    def test_load_and_ignore_damaged_authority(self):
+        work = state.ROOT / "_work"
+        work.mkdir()
+        path = work / "server_authority.json"
+        path.write_text(json.dumps(dict(machine_id="pc", generation=4)), encoding="utf-8-sig")
+        self.assertTrue(state.publish(ACTIVE, "ssh"))
+        self.assertEqual(self.read_status()["generation"], 4)
+        for invalid in ("{", "{}", '{"machine_id":"bad id","generation":1}'):
+            path.write_text(invalid)
+            self.assertTrue(state.publish(ACTIVE, "ssh"))
+            self.assertEqual(len(self.read_status()), 4)
+
+    def test_authority_cache(self):
+        for name, gen in (("a", 1), ("a", 1), ("a", 2), ("b", 2)):
+            self.assertTrue(state.publish(ACTIVE, "ssh", "", name, gen))
+        self.assertEqual(self.push.call_count, 3)
+
+    def test_invalid_authority(self):
+        for name, gen in (("a b", 2), ("a"*65, 1), ("a", -1), ("a", True), ("a", 1.5), (None, 0)):
+            self.assertFalse(state.publish(ACTIVE, "ssh", "", name, gen))
+        self.push.assert_not_called()
+
+    def test_pending_blocks_automatic_publication(self):
+        gate = state.ROOT / "_work/migration/publish.pending"
+        gate.parent.mkdir(parents=True)
+        gate.touch()
+        self.assertFalse(state.publish(ACTIVE, "ssh"))
+        self.push.assert_not_called()
 
     def read_status(self):
         with redirect_stdout(StringIO()) as output:

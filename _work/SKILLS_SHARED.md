@@ -83,6 +83,13 @@
 | 감시·저장소 격리 | 코덱스 감시 담당 | watchdog, projects, worktree 및 관련 시험 | 가상 시각 판정, 임시 Git 저장소 재사용과 경계 검사 |
 | 최종 검수 | 코덱스 지휘자 | 1-B 검수 기록 | 변경 범위, 통합 시험, 기존 오피스 회귀, 원격 커밋 대조 |
 
+## 2026-12-20 서버 이전 설치팩 2차
+
+| 작업 | 담당 | 적용 스킬 | 확인 범위 |
+| --- | --- | --- | --- |
+| 설치 스크립트와 운영권 게시, 문서 | 코덱스 단독 | astra-playbook | 임시 저장소 시험, 사전 점검 모의 입력과 파서 검사. 운영 실행 제외 |
+| 서버 이전 크로스체크 지적 수정 및 회귀 검사 | 코덱스 단독 | astra-playbook, debugging-and-error-recovery, fp-check, verification-before-completion | 격리된 파일·Git·모의 예약작업과 프로세스 검사. 운영 실행 제외 |
+
 ## 2026-12-21 오르카 1단계 조회 전용
 
 공용 원본은 `C:/Users/YongMin/.agents/skills/<이름>/SKILL.md`다. 승인 범위는 보드 top_82b95a70ef 338번이다.
