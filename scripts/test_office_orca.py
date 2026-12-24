@@ -185,6 +185,16 @@ class OrcaBridgeTests(unittest.TestCase):
         with self.assertRaises(orca.Unavailable):
             orca.project("run-list", {"runs": [{"id": "Bearer private"}]}, None)
 
+    def test_bot_group_session_does_not_fail_the_whole_agent_list(self):
+        # 2026-12-24: one `bot-group-member-<uuid>` row turned every /api/orca into orca_partial.
+        uuid = "12345a67-8bc9-4def-8abc-1234567890ab"
+        rows = [{"orcaSessionId": uuid, "agent": "codex", "state": "done"},
+                {"orcaSessionId": "bot-group-member-" + uuid, "agent": "claude", "state": "working"},
+                {"orcaSessionId": "Bearer private", "agent": "grok", "state": "done"}]
+        self.assertEqual(orca.project("agent-list", {"agents": rows}, None), {"agents": [
+            {"id": uuid, "name": "Codex", "status": "done"},
+            {"id": "bot-group-member-" + uuid, "name": "Claude", "status": "working"}]})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -21,6 +21,8 @@ COMMANDS = {
 }
 RUN_ID = re.compile(r"run_[A-Za-z0-9][A-Za-z0-9_-]{0,95}")
 UUID = re.compile(r"[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}")
+# Orca bot sessions are `bot-group-member-<uuid>`; plain agent sessions are a bare uuid.
+SESSION_ID = re.compile(r"(?:[a-z]{1,16}-){0,4}" + UUID.pattern + r"|session_[A-Za-z0-9][A-Za-z0-9_-]{0,95}")
 ID_FLAGS = {"run-show": "--id", "task-list": "--run", "gate-list": "--run",
             "worker-list": "--run", "request-show": "--request"}
 AGENTS = {"claude": "Claude", "codex": "Codex", "grok": "Grok", "gemini": "Gemini",
@@ -89,10 +91,13 @@ def project(op, data, identifier):
                            for row in items(data, "agents") if isinstance(row.get("id"), str)
                            and row["id"] in AGENTS]}
     if op == "agent-list":
-        return {"agents": [{"id": safe_id(row.get("orcaSessionId"), "session"),
+        # An unrecognised id shape drops that row only: one odd session must not disable dispatch.
+        return {"agents": [{"id": row["orcaSessionId"],
                             "name": AGENTS.get(row.get("agent"), "Unknown"),
                             "status": status_of(row)} for row in items(data, "agents")
-                           if row.get("orcaSessionId") and isinstance(row.get("agent"), str)]}
+                           if isinstance(row.get("orcaSessionId"), str)
+                           and SESSION_ID.fullmatch(row["orcaSessionId"])
+                           and isinstance(row.get("agent"), str)]}
     if op in ("run-show", "request-show"):
         key = "runId" if op == "run-show" else "requestId"
         if data.get(key) != identifier:
