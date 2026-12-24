@@ -6,12 +6,20 @@ import json
 import os
 import re
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 from office_orca import EXECUTABLE, UUID, DASHBOARD_AGENTS, GEMINI_PROVIDER, STATES, Unavailable, safe_id
 
 ROOT = Path(__file__).resolve().parents[1]
 COORDINATOR = ROOT / "output/orca4/coordinator.json"
+HANDLE = re.compile(r"term_[A-Za-z0-9_-]{1,96}")
+COORDINATOR_TITLE = "orchestrator"
+# The office app polls readiness; attempt recovery at most once per window, success or not.
+RECOVERY_COOLDOWN_SECONDS = 45.0
+_recovery_lock = threading.Lock()
+_recovery_at = None
 FIELDS = {
     "run-create": {"objective"}, "task-create": {"run_id", "title", "spec"},
     "worker-start": {"run_id", "task_id", "agent"}, "worker-stop": {"dispatch_id"},
@@ -93,32 +101,98 @@ def _same_tree(value):
     return isinstance(value, str) and os.path.normcase(os.path.normpath(value)) == os.path.normcase(str(ROOT))
 
 
+def _tree_bound(selector):
+    tree = _result(["worktree", "show", "--worktree", selector]).get("worktree")
+    return isinstance(tree, dict) and _same_tree(tree.get("path")) and tree.get("isArchived") is False
+
+
+def _live(row):
+    return (_same_tree(row.get("worktreePath")) and row.get("connected") is True
+            and row.get("writable") is True)
+
+
 def _caller():
     try:
         handle = json.loads(COORDINATOR.read_text(encoding="utf-8-sig"))["handle"]
     except (OSError, KeyError, ValueError, TypeError, RecursionError):
         raise Unavailable("coordinator_unavailable") from None
-    if not isinstance(handle, str) or not re.fullmatch(r"term_[A-Za-z0-9_-]{1,96}", handle):
+    if not isinstance(handle, str) or not HANDLE.fullmatch(handle):
         raise Unavailable("coordinator_unavailable")
     selector = "path:" + str(ROOT)
-    tree = _result(["worktree", "show", "--worktree", selector]).get("worktree")
-    if not isinstance(tree, dict) or not _same_tree(tree.get("path")) or tree.get("isArchived") is not False:
+    if not _tree_bound(selector):
         raise Unavailable("worktree_unavailable")
     rows = _rows(_result(["terminal", "list", "--worktree", selector]), "terminals")
-    if not any(r.get("handle") == handle and _same_tree(r.get("worktreePath"))
-               and r.get("connected") is True and r.get("writable") is True for r in rows):
+    if not any(r.get("handle") == handle and _live(r) for r in rows):
         raise Unavailable("coordinator_unavailable")
     return handle
 
 
+def _store_coordinator(handle):
+    try:
+        data = json.loads(COORDINATOR.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
+        data = None
+    data = dict(data, handle=handle) if isinstance(data, dict) else {"handle": handle}
+    COORDINATOR.parent.mkdir(parents=True, exist_ok=True)
+    temp = COORDINATOR.with_name(COORDINATOR.name + ".tmp")
+    temp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(temp, COORDINATOR)
+
+
+def _recover_coordinator():
+    """Rebind coordinator.json after an Orca restart. Returns the verified handle or None.
+
+    Never raises, never calls _caller()/readiness(), and creates at most one terminal:
+    a concurrent or recent attempt is skipped, and an Orca that is down is left alone.
+    """
+    global _recovery_at
+    if not _recovery_lock.acquire(blocking=False):
+        return None
+    try:
+        now = time.monotonic()
+        if _recovery_at is not None and now - _recovery_at < RECOVERY_COOLDOWN_SECONDS:
+            return None
+        _recovery_at = now
+        selector = "path:" + str(ROOT)
+        if not _tree_bound(selector):
+            return None
+        rows = _rows(_result(["terminal", "list", "--worktree", selector]), "terminals")
+        # Reuse before creating. Several live tabs: the first in Orca's list order wins.
+        live = [r["handle"] for r in rows if _live(r) and isinstance(r.get("handle"), str)
+                and HANDLE.fullmatch(r["handle"]) and isinstance(r.get("title"), str)
+                and r["title"].casefold() == COORDINATOR_TITLE]
+        if live:
+            handle = live[0]
+        else:
+            created = _result(["terminal", "create", "--worktree", selector,
+                               "--title", COORDINATOR_TITLE]).get("terminal")
+            handle = created.get("handle") if isinstance(created, dict) else None
+            if not isinstance(handle, str) or not HANDLE.fullmatch(handle):
+                return None
+        _store_coordinator(handle)
+        _result(["orchestration", "run-current", "--from", handle], caller=handle)
+        return handle
+    except Exception:  # any failure falls back to the caller's original error
+        return None
+    finally:
+        _recovery_lock.release()
+
+
 def readiness():
+    ready = {"enabled": True, "ready": True, "reason": "ready"}
     try:
         handle = _caller()
-        _result(["orchestration", "run-current", "--from", handle], caller=handle)
     except Unavailable as exc:
         reason = str(exc) or "orca_unavailable"
+        # Only a lost coordinator is recoverable; a down Orca or bad worktree is not.
+        if reason == "coordinator_unavailable" and _recover_coordinator():
+            return ready
         return {"enabled": False, "ready": False, "reason": reason}
-    return {"enabled": True, "ready": True, "reason": "ready"}
+    try:
+        _result(["orchestration", "run-current", "--from", handle], caller=handle)
+    except Unavailable as exc:
+        return {"enabled": False, "ready": False, "reason": str(exc) or "orca_unavailable"}
+    return ready
 
 
 def _identifier(value, kind):
