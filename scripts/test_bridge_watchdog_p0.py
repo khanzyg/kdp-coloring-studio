@@ -301,6 +301,7 @@ foreach ($case in 'header','interstitial','interstitial-http','origin-error','in
     $global:fixtureStopped = $false
     if (Test-Path $lockPath) { Remove-Item $lockPath }
     Set-Content (Join-Path $work 'bridge_watchdog.strikes') 1
+    Set-Content (Join-Path $work 'bridge_watchdog.listen_strikes') 0
     switch ($case) {
         { $_ -like 'deploy*' } {
             & $script -DeployCommit ('a'*40) -GracefulWaitSeconds 0 -StartupWaitSeconds 1 -MaxRestartsPerHour 10
