@@ -8,6 +8,9 @@
 #     the public URL and a separate strike counter.
 #   * Restart only after the server atomically confirms idle and closes job intake.
 #     Force acknowledged remaining bridge processes child-first, protecting the 8770 tree.
+#   * Exception: after UnresponsiveStrikesToForceRestart unresponsive runs in a row, a bridge that
+#     cannot answer at all is stopped without approval, but only its verified 8765 process tree.
+#     Any HTTP answer (409 busy, 401, 5xx) still defers.
 #
 # Duplicate-run guards:
 #   1) named mutex (best effort - a mutex problem never silences the watchdog)
@@ -33,6 +36,7 @@ param(
   [int]$PublicUrlStrikesToRestart = 2,
   [ValidateRange(1, 300)][int]$LiteHealthTimeoutSeconds = 15,
   [ValidateRange(1, 100)][int]$ProbeStrikesToRestart = 2,
+  [ValidateRange(1, 100)][int]$UnresponsiveStrikesToForceRestart = 2,
   [ValidateRange(0, 300)][int]$GracefulWaitSeconds = 15
 )
 
@@ -51,6 +55,7 @@ $lock    = Join-Path $repo '_work\bridge_watchdog.lock'
 $history = Join-Path $repo '_work\bridge_watchdog.history'
 $strike  = Join-Path $repo '_work\bridge_watchdog.strikes'
 $probeStrike = Join-Path $repo '_work\bridge_watchdog.probe_strikes'
+$listenStrike = Join-Path $repo '_work\bridge_watchdog.listen_strikes'
 $secret  = Join-Path $repo '.office_bridge.secret'
 $tunnelF = Join-Path $repo '.office_bridge.tunnel'
 $ngrokCfg = Join-Path $repo '.office_ngrok.json'
@@ -316,6 +321,7 @@ function Get-PublicUrlState([string]$url, [string]$mode) {
 }
 
 function Invoke-IdleBridgeAction([string]$action) {
+  $script:idleActionNoReply = $false
   try {
     $headers = @{ Authorization = 'Bearer ' + (Get-Content -LiteralPath $secret -Raw -ErrorAction Stop).Trim() }
     return Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:8765/api/watchdog/$action" -Method Post `
@@ -323,6 +329,8 @@ function Invoke-IdleBridgeAction([string]$action) {
   } catch {
     # Avoid putting request details in the log. Legacy endpoints are never used as a fallback.
     $statusCode = [int]$_.Exception.Response.StatusCode
+    # Only a transport failure counts as "no answer"; an unreadable secret or a redirect does not.
+    $script:idleActionNoReply = $statusCode -eq 0 -and $_.Exception -is [Net.WebException]
     if ($statusCode -eq 409) { L ('defer ' + $action + ': bridge jobs active, queued or closing') }
     else { L ('defer ' + $action + ': idle approval unavailable (HTTP ' + $statusCode + ')') }
     return $null
@@ -380,6 +388,7 @@ function Get-CleanupPlan($previous) {
   $children = @{}
   $roots = @{}
   $bridgeServers = @{}
+  $scriptRoots = @{}
   $verifiedRoots = @()
   $tunnelCandidates = @()
   $tunnelHelperRoots = @()
@@ -402,8 +411,13 @@ function Get-CleanupPlan($previous) {
         $Matches.script -eq 'pc_office_server.py') {
       $bridgeServers[$id] = $true
     }
+    # This checkout's own 8765 launcher/server is verified even when it no longer listens (zombie).
+    if ($python -and $proc.CommandLine -match $scriptArg -and -not $otherPort) {
+      $scriptRoots[$id] = $true
+      $verifiedRoots += $id
+    }
     if (($owners -contains $id -and ($python -or $ngrok)) -or
-        ($python -and $proc.CommandLine -match $scriptArg -and -not $otherPort) -or
+        $scriptRoots.ContainsKey($id) -or
         $ngrokFor8765) {
       $roots[$id] = $true
     }
@@ -412,7 +426,7 @@ function Get-CleanupPlan($previous) {
     }
   }
   # A launcher invoked with a relative path can still be identified by its 8765 server child.
-  foreach ($id in $bridgeServers.Keys) {
+  foreach ($id in @(@($bridgeServers.Keys) + @($scriptRoots.Keys) | Select-Object -Unique)) {
     $verifiedRoots += $id
     $child = $byId[$id]
     $parent = $byId[[int]$child.ParentProcessId]
@@ -528,10 +542,13 @@ try {
   if ($probe.Error) { $summary += ' error=' + $probe.Error }
   $probeCount = Get-Strikes $probeStrike
   $publicCount = Get-Strikes
+  $listenCount = Get-Strikes $listenStrike
   if ($Status) {
-    $summary + ' alive=' + $probe.Alive + ' probe_strikes=' + $probeCount + ' public_strikes=' + $publicCount
+    $summary + ' alive=' + $probe.Alive + ' probe_strikes=' + $probeCount + ' public_strikes=' + $publicCount +
+      ' listen_strikes=' + $listenCount
     exit 0
   }
+  if ($probe.Alive) { $listenCount = 0 } else { $listenCount++ }
 
   $reason = ''
   $action = 'nothing (healthy)'
@@ -616,11 +633,13 @@ try {
     $reopen = $false
   }
   if ($reason) { $action = 'restart: ' + $reason }
-  $decision = $summary + ' action=' + $action + ' probe_strikes=' + $probeCount + ' public_strikes=' + $publicCount
+  $decision = $summary + ' action=' + $action + ' probe_strikes=' + $probeCount + ' public_strikes=' + $publicCount +
+    ' listen_strikes=' + $listenCount
   if ($CheckOnly) { L ('check-only: ' + $decision); $decision; exit 0 }
   L $decision
   Set-Strikes $probeCount $probeStrike
   Set-Strikes $publicCount
+  Set-Strikes $listenCount $listenStrike
   if (-not $reason -and -not $reopen) { exit 0 }
 
   if (Test-Path -LiteralPath $lock) {
@@ -675,44 +694,65 @@ try {
     exit 2
   }
   if ($hadBridge) {
-    if ($before.Owners.Count -ne 1 -or -not $before.Servers.ContainsKey($before.Owners[0])) {
+    $noSingleVerified = $before.Owners.Count -ne 1 -or -not $before.Servers.ContainsKey($before.Owners[0])
+    $forceAllowed = -not $probe.Alive -and $listenCount -ge $UnresponsiveStrikesToForceRestart
+    if ($noSingleVerified -and $probe.Alive) {
       L 'defer: bridge job state unknown (no single verified 8765 server)'
       exit 0
     }
-    if (@($before.Targets | Where-Object { -not $before.VerifiedTargets.ContainsKey([int]$_.ProcessId) }).Count) {
+    if ($noSingleVerified -and -not $forceAllowed) {
+      L ('defer: bridge unresponsive without a single verified 8765 server (strike {0}/{1})' -f
+         $listenCount, $UnresponsiveStrikesToForceRestart)
+      exit 0
+    }
+    # Owners are checked too: a foreign non-Python listener never appears in Targets.
+    $cleanupIds = @($before.Targets | ForEach-Object { [int]$_.ProcessId }) + @($before.Owners)
+    if (@($cleanupIds | Where-Object { -not $before.VerifiedTargets.ContainsKey($_) }).Count) {
       L 'defer: cleanup also matched a process outside the verified bridge tree'
       exit 0
     }
-    $reply = Invoke-IdleBridgeAction 'shutdown'
-    if (-not $reply) { exit 0 }
-    try {
-      $approval = $reply.Content | ConvertFrom-Json -ErrorAction Stop
-    } catch {
-      L 'defer: invalid idle shutdown response'
-      exit 0
-    }
-    if ($reply.StatusCode -ne 202 -or $approval.ok -isnot [bool] -or -not $approval.ok -or
-        $approval.state -cne 'idle_draining' -or $approval.pid -ne $before.Owners[0]) {
-      L 'defer: no idle shutdown approval from the observed bridge'
-      exit 0
-    }
-    Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
-    L ('restart start (idle shutdown approved, reason=' + $reason + ')')
-    $deadline = $timer.Elapsed.TotalSeconds + $GracefulWaitSeconds
-    do {
-      if (-not (Test-Listen 8765)) {
-        if ($null -eq $freeAt) {
-          $freeAt = $timer.Elapsed.TotalSeconds
-          L 'graceful shutdown ok (idle bridge exited)'
-        }
-        # Give the existing launcher time to finish its own proxy/tunnel cleanup.
-        $remaining = @($before.Targets | Where-Object { -not $before.TunnelHelpers.ContainsKey([int]$_.ProcessId) } |
-          ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
-        if (-not $remaining.Count) { break }
+    $force = $noSingleVerified
+    if (-not $force) {
+      $reply = Invoke-IdleBridgeAction 'shutdown'
+      if (-not $reply) {
+        if (-not $forceAllowed -or -not $script:idleActionNoReply) { exit 0 }
+        $force = $true
       }
-      if ($timer.Elapsed.TotalSeconds -ge $deadline) { break }
-      Start-Sleep -Milliseconds 250
-    } while ($true)
+    }
+    if ($force) {
+      L ('force restart: bridge unresponsive ' + $listenCount + ' ticks; verified 8765 bridge tree only')
+      Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
+      L ('restart start (forced, reason=' + $reason + ')')
+    } else {
+      try {
+        $approval = $reply.Content | ConvertFrom-Json -ErrorAction Stop
+      } catch {
+        L 'defer: invalid idle shutdown response'
+        exit 0
+      }
+      if ($reply.StatusCode -ne 202 -or $approval.ok -isnot [bool] -or -not $approval.ok -or
+          $approval.state -cne 'idle_draining' -or $approval.pid -ne $before.Owners[0]) {
+        L 'defer: no idle shutdown approval from the observed bridge'
+        exit 0
+      }
+      Set-Content -LiteralPath $lock -Value ((Get-Date).ToString('s')) -Encoding UTF8
+      L ('restart start (idle shutdown approved, reason=' + $reason + ')')
+      $deadline = $timer.Elapsed.TotalSeconds + $GracefulWaitSeconds
+      do {
+        if (-not (Test-Listen 8765)) {
+          if ($null -eq $freeAt) {
+            $freeAt = $timer.Elapsed.TotalSeconds
+            L 'graceful shutdown ok (idle bridge exited)'
+          }
+          # Give the existing launcher time to finish its own proxy/tunnel cleanup.
+          $remaining = @($before.Targets | Where-Object { -not $before.TunnelHelpers.ContainsKey([int]$_.ProcessId) } |
+            ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
+          if (-not $remaining.Count) { break }
+        }
+        if ($timer.Elapsed.TotalSeconds -ge $deadline) { break }
+        Start-Sleep -Milliseconds 250
+      } while ($true)
+    }
   }
   $after = Get-CleanupPlan $before
   $known = @{}
@@ -767,6 +807,7 @@ try {
     $recovery = Get-BridgeProbe
     if ($recovery.Alive) {
       Set-Strikes 0 $probeStrike
+      Set-Strikes 0 $listenStrike
       L ('recovered in {0:F1}s (health={1} tunnel={2})' -f ($timer.Elapsed.TotalSeconds - $launchAt),
          $recovery.Mode, $recovery.Health.tunnel.state)
       $ok = $true
