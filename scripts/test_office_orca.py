@@ -2,6 +2,7 @@
 import json
 import subprocess
 import tempfile
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -194,6 +195,45 @@ class OrcaBridgeTests(unittest.TestCase):
         self.assertEqual(orca.project("agent-list", {"agents": rows}, None), {"agents": [
             {"id": uuid, "name": "Codex", "status": "done"},
             {"id": "bot-group-member-" + uuid, "name": "Claude", "status": "working"}]})
+
+    @patch.object(orca.subprocess, "run")
+    def test_run_list_follows_next_cursor_pages(self, spawn):
+        # 2026-12-26: run-list 는 10건이 넘으면 nextCursor 로 다음 페이지를 준다 —
+        # 이걸 실패로 처리해 GET /api/orca 가 orca_partial 로 떨어지던 버그 회귀 방지.
+        secret = "fixture-sensitive-objective"
+        def reply(result):
+            return subprocess.CompletedProcess([], 0, json.dumps({"ok": True, "result": result}).encode())
+        spawn.side_effect = [reply({"runtime": {"reachable": True}}),
+                             reply({"agents": [{"id": "codex"}]}),
+                             reply({"agents": [{"orcaSessionId": "session_a", "agent": "codex", "state": "done"}]}),
+                             reply({"runs": [{"id": "run_aaa", "legacy": False, "objective": secret}],
+                                    "nextCursor": "eyJjcmVhdGVk"}),
+                             reply({"runs": [{"id": "run_bbb"}]}),
+                             reply({"tasks": [{"id": "task_a"}]}), reply({"tasks": [{"id": "task_b"}]})]
+        snapshot = orca.response({})
+        self.assertTrue(snapshot["ok"])
+        self.assertEqual([r["id"] for r in snapshot["runs"]], ["run_aaa", "run_bbb"])
+        self.assertEqual([t["run_id"] for t in snapshot["tasks"]], ["run_aaa", "run_bbb"])
+        self.assertEqual(spawn.call_count, 7)
+        self.assertEqual(spawn.call_args_list[4].args[0],
+                         [str(orca.EXECUTABLE), "orchestration", "run-list", "--cursor", "eyJjcmVhdGVk",
+                          "--environment", "local", "--json"])
+        self.assertNotIn(secret, str(snapshot))
+
+    @patch.object(orca.subprocess, "run")
+    def test_run_list_rejects_unsafe_or_repeating_cursor(self, spawn):
+        def reply(result):
+            return subprocess.CompletedProcess([], 0, json.dumps({"ok": True, "result": result}).encode())
+        spawn.return_value = reply({"runs": [], "nextCursor": "cursor_loop"})
+        with self.assertRaises(orca.Unavailable):
+            orca.read_run_list(time.monotonic() + 5)
+        for bad in ("--help", 7):
+            spawn.return_value = reply({"runs": [], "nextCursor": bad})
+            with self.assertRaises(orca.Unavailable):
+                orca.read_run_list(time.monotonic() + 5)
+        spawn.return_value = reply({"runs": [], "truncated": True})
+        with self.assertRaises(orca.Unavailable):
+            orca.read_run_list(time.monotonic() + 5)
 
 
 if __name__ == "__main__":

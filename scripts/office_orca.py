@@ -34,20 +34,20 @@ STATES = frozenset(("unknown pending queued running active done completed failed
                     "applied rejected released retained succeeded idle stopped").split())
 CAPACITY = threading.BoundedSemaphore(2)
 
+# run-list 는 한 페이지(기본 10건)를 넘으면 nextCursor 를 붙인다 — 끝까지 이어 읽는다.
+RUN_LIST_PAGE_LIMIT = 20
+
 
 class Unavailable(Exception):
     """Deliberately suppress raw diagnostic text from the CLI."""
 
 
-def read(op, identifier, deadline):
-    args = [str(EXECUTABLE), *COMMANDS[op]]
-    if identifier:
-        args.extend([ID_FLAGS[op], identifier])
+def _spawn(args, deadline):
     remaining = min(5.0, deadline - time.monotonic())
     if remaining <= 0:
         raise Unavailable
     try:
-        proc = subprocess.run([*args, "--environment", "local", "--json"],
+        proc = subprocess.run([str(EXECUTABLE), *args, "--environment", "local", "--json"],
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, shell=False, timeout=remaining,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -56,6 +56,39 @@ def read(op, identifier, deadline):
             return body["result"]
     except (OSError, ValueError, subprocess.TimeoutExpired, RecursionError):
         pass
+    raise Unavailable
+
+
+def read(op, identifier, deadline):
+    args = [*COMMANDS[op]]
+    if identifier:
+        args.extend([ID_FLAGS[op], identifier])
+    return _spawn(args, deadline)
+
+
+def read_run_list(deadline):
+    """run-list 는 기본 10건씩 페이지를 주고 nextCursor 로 다음 페이지를 가리킨다 — --cursor 로 끝까지 읽는다."""
+    runs = []
+    cursor = None
+    seen = set()
+    for _ in range(RUN_LIST_PAGE_LIMIT):
+        # 첫 페이지는 read() 를 거친다 — 기존 호출부·mock 의 접점을 유지한다.
+        if cursor is None:
+            data = read("run-list", None, deadline)
+        else:
+            data = _spawn([*COMMANDS["run-list"], "--cursor", cursor], deadline)
+        runs.extend(items(data, "runs"))
+        next_cursor = data.get("nextCursor")
+        if not next_cursor:
+            if data.get("truncated"):
+                raise Unavailable
+            return {"runs": runs}
+        if (not isinstance(next_cursor, str) or len(next_cursor) > 512
+                or next_cursor.startswith("-") or not next_cursor.isprintable()
+                or next_cursor in seen):
+            raise Unavailable
+        seen.add(next_cursor)
+        cursor = next_cursor
     raise Unavailable
 
 
@@ -150,7 +183,8 @@ def response(query):
     def collect(operation, target=None):
         nonlocal errors, successes
         try:
-            fields = project(operation, read(operation, target, deadline), target)
+            data = read_run_list(deadline) if operation == "run-list" else read(operation, target, deadline)
+            fields = project(operation, data, target)
             successes += 1
             return fields
         except Unavailable:

@@ -18,6 +18,7 @@ HANDLE = re.compile(r"term_[A-Za-z0-9_-]{1,96}")
 COORDINATOR_TITLE = "orchestrator"
 # The office app polls readiness; attempt recovery at most once per window, success or not.
 RECOVERY_COOLDOWN_SECONDS = 45.0
+RUN_LIST_PAGE_LIMIT = 20
 _recovery_lock = threading.Lock()
 _recovery_at = None
 FIELDS = {
@@ -95,6 +96,36 @@ def _rows(body, key):
             or page.get("nextCursor") or page.get("hasMore")):
         raise Unavailable
     return rows
+
+
+def _run_list_rows():
+    """run-list 는 한 페이지(기본 10건)를 넘으면 nextCursor 로 다음 페이지를 이어 준다."""
+    runs = []
+    cursor = None
+    seen = set()
+    for _ in range(RUN_LIST_PAGE_LIMIT):
+        args = ["orchestration", "run-list", "--full"]
+        if cursor is not None:
+            args.extend(["--cursor", cursor])
+        data = _result(args)
+        rows = data.get("runs")
+        page = data.get("page") or {}
+        if (not isinstance(rows, list) or any(not isinstance(r, dict) for r in rows)
+                or not isinstance(page, dict) or page.get("nextCursor") or page.get("hasMore")):
+            raise Unavailable
+        runs.extend(rows)
+        next_cursor = data.get("nextCursor")
+        if not next_cursor:
+            if data.get("truncated"):
+                raise Unavailable
+            return runs
+        if (not isinstance(next_cursor, str) or len(next_cursor) > 512
+                or next_cursor.startswith("-") or not next_cursor.isprintable()
+                or next_cursor in seen):
+            raise Unavailable
+        seen.add(next_cursor)
+        cursor = next_cursor
+    raise Unavailable
 
 
 def _same_tree(value):
@@ -492,7 +523,7 @@ def inspect_run(run_id, task_id=None, dispatch_id=None):
 def discover(*, objective, run_id=None, task_id=None, agent=None, spec=None):
     """Recover by unique exact match; never act on missing, partial or ambiguous evidence."""
     _prose(objective)
-    runs = _rows(_result(["orchestration", "run-list", "--full"]), "runs")
+    runs = _run_list_rows()
     matches = [r for r in runs if r.get("objective") == objective and r.get("legacy") is not True]
     if len(matches) != 1:
         return {}

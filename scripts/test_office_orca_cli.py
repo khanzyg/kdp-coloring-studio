@@ -284,6 +284,18 @@ class OrcaCliTests(unittest.TestCase):
         self.assertEqual(cli.discover(objective="marker", spec="spec"), {"run_id": "run_ok", "task_id": "task_a"})
 
     @patch.object(cli, "_result")
+    def test_discover_follows_run_list_pages(self, result):
+        other = {"id": "run_page1", "objective": "other"}
+        target = {"id": "run_ok", "objective": "marker"}
+        result.side_effect = [{"runs": [other], "nextCursor": "cursor_page2"},
+                              {"runs": [target]},
+                              {"runId": "run_ok", "tasks": [{"id": "task_a", "spec": "spec"}]}]
+        self.assertEqual(cli.discover(objective="marker", spec="spec"),
+                         {"run_id": "run_ok", "task_id": "task_a"})
+        self.assertEqual(result.call_args_list[1].args[0],
+                         ["orchestration", "run-list", "--full", "--cursor", "cursor_page2"])
+
+    @patch.object(cli, "_result")
     def test_gemini_recovery_preserves_history_and_rejects_ambiguity(self, result):
         def worker(provider, dispatch):
             return {"runId": "run_a", "taskId": "task_b", "dispatchId": dispatch,
